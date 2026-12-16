@@ -45,6 +45,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -318,6 +319,30 @@ class SearchTransportsTest {
         1,
         headRequestedFor(urlEqualTo("/index")).withHeader("Authorization", equalTo(basic("new"))));
     assertThat(built).containsExactly("old", "new");
+  }
+
+  @Test
+  void shouldBuildReplacementTransportsInTheTenantsCurrentThreadGroup() {
+    // given
+    tenants.put("tenant-a", elasticsearch(server.baseUrl()));
+    final Map<String, ThreadGroup> groups = new LinkedHashMap<>();
+    transports = SearchTransports.of(tenants, clients, id -> Optional.ofNullable(groups.get(id)));
+    elasticsearchClient("tenant-a");
+    final var builtIn = new AtomicReference<ThreadGroup>();
+    leases(
+        "tenant-a",
+        credentials -> {
+          builtIn.set(Thread.currentThread().getThreadGroup());
+          return () -> {};
+        });
+    final var tenantThreads = new ThreadGroup("physical-tenant-a");
+    groups.put("tenant-a", tenantThreads);
+
+    // when
+    refresh("tenant-a", Map.of(PASSWORD, "new"));
+
+    // then
+    assertThat(builtIn.get()).isSameAs(tenantThreads);
   }
 
   @Test

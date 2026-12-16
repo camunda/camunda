@@ -25,9 +25,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -61,6 +63,13 @@ public final class SearchTransports implements AutoCloseable {
 
   public static SearchTransports of(
       final Map<String, Camunda> physicalTenants, final RefreshableClients clients) {
+    return of(physicalTenants, clients, tenantId -> Optional.empty());
+  }
+
+  static SearchTransports of(
+      final Map<String, Camunda> physicalTenants,
+      final RefreshableClients clients,
+      final Function<String, Optional<ThreadGroup>> threadGroups) {
     final Map<String, TenantTransports> tenants = new LinkedHashMap<>();
     physicalTenants.forEach(
         (tenantId, camunda) -> {
@@ -79,15 +88,26 @@ public final class SearchTransports implements AutoCloseable {
                       connect.getIndexPrefix(),
                       database.isHealthCheckEnabled()),
                   drainTimeout(connect),
-                  Thread.ofPlatform()
-                      .name("search-transport-" + tenantId + "-", 0)
-                      .daemon()
-                      .factory()));
+                  refreshThreads(tenantId, threadGroups)));
         });
     final var transports = new SearchTransports(Map.copyOf(tenants));
     tenants.forEach(
         (tenantId, tenant) -> transports.registrations.add(clients.register(tenantId, tenant)));
     return transports;
+  }
+
+  private static ThreadFactory refreshThreads(
+      final String tenantId, final Function<String, Optional<ThreadGroup>> threadGroups) {
+    final var count = new AtomicInteger();
+    return task -> {
+      final var thread =
+          Thread.ofPlatform()
+              .name("search-transport-" + tenantId + "-" + count.getAndIncrement())
+              .daemon();
+      // A tenant only gets its own scheduler when its first partition actor starts.
+      threadGroups.apply(tenantId).ifPresent(thread::group);
+      return thread.unstarted(task);
+    };
   }
 
   /**
