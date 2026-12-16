@@ -9,7 +9,7 @@ package io.camunda.exporter.query;
 
 import java.util.List;
 
-record Terms<T>(String field, List<? extends Value<T>> terms) implements QueryExpr {
+record Terms(String field, List<? extends Value<?>> terms) implements QueryExpr {
 
   Terms {
     if (terms.isEmpty()) {
