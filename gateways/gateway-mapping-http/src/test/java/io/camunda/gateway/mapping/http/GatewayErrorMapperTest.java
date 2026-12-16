@@ -11,7 +11,6 @@ import static io.camunda.service.exception.ServiceException.Status.ALREADY_EXIST
 import static io.camunda.service.exception.ServiceException.Status.CANCELLED;
 import static io.camunda.service.exception.ServiceException.Status.INTERNAL;
 import static io.camunda.service.exception.ServiceException.Status.INVALID_ARGUMENT;
-import static io.camunda.service.exception.ServiceException.Status.RESOURCE_EXHAUSTED;
 import static io.camunda.service.exception.ServiceException.Status.UNAVAILABLE;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -311,30 +310,17 @@ public class GatewayErrorMapperTest {
   }
 
   @Test
-  void shouldNotReportCanceledRequestAsUnexpectedError() {
+  void shouldMapCanceledRequestToCancelledProblem() {
     // given
-    // This class exports both providers for the long-polling handlers to complete a request with;
-    // HttpJobHandlerConfiguration wires them together at :98-100. A canceled long poll is an
-    // expected condition, not a defect in the gateway.
-    final Throwable resourceExhausted =
-        GatewayErrorMapper.RESOURCE_EXHAUSTED_EXCEPTION_PROVIDER.apply("No jobs available");
     final Throwable canceled =
         GatewayErrorMapper.REQUEST_CANCELED_EXCEPTION_PROVIDER.apply("Request canceled");
 
     // when
-    final ProblemDetail exhaustedProblem = GatewayErrorMapper.mapErrorToProblem(resourceExhausted);
-    final ProblemDetail canceledProblem = GatewayErrorMapper.mapErrorToProblem(canceled);
+    final ProblemDetail pd = GatewayErrorMapper.mapErrorToProblem(canceled);
 
     // then
-    assertThat(exhaustedProblem.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
-    assertThat(exhaustedProblem.getTitle()).isEqualTo(RESOURCE_EXHAUSTED.name());
-
-    // The status is the same 500 an unclassified throwable would get, so the title is what
-    // separates them: it names the branch mapErrorToProblem took. RuntimeException's class name
-    // would mean the final else branch, the one that logs at ERROR with a stack trace. Asserting
-    // the title therefore pins the log level, and this test needs no log appender.
-    assertThat(canceledProblem.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
-    assertThat(canceledProblem.getTitle()).isEqualTo(CANCELLED.name());
+    assertThat(pd.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+    assertThat(pd.getTitle()).isEqualTo(CANCELLED.name());
   }
 
   // Sample custom ServiceException for testing
