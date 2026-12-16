@@ -1111,5 +1111,18 @@
       "last_flake_run_id": "",
       "checked_at": "2026-12-16T06:22:51.026Z"
     }
+  },
+  "ba9665b6": {
+    "version": "8.9",
+    "file": "tests/api/v2/job/job-completion-api-tests.spec.ts",
+    "titlePath": [
+      "Job Completion API Tests",
+      "Complete Job - conflict 409"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 20 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/49734400708",
+    "updated_at": "2026-12-16T06:30:47Z",
+    "cooldown_until": "2026-12-19T06:30:47Z"
   }
 }
