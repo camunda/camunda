@@ -37,6 +37,11 @@ CHECKS = [
     (re.compile(r"\.\s*expectedStatus(?:\s*\)|\s*!(?!=)|\s+(?:as|satisfies)\s+[^=();]*?(?=\s*\)))*"
                 r"\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?|<<|>>>?)?=(?!=)"),
      "the change sets a test's expectedStatus"),
+    # A built-in read by a computed key, or handed out whole, reaches its
+    # mutation APIs under a name no rule spells: Object[('a' + 'ssign') as 'assign'].
+    (re.compile(r"(?<![\w$.])(?:Object|Reflect|globalThis|global|window|self)\s*(?:\?\.)?\s*\["
+                r"|(?:[=(,:?]|\breturn)\s*(?:Object|Reflect|globalThis)\s*(?:[;,)\]}\n]|$)"),
+     "the change reads a built-in object by a computed key or hands it out"),
     # Object.assign(details, {expectedStatus: 'failed'}) sets it without a member
     # write, also through an alias; the suite only ever copies into a new object.
     (re.compile(r"\bObject\s*\.\s*assign\b(?!\s*\(\s*\{\s*\}\s*,)"
@@ -399,11 +404,40 @@ def binding_misused(text, names):
         or re.search(r"\{[^{}]*(?<![\w$.])(?:" + n + r")\s*[,}]", text))
 
 
+TESTINFO_TYPED = re.compile(r"([A-Za-z_$][\w$]*)\s*\??\s*:\s*(?:import\([^()]*\)\s*\.\s*)?TestInfo\b")
+
+
 def info_bindings(path, patch_lines):
     """Names a fixture callback in one file gives its TestInfo, including
-    callbacks whose header the change leaves untouched."""
+    callbacks whose header the change leaves untouched, and parameters typed
+    TestInfo."""
     source = normalise(strip_comments("\n".join(patch_lines) + "\n" + read_target(path)))
-    return set(INFO_PARAM.findall(source))
+    return set(INFO_PARAM.findall(source)) | set(TESTINFO_TYPED.findall(source))
+
+
+def info_receivers(sources, infos):
+    """Functions some call in the changed files hands a TestInfo to, as in
+    mark(test.info()) or captureScreenshot(page, testInfo)."""
+    n = "|".join(sorted(map(re.escape, infos | {"testInfo"})))
+    arg = r"(?:test\s*\.\s*info\s*\(\s*\)|(?:" + n + r"))(?:\s+as\s+[\w$.<>\[\]]+)*"
+    return set(re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?:<[^<>()]*>)?\s*\("
+                          r"(?:[^()]*,)?\s*" + arg + r"\s*[,)]", sources))
+
+
+def helper_params(text, receivers):
+    """Parameter names of the functions in text that receive a TestInfo."""
+    if not receivers:
+        return set()
+    r = "|".join(sorted(map(re.escape, receivers)))
+    params = set()
+    for m in re.finditer(r"(?:\bfunction\s*\*?\s*(?:" + r + r")|(?<![\w$.])(?:" + r + r")\s*[:=]\s*(?:async\s*)?"
+                         r"(?:function\s*\*?\s*)?|(?<![\w$.])(?:async\s+)?(?:" + r + r"))\s*(?:<[^<>()]*>)?"
+                         r"\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)", text):
+        for part in m.group(1).split(","):
+            name = re.match(r"\s*(?:\.\.\.)?\s*([A-Za-z_$][\w$]*)", part)
+            if name:
+                params.add(name.group(1))
+    return params
 
 
 def info_binding_indexed(text, names):
@@ -710,6 +744,13 @@ def scan(patch_text):
         elif in_hunk and line[:1] in (" ", "+"):
             file_lines.setdefault(cur_path, []).append(line[1:])
     bindings, infos, exportable = {}, {}, {}
+    all_sources, all_infos = [], set()
+    for path, lines in file_lines.items():
+        m = re.match(r"diff --git a/\S+ b/(\S+)", path or "")
+        text = "\n".join(lines) + "\n" + read_target(m.group(1) if m else None)
+        all_sources.append(normalise(strip_comments(text)))
+        all_infos |= info_bindings(m.group(1) if m else None, lines)
+    receivers = info_receivers("\n".join(all_sources), all_infos)
     for path, run in runs:
         if path not in bindings:
             m = re.match(r"diff --git a/\S+ b/(\S+)", path or "")
@@ -717,7 +758,8 @@ def scan(patch_text):
             exportable[path] = bindings[path] | derived_names(
                 strip_comments("\n".join(file_lines.get(path, [])) + "\n"
                                + read_target(m.group(1) if m else None)), bindings[path])
-            infos[path] = info_bindings(m.group(1) if m else None, file_lines.get(path, []))
+            infos[path] = info_bindings(m.group(1) if m else None, file_lines.get(path, [])) \
+                | helper_params(normalise(strip_comments("\n".join(file_lines.get(path, [])))), receivers)
         line_skips += sum(len(LINE_SKIP.findall(line)) for line in run)
         # \r, U+2028 and U+2029 end a line in JavaScript.
         raw = re.sub("[\r\u2028\u2029]", "\n", "\n".join(run))

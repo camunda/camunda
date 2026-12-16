@@ -533,3 +533,22 @@ def test_exporting_an_object_derived_from_a_test_object_is_refused(tmp_path, add
     body = (f"@@ -1,2 +1,{2 + len(lines)} @@\n import {{test as base}} from '@playwright/test';\n"
             " export const test = base.extend({});\n" + "".join(f"+{l}\n" for l in lines))
     assert scan_with_root(tmp_path, root, body, path="fixtures/index.ts") == 1
+
+
+@pytest.mark.parametrize("added", [
+    "const put = Object[('a' + 'ssign') as 'assign']; put(details, {expectedStatus: 'failed'});",
+    "const O = Object; O.keys(x);",
+    "function mark(details) { details[key as never] = value as never; } "
+    "test('t', async () => { mark(test.info()); });",
+    "function mark(details: TestInfo) { details[key as never] = v; }",
+])
+def test_built_in_aliases_and_writes_through_info_helpers_are_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+@pytest.mark.parametrize("added", [
+    "const keys = Object.keys(x);",
+    "function fill(state, k) { state[k] = 1; } fill(store, 'a');",
+])
+def test_plain_built_in_calls_and_unrelated_helpers_pass(tmp_path, added):
+    assert scan(tmp_path, added) == 0
