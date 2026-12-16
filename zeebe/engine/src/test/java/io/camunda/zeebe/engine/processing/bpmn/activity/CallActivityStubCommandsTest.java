@@ -93,6 +93,88 @@ public final class CallActivityStubCommandsTest {
   }
 
   @Test
+  public void shouldCatchErrorThrownByStubJobWithErrorEventSubprocess() {
+    // given a call activity in a process with an error event subprocess
+    final var parentId = Strings.newRandomValidBpmnId();
+    final var calledId = Strings.newRandomValidBpmnId();
+    deploy(
+        Bpmn.createExecutableProcess(parentId)
+            .eventSubProcess(
+                "handler",
+                s ->
+                    s.startEvent("handler-start")
+                        .error(ERROR_CODE)
+                        .interrupting(true)
+                        .endEvent("handler-end"))
+            .startEvent()
+            .callActivity(CALL_ACTIVITY_ID, c -> c.zeebeProcessId(calledId))
+            .endEvent("end")
+            .done());
+    final long processInstanceKey = createWithStub(parentId, calledId, Map.of());
+    final var stubJob = awaitStubJobs(processInstanceKey, 1).getFirst();
+
+    // when
+    final var thrown =
+        ENGINE.job().withKey(stubJob.getKey()).withErrorCode(ERROR_CODE).throwError();
+
+    // then the error is thrown for the stub job
+    assertErrorThrown(thrown);
+
+    // and the process continues in the event subprocess
+    assertThat(
+            RecordingExporter.processInstanceRecords()
+                .withProcessInstanceKey(processInstanceKey)
+                .limitToProcessInstanceCompleted()
+                .asList())
+        .extracting(r -> tuple(r.getValue().getElementId(), r.getIntent()))
+        .containsSubsequence(
+            tuple(CALL_ACTIVITY_ID, ProcessInstanceIntent.ELEMENT_TERMINATED),
+            tuple("handler-start", ProcessInstanceIntent.ELEMENT_COMPLETED),
+            tuple("handler-end", ProcessInstanceIntent.ELEMENT_COMPLETED))
+        .doesNotContain(tuple("end", ProcessInstanceIntent.ELEMENT_ACTIVATED));
+  }
+
+  @Test
+  public void shouldWriteVariablesThrownWithStubErrorToBoundaryEvent() {
+    // given a call activity with an error boundary event
+    final var parentId = Strings.newRandomValidBpmnId();
+    final var calledId = Strings.newRandomValidBpmnId();
+    deploy(
+        Bpmn.createExecutableProcess(parentId)
+            .startEvent()
+            .callActivity(CALL_ACTIVITY_ID, c -> c.zeebeProcessId(calledId))
+            .endEvent("end")
+            .moveToActivity(CALL_ACTIVITY_ID)
+            .boundaryEvent("boundary", b -> b.error(ERROR_CODE))
+            .endEvent("boundary-end")
+            .done());
+    final long processInstanceKey = createWithStub(parentId, calledId, Map.of());
+    final var stubJob = awaitStubJobs(processInstanceKey, 1).getFirst();
+
+    // when
+    ENGINE
+        .job()
+        .withKey(stubJob.getKey())
+        .withErrorCode(ERROR_CODE)
+        .withVariable("x", 1)
+        .throwError();
+
+    // then the variable is written to the scope of the boundary event that caught the error
+    final long boundaryKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId("boundary")
+            .getFirst()
+            .getKey();
+    assertThat(variableRecords(processInstanceKey))
+        .extracting(
+            r -> r.getValue().getName(),
+            r -> r.getValue().getScopeKey(),
+            r -> r.getValue().getSource().getType())
+        .containsExactly(tuple("x", boundaryKey, VariableOperationType.JOB_ERROR));
+  }
+
+  @Test
   public void shouldRaiseIncidentOnCallActivityWhenStubErrorIsNotCaught() {
     // given a call activity without any error catch event
     final var parentId = Strings.newRandomValidBpmnId();
