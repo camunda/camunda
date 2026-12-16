@@ -135,7 +135,7 @@ jobs:
           "${RUNNER_TEMP}/conftest" test --rego-version v0 -o github --policy .github .github/workflows/*.y*ml
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Check reusable workflow calls on a manual dispatch
-        run: uv run --no-dev --project .github/scripts/check-dispatch-call-types check-dispatch-call-types
+        run: uv run --no-dev --project .github/scripts/check-dispatch-call-types check-dispatch-call-types --format github
       - name: Observe build status
         if: always()
         continue-on-error: true

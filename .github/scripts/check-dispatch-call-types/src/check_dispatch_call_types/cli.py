@@ -198,6 +198,8 @@ class Problem(BaseModel, frozen=True):
     """One `with:` value that fails on a manual run."""
 
     file: Path
+    # Line of the `with:` entry in `file`, counted from 1.
+    line: int
     job: str
     callee_input: str
     callee_type: str
@@ -205,9 +207,63 @@ class Problem(BaseModel, frozen=True):
 
     def __str__(self) -> str:
         return (
-            f"{self.file}: job `{self.job}`, input `{self.callee_input}` "
+            f"{self.file}:{self.line}: job `{self.job}`, input `{self.callee_input}` "
             f"({self.callee_type}): {self.message}"
         )
+
+    def github_annotation(self) -> str:
+        """Return the problem as a GitHub Actions `::error` workflow command.
+
+        GitHub shows it as an annotation on the line of the `with:` entry.
+        See https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#setting-an-error-message
+        """
+        title = f"Input `{self.callee_input}` ({self.callee_type}) fails on workflow_dispatch"
+        message = f"Job `{self.job}`: {self.message}"
+        return (
+            f"::error file={_escape_property(str(self.file))},line={self.line},"
+            f"title={_escape_property(title)}::{_escape_data(message)}"
+        )
+
+
+def _escape_data(value: str) -> str:
+    """Escape the message of a workflow command."""
+    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _escape_property(value: str) -> str:
+    """Escape a property value (file, title) of a workflow command."""
+    return _escape_data(value).replace(":", "%3A").replace(",", "%2C")
+
+
+def with_entry_lines(path: Path) -> dict[tuple[str, str], int]:
+    """Return the line of each `jobs.<job>.with.<input>` entry of a workflow file.
+
+    The keys are (job, input) pairs, the lines are counted from 1.
+    `yaml.safe_load` drops the positions, so the file is read again as a node tree.
+    """
+    lines: dict[tuple[str, str], int] = {}
+    root = yaml.compose(path.read_text())
+    jobs = _mapping_value(root, "jobs")
+    if not isinstance(jobs, yaml.MappingNode):
+        return lines
+    for job_key, job in jobs.value:
+        with_ = _mapping_value(job, "with")
+        if not isinstance(with_, yaml.MappingNode):
+            continue
+        for input_key, _ in with_.value:
+            lines[(job_key.value, input_key.value)] = input_key.start_mark.line + 1
+    return lines
+
+
+def _mapping_value(node: yaml.Node | None, key: str) -> yaml.Node | None:
+    """Return the value of `key` in a mapping node, or None."""
+    if not isinstance(node, yaml.MappingNode):
+        return None
+    pairs: list[tuple[yaml.Node, yaml.Node]] = node.value
+    for key_node, value_node in pairs:
+        if key_node.value == key:
+            return value_node
+    return None
 
 
 def resolve_callee(uses: str, root: Path) -> Path | None:
@@ -273,6 +329,7 @@ def check_workflow(path: Path) -> Iterator[Problem]:
 
     # The repository root: `path` is <root>/.github/workflows/<file>.
     root = path.resolve().parents[2]
+    lines = with_entry_lines(path)
 
     for job_name, job in caller.jobs.items():
         callee_path = resolve_callee(job.uses, root)
@@ -285,6 +342,7 @@ def check_workflow(path: Path) -> Iterator[Problem]:
             if message:
                 yield Problem(
                     file=path,
+                    line=lines.get((job_name, input_name), 1),
                     job=job_name,
                     callee_input=input_name,
                     callee_type=callee.call_inputs[input_name].type,
@@ -310,6 +368,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "(default: every workflow under .github/workflows)"
         ),
     )
+    parser.add_argument(
+        "--format",
+        choices=("text", "github"),
+        default="text",
+        help=(
+            "output format: one line per problem (text), or GitHub Actions error "
+            "annotations on the lines of the `with:` entries (github)"
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -321,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
 
     problems = [problem for path in files for problem in check_workflow(path)]
     for problem in problems:
-        print(problem)
+        print(problem.github_annotation() if args.format == "github" else problem)
     return 1 if problems else 0
 
 

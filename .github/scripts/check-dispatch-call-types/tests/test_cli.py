@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from check_dispatch_call_types import cli
 
 CALLEE = """
@@ -220,3 +222,38 @@ jobs:
 
     # then
     assert len(messages) == 1
+
+
+def test_should_print_github_annotation_on_line_of_with_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # given
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "callee.yml").write_text(CALLEE)
+    caller_path = workflows / "caller.yml"
+    caller_path.write_text(
+        """on:
+  workflow_dispatch:
+    inputs:
+      ttl: {type: number}
+jobs:
+  call:
+    uses: ./.github/workflows/callee.yml
+    with:
+      name: fixed
+      ttl: ${{ inputs.ttl }}
+"""
+    )
+
+    # when
+    exit_code = cli.main(["--format", "github", str(caller_path)])
+
+    # then
+    assert exit_code == 1
+    assert capsys.readouterr().out == (
+        f"::error file={caller_path},line=10,"
+        "title=Input `ttl` (number) fails on workflow_dispatch::"
+        "Job `call`: `inputs.ttl` is a string on workflow_dispatch (declared as number); "
+        "wrap it in fromJSON()\n"
+    )
