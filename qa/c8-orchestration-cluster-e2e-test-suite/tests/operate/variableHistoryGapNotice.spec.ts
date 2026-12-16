@@ -13,6 +13,7 @@ import {captureScreenshot, captureFailureVideo} from '@setup';
 import {
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
+  expectVariableListed,
   expectVariableValue,
   setVariablesViaApi,
 } from '@requestHelpers';
@@ -73,6 +74,7 @@ test.describe('Variable History - earlier changes not recorded', () => {
         {processInstanceKey, name: 'note'},
         2,
       );
+      await expectVariableListed(request, {processInstanceKey, name: 'note'});
     });
 
     await test.step('The history of total shows the notice', async () => {
