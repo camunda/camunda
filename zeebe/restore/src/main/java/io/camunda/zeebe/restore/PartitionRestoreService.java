@@ -750,11 +750,10 @@ public class PartitionRestoreService {
     final var downloaded =
         reader.snapshotArchive().download(logId, snapshotId, restoreTarget.resolve("snapshot"));
     final var manifest = downloaded.manifest();
-    if (!manifest.snapshotId().equals(snapshotId) || manifest.index() != snapshotIndex) {
+    if (manifest.index() != snapshotIndex) {
       throw new IllegalStateException(
-          "Expected the archived snapshot of backup %s to be %s at index %d, but its manifest describes %s at index %d"
-              .formatted(
-                  backup.id(), snapshotId, snapshotIndex, manifest.snapshotId(), manifest.index()));
+          "Expected the archived snapshot %s of backup %s to be at index %d, but its manifest reports index %d"
+              .formatted(snapshotId, backup.id(), snapshotIndex, manifest.index()));
     }
     final UUID historyId = descriptor.historyId().orElseThrow();
     if (!reader

@@ -62,7 +62,7 @@ final class BackupSegmentKeyTest {
   }
 
   @Test
-  void shouldEncodeSlashInSnapshotManifestKey() {
+  void shouldEncodeSnapshotIdUnderSeparateManifestAndDataPrefixes() {
     // given
     final var logId = new LogId("cluster-1", "<default>", 7);
 
@@ -70,7 +70,11 @@ final class BackupSegmentKeyTest {
     final var key = logId.snapshotManifestKey("snap/1");
 
     // then
-    assertThat(key).isEqualTo(logId.snapshotsPrefix() + "snap%2F1/manifest.json");
+    assertThat(key).isEqualTo(logId.snapshotsPrefix() + "manifests/snap%2F1.json");
+    assertThat(logId.tryParseSnapshotManifestKey(key)).contains("snap/1");
+    assertThat(new LogId("cluster-1", "<default>", 8).tryParseSnapshotManifestKey(key)).isEmpty();
+    assertThat(logId.snapshotPrefix("snap/1"))
+        .isEqualTo(logId.snapshotsPrefix() + "data/snap%2F1/");
   }
 
   @Test

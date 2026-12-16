@@ -842,13 +842,13 @@ final class S3ObjectStoreTest {
     // when
     store
         .objectStore()
-        .awaitReplication(List.of("c/t/1/h/0001.seg", "c/t/1/snapshots/s1/manifest.json"));
+        .awaitReplication(List.of("c/t/1/h/0001.seg", "c/t/1/snapshots/manifests/s1.json"));
 
     // then
     assertThat(polls.keySet())
         .containsExactlyInAnyOrder(
             "tenant-a/streaming/c/t/1/h/0001.seg",
-            "tenant-a/streaming/c/t/1/snapshots/s1/manifest.json");
+            "tenant-a/streaming/c/t/1/snapshots/manifests/s1.json");
     assertThat(polls.values()).allSatisfy(count -> assertThat(count.get()).isEqualTo(2));
   }
 

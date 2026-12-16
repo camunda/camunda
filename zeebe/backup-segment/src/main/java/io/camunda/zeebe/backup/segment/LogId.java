@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.segment;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -19,6 +20,8 @@ import java.util.UUID;
  * {@code ..} segments) and formatting partition IDs in ASCII independent of the JVM locale.
  */
 public record LogId(String clusterId, String tenantId, int partitionId) {
+
+  private static final String SNAPSHOT_MANIFEST_SUFFIX = ".json";
 
   public LogId {
     Objects.requireNonNull(clusterId, "clusterId");
@@ -56,15 +59,41 @@ public record LogId(String clusterId, String tenantId, int partitionId) {
     return partitionPrefix() + "snapshots/";
   }
 
-  /** {@code {cluster}/{tenant}/{partition}/snapshots/{snapshotId}/}. */
-  public String snapshotPrefix(final String snapshotId) {
-    Objects.requireNonNull(snapshotId, "snapshotId");
-    return snapshotsPrefix() + KeyEncoding.encode(snapshotId) + "/";
+  /** List this prefix to discover complete snapshots without enumerating their data files. */
+  public String snapshotManifestsPrefix() {
+    return snapshotsPrefix() + "manifests/";
   }
 
-  /** {@code {cluster}/{tenant}/{partition}/snapshots/{snapshotId}/manifest.json}. */
+  /** Prefix of all archived snapshot data files, excluding manifests. */
+  public String snapshotDataPrefix() {
+    return snapshotsPrefix() + "data/";
+  }
+
+  /** {@code {cluster}/{tenant}/{partition}/snapshots/data/{snapshotId}/}. */
+  public String snapshotPrefix(final String snapshotId) {
+    Objects.requireNonNull(snapshotId, "snapshotId");
+    return snapshotDataPrefix() + KeyEncoding.encode(snapshotId) + "/";
+  }
+
+  /** {@code {cluster}/{tenant}/{partition}/snapshots/manifests/{snapshotId}.json}. */
   public String snapshotManifestKey(final String snapshotId) {
-    return snapshotPrefix(snapshotId) + "manifest.json";
+    Objects.requireNonNull(snapshotId, "snapshotId");
+    return snapshotManifestsPrefix() + KeyEncoding.encode(snapshotId) + SNAPSHOT_MANIFEST_SUFFIX;
+  }
+
+  /** Returns the decoded snapshot ID only for canonical manifest keys of this partition. */
+  public Optional<String> tryParseSnapshotManifestKey(final String key) {
+    final String prefix = snapshotManifestsPrefix();
+    if (!key.startsWith(prefix) || !key.endsWith(SNAPSHOT_MANIFEST_SUFFIX)) {
+      return Optional.empty();
+    }
+    final String id =
+        key.substring(prefix.length(), key.length() - SNAPSHOT_MANIFEST_SUFFIX.length());
+    try {
+      return Optional.of(KeyEncoding.decodeCanonical(id));
+    } catch (final IllegalArgumentException ignored) {
+      return Optional.empty();
+    }
   }
 
   private String partitionPrefix() {

@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
+import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.segment.SnapshotManifest.FileEntry;
@@ -29,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -136,7 +138,7 @@ final class SnapshotArchiveTest {
     archive.uploadIfAbsent(LOG_ID, older, Optional.of(HISTORY_ID));
     archive.uploadIfAbsent(LOG_ID, incomplete, Optional.of(HISTORY_ID));
     backing.delete(LOG_ID.snapshotManifestKey(incomplete.getId()));
-    backing.put(LOG_ID.snapshotPrefix("nested") + "deeper/manifest.json", new byte[] {1});
+
     final var otherPartition = new LogId("cluster", "tenant", 3);
     archive.uploadIfAbsent(otherPartition, older, Optional.of(HISTORY_ID));
 
@@ -148,6 +150,85 @@ final class SnapshotArchiveTest {
         .extracting(archived -> archived.manifest().snapshotId())
         .containsExactly(newer.getId(), older.getId());
     assertThat(listed).extracting(ArchivedSnapshot::lastModified).doesNotContainNull();
+  }
+
+  @Test
+  void shouldDiscoverSnapshotsWithoutListingOrReadingDataFiles() {
+    // given
+    final var manifest =
+        new SnapshotManifest(
+            "snap/1", 1, 1, 1, 1, 1, 1, Optional.empty(), NOW, List.of(new FileEntry("0.sst", 1)));
+    final String prefix = LOG_ID.snapshotManifestsPrefix();
+    final String key = prefix + "snap%2F1.json";
+    backing.put(key, manifest.toJson());
+    for (final String invalid :
+        List.of("nested/id.json", "id.json.tmp", ".json", "snap%2f1.json")) {
+      backing.put(prefix + invalid, new byte[] {1});
+    }
+    final String data = LOG_ID.snapshotPrefix(manifest.snapshotId());
+    for (int i = 0; i < 2_000; i++) {
+      backing.put(data + i + ".sst", new byte[] {1});
+    }
+
+    // when
+    final var listed = archive.listComplete(LOG_ID);
+    final var newest = archive.newestComplete(LOG_ID, ignored -> true);
+
+    // then
+    assertThat(store.operations)
+        .containsExactly("list " + prefix, "get " + key, "list " + prefix, "get " + key);
+    assertThat(listed).extracting(ArchivedSnapshot::manifest).containsExactly(manifest);
+    assertThat(newest).contains(manifest);
+  }
+
+  @Test
+  void shouldDiscoverCompleteSnapshotsAcrossManifestPages() {
+    // given - four-digit IDs put 2000 and 2001 on the second page
+    for (int i = 1_000; i <= 2_001; i++) {
+      final var manifest =
+          new SnapshotManifest(
+              Integer.toString(i),
+              i,
+              1,
+              i,
+              i,
+              i,
+              i,
+              Optional.empty(),
+              NOW,
+              List.of(new FileEntry("0.sst", 1)));
+      backing.put(LOG_ID.snapshotManifestKey(manifest.snapshotId()), manifest.toJson());
+    }
+
+    // when
+    final var listed = archive.listComplete(LOG_ID);
+    final var newest = archive.newestComplete(LOG_ID, manifest -> manifest.index() <= 2_000);
+
+    // then
+    assertThat(listed)
+        .hasSize(1_002)
+        .extracting(snapshot -> snapshot.manifest().index())
+        .startsWith(2_001L, 2_000L);
+    assertThat(newest).map(SnapshotManifest::index).hasValue(2_000L);
+  }
+
+  @Test
+  void shouldRejectManifestWhoseIdDisagreesWithItsKey() {
+    // given
+    final var manifest =
+        new SnapshotManifest(
+            "other", 1, 1, 1, 1, 1, 1, Optional.empty(), NOW, List.of(new FileEntry("0.sst", 1)));
+    final String key = LOG_ID.snapshotManifestKey("snap/1");
+    backing.put(key, manifest.toJson());
+
+    // when - then
+    assertThatThrownBy(() -> archive.download(LOG_ID, "snap/1", tempDir))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining(key);
+    assertThatThrownBy(() -> archive.listComplete(LOG_ID))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining(key)
+        .hasMessageContaining("other");
   }
 
   @Test
@@ -281,6 +362,13 @@ final class SnapshotArchiveTest {
 
     private RecordingStore(final InMemoryObjectStore delegate) {
       super(delegate);
+    }
+
+    @Override
+    public List<StoredObject> list(
+        final String prefix, final @Nullable String startAfter, final int limit) {
+      operations.add("list " + prefix);
+      return super.list(prefix, startAfter, limit);
     }
 
     @Override

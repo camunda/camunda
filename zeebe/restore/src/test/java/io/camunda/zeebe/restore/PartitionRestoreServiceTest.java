@@ -1006,7 +1006,7 @@ class PartitionRestoreServiceTest {
     }
 
     @Test
-    void shouldRejectArchivedSnapshotWhoseManifestDisagreesWithItsId() throws Exception {
+    void shouldRejectManifestIndexThatDisagreesWithSnapshotId() throws Exception {
       // given
       appendRecords(1, 12);
       final var snapshot = takeSnapshot(2, 2);
@@ -1032,9 +1032,8 @@ class PartitionRestoreServiceTest {
       // when - then
       assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
           .isInstanceOf(IllegalStateException.class)
-          .hasMessageContaining(
-              "to be %s at index 2, but its manifest describes %s at index 10"
-                  .formatted(snapshot.getId(), snapshot.getId()));
+          .hasMessageContaining(snapshot.getId())
+          .hasMessageContaining("to be at index 2, but its manifest reports index 10");
     }
 
     @Test

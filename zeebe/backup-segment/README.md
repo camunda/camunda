@@ -167,9 +167,12 @@ interpreting v1 offsets or checksums.
 ```text
 {cluster}/{tenant}/{partition}/{history}/{lastIndex:020d}-{rand:12hex}.seg
 {cluster}/{tenant}/histories/{history}/{partition}.json
-{cluster}/{tenant}/{partition}/snapshots/{snapshotId}/manifest.json
+{cluster}/{tenant}/{partition}/snapshots/manifests/{snapshotId}.json
+{cluster}/{tenant}/{partition}/snapshots/data/{snapshotId}/{fileName}
 ```
 
+- List `snapshots/manifests/` to discover complete snapshots without scanning their data files.
+  Each manifest is written after its files and deleted before them.
 - `clusterId`, `tenantId`, and `snapshotId` segments are percent-encoded per RFC 3986 (everything
   outside `A-Za-z0-9-._~`, plus lone `.` and `..` segments to prevent path traversal).
 - Numeric path components (`partitionId`, 20-digit zero-padded `lastIndex`) are formatted in ASCII

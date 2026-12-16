@@ -434,7 +434,8 @@ final class StreamingBackupCoordinatorTest {
 
       // then
       assertThat(prepared.backup().descriptor().snapshotId()).contains("60-1-50-50-50");
-      assertThat(store.listedPrefixes).noneMatch(prefix -> prefix.equals(LOG_ID.snapshotsPrefix()));
+      assertThat(store.listedPrefixes)
+          .noneMatch(prefix -> prefix.startsWith(LOG_ID.snapshotsPrefix()));
     }
   }
 
