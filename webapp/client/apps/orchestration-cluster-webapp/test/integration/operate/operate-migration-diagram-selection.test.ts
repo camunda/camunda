@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {readFileSync} from 'node:fs';
 import {test, expect} from '#/pw-modules/test-extend';
 import {type Page} from '@playwright/test';
 import {HttpResponse} from 'msw';
@@ -19,11 +20,10 @@ import {
 	createQueryProcessDefinitionsResponse,
 } from '#/shared-test-modules/api-mocks/process-definitions';
 import {createGetProcessDefinitionStatisticsResponse} from '#/shared-test-modules/api-mocks/process-definition-statistics';
-import {readResource} from '../../docs-screenshots/operate/read-resource';
 import {defaultOperatePreviewProcessesHandlers} from './operate-preview-processes.handlers';
 import type {OperateMigrationDiagram} from '#/pages/operate/OperateMigrationDiagram';
 
-const WAIT_STATE_XML = readResource('waitStateProcess.bpmn');
+const MIGRATION_XML = readFileSync(new URL('../../fixtures/operate/migrationDiagram.bpmn', import.meta.url), 'utf8');
 const INSTANCE_KEY = '2251799813685249';
 const SEARCH = '?process=orderProcess&version=1&active=true';
 
@@ -52,7 +52,7 @@ test.beforeEach(async ({network}) => {
 			),
 		}),
 		mockGetProcessDefinitionXmlByKeyEndpoint({
-			xmlByKey: {'source-key': WAIT_STATE_XML, 'latest-key': WAIT_STATE_XML},
+			xmlByKey: {'source-key': MIGRATION_XML, 'latest-key': MIGRATION_XML},
 		}),
 		mockGetProcessDefinitionStatisticsEndpoint({
 			successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),

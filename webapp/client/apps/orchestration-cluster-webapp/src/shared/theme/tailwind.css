@@ -290,7 +290,7 @@
 		vector-effect: non-scaling-stroke;
 	}
 
-	.op-selectable:not(.djs-connection):hover:not(.op-selected-frame, :focus-visible) .djs-outline {
+	.op-selectable:hover:not(.op-selected-frame, :focus-visible) .djs-outline {
 		stroke-width: 1px;
 		stroke: var(--info-action-default);
 	}
@@ -305,14 +305,21 @@
 			drop-shadow(0 0 1px var(--info-action-default));
 	}
 
-	.op-selectable.djs-connection:hover .djs-visual path,
-	.op-selected.djs-connection .djs-visual path {
-		stroke: var(--info-action-default) !important;
-	}
+	.op-migration-diagrams & {
+		.op-selectable.djs-connection:hover:not(:focus-visible) .djs-outline,
+		.op-selected-frame.djs-connection:not(:focus-visible) .djs-outline {
+			stroke: none;
+		}
 
-	.op-selectable.djs-connection:hover .djs-visual defs marker:first-child path,
-	.op-selected.djs-connection .djs-visual defs marker:first-child path {
-		fill: var(--info-action-default) !important;
+		.op-selectable.djs-connection:hover .djs-visual path,
+		.op-selected.djs-connection .djs-visual path {
+			stroke: var(--info-action-default) !important;
+		}
+
+		.op-selectable.djs-connection:hover .djs-visual defs marker:first-child path,
+		.op-selected.djs-connection .djs-visual defs marker:first-child path {
+			fill: var(--info-action-default) !important;
+		}
 	}
 
 	.op-selectable:focus-visible .djs-outline {

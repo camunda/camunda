@@ -279,7 +279,7 @@ describe('<Diagram />', () => {
 		const highlight = 'rgb(255, 0, 0)';
 		const renderDiagram = (highlightedSequenceFlows: string[]) => (
 			<div style={{'--cds-background-brand': highlight} as React.CSSProperties}>
-				<Diagram xml={FLOW_XML} highlightedSequenceFlows={highlightedSequenceFlows} />
+				<Diagram xml={FLOW_XML} selectedElementIds={['flow_1']} highlightedSequenceFlows={highlightedSequenceFlows} />
 			</div>
 		);
 		const screen = await render(renderDiagram(['flow_1']));

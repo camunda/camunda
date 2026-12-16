@@ -220,7 +220,10 @@ class BpmnJS {
 			if (selectedElementIds !== undefined) {
 				selectedElementIds.forEach((elementId) => {
 					this.#addMarker(elementId, 'op-selected');
-					this.#addSelectionFrame(elementId, hasOuterBorderOnSelection);
+					if (hasOuterBorderOnSelection) {
+						this.#ensureOutline(elementId);
+						this.#addMarker(elementId, 'op-selected-frame');
+					}
 					this.selectedElement = elementRegistry?.getGraphics(elementId);
 
 					if (canvas !== undefined) {
@@ -245,7 +248,10 @@ class BpmnJS {
 		if (selectedElementIds !== undefined && this.#hasOuterBorderOnSelection !== hasOuterBorderOnSelection) {
 			selectedElementIds.forEach((elementId) => {
 				this.#removeMarker(elementId, 'op-selected-frame');
-				this.#addSelectionFrame(elementId, hasOuterBorderOnSelection);
+				if (hasOuterBorderOnSelection) {
+					this.#ensureOutline(elementId);
+					this.#addMarker(elementId, 'op-selected-frame');
+				}
 			});
 			this.#hasOuterBorderOnSelection = hasOuterBorderOnSelection;
 		}
@@ -332,14 +338,6 @@ class BpmnJS {
 			canvas?.addMarker(elementId, className);
 		} else {
 			throw new Error(`Element "${elementId}" not found`);
-		}
-	};
-
-	#addSelectionFrame = (elementId: string, hasOuterBorderOnSelection: boolean) => {
-		const element = this.#navigatedViewer?.get('elementRegistry')?.get(elementId);
-		if (hasOuterBorderOnSelection && element !== undefined && !('waypoints' in element)) {
-			this.#ensureOutline(elementId);
-			this.#addMarker(elementId, 'op-selected-frame');
 		}
 	};
 

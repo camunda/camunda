@@ -104,7 +104,7 @@ function MigrationDiagrams({
 	}, []);
 
 	return (
-		<Container ref={containerRef}>
+		<Container ref={containerRef} className="op-migration-diagrams">
 			<ResizablePanel
 				panelId="process-migration-diagrams-horizontal-panel"
 				direction={SplitDirection.Horizontal}
