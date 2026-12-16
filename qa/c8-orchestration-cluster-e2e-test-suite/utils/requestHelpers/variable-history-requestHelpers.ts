@@ -10,22 +10,20 @@ import type {APIRequestContext} from 'playwright-core';
 import {expect} from '@playwright/test';
 import {assertStatusCode, buildUrl, jsonHeaders} from '../http';
 import {defaultAssertionOptions} from '../constants';
+import {startInstanceWithRetry} from './process-instance-requestHelpers';
 
 export async function createProcessInstanceWithVariables(
   request: APIRequestContext,
   processDefinitionId: string,
   variables: Record<string, unknown>,
 ): Promise<string> {
-  let processInstanceKey = '';
-  await expect(async () => {
-    const res = await request.post(buildUrl('/process-instances'), {
-      headers: jsonHeaders(),
-      data: {processDefinitionId, variables},
-    });
-    await assertStatusCode(res, 200);
-    processInstanceKey = (await res.json()).processInstanceKey;
-  }).toPass(defaultAssertionOptions);
-  return processInstanceKey;
+  const res = await startInstanceWithRetry(
+    request,
+    processDefinitionId,
+    variables,
+  );
+  await assertStatusCode(res, 200);
+  return String((await res.json()).processInstanceKey);
 }
 
 export async function setVariables(
