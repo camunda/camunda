@@ -465,6 +465,60 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
   }
 
   @TestTemplate
+  void shouldArchiveDependentEntitiesOfChildProcessInstanceWithItsRoot(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given - a root and a child, both with an entity in every dependent index
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+
+          final var root = processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+          root.setRootProcessInstanceKey(root.getKey());
+          final var child = processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+          child.setRootProcessInstanceKey(root.getKey());
+          child.setParentProcessInstanceKey(root.getKey());
+
+          final var dependents = new ArrayList<DependentEntities>();
+          dependents.addAll(getProcessInstanceDependentEntities(resourceProvider, root));
+          dependents.addAll(getProcessInstanceDependentEntities(resourceProvider, child));
+          final List<ExporterEntity<?>> childListViewEntities =
+              List.of(flowNodeInstanceForListViewEntity(child), variableForListViewEntity(child));
+
+          store(listViewTemplate, client, root);
+          store(listViewTemplate, client, child);
+          for (final var entity : childListViewEntities) {
+            store(listViewTemplate, client, child, entity);
+          }
+          for (final var dependent : dependents) {
+            for (final var entity : dependent.entities()) {
+              store(dependent.template(), client, entity);
+            }
+          }
+
+          client.refresh(testPrefix);
+
+          // when
+          final var archived = job.execute();
+
+          // then - the root is the only batch entry, and the entities of both instances moved
+          assertThat(archived).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+
+          verifyMoved(listViewTemplate, client, root, "2020-01-01");
+          verifyMoved(listViewTemplate, client, child, "2020-01-01");
+          for (final var entity : childListViewEntities) {
+            verifyMoved(listViewTemplate, client, child, entity, "2020-01-01");
+          }
+          for (final var dependent : dependents) {
+            for (final var entity : dependent.entities()) {
+              verifyMoved(dependent.template(), client, entity, "2020-01-01");
+            }
+          }
+        });
+  }
+
+  @TestTemplate
   void shouldNotDeleteDocumentsWhenReindexDoesNotFullySucceed(
       final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
     withTask(
