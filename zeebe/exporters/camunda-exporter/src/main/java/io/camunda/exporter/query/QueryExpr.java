@@ -59,6 +59,14 @@ public interface QueryExpr {
     return new Not(expr);
   }
 
+  static QueryExpr allOf(final QueryExpr... exprs) {
+    return allOf(List.of(exprs));
+  }
+
+  static QueryExpr allOf(final List<QueryExpr> exprs) {
+    return new AllOf(exprs);
+  }
+
   co.elastic.clients.elasticsearch._types.query_dsl.Query toElasticsearchQuery();
 
   org.opensearch.client.opensearch._types.query_dsl.Query toOpenSearchQuery();
