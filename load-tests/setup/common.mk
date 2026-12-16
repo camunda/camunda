@@ -167,6 +167,21 @@ additional_load_test_setup_configuration ?=
 # which CI sets on the make command line and would suppress `+=` here.
 _load_test_setup_flags =
 
+# Folder with a custom workload (process models and payloads). The folder can be anywhere, so that
+# the files do not need to be in the chart. See "How to run a custom workload" in README.md.
+workload_dir ?=
+# The values.yaml in workload_dir is a Helm values file. It sets the process, the payloads and the
+# job types. Thus the command needs only workload_dir.
+_workload_values = $(if $(and $(workload_dir),$(wildcard $(workload_dir)/values.yaml)),-f $(workload_dir)/values.yaml)
+# Always mount the custom workload, so that you can add files to a running load test.
+# The volume is optional: without the ConfigMap, the folder is empty and the pods start normally.
+_load_test_setup_flags += --set global.extraVolumes[0].name=load-test-workload \
+    --set global.extraVolumes[0].configMap.name=load-test-workload \
+    --set global.extraVolumes[0].configMap.optional=true \
+    --set global.extraVolumeMounts[0].name=load-test-workload \
+    --set global.extraVolumeMounts[0].mountPath=/workload \
+    --set global.extraVolumeMounts[0].readOnly=true
+
 # load-tester-values-defaults.yaml defaults preferRest to true. Only emit an explicit
 # override when a version opts out of the REST default (e.g. 8.7, which keeps gRPC).
 ifneq ($(prefer_rest),true)
@@ -314,6 +329,7 @@ load_test_setup_flags = $(load_test_setup_values) \
     -f load-tester-values-defaults.yaml \
     $(_load_test_setup_flags) \
     $(_scenario_load_test_flags) \
+    $(_workload_values) \
     $(additional_load_test_setup_configuration) \
     $(additional_load_test_configuration)
 
@@ -531,7 +547,18 @@ install-platform-stable:
 # Install the load-test-setup Helm Chart (includes the camunda-load-tests subchart).
 # Load-test scenario flags and values are passed here; no separate install-load-test target needed.
 .PHONY: install-load-test-setup
-install-load-test-setup: create-namespace
+# Helm reads files only from inside the chart, so kubectl creates the ConfigMap from workload_dir.
+# Apply updates the ConfigMap if it exists already. Server-side apply does not copy the data into an
+# annotation, which has a limit of 256 KiB.
+.PHONY: install-workload
+install-workload: create-namespace
+ifneq ($(workload_dir),)
+	kubectl create configmap load-test-workload --namespace $(namespace) \
+		--from-file="$(workload_dir)" --dry-run=client -o yaml | \
+		kubectl apply --server-side --field-manager=load-test-setup -f -
+endif
+
+install-load-test-setup: create-namespace install-workload
 	helm upgrade load-test-setup $(helm_chart_load_test_setup) \
 		--install \
 		--force-conflicts \

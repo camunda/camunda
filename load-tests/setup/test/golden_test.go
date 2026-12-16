@@ -420,6 +420,87 @@ esac`)
 	}
 }
 
+// TestShouldUseTheValuesOfTheWorkloadFolder makes sure that the values.yaml in workload_dir
+// configures the starter and the workers, so that the command needs only workload_dir.
+func TestShouldUseTheValuesOfTheWorkloadFolder(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			ns := Scaffold(t, version, "c8-golden-workload-values-"+version, "elasticsearch", "false")
+			defer ns.Cleanup()
+			workloadDir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(workloadDir, "values.yaml"), []byte(`load-tester:
+  starter:
+    bpmnXmlPath: /workload/my-process.bpmn
+  workers:
+    worker:
+      jobType: my-job-type
+`), 0o644))
+
+			// when
+			root := ns.Render(t, "template-load-test-setup", "", "workload_dir="+workloadDir)
+
+			// then
+			starter, err := os.ReadFile(filepath.Join(root, "charts", "load-tester", "templates", "starter.yaml"))
+			require.NoError(t, err)
+			require.Contains(t, string(starter), `value: "/workload/my-process.bpmn"`)
+			workers, err := os.ReadFile(filepath.Join(root, "charts", "load-tester", "templates", "workers.yaml"))
+			require.NoError(t, err)
+			require.Contains(t, string(workers), `value: "my-job-type"`)
+		})
+	}
+}
+
+// TestShouldCreateTheWorkloadConfigMapFromAnyFolder makes sure that the custom workload can be in
+// any folder, and that load tests without a workload do not create the ConfigMap.
+func TestShouldCreateTheWorkloadConfigMapFromAnyFolder(t *testing.T) {
+	for _, version := range versions {
+		for _, withWorkload := range []bool{false, true} {
+			name := fmt.Sprintf("%s-workload-%t", version, withWorkload)
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				// given
+				ns := Scaffold(t, version, "c8-golden-workload-"+name, "elasticsearch", "false")
+				defer ns.Cleanup()
+				stubs := t.TempDir()
+				log := filepath.Join(stubs, "calls.log")
+				writeStub(t, stubs, "kubectl", `echo "kubectl $*" >> "$STUB_LOG"`)
+				writeStub(t, stubs, "helm", `echo "helm $*" >> "$STUB_LOG"; exit 1`)
+				args := []string{"install-load-test-setup"}
+				workloadDir := t.TempDir()
+				if withWorkload {
+					args = append(args, "workload_dir="+workloadDir)
+				}
+
+				// when
+				cmd := exec.Command("make", args...)
+				cmd.Dir = ns.Dir
+				cmd.Env = append(os.Environ(), "PATH="+stubs+":"+os.Getenv("PATH"), "STUB_LOG="+log)
+				out, err := cmd.CombinedOutput()
+
+				// then
+				require.Error(t, err, "expected the stub helm to fail the install:\n%s", string(out))
+				calls, readErr := os.ReadFile(log)
+				require.NoError(t, readErr)
+				install := strings.Index(string(calls), "helm upgrade load-test-setup")
+				require.NotEqual(t, -1, install, "expected an install step:\n%s", calls)
+				beforeInstall := string(calls[:install])
+				createConfigMap := "kubectl create configmap load-test-workload --namespace " + ns.Name +
+					" --from-file=" + workloadDir + " --dry-run=client -o yaml"
+				if withWorkload {
+					require.Contains(t, beforeInstall, createConfigMap)
+					require.Contains(t, beforeInstall, "kubectl apply --server-side --field-manager=load-test-setup -f -")
+				} else {
+					require.NotContains(t, string(calls), "configmap")
+				}
+			})
+		}
+	}
+}
+
 // writeStub writes an executable shell script with the given body.
 func writeStub(t *testing.T, dir, name, body string) {
 	t.Helper()

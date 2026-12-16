@@ -161,9 +161,16 @@ spec:
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload
 
 ---
 # Source: load-test-setup/charts/load-tester/templates/workers.yaml
@@ -322,9 +329,16 @@ spec:
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload
 
 ---
 # Source: load-test-setup/charts/load-tester/templates/workers.yaml
@@ -491,9 +505,16 @@ spec:
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload
 
 ---
 # Source: load-test-setup/charts/load-tester/templates/workers.yaml
@@ -652,9 +673,16 @@ spec:
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload
 
 ---
 # Source: load-test-setup/charts/load-tester/templates/workers.yaml
@@ -813,9 +841,16 @@ spec:
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload
 
 ---
 # Source: load-test-setup/charts/load-tester/templates/workers.yaml
@@ -976,6 +1011,13 @@ spec:
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload

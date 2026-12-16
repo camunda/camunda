@@ -8,6 +8,7 @@
 package io.camunda.zeebe.starter;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.command.DeployResourceCommandStep1;
 import io.camunda.client.api.command.DeployResourceCommandStep1.DeployResourceCommandStep2;
 import io.camunda.client.api.response.Process;
 import io.camunda.zeebe.config.LoadTesterProperties;
@@ -91,16 +92,27 @@ public class ProcessDeployer {
         starterCfg.getBpmnXmlPath(),
         starterCfg.getExtraBpmnModels());
     final var deployCmd =
-        loaderClient
-            .newDeployResourceCommand()
-            .addResourceFromClasspath(starterCfg.getBpmnXmlPath());
+        addResource(loaderClient.newDeployResourceCommand(), starterCfg.getBpmnXmlPath());
 
     final var extraBpmnModels = starterCfg.getExtraBpmnModels();
     if (extraBpmnModels != null) {
       for (final var model : extraBpmnModels) {
-        deployCmd.addResourceFromClasspath(model);
+        addResource(deployCmd, model);
       }
     }
     return deployCmd;
+  }
+
+  /**
+   * Falls back to the file system, so that the generic image can deploy custom models from a
+   * mounted folder. A custom image is then not necessary. The classpath comes first, so that the
+   * built-in models do not change.
+   */
+  private static DeployResourceCommandStep2 addResource(
+      final DeployResourceCommandStep1 command, final String path) {
+    if (ProcessDeployer.class.getClassLoader().getResource(path) != null) {
+      return command.addResourceFromClasspath(path);
+    }
+    return command.addResourceFile(path);
   }
 }
