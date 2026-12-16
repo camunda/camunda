@@ -530,6 +530,7 @@ secrets.stores.gcp
 security.authentication
 security.authentication.authentication-refresh-interval
 security.authentication.oidc.additional-jwk-set-uris
+security.authentication.oidc.advertise
 security.authentication.oidc.assertion.keystore.key-alias
 security.authentication.oidc.assertion.keystore.key-password
 security.authentication.oidc.assertion.keystore.password
