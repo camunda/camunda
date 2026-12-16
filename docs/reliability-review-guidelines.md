@@ -14,12 +14,12 @@ hypothesis worth a test, not a measured result.
 
 ## Table of contents
 
-1. [Scope](#1-scope)
-2. [How to read a rule](#2-how-to-read-a-rule)
-3. [Failure scenarios](#3-failure-scenarios)
-4. [Timeouts and deadlines](#4-timeouts-and-deadlines)
-7. [Threads, capacity and shared resources](#7-threads-capacity-and-shared-resources)
-11. [Sources](#11-sources)
+- [1. Scope](#1-scope)
+- [2. How to read a rule](#2-how-to-read-a-rule)
+- [3. Failure scenarios](#3-failure-scenarios)
+- [4. Timeouts and deadlines](#4-timeouts-and-deadlines)
+- [7. Threads, capacity and shared resources](#7-threads-capacity-and-shared-resources)
+- [11. Sources](#11-sources)
 
 ## 1. Scope
 
