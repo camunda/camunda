@@ -319,6 +319,9 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
     // another process; the selected process also has an element without an agent
     final String processKey = uniqueKey();
     final String otherProcessKey = uniqueKey();
+    // before the instances: they store a model without elements for a new definition, but do not
+    // replace the model of an existing one
+    persistProcessDefinitionWithAgents(processKey);
     persistProcessInstances(
         List.of(
             withAgents(completedInstance(processKey), Map.of("agentA", 3L, "agentB", 1L)),
@@ -330,8 +333,6 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
                     .duration(null),
                 Map.of("agentA", 100L)),
             withAgents(completedInstance(otherProcessKey), Map.of("agentA", 100L))));
-    // after the instances, which store a model without elements for their definitions
-    persistProcessDefinitionWithAgents(processKey);
 
     // when
     final List<MeasureDto<?>> measures =
