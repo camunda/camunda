@@ -58,6 +58,12 @@ ADR for that domain is written.
   only the push path, the single capacity count stays, poll-only workers are
   unchanged, no measurable throughput cost in a cluster A/B
   (camunda/camunda#59734).
+- `clients/0003-cancel-rest-job-worker-long-polls-on-close.md` — a closing REST
+  job worker cancels its pending long polls through a REST call, matched by a
+  client-generated `workerInstanceId` sent on every activation, the physical
+  tenant and the principal; broadcast to all gateways, already-activated jobs
+  are delivered, late polls with a cancelled id return empty
+  (camunda/camunda#62521).
 - `storage/001-remove-numeric-key-from-identity-entity-filters.md` — drop the
   internal numeric `key` filter fields from `UserFilter`, `GroupFilter`,
   `TenantFilter`, and `MappingRuleFilter`; Identity entities are filtered by their
