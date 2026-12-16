@@ -10,7 +10,9 @@ package io.camunda.it.rdbms.db.variablehistory;
 import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
 import static io.camunda.it.rdbms.db.fixtures.CommonFixtures.generateRandomString;
 import static io.camunda.it.rdbms.db.fixtures.CommonFixtures.nextKey;
+import static io.camunda.it.rdbms.db.fixtures.VariableHistoryFixtures.countRows;
 import static io.camunda.it.rdbms.db.fixtures.VariableHistoryFixtures.createRandomVariableHistoryItem;
+import static io.camunda.it.rdbms.db.fixtures.VariableHistoryFixtures.variableHistoryTable;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.db.rdbms.sql.ProcessInstanceDependantMapper.DeleteProcessInstanceRelatedDataDto;
@@ -48,8 +50,7 @@ public class VariableHistoryIT {
   private static final int DELETE_LIMIT = 100;
 
   @TestTemplate
-  public void shouldInsertBatchInOneStatement(final CamundaRdbmsTestApplication testApplication)
-      throws SQLException {
+  public void shouldInsertBatchInOneStatement(final CamundaRdbmsTestApplication testApplication) {
     // given
     final long processInstanceKey = nextKey();
     final var models =
@@ -189,7 +190,7 @@ public class VariableHistoryIT {
 
   @TestTemplate
   public void shouldDeleteOnlyRowsOfGivenProcessInstances(
-      final CamundaRdbmsTestApplication testApplication) throws SQLException {
+      final CamundaRdbmsTestApplication testApplication) {
     // given
     final long deletedInstance1 = nextKey();
     final long deletedInstance2 = nextKey();
@@ -220,7 +221,7 @@ public class VariableHistoryIT {
 
   @TestTemplate
   public void shouldDeleteAtMostLimitRowsOfProcessInstance(
-      final CamundaRdbmsTestApplication testApplication) throws SQLException {
+      final CamundaRdbmsTestApplication testApplication) {
     // given
     final long processInstanceKey = nextKey();
     insertRowsFor(testApplication, processInstanceKey, 5);
@@ -240,7 +241,7 @@ public class VariableHistoryIT {
 
   @TestTemplate
   public void shouldDeleteOnlyRowsOfGivenRootProcessInstances(
-      final CamundaRdbmsTestApplication testApplication) throws SQLException {
+      final CamundaRdbmsTestApplication testApplication) {
     // given: the rows of the deleted root belong to the root itself and to a child instance
     final long deletedRoot = nextKey();
     final long keptRoot = nextKey();
@@ -317,28 +318,15 @@ public class VariableHistoryIT {
     }
   }
 
-  private static long countRows(
-      final CamundaRdbmsTestApplication testApplication, final String column, final long key)
-      throws SQLException {
-    try (final var connection = testApplication.bean(DataSource.class).getConnection();
-        final var statement =
-            connection.prepareStatement(
-                "SELECT COUNT(*) FROM VARIABLE_HISTORY WHERE " + column + " = ?")) {
-      statement.setLong(1, key);
-      try (final var resultSet = statement.executeQuery()) {
-        resultSet.next();
-        return resultSet.getLong(1);
-      }
-    }
-  }
-
   private static Row readRow(
       final CamundaRdbmsTestApplication testApplication, final long variableHistoryItemKey)
       throws SQLException {
     try (final var connection = testApplication.bean(DataSource.class).getConnection();
         final var statement =
             connection.prepareStatement(
-                "SELECT * FROM VARIABLE_HISTORY WHERE VARIABLE_HISTORY_ITEM_KEY = ?")) {
+                "SELECT * FROM "
+                    + variableHistoryTable(testApplication)
+                    + " WHERE VARIABLE_HISTORY_ITEM_KEY = ?")) {
       statement.setLong(1, variableHistoryItemKey);
       try (final var rs = statement.executeQuery()) {
         assertThat(rs.next()).as("row of key %d", variableHistoryItemKey).isTrue();

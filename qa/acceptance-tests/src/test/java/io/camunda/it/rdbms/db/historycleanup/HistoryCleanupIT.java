@@ -41,7 +41,7 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
 
     final long rootProcessInstanceKey = ProcessInstanceFixtures.nextKey();
     createRandomProcessWithRelevantRelatedData(
-        rdbmsService,
+        testApplication,
         writers,
         b ->
             b.partitionId(0)
@@ -51,22 +51,22 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
 
     final long otherRootProcessInstanceKey = ProcessInstanceFixtures.nextKey();
     createRandomProcessWithRelevantRelatedData(
-        rdbmsService,
+        testApplication,
         writers,
         b ->
             b.partitionId(0)
                 .processInstanceKey(otherRootProcessInstanceKey)
                 .rootProcessInstanceKey(otherRootProcessInstanceKey));
 
-    processInstanceAndRelatedRecordsExist(rdbmsService, rootProcessInstanceKey);
-    processInstanceAndRelatedRecordsExist(rdbmsService, otherRootProcessInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, rootProcessInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, otherRootProcessInstanceKey);
 
     // when
     historyCleanupService.cleanupHistory(0, OffsetDateTime.now());
 
     // then
-    processInstanceAndRelatedRecordsHaveBeenDeleted(rdbmsService, rootProcessInstanceKey);
-    processInstanceAndRelatedRecordsExist(rdbmsService, otherRootProcessInstanceKey);
+    processInstanceAndRelatedRecordsHaveBeenDeleted(testApplication, rootProcessInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, otherRootProcessInstanceKey);
   }
 
   @TestTemplate
@@ -85,7 +85,7 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
 
     final long rootProcessInstanceKey = ProcessInstanceFixtures.nextKey();
     createRandomProcessWithRelevantRelatedData(
-        rdbmsService,
+        testApplication,
         writers,
         b ->
             b.partitionId(0)
@@ -93,13 +93,13 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
                 .rootProcessInstanceKey(rootProcessInstanceKey)
                 .historyCleanupDate(OffsetDateTime.now().minusSeconds(1)));
 
-    processInstanceAndRelatedRecordsExist(rdbmsService, rootProcessInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, rootProcessInstanceKey);
 
     // when
     historyCleanupService.cleanupHistory(0, OffsetDateTime.now());
 
     // then
-    processInstanceAndRelatedRecordsHaveBeenDeleted(rdbmsService, rootProcessInstanceKey);
+    processInstanceAndRelatedRecordsHaveBeenDeleted(testApplication, rootProcessInstanceKey);
   }
 
   @TestTemplate
@@ -113,7 +113,7 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
 
     final long rootProcessInstanceKey = ProcessInstanceFixtures.nextKey();
     createRandomProcessWithRelevantRelatedData(
-        rdbmsService,
+        testApplication,
         writers,
         b ->
             b.partitionId(0)
@@ -123,19 +123,19 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
 
     final long dependentProcessInstanceKey =
         createRandomProcessWithRelevantRelatedData(
-            rdbmsService,
+            testApplication,
             writers,
             b -> b.partitionId(0).rootProcessInstanceKey(rootProcessInstanceKey));
 
-    processInstanceAndRelatedRecordsExist(rdbmsService, rootProcessInstanceKey);
-    processInstanceAndRelatedRecordsExist(rdbmsService, dependentProcessInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, rootProcessInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, dependentProcessInstanceKey);
 
     // when
     historyCleanupService.cleanupHistory(0, OffsetDateTime.now());
 
     // then
-    processInstanceAndRelatedRecordsHaveBeenDeleted(rdbmsService, rootProcessInstanceKey);
-    processInstanceAndRelatedRecordsHaveBeenDeleted(rdbmsService, dependentProcessInstanceKey);
+    processInstanceAndRelatedRecordsHaveBeenDeleted(testApplication, rootProcessInstanceKey);
+    processInstanceAndRelatedRecordsHaveBeenDeleted(testApplication, dependentProcessInstanceKey);
   }
 
   @TestTemplate
@@ -170,15 +170,15 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
       dependentProcessInstanceIds.add(dependentProcessInstance.processInstanceKey());
     }
 
-    assertThat(processInstanceCount(rdbmsService, rootProcessInstanceKey)).isEqualTo(1L);
-    assertThat(processInstanceCount(rdbmsService, dependentProcessInstanceIds)).isEqualTo(10L);
+    assertThat(processInstanceCount(testApplication, rootProcessInstanceKey)).isEqualTo(1L);
+    assertThat(processInstanceCount(testApplication, dependentProcessInstanceIds)).isEqualTo(10L);
 
     // when
     historyCleanupService.cleanupHistory(0, OffsetDateTime.now());
 
     // then
-    assertThat(processInstanceCount(rdbmsService, rootProcessInstanceKey)).isEqualTo(0L);
-    assertThat(processInstanceCount(rdbmsService, dependentProcessInstanceIds)).isEqualTo(0L);
+    assertThat(processInstanceCount(testApplication, rootProcessInstanceKey)).isEqualTo(0L);
+    assertThat(processInstanceCount(testApplication, dependentProcessInstanceIds)).isEqualTo(0L);
   }
 
   @TestTemplate
@@ -208,14 +208,14 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
             CaseFixtures.createStage(0, "A", CaseStageState.ACTIVE, "B"),
             CaseFixtures.createStage(0, "B", CaseStageState.NOT_STARTED));
 
-    assertThat(processInstanceCount(rdbmsService, rootProcessInstanceKey)).isEqualTo(1L);
+    assertThat(processInstanceCount(testApplication, rootProcessInstanceKey)).isEqualTo(1L);
     assertThat(rdbmsService.getCaseReader().getByKey(caseModel.caseKey(), disabled())).isNotNull();
 
     // when
     historyCleanupService.cleanupHistory(0, OffsetDateTime.now());
 
     // then
-    assertThat(processInstanceCount(rdbmsService, rootProcessInstanceKey)).isEqualTo(0L);
+    assertThat(processInstanceCount(testApplication, rootProcessInstanceKey)).isEqualTo(0L);
     assertThat(rdbmsService.getCaseReader().getByKey(caseModel.caseKey(), disabled())).isNull();
   }
 
@@ -231,7 +231,7 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
 
     final long processInstanceKey =
         createRandomProcessWithRelevantRelatedData(
-            rdbmsService,
+            testApplication,
             writers,
             b -> b.partitionId(0).historyCleanupDate(OffsetDateTime.now().minusSeconds(1)));
 
@@ -239,6 +239,6 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
     historyCleanupService.cleanupHistory(0, OffsetDateTime.now());
 
     // then
-    processInstanceAndRelatedRecordsExist(rdbmsService, processInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, processInstanceKey);
   }
 }
