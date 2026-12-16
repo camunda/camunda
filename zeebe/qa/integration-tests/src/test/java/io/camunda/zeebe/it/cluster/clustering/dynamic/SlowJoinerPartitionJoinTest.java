@@ -51,8 +51,7 @@ final class SlowJoinerPartitionJoinTest {
   private static final String TOXIPROXY_IMAGE = "shopify/toxiproxy:2.1.0";
   private static final Duration JOIN_CATCH_UP_TIMEOUT = Duration.ofSeconds(2);
   private static final Duration MESSAGE_DELAY = Duration.ofSeconds(3);
-  // The reconciler retries a failed operation with a backoff that starts at ten seconds, so this is
-  // room for three failed attempts.
+  // Allow for several catch-up timeouts and the exponential backoff between attempts.
   private static final Duration SLOW_PERIOD = Duration.ofSeconds(40);
   private static final Duration JOIN_TIMEOUT = Duration.ofMinutes(3);
 

@@ -89,12 +89,12 @@ final class InProcessNoSecondaryStorageRestoreIT extends NoSecondaryStorageResto
     try (final var client = broker.newClientBuilder().build()) {
       final var changeId = InProcessRestoreTestUtil.triggerRestore(client, requestBody(request));
       Awaitility.await("a partition keeps retrying its restore")
-          .during(Duration.ofSeconds(20))
+          .during(Duration.ofSeconds(5))
           .atMost(Duration.ofSeconds(40))
-          .pollInterval(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(500))
           .untilAsserted(
               () -> {
-                progressClock(broker, 3000);
+                progressClock(broker, 1000);
                 assertThat(InProcessRestoreTestUtil.getRestoreStatus(client).getBrokers())
                     .flatExtracting(RestoreBrokerStatus::getPartitions)
                     .extracting(RestorePartitionStatus::getState)
@@ -139,10 +139,9 @@ final class InProcessNoSecondaryStorageRestoreIT extends NoSecondaryStorageResto
       final ClusterActuator clusterActuator, final long changeId, final String alias) {
     Awaitility.await(alias)
         .timeout(Duration.ofSeconds(90))
-        .pollInterval(Duration.ofSeconds(2))
         .untilAsserted(
             () -> {
-              progressClock(broker, 3000);
+              progressClock(broker, 1000);
               ClusterActuatorAssert.assertThat(clusterActuator)
                   .hasCompletedChanges(changeId)
                   .doesNotHavePendingChanges();
