@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.agrona.CloseHelper;
@@ -49,9 +48,8 @@ public final class ExporterRepository {
   public ExporterRepository(
       final List<ExporterDescriptor> exporters, final ExternalJarRepository jarRepository) {
     this.exporters =
-        new ConcurrentHashMap<>(
-            exporters.stream()
-                .collect(Collectors.toMap(ExporterDescriptor::getId, Function.identity())));
+        exporters.stream()
+            .collect(Collectors.toConcurrentMap(ExporterDescriptor::getId, Function.identity()));
     this.jarRepository = jarRepository;
   }
 
