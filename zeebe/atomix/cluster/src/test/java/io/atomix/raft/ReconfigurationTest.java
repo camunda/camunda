@@ -2825,7 +2825,7 @@ final class ReconfigurationTest {
           .succeedsWithin(Duration.ofSeconds(10));
 
       // then every member has it as passive, of the same incarnation, and the other fields
-      awaitMembershipFields(members, FENCED);
+      awaitMembershipFields(members, FENCED, REPLACED_2);
       Awaitility.await("every member has the demoted member as passive")
           .untilAsserted(
               () ->
