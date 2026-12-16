@@ -9,6 +9,7 @@ package io.camunda.exporter.query;
 
 import static io.camunda.exporter.query.QueryExpr.exists;
 import static io.camunda.exporter.query.QueryExpr.term;
+import static io.camunda.exporter.query.QueryExpr.terms;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.json.JsonpUtils;
@@ -83,6 +84,22 @@ class QueryExprTest {
             {
               "exists" : {
                 "field" : "myField"
+              }
+            }"""),
+        Arguments.of(
+            terms("stringField", "value1", "value2"),
+            """
+            {
+              "terms" : {
+                "stringField" : [ "value1", "value2" ]
+              }
+            }"""),
+        Arguments.of(
+            terms("longField", 1234L, 45678L),
+            """
+            {
+              "terms" : {
+                "longField" : [ 1234, 45678 ]
               }
             }"""));
   }

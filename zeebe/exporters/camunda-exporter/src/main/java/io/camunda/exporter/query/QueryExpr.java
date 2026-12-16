@@ -7,6 +7,9 @@
  */
 package io.camunda.exporter.query;
 
+import java.util.Arrays;
+import java.util.List;
+
 /**
  * Interface for query expressions that can be converted to Elasticsearch and OpenSearch queries.
  */
@@ -22,6 +25,26 @@ public interface QueryExpr {
 
   static QueryExpr term(final String field, final long term) {
     return new Term(field, Value.of(term));
+  }
+
+  static QueryExpr terms(final String field, final String... terms) {
+    return termsString(field, Arrays.asList(terms));
+  }
+
+  static QueryExpr terms(final String field, final long... terms) {
+    return termsLong(field, Arrays.stream(terms).boxed().toList());
+  }
+
+  static QueryExpr terms(final String field, final List<? extends Value<?>> terms) {
+    return new Terms(field, terms);
+  }
+
+  static QueryExpr termsString(final String field, final List<String> terms) {
+    return terms(field, terms.stream().map(Value::of).toList());
+  }
+
+  static QueryExpr termsLong(final String field, final List<Long> terms) {
+    return terms(field, terms.stream().map(Value::of).toList());
   }
 
   co.elastic.clients.elasticsearch._types.query_dsl.Query toElasticsearchQuery();
