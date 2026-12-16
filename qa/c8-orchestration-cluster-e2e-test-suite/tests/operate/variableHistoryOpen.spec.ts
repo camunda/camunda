@@ -13,7 +13,7 @@ import {captureScreenshot, captureFailureVideo} from '@setup';
 import {
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
-  expectVariableValue,
+  expectVariableListed,
 } from '@requestHelpers';
 
 const PROCESS_ID = 'variable_history_operate_process';
@@ -52,13 +52,7 @@ test.describe('Variable History - open the history after a user edit', () => {
         PROCESS_ID,
         {amount: 1},
       );
-      // Open Operate only once amount is searchable, or its variable list
-      // can load empty.
-      await expectVariableValue(
-        request,
-        {processInstanceKey, name: 'amount'},
-        '1',
-      );
+      await expectVariableListed(request, {processInstanceKey, name: 'amount'});
     });
 
     await test.step('Edit amount to 2 in Operate', async () => {
