@@ -26,6 +26,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.SQLInvalidAuthorizationSpecException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -146,26 +147,33 @@ class SwappableDataSourceTest {
   }
 
   @Test
-  void shouldStartTheThreadsOfANewExporterPoolInTheTenantsThreadGroup() throws Exception {
+  void shouldStartBothReplacementPoolsInTheTenantsThreadGroup() throws Exception {
     // given
-    final var tenantThreads = new ThreadGroup("physical-tenant-" + TENANT);
+    final var tenantId = UUID.randomUUID().toString();
+    final var tenantThreads = new ThreadGroup("physical-tenant-" + tenantId);
     try (final var registry =
         RdbmsDataSources.of(
-            Map.of(TENANT, rdbms),
+            Map.of(tenantId, rdbms),
             meterRegistry,
             null,
             physicalTenantId -> Optional.of(tenantThreads))) {
-      final var dataSource = swappable(registry.exporterDataSourceFor(TENANT));
+      final var query = swappable(registry.dataSourceFor(tenantId));
+      final var exporter = swappable(registry.exporterDataSourceFor(tenantId));
+      final var credentials = Map.of(USERNAME, "ALICE", PASSWORD, "secret");
 
       // when
-      dataSource.refresh(Map.of(USERNAME, "ALICE", PASSWORD, "secret"));
+      query.refresh(credentials);
+      exporter.refresh(credentials);
 
       // then
-      final var poolName = dataSource.unwrap(HikariDataSource.class).getPoolName();
-      assertThat(Thread.getAllStackTraces().keySet())
-          .filteredOn(thread -> thread.getName().startsWith(poolName))
-          .isNotEmpty()
-          .allSatisfy(thread -> assertThat(thread.getThreadGroup()).isSameAs(tenantThreads));
+      final var threads = Thread.getAllStackTraces().keySet();
+      for (final var dataSource : List.of(query, exporter)) {
+        final var poolName = dataSource.unwrap(HikariDataSource.class).getPoolName();
+        assertThat(threads)
+            .filteredOn(thread -> thread.getName().startsWith(poolName))
+            .isNotEmpty()
+            .allSatisfy(thread -> assertThat(thread.getThreadGroup()).isSameAs(tenantThreads));
+      }
     }
   }
 

@@ -83,7 +83,7 @@ public final class RdbmsDataSources implements AutoCloseable {
 
   /**
    * @param clients optional registry for credential rotation
-   * @param threadGroups resolves each tenant's actor thread group for replacement exporter pools
+   * @param threadGroups resolves each tenant's actor thread group for replacement pools
    */
   public static RdbmsDataSources of(
       final Map<String, Rdbms> physicalTenantConfigs,
@@ -98,6 +98,8 @@ public final class RdbmsDataSources implements AutoCloseable {
       try {
         final var tenantMeterRegistry =
             result.registerTenantMeterRegistry(currentPhysicalTenantId, meterRegistry);
+        final Supplier<Optional<ThreadGroup>> threadGroup =
+            () -> threadGroups.apply(currentPhysicalTenantId);
         final var ds =
             swappableDataSource(
                 "rdbms",
@@ -106,7 +108,7 @@ public final class RdbmsDataSources implements AutoCloseable {
                 rdbms.getConnectionPool(),
                 null,
                 tenantMeterRegistry,
-                () -> Optional.empty());
+                threadGroup);
         result.dataSources.put(currentPhysicalTenantId, ds);
         // The flush asks MyBatis for READ COMMITTED, but MyBatis-Spring's transaction factory
         // ignores that request, so the pool has to set it. Without it, MySQL and MariaDB run the
@@ -119,7 +121,7 @@ public final class RdbmsDataSources implements AutoCloseable {
                 rdbms.getExporterConnectionPool(),
                 EXPORTER_TRANSACTION_ISOLATION,
                 tenantMeterRegistry,
-                () -> threadGroups.apply(currentPhysicalTenantId));
+                threadGroup);
         result.exporterDataSources.put(currentPhysicalTenantId, exporterDs);
         if (clients != null) {
           result.register(clients, currentPhysicalTenantId, ds);
@@ -276,8 +278,8 @@ public final class RdbmsDataSources implements AutoCloseable {
   }
 
   /**
-   * HikariCP inherits the creating thread's group. Start replacement exporter pools in the tenant's
-   * actor thread group to preserve CPU accounting.
+   * HikariCP inherits the creating thread's group. Start replacement pools in the tenant's actor
+   * thread group when available so their CPU time is attributed to the tenant.
    */
   private static ThreadFactory refreshThreads(
       final String poolName, final Supplier<Optional<ThreadGroup>> threadGroup) {
