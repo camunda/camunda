@@ -13,7 +13,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,15 +31,10 @@ public class SimpleVoteQuorum implements VoteQuorum {
 
   /**
    * @param callback will be called with the result of the vote, either true or false.
-   * @param members All members participating, including the local member.
+   * @param members All members participating, including the local member, with the incarnation
+   *     whose vote counts for each.
    */
-  public SimpleVoteQuorum(final Consumer<Boolean> callback, final Collection<MemberId> members) {
-    this(
-        callback,
-        members.stream().collect(Collectors.toMap(Function.identity(), id -> 0L, (a, b) -> a)));
-  }
-
-  private SimpleVoteQuorum(final Consumer<Boolean> callback, final Map<MemberId, Long> members) {
+  public SimpleVoteQuorum(final Consumer<Boolean> callback, final Map<MemberId, Long> members) {
     this.callback = callback;
     this.members = new HashMap<>(members);
     failedStatuses = new HashMap<>();
@@ -53,20 +47,15 @@ public class SimpleVoteQuorum implements VoteQuorum {
    */
   public static SimpleVoteQuorum ofMembers(
       final Consumer<Boolean> callback, final Collection<RaftMember> members) {
-    return new SimpleVoteQuorum(
-        callback,
-        members.stream()
-            .collect(
-                Collectors.toMap(
-                    RaftMember::memberId, RaftMember::incarnation, (first, second) -> first)));
+    return new SimpleVoteQuorum(callback, incarnations(members));
   }
 
-  @Override
-  public void succeed(final MemberId member) {
-    if (members.remove(member) != null) {
-      succeeded++;
-      checkComplete();
-    }
+  /** Returns the incarnation that each member has, keyed by member id. */
+  static Map<MemberId, Long> incarnations(final Collection<RaftMember> members) {
+    return members.stream()
+        .collect(
+            Collectors.toMap(
+                RaftMember::memberId, RaftMember::incarnation, (first, second) -> first));
   }
 
   @Override
@@ -78,7 +67,10 @@ public class SimpleVoteQuorum implements VoteQuorum {
       fail(member, VoteErrorStatus.REJECTED);
       return;
     }
-    succeed(member);
+    if (members.remove(member) != null) {
+      succeeded++;
+      checkComplete();
+    }
   }
 
   @Override

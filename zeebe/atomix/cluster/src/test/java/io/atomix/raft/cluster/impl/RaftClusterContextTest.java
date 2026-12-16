@@ -260,7 +260,7 @@ final class RaftClusterContextTest {
     final Consumer<Boolean> callback = mock();
     final var quorum = context.getVoteQuorum(callback);
 
-    quorum.succeed(new MemberId("2"));
+    quorum.succeed(new MemberId("2"), 0);
 
     // then
     verify(callback).accept(true);
@@ -294,10 +294,10 @@ final class RaftClusterContextTest {
     final var quorum = context.getVoteQuorum(callback);
 
     // then
-    quorum.succeed(new MemberId("4"));
+    quorum.succeed(new MemberId("4"), 0);
     verifyNoInteractions(callback);
 
-    quorum.succeed(new MemberId("2"));
+    quorum.succeed(new MemberId("2"), 0);
     verify(callback).accept(true);
   }
 
@@ -322,12 +322,12 @@ final class RaftClusterContextTest {
     // when
     final Consumer<Boolean> callback = mock();
     final var quorum = context.getVoteQuorum(callback);
-    quorum.succeed(nonActiveMember.memberId());
+    quorum.succeed(nonActiveMember.memberId(), nonActiveMember.incarnation());
 
     // then
     verifyNoInteractions(callback);
 
-    quorum.succeed(activeMember.memberId());
+    quorum.succeed(activeMember.memberId(), activeMember.incarnation());
     verify(callback).accept(true);
   }
 
@@ -347,12 +347,12 @@ final class RaftClusterContextTest {
     // when
     final Consumer<Boolean> callback = mock();
     final var quorum = context.getVoteQuorum(callback);
-    quorum.succeed(activeMember1.memberId());
+    quorum.succeed(activeMember1.memberId(), activeMember1.incarnation());
 
     // then
     verifyNoInteractions(callback);
 
-    quorum.succeed(activeMember2.memberId());
+    quorum.succeed(activeMember2.memberId(), activeMember2.incarnation());
     verify(callback).accept(true);
   }
 
@@ -382,16 +382,16 @@ final class RaftClusterContextTest {
     // when
     final Consumer<Boolean> callback = mock();
     final var quorum = context.getVoteQuorum(callback);
-    quorum.succeed(oldPassiveMember.memberId());
-    quorum.succeed(newPromotableMember.memberId());
+    quorum.succeed(oldPassiveMember.memberId(), oldPassiveMember.incarnation());
+    quorum.succeed(newPromotableMember.memberId(), newPromotableMember.incarnation());
 
     // then
     verifyNoInteractions(callback);
 
-    quorum.succeed(oldActiveMember.memberId());
+    quorum.succeed(oldActiveMember.memberId(), oldActiveMember.incarnation());
     verifyNoInteractions(callback);
 
-    quorum.succeed(newActiveMember.memberId());
+    quorum.succeed(newActiveMember.memberId(), newActiveMember.incarnation());
     verify(callback).accept(true);
   }
 

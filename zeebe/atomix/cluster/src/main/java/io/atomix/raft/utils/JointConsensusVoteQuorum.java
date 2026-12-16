@@ -10,6 +10,7 @@ package io.atomix.raft.utils;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.cluster.RaftMember;
 import java.util.Collection;
+import java.util.Map;
 import java.util.function.Consumer;
 
 public class JointConsensusVoteQuorum implements VoteQuorum {
@@ -21,22 +22,18 @@ public class JointConsensusVoteQuorum implements VoteQuorum {
 
   private boolean completed;
 
+  /**
+   * @param oldMembers the members of the old configuration, with the incarnation whose vote counts
+   *     for each
+   * @param newMembers the members of the new configuration, with the incarnation whose vote counts
+   *     for each
+   */
   public JointConsensusVoteQuorum(
       final Consumer<Boolean> callback,
-      final Collection<MemberId> oldMembers,
-      final Collection<MemberId> newMembers) {
+      final Map<MemberId, Long> oldMembers,
+      final Map<MemberId, Long> newMembers) {
     oldQuorum = new SimpleVoteQuorum(this::finishOldQuorum, oldMembers);
     newQuorum = new SimpleVoteQuorum(this::finishNewQuorum, newMembers);
-    this.callback = callback;
-  }
-
-  private JointConsensusVoteQuorum(
-      final Consumer<Boolean> callback,
-      final Collection<RaftMember> oldMembers,
-      final Collection<RaftMember> newMembers,
-      final boolean withIncarnations) {
-    oldQuorum = SimpleVoteQuorum.ofMembers(this::finishOldQuorum, oldMembers);
-    newQuorum = SimpleVoteQuorum.ofMembers(this::finishNewQuorum, newMembers);
     this.callback = callback;
   }
 
@@ -50,7 +47,10 @@ public class JointConsensusVoteQuorum implements VoteQuorum {
       final Consumer<Boolean> callback,
       final Collection<RaftMember> oldMembers,
       final Collection<RaftMember> newMembers) {
-    return new JointConsensusVoteQuorum(callback, oldMembers, newMembers, true);
+    return new JointConsensusVoteQuorum(
+        callback,
+        SimpleVoteQuorum.incarnations(oldMembers),
+        SimpleVoteQuorum.incarnations(newMembers));
   }
 
   private void finishOldQuorum(final Boolean succeeded) {
@@ -83,12 +83,6 @@ public class JointConsensusVoteQuorum implements VoteQuorum {
       completed = true;
       callback.accept(false);
     }
-  }
-
-  @Override
-  public void succeed(final MemberId member) {
-    oldQuorum.succeed(member);
-    newQuorum.succeed(member);
   }
 
   @Override

@@ -18,8 +18,10 @@ import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.utils.VoteQuorum.VoteErrorStatus;
 import java.time.Instant;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -32,12 +34,10 @@ final class VoteQuorumTest {
       // given
       final Consumer<Boolean> callback = mock();
 
-      final var quorum =
-          new SimpleVoteQuorum(
-              callback, Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+      final var quorum = new SimpleVoteQuorum(callback, voters("1", "2", "3"));
 
       // when
-      quorum.succeed(new MemberId("1"));
+      quorum.succeed(new MemberId("1"), 0);
 
       // then
       verifyNoInteractions(callback);
@@ -90,13 +90,11 @@ final class VoteQuorumTest {
       // given
       final Consumer<Boolean> callback = mock();
 
-      final var quorum =
-          new SimpleVoteQuorum(
-              callback, Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+      final var quorum = new SimpleVoteQuorum(callback, voters("1", "2", "3"));
 
       // when
-      quorum.succeed(new MemberId("1"));
-      quorum.succeed(new MemberId("2"));
+      quorum.succeed(new MemberId("1"), 0);
+      quorum.succeed(new MemberId("2"), 0);
 
       // then
       verify(callback, only()).accept(true);
@@ -107,13 +105,11 @@ final class VoteQuorumTest {
       // given
       final Consumer<Boolean> callback = mock();
 
-      final var quorum =
-          new SimpleVoteQuorum(
-              callback, Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+      final var quorum = new SimpleVoteQuorum(callback, voters("1", "2", "3"));
 
       // when
-      quorum.succeed(new MemberId("1"));
-      quorum.succeed(new MemberId("1"));
+      quorum.succeed(new MemberId("1"), 0);
+      quorum.succeed(new MemberId("1"), 0);
 
       // then
       verifyNoInteractions(callback);
@@ -124,13 +120,11 @@ final class VoteQuorumTest {
       // given
       final Consumer<Boolean> callback = mock();
 
-      final var quorum =
-          new SimpleVoteQuorum(
-              callback, Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+      final var quorum = new SimpleVoteQuorum(callback, voters("1", "2", "3"));
 
       // when
-      quorum.succeed(new MemberId("5"));
-      quorum.succeed(new MemberId("6"));
+      quorum.succeed(new MemberId("5"), 0);
+      quorum.succeed(new MemberId("6"), 0);
 
       // then
       verifyNoInteractions(callback);
@@ -141,14 +135,12 @@ final class VoteQuorumTest {
       // given
       final Consumer<Boolean> callback = mock();
 
-      final var quorum =
-          new SimpleVoteQuorum(
-              callback, Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+      final var quorum = new SimpleVoteQuorum(callback, voters("1", "2", "3"));
 
       // when
-      quorum.succeed(new MemberId("1"));
-      quorum.succeed(new MemberId("2"));
-      quorum.succeed(new MemberId("3"));
+      quorum.succeed(new MemberId("1"), 0);
+      quorum.succeed(new MemberId("2"), 0);
+      quorum.succeed(new MemberId("3"), 0);
 
       // then
       verify(callback, only()).accept(true);
@@ -159,9 +151,7 @@ final class VoteQuorumTest {
       // given
       final Consumer<Boolean> callback = mock();
 
-      final var quorum =
-          new SimpleVoteQuorum(
-              callback, Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+      final var quorum = new SimpleVoteQuorum(callback, voters("1", "2", "3"));
 
       // when
       quorum.fail(new MemberId("1"), VoteErrorStatus.UNKNOWN);
@@ -176,15 +166,13 @@ final class VoteQuorumTest {
       // given
       final Consumer<Boolean> callback = mock();
 
-      final var quorum =
-          new SimpleVoteQuorum(
-              callback, Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+      final var quorum = new SimpleVoteQuorum(callback, voters("1", "2", "3"));
 
       // when
       quorum.fail(new MemberId("1"), VoteErrorStatus.UNKNOWN);
       quorum.fail(new MemberId("2"), VoteErrorStatus.UNKNOWN);
-      quorum.succeed(new MemberId("1"));
-      quorum.succeed(new MemberId("2"));
+      quorum.succeed(new MemberId("1"), 0);
+      quorum.succeed(new MemberId("2"), 0);
 
       // then
       verify(callback, only()).accept(false);
@@ -199,14 +187,11 @@ final class VoteQuorumTest {
       final Consumer<Boolean> callback = mock();
 
       final var quorum =
-          new JointConsensusVoteQuorum(
-              callback,
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("4")),
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+          new JointConsensusVoteQuorum(callback, voters("1", "2", "4"), voters("1", "2", "3"));
 
       // when
-      quorum.succeed(new MemberId("1"));
-      quorum.succeed(new MemberId("2"));
+      quorum.succeed(new MemberId("1"), 0);
+      quorum.succeed(new MemberId("2"), 0);
 
       // then
       verify(callback, only()).accept(true);
@@ -218,16 +203,13 @@ final class VoteQuorumTest {
       final Consumer<Boolean> callback = mock();
 
       final var quorum =
-          new JointConsensusVoteQuorum(
-              callback,
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")),
-              Set.of(MemberId.from("4"), MemberId.from("5"), MemberId.from("6")));
+          new JointConsensusVoteQuorum(callback, voters("1", "2", "3"), voters("4", "5", "6"));
 
       // when
-      quorum.succeed(new MemberId("1"));
-      quorum.succeed(new MemberId("2"));
-      quorum.succeed(new MemberId("4"));
-      quorum.succeed(new MemberId("5"));
+      quorum.succeed(new MemberId("1"), 0);
+      quorum.succeed(new MemberId("2"), 0);
+      quorum.succeed(new MemberId("4"), 0);
+      quorum.succeed(new MemberId("5"), 0);
 
       // then
       verify(callback, only()).accept(true);
@@ -239,14 +221,11 @@ final class VoteQuorumTest {
       final Consumer<Boolean> callback = mock();
 
       final var quorum =
-          new JointConsensusVoteQuorum(
-              callback,
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("4")),
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+          new JointConsensusVoteQuorum(callback, voters("1", "2", "4"), voters("1", "2", "3"));
 
       // when
-      quorum.succeed(new MemberId("1"));
-      quorum.succeed(new MemberId("4"));
+      quorum.succeed(new MemberId("1"), 0);
+      quorum.succeed(new MemberId("4"), 0);
 
       // then
       verifyNoInteractions(callback);
@@ -258,14 +237,11 @@ final class VoteQuorumTest {
       final Consumer<Boolean> callback = mock();
 
       final var quorum =
-          new JointConsensusVoteQuorum(
-              callback,
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("4")),
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+          new JointConsensusVoteQuorum(callback, voters("1", "2", "4"), voters("1", "2", "3"));
 
       // when
-      quorum.succeed(new MemberId("1"));
-      quorum.succeed(new MemberId("3"));
+      quorum.succeed(new MemberId("1"), 0);
+      quorum.succeed(new MemberId("3"), 0);
 
       // then
       verifyNoInteractions(callback);
@@ -277,10 +253,7 @@ final class VoteQuorumTest {
       final Consumer<Boolean> callback = mock();
 
       final var quorum =
-          new JointConsensusVoteQuorum(
-              callback,
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("4")),
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+          new JointConsensusVoteQuorum(callback, voters("1", "2", "4"), voters("1", "2", "3"));
 
       // when
       quorum.fail(new MemberId("1"), VoteErrorStatus.UNKNOWN);
@@ -296,20 +269,21 @@ final class VoteQuorumTest {
       final Consumer<Boolean> callback = mock();
 
       final var quorum =
-          new JointConsensusVoteQuorum(
-              callback,
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("4")),
-              Set.of(MemberId.from("1"), MemberId.from("2"), MemberId.from("3")));
+          new JointConsensusVoteQuorum(callback, voters("1", "2", "4"), voters("1", "2", "3"));
 
       // when
       quorum.fail(new MemberId("1"), VoteErrorStatus.UNKNOWN);
       quorum.fail(new MemberId("4"), VoteErrorStatus.UNKNOWN);
-      quorum.succeed(new MemberId("1"));
-      quorum.succeed(new MemberId("2"));
-      quorum.succeed(new MemberId("3"));
+      quorum.succeed(new MemberId("1"), 0);
+      quorum.succeed(new MemberId("2"), 0);
+      quorum.succeed(new MemberId("3"), 0);
 
       // then
       verify(callback, only()).accept(false);
     }
+  }
+
+  private static Map<MemberId, Long> voters(final String... ids) {
+    return Stream.of(ids).collect(Collectors.toMap(MemberId::from, id -> 0L));
   }
 }

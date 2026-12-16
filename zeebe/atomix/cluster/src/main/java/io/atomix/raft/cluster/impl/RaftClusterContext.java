@@ -62,14 +62,9 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private final Set<RaftMemberContext> remoteActiveMembers = new HashSet<>();
   private volatile boolean hasRemoteActiveMembers = false;
   private Configuration configuration;
-  // Which life of the local member this server is, for the lifetime of the server: it is taken from
-  // the first configuration that has the member, unless the server was given one of its own. A
-  // configuration that replaces the member later is about its next life, not about this server.
-  private volatile long localIncarnation;
-  private volatile boolean localIncarnationFixed;
-  // A configuration that a server receives before it bootstraps or joins can be older than what it
-  // stored, so the local incarnation follows only the configurations after that.
-  private volatile boolean started;
+  // The incarnation that this server stamps on its requests and responses, which peers compare with
+  // the incarnation their configuration has for it. See LocalIncarnation for how it is resolved.
+  private volatile LocalIncarnation localIncarnation = LocalIncarnation.NOT_STARTED;
 
   public RaftClusterContext(final MemberId localMemberId, final RaftContext raft) {
     final Instant time = Instant.now();
@@ -124,8 +119,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
               if (configuration == null) {
                 createInitialConfig(members);
               }
-              started = true;
-              followLocalIncarnation(configuration);
+              resolveLocalIncarnationOnStart();
               raft.transition(localMember.getType());
               bootstrapFuture.complete(null);
             });
@@ -135,7 +129,9 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
   @Override
   public CompletableFuture<Void> join(final Type type, final Collection<MemberId> cluster) {
-    started = true;
+    if (localIncarnation == LocalIncarnation.NOT_STARTED) {
+      localIncarnation = LocalIncarnation.AWAITING_CONFIGURATION;
+    }
     return new ReconfigurationHelper(raft)
         .join(type, cluster)
         // Usually the transition is triggered by `onConfigure` when the leader sends the updated
@@ -162,7 +158,9 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    * response of this server stands for. It can be read from any thread.
    */
   public long getLocalIncarnation() {
-    return localIncarnation;
+    return localIncarnation instanceof LocalIncarnation.Fixed(final long incarnation)
+        ? incarnation
+        : 0;
   }
 
   /**
@@ -171,8 +169,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    * configuration cannot say which life it is.
    */
   public void setLocalIncarnation(final long incarnation) {
-    localIncarnation = incarnation;
-    localIncarnationFixed = true;
+    localIncarnation = new LocalIncarnation.Fixed(incarnation);
   }
 
   /**
@@ -266,21 +263,13 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     // configuration.
     final var activeMembers =
         members.stream().filter(member -> member.getType() == Type.ACTIVE).toList();
-    final var includeLocalMemberInQuorum =
-        activeMembers.stream()
-            .anyMatch(
-                member ->
-                    member.memberId().equals(localMember.memberId())
-                        && member.incarnation() == localIncarnation);
+    final var includeLocalMemberInQuorum = activeMembers.stream().anyMatch(this::isThisServer);
     // A set that has the local member with another life, as the new members of a joint
     // configuration that replaces the leader, counts it as a member that was not reached, like a
     // remote one.
     final var contexts =
         activeMembers.stream()
-            .filter(
-                member ->
-                    !member.memberId().equals(localMember.memberId())
-                        || member.incarnation() != localIncarnation)
+            .filter(Predicate.not(this::isThisServer))
             .map(this::contextForQuorum)
             .collect(Collectors.toCollection(ArrayList::new));
 
@@ -335,7 +324,16 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                 member ->
                     member.getType() == Type.ACTIVE
                         && member.memberId().equals(localMember.memberId())
-                        && member.incarnation() != localIncarnation);
+                        && !isThisServer(member));
+  }
+
+  /**
+   * Returns true if the member is this server: the local member id with the incarnation of this
+   * server. The local member id with another incarnation is another life of the member.
+   */
+  private boolean isThisServer(final RaftMember member) {
+    return member.memberId().equals(localMember.memberId())
+        && member.incarnation() == getLocalIncarnation();
   }
 
   /**
@@ -437,7 +435,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     } else {
       quorum = SimpleVoteQuorum.ofMembers(callback, activeMembers(configuration.newMembers()));
     }
-    quorum.succeed(localMember.memberId(), localIncarnation);
+    quorum.succeed(localMember.memberId(), getLocalIncarnation());
     return quorum;
   }
 
@@ -674,18 +672,28 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     }
   }
 
+  /**
+   * Starts resolving the local incarnation, from the configuration that the server starts with and
+   * from every configuration after it. Must be called on the Raft thread, once the server has the
+   * configuration it starts with.
+   */
+  private void resolveLocalIncarnationOnStart() {
+    if (localIncarnation == LocalIncarnation.NOT_STARTED) {
+      localIncarnation = LocalIncarnation.AWAITING_CONFIGURATION;
+    }
+    if (configuration != null) {
+      followLocalIncarnation(configuration);
+    }
+  }
+
   private void followLocalIncarnation(final Configuration configuration) {
-    if (localIncarnationFixed || !started) {
+    if (localIncarnation != LocalIncarnation.AWAITING_CONFIGURATION) {
       return;
     }
     Stream.concat(configuration.newMembers().stream(), configuration.oldMembers().stream())
         .filter(member -> member.memberId().equals(localMember.memberId()))
         .findFirst()
-        .ifPresent(
-            member -> {
-              localIncarnation = member.incarnation();
-              localIncarnationFixed = true;
-            });
+        .ifPresent(member -> localIncarnation = new LocalIncarnation.Fixed(member.incarnation()));
   }
 
   private void removeMemberContext(final RaftMember member) {
@@ -770,5 +778,29 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   public void close() {
     remoteMemberContexts.values().forEach(RaftMemberContext::close);
     localMember.close();
+  }
+
+  /**
+   * Which life of the local member this server is. It is fixed once, for the lifetime of the
+   * server: a configuration that replaces the member later is about its next life, not about this
+   * server.
+   *
+   * <pre>
+   * NOT_STARTED ── bootstrap/join ──► AWAITING_CONFIGURATION ── configuration has us ──► Fixed(x)
+   * any state ── setLocalIncarnation(x) ──────────────────────────────────────────────► Fixed(x)
+   * </pre>
+   *
+   * Before the start, a received configuration can be older than the stored one, so it does not fix
+   * the incarnation; the start resolves it from the configuration that the server starts with.
+   */
+  private sealed interface LocalIncarnation {
+    LocalIncarnation NOT_STARTED = new NotStarted();
+    LocalIncarnation AWAITING_CONFIGURATION = new AwaitingConfiguration();
+
+    record NotStarted() implements LocalIncarnation {}
+
+    record AwaitingConfiguration() implements LocalIncarnation {}
+
+    record Fixed(long incarnation) implements LocalIncarnation {}
   }
 }
