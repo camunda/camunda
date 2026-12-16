@@ -15,7 +15,7 @@ import io.camunda.zeebe.db.impl.DbNil;
 import io.camunda.zeebe.db.impl.DefaultColumnFamily;
 import io.camunda.zeebe.db.impl.DefaultZeebeDbFactory;
 import java.io.File;
-import java.util.concurrent.atomic.AtomicReference;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -32,6 +32,7 @@ public final class ZeebeRocksDbIterationTest {
   private ZeebeTransactionDb<DefaultColumnFamily> zeebeDb;
   private TransactionalColumnFamily<DefaultColumnFamily, DbCompositeKey<DbLong, DbLong>, DbNil>
       columnFamily;
+  private RocksIterator iterator;
   private DbLong firstKey;
   private DbLong secondKey;
   private DbCompositeKey<DbLong, DbLong> compositeKey;
@@ -52,21 +53,50 @@ public final class ZeebeRocksDbIterationTest {
                     zeebeDb.createContext(),
                     compositeKey,
                     DbNil.INSTANCE));
+
+    Mockito.doAnswer(
+            invocation -> {
+              iterator = Mockito.spy((RocksIterator) invocation.callRealMethod());
+              return iterator;
+            })
+        .when(columnFamily)
+        .newIterator(Mockito.any(TransactionContext.class), Mockito.any(ReadOptions.class));
+  }
+
+  @After
+  public void tearDown() {
+    zeebeDb.close();
+  }
+
+  @Test
+  public void shouldStopWithoutAdvancingWhenVisitorReturnsFalse() {
+    // given
+    columnFamily.upsert(compositeKey, DbNil.INSTANCE);
+
+    // when
+    columnFamily.whileTrue((key, value) -> false);
+
+    // then
+    Mockito.verify(iterator).key();
+    Mockito.verify(iterator, Mockito.never()).next();
+  }
+
+  @Test
+  public void shouldStopWithoutMovingBackWhenReverseVisitorReturnsFalse() {
+    // given
+    columnFamily.upsert(compositeKey, DbNil.INSTANCE);
+
+    // when
+    columnFamily.whileTrueReverse(compositeKey, (key, value) -> false);
+
+    // then
+    Mockito.verify(iterator).key();
+    Mockito.verify(iterator, Mockito.never()).prev();
   }
 
   @Test
   public void shouldStopIteratingAfterPrefixExceeded() {
     // given
-    final AtomicReference<RocksIterator> spyIterator = new AtomicReference<>();
-    Mockito.doAnswer(
-            invocation -> {
-              final Object spy = Mockito.spy(invocation.callRealMethod());
-              spyIterator.set((RocksIterator) spy);
-              return spy;
-            })
-        .when(columnFamily)
-        .newIterator(Mockito.any(TransactionContext.class), Mockito.any(ReadOptions.class));
-
     final long prefixes = 3;
     final long suffixes = 5;
 
@@ -83,6 +113,6 @@ public final class ZeebeRocksDbIterationTest {
     columnFamily.whileEqualPrefix(firstKey, ((key, value) -> {}));
 
     // then
-    Mockito.verify(spyIterator.get(), Mockito.times((int) suffixes)).next();
+    Mockito.verify(iterator, Mockito.times((int) suffixes)).next();
   }
 }
