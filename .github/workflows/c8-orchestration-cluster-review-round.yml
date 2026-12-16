@@ -672,8 +672,18 @@ jobs:
           PUSH_ERROR: ${{ steps.push.outputs.error || steps.apply.outputs.error }}
           MOVED: ${{ steps.branch.outputs.moved || 'true' }}
           SIGNATURE: ${{ inputs.signature }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ inputs.branch }}
+          REVIEWED: ${{ needs.review-fetch.outputs.head }}
         run: |
           set -uo pipefail
+          # Install and lint run after the first check, so a person can push in
+          # between: the branch must still be at our commit, or the reviewed one.
+          now=$(gh api "repos/${REPO}/git/ref/heads/${BRANCH}" --jq .object.sha 2>/dev/null || echo "")
+          if [ -z "$now" ] || [ "$now" != "${PUSHED:-$REVIEWED}" ]; then
+            echo "::warning::${BRANCH} is at '${now}', not '${PUSHED:-$REVIEWED}'; resolving no thread."
+            MOVED=true
+          fi
           threads="${RUNNER_TEMP}/trusted-threads.json"
           # The round directory is absent when the responder uploaded nothing,
           # and this step runs under the runner's inherited `-e`: without the
