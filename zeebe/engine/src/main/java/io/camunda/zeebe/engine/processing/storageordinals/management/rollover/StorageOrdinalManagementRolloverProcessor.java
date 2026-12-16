@@ -157,11 +157,16 @@ public final class StorageOrdinalManagementRolloverProcessor
 
   /**
    * Returns the closed record of a stored storage ordinal that the rollover of the command closes.
+   * The close has the transition time of the command and not the time at which the command is
+   * processed. This means that the close and the rollover have one time, and a storage ordinal that
+   * moves to another scope is not active again at a time before it is closed.
    */
   private StorageOrdinalManagementRecord closeForRollover(
       final PersistedStorageOrdinal storedOrdinal,
       final StorageOrdinalManagementRecord rolloverRecord) {
-    return managementBehaviours.closeOrdinal(
-        managementBehaviours.wrap(storedOrdinal), rolloverRecord.getIssuedByStrategy());
+    return managementBehaviours
+        .closeOrdinal(
+            managementBehaviours.wrap(storedOrdinal), rolloverRecord.getIssuedByStrategy())
+        .setTransitionedAt(rolloverRecord.getTransitionedAt());
   }
 }
