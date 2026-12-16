@@ -296,6 +296,42 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   }
 
   @Test
+  void shouldLeaveTheMarkerAloneWhenAnotherJobTakesOverBeforeTheCopyIsMarkedComplete()
+      throws Exception {
+    // given: the state document is taken over once the temp copy is green, right before the marker
+    // says that the copy is complete
+    restore(DATED);
+    final var tmp = TmpCopy.tmpName(DATED);
+    final var takingOver =
+        new HookedTransport(
+            client._transport(),
+            "es/cluster.health",
+            request -> {
+              if (((HealthRequest) request).index().contains(tmp)) {
+                TestFences.acquired(client, "other-job");
+              }
+            });
+
+    // when
+    final var copy =
+        (ThrowingCallable) () -> copier(new ElasticsearchClient(takingOver)).copy(DATED);
+
+    // then: a late write of the old pod would set the progress behind the pod that took over
+    assertThatThrownBy(copy).isInstanceOf(SupersededException.class);
+    final var marker =
+        client
+            .indices()
+            .getMapping(g -> g.index(tmp))
+            .get(tmp)
+            .mappings()
+            .meta()
+            .get(TmpCopy.Marker.KEY)
+            .toJson()
+            .toString();
+    assertThat(marker).contains("\"copy_complete\":false");
+  }
+
+  @Test
   void shouldDeleteNothingWhenAPodOfTheSameJobTakesOverBeforeTheTempCopyIsDeleted()
       throws Exception {
     // given: the state document is taken over once the clone is green, right before the temp copy

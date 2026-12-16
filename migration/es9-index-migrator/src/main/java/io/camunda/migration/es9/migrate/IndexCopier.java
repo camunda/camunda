@@ -414,6 +414,8 @@ public final class IndexCopier {
       final Progress progress,
       final TmpCopy.Recorded recorded)
       throws IOException {
+    // a pod that was superseded must not set the progress back behind the pod that took over
+    fence.check();
     ops.writeMeta(tmp, marked(tmp, sourceMeta, baselines, progress, recorded));
   }
 
