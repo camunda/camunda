@@ -805,6 +805,72 @@ public class JobBasedAdHocSubProcessTest {
             tuple("results", "[\"a\",\"b\"]", ahsp.getKey()));
   }
 
+  // The docs promise that the output collection reaches the parent scope on completion, with no
+  // exception for output mappings. #46530 questions this; changing it would break processes that
+  // read the collection after the ad-hoc sub-process.
+  @Test
+  public void shouldPropagateOutputCollectionToParentScopeEvenWithOutputMapping() {
+    // given
+    final var jobType = UUID.randomUUID().toString();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            process(
+                jobType,
+                adHocSubProcess -> {
+                  adHocSubProcess
+                      .zeebeOutputCollection("results")
+                      .zeebeOutputElementExpression("result");
+                  adHocSubProcess.zeebeOutputExpression("count(results)", "resultCount");
+                  adHocSubProcess.serviceTask("A", t -> t.zeebeJobType("A"));
+                  adHocSubProcess.serviceTask("B", t -> t.zeebeJobType("B"));
+                }))
+        .deploy();
+
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).create();
+
+    completeJob(jobType, false, false, activateElement("A"), activateElement("B"));
+    ENGINE
+        .job()
+        .ofInstance(processInstanceKey)
+        .withType("A")
+        .withVariable("result", "a")
+        .complete();
+    ENGINE
+        .job()
+        .ofInstance(processInstanceKey)
+        .withType("B")
+        .withVariable("result", "b")
+        .complete();
+
+    // the ad-hoc worker job is created again once both inner instances have finished
+    Assertions.assertThat(
+            RecordingExporter.jobRecords(JobIntent.CREATED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withType(jobType)
+                .limit(2)
+                .count())
+        .isEqualTo(2);
+
+    // when
+    completeJob(jobType, true, false);
+
+    // then
+    Assertions.assertThat(
+            RecordingExporter.records()
+                .limit(
+                    r ->
+                        r.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETED
+                            && r.getKey() == processInstanceKey)
+                .variableRecords()
+                .withIntent(VariableIntent.CREATED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withScopeKey(processInstanceKey))
+        .describedAs("Should propagate the output collection and the mapped output")
+        .extracting(r -> r.getValue().getName(), r -> r.getValue().getValue())
+        .containsExactlyInAnyOrder(tuple("results", "[\"a\",\"b\"]"), tuple("resultCount", "2"));
+  }
+
   @Test
   public void
       shouldTerminateChildrenAndCompleteAhspIfCompletionConditionFulfilledAndCancelInstancesIsSetToTrue() {
