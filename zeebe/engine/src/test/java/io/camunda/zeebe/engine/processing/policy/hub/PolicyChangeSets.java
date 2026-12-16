@@ -16,15 +16,16 @@ import java.util.List;
 import java.util.UUID;
 
 /** Builds policy change sets for tests, with a unique policy ID each. */
-final class PolicyChangeSets {
+public final class PolicyChangeSets {
 
   private PolicyChangeSets() {}
 
-  static PolicyChangeSetV1 delta(final PolicyUpserts upserts, final PolicyDeletions deletions) {
+  public static PolicyChangeSetV1 delta(
+      final PolicyUpserts upserts, final PolicyDeletions deletions) {
     return changeSet(PolicyChangeSetKind.DELTA, upserts, deletions);
   }
 
-  static PolicyChangeSetV1 changeSet(
+  public static PolicyChangeSetV1 changeSet(
       final PolicyChangeSetKind kind,
       final PolicyUpserts upserts,
       final PolicyDeletions deletions) {
@@ -33,7 +34,7 @@ final class PolicyChangeSets {
   }
 
   /** A delta of the given policy from one version to the next. */
-  static PolicyChangeSetV1 delta(
+  public static PolicyChangeSetV1 delta(
       final String policyId, final long policyVersion, final PolicyUpserts upserts) {
     return new PolicyChangeSetV1(
         policyId,
@@ -47,16 +48,16 @@ final class PolicyChangeSets {
   }
 
   /** Upserts of the given tenants. */
-  static PolicyUpserts tenants(final PolicyTenant... tenants) {
+  public static PolicyUpserts tenants(final PolicyTenant... tenants) {
     return new PolicyUpserts(
         List.of(tenants), List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
-  static PolicyUpserts noUpserts() {
+  public static PolicyUpserts noUpserts() {
     return new PolicyUpserts(List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
-  static PolicyDeletions noDeletions() {
+  public static PolicyDeletions noDeletions() {
     return new PolicyDeletions(List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
   }
 }

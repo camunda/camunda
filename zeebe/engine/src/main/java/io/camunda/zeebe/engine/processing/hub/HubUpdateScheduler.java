@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.zeebe.engine.processing.policy.hub;
+package io.camunda.zeebe.engine.processing.hub;
 
 import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.fanout.client.FanoutInbox;
@@ -25,7 +25,6 @@ import io.camunda.zeebe.stream.api.scheduling.TaskResultBuilder;
 import io.camunda.zeebe.util.VersionUtil;
 import java.time.Duration;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -35,6 +34,23 @@ import org.slf4j.LoggerFactory;
  * Reads the Hub feed of a hub-managed physical tenant on the leader of partition 1, and answers
  * each event.
  *
+ * <p>The {@link HubWorkflowState} of the scheduler, with the methods that change it:
+ *
+ * <pre>{@code
+ * STOPPED -------- start() -------> SCHEDULED ----- startProcessingLoop() -----> PROCESSING
+ *  ^    ^                            |     ^ ^                                    |       |
+ *  |    |                     stop() |     | +------- stopProcessingLoop() -------+       |
+ *  |    |                            v     | start()                                      |
+ *  |    +---------------------- INTERRUPTED                                               |
+ *  |      startProcessingLoop(): the cycle is skipped                                     |
+ *  |                                                                                      |
+ *  +--------------------------------------- stop() ---------------------------------------+
+ *
+ * start():  onRecovered, onResumed
+ * stop():   onPaused, onClose, onFailed
+ * startProcessingLoop(), stopProcessingLoop(): when a cycle begins and ends
+ * }</pre>
+ *
  * <p>The scheduler runs in cycles on the {@link AsyncTaskGroup#HUB} actor while partition 1
  * processes. The first cycle opens the inbox of the fan-out client, which reads the feed on a
  * thread of the library and keeps one delivery until it is answered. Each cycle answers at most one
@@ -42,7 +58,7 @@ import org.slf4j.LoggerFactory;
  * starts from the last answered event.
  */
 @NullMarked
-public final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
+final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
 
   /** How long until the next cycle looks into the inbox again, when it had no delivery. */
   static final Duration POLL_INTERVAL = Duration.ofSeconds(1);
@@ -55,11 +71,7 @@ public final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
   private final FanoutFactory fanoutFactory;
   private final String target;
 
-  /** Whether the scheduler may schedule its next cycle; set by the stream processor lifecycle. */
-  private volatile boolean shouldReschedule;
-
-  /** Guards against a second chain of cycles, as a scheduled task survives a pause. */
-  private final AtomicBoolean taskScheduled = new AtomicBoolean();
+  private final HubWorkflowState workflowState = new HubWorkflowState();
 
   private @Nullable ReadonlyStreamProcessorContext processingContext;
 
@@ -72,7 +84,7 @@ public final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
   /** The last answered event, from which a new inbox starts; used only on the HUB actor. */
   private ClientState answered = new ClientState(0, null);
 
-  public HubUpdateScheduler(final FanoutFactory fanoutFactory, final String target) {
+  HubUpdateScheduler(final FanoutFactory fanoutFactory, final String target) {
     this.fanoutFactory = fanoutFactory;
     this.target = target;
   }
@@ -83,7 +95,7 @@ public final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
       return;
     }
     processingContext = context;
-    startProcessing();
+    start();
   }
 
   @Override
@@ -91,50 +103,56 @@ public final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
     if (processingContext == null) {
       return;
     }
-    startProcessing();
+    start();
   }
 
   @Override
   public void onPaused() {
-    stopProcessing();
+    stop();
   }
 
   @Override
   public void onClose() {
-    stopProcessing();
+    stop();
   }
 
   @Override
   public void onFailed() {
-    stopProcessing();
+    stop();
   }
 
   private TaskResult runCycle(final TaskResultBuilder resultBuilder) {
-    taskScheduled.set(false);
+    if (!workflowState.startProcessingLoop()) {
+      return resultBuilder.build();
+    }
+
     Duration nextDelay = RETRY_DELAY;
     try {
       nextDelay = cycle();
     } catch (final RuntimeException e) {
-      if (shouldReschedule) {
+      if (workflowState.isInProcessingLoop()) {
         LOG.warn("Failed to answer an event from Hub; retrying in {}", RETRY_DELAY, e);
       } else {
         LOG.debug("Failed to answer an event from Hub after processing stopped", e);
       }
     } finally {
-      scheduleNext(nextDelay);
+      if (workflowState.stopProcessingLoop()) {
+        schedule(nextDelay);
+      }
     }
     return resultBuilder.build();
   }
 
-  private void startProcessing() {
-    shouldReschedule = true;
-    scheduleNext(Duration.ZERO);
+  private void start() {
+    if (workflowState.start()) {
+      schedule(Duration.ZERO);
+    }
   }
 
-  private void stopProcessing() {
+  private void stop() {
     final FanoutInbox stoppedInbox;
     synchronized (this) {
-      shouldReschedule = false;
+      workflowState.stop();
       stoppedInbox = inbox;
       inbox = null;
     }
@@ -181,7 +199,7 @@ public final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
    * dropped, as closing that inbox canceled it; the new inbox delivers its event again.
    */
   private synchronized @Nullable FanoutInbox openInbox() {
-    if (!shouldReschedule) {
+    if (!workflowState.isInProcessingLoop()) {
       return null;
     }
     if (inbox == null) {
@@ -197,10 +215,7 @@ public final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
     return inbox;
   }
 
-  private void scheduleNext(final Duration delay) {
-    if (!shouldReschedule || !taskScheduled.compareAndSet(false, true)) {
-      return;
-    }
+  private void schedule(final Duration delay) {
     Objects.requireNonNull(processingContext)
         .getScheduleService()
         .runDelayedAsync(delay, this::runCycle, AsyncTaskGroup.HUB);
