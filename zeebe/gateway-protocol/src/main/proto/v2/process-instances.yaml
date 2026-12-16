@@ -1379,8 +1379,9 @@ components:
       properties:
         type:
           description: |
-            The type of the runtime instruction. If `type` is omitted, the instruction is treated
-            as `TERMINATE_PROCESS_INSTANCE`.
+            The type of the runtime instruction. Always send it. For clients before 8.9, which do
+            not send it, an instruction without `type` is treated as `TERMINATE_PROCESS_INSTANCE`.
+            The discriminator cannot express this default.
           type: string
           example: TERMINATE_PROCESS_INSTANCE
         afterElementId:
