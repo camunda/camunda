@@ -14,7 +14,7 @@ import {defaultAssertionOptions} from 'utils/constants';
 import {
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
-  setVariables,
+  setVariablesViaApi,
 } from '@requestHelpers';
 
 const PROCESS_ID = 'variable_history_operate_process';
@@ -53,8 +53,10 @@ test.describe('Variable History - change details and full diff', () => {
         PROCESS_ID,
         {amount: 1},
       );
-      await setVariables(request, processInstanceKey, {amount: 2});
-      await setVariables(request, processInstanceKey, {large: LARGE_VALUE});
+      await setVariablesViaApi(request, processInstanceKey, {amount: 2});
+      await setVariablesViaApi(request, processInstanceKey, {
+        large: LARGE_VALUE,
+      });
       await expectVariableHistoryCount(
         request,
         {processInstanceKey, name: 'amount'},
