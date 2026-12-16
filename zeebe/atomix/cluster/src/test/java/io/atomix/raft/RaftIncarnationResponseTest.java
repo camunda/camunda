@@ -15,6 +15,7 @@ import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.cluster.impl.RaftMemberContext;
 import io.atomix.raft.impl.RaftContext;
+import io.atomix.raft.protocol.AbstractRaftRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.system.Configuration;
 import java.io.IOException;
@@ -170,6 +171,146 @@ final class RaftIncarnationResponseTest {
     assertThat(memberContext(leader, replaced).getMatchIndex()).isGreaterThanOrEqualTo(lastIndex);
   }
 
+  @Test
+  void shouldStampEveryRequestWithTheIncarnationOfTheSender() {
+    // given a leader that is incarnation 5, as its configuration has it
+    final var leader = electLeader();
+    final var follower = followers(leader).get(0);
+    replaceIncarnation(leader, leader, 5);
+    setIncarnation(leader, 5);
+    final var sent = raft.getServerProtocol(leader).getSentRequests();
+    sent.clear();
+
+    // when it appends, configures, sends a snapshot, and then campaigns again
+    compactWithout(leader, follower);
+    stepWhile(() -> raft.getServerProtocol(follower).getReceivedInstallRequests() == 0);
+    context(leader).transition(Role.FOLLOWER);
+    raft.tickElectionTimeout(leader);
+    raft.runUntilDone(leader);
+    deliverAllButTheLeader(leader);
+    deliver(leader);
+
+    // then every request carries its incarnation
+    assertThat(sent)
+        .extracting(request -> request.getClass().getSimpleName())
+        .contains(
+            "VersionedAppendRequest",
+            "ConfigureRequest",
+            "InstallRequest",
+            "PollRequest",
+            "VoteRequest");
+    assertThat(sent)
+        .extracting(request -> ((AbstractRaftRequest) request).incarnation())
+        .containsOnly(5L);
+  }
+
+  @Test
+  void shouldNotCommitOnTheAnswerOfANewIncarnation() {
+    // given a leader with one follower down and one that is incarnation 1, while the configuration
+    // has incarnation 0
+    final var leader = electLeader();
+    final var down = followers(leader).get(0);
+    final var replaced = followers(leader).get(1);
+    final long commitIndex = context(leader).getCommitIndex();
+    setIncarnation(replaced, 1);
+
+    // when the leader appends an entry, and the follower acknowledges it
+    append(leader);
+    raft.runUntilDone(leader);
+    raft.getServerProtocol(down).dropAllMessages();
+    deliver(replaced);
+    deliver(leader);
+
+    // then the answer arrived, but does not count for the member of the configuration
+    assertThat(memberContext(leader, replaced).getFailureCount()).isPositive();
+    assertThat(context(leader).getCommitIndex()).isEqualTo(commitIndex);
+
+    // and the entry commits once the member answers as the incarnation of the configuration
+    setIncarnation(replaced, 0);
+    final long lastIndex = context(leader).getLog().getLastIndex();
+    stepWhile(() -> context(leader).getCommitIndex() < lastIndex);
+    assertThat(context(leader).getCommitIndex()).isEqualTo(lastIndex);
+  }
+
+  @Test
+  void shouldNotTakeAConfigurationAnswerToThePreviousIncarnationForTheNewOne() {
+    // given a leader that sent a new configuration to a follower, which did not receive it yet
+    final var leader = electLeader();
+    final var replaced = followers(leader).get(0);
+    final long configIndex = memberContext(leader, replaced).getConfigIndex();
+    final var current = context(leader).getCluster().getConfiguration();
+    context(leader)
+        .getCluster()
+        .configure(
+            new Configuration(
+                current.index() + 1,
+                current.term(),
+                Instant.now().toEpochMilli(),
+                current.newMembers()));
+    raft.tickHeartbeatTimeout(leader);
+    raft.runUntilDone(leader);
+    assertThat(memberContext(leader, replaced).canConfigure()).isFalse();
+
+    // when the configuration replaces the follower by its incarnation 1 before it answers, and
+    // the answer comes from incarnation 1
+    replaceIncarnation(leader, replaced, 1);
+    setIncarnation(replaced, 1);
+    deliver(replaced);
+    deliver(leader);
+
+    // then the leader does not take the configuration as the one of the new incarnation
+    assertThat(memberContext(leader, replaced).getConfigIndex()).isEqualTo(configIndex);
+  }
+
+  @Test
+  void shouldNotTakeASnapshotAnswerToThePreviousIncarnationForTheNewOne() {
+    // given a leader that sent the snapshot to a follower, which did not receive it yet
+    final var leader = electLeader();
+    final var replaced = followers(leader).get(0);
+    compactWithout(leader, replaced);
+    raft.getServerProtocol(replaced).holdInstallRequests();
+    stepWhile(() -> memberContext(leader, replaced).canInstall());
+
+    // when the configuration replaces the follower by its incarnation 1 before it answers, and
+    // the answer comes from incarnation 1
+    replaceIncarnation(leader, replaced, 1);
+    setIncarnation(replaced, 1);
+    raft.getServerProtocol(replaced).releaseInstallRequests();
+    // the follower answers once it wrote the chunk, which takes more than one round
+    for (int i = 0; i < 5; i++) {
+      deliver(replaced);
+      deliver(leader);
+    }
+
+    // then the snapshot replication to the new incarnation starts over
+    assertThat(memberContext(leader, replaced).getSnapshotIndex()).isZero();
+    assertThat(memberContext(leader, replaced).canInstall()).isTrue();
+  }
+
+  @Test
+  void shouldNotTakeTheTermOfAnAnswerOfARemovedMember() {
+    // given a leader that sent an entry to a follower, which did not receive it yet
+    final var leader = electLeader();
+    final var removed = followers(leader).get(0);
+    append(leader);
+    raft.runUntilDone(leader);
+
+    // when the follower leaves, and only then answers with a greater term
+    raft.leave(removed);
+    raft.runUntilDone(removed);
+    stepWhileSkipping(
+        removed, () -> context(leader).getCluster().getMemberContext(removed) != null);
+    assertThat(context(leader).getCluster().getMemberContext(removed)).isNull();
+    final long term = context(leader).getTerm();
+    context(removed).setTerm(term + 10);
+    deliver(removed);
+    deliver(leader);
+
+    // then the leader keeps its term and its leadership
+    assertThat(context(leader).getTerm()).isEqualTo(term);
+    assertThat(context(leader).isLeader()).isTrue();
+  }
+
   /**
    * Lets a member poll the others and become a candidate. Its vote requests are not delivered yet,
    * so the election waits for them.
@@ -279,6 +420,23 @@ final class RaftIncarnationResponseTest {
         raft.runUntilDone(member);
       }
     }
+  }
+
+  /** Steps the other members, while the messages to the skipped one wait in its queue. */
+  private void stepWhileSkipping(final MemberId skipped, final BooleanSupplier condition) {
+    for (int i = 0; i < 100 && condition.getAsBoolean(); i++) {
+      for (final var member : MEMBERS) {
+        if (!member.equals(skipped)) {
+          deliver(member);
+          raft.tickHeartbeatTimeout(member);
+          raft.runUntilDone(member);
+        }
+      }
+    }
+  }
+
+  private void deliverAllButTheLeader(final MemberId leader) {
+    followers(leader).forEach(this::deliver);
   }
 
   private void stepWithout(final MemberId down) {

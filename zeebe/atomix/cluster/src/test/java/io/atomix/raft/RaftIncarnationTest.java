@@ -11,15 +11,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
-import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
-import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
@@ -58,30 +55,6 @@ final class RaftIncarnationTest {
     for (final var server : servers) {
       server.shutdown().join();
     }
-  }
-
-  @Test
-  void shouldNotCommitOnTheAnswersOfANewIncarnation() {
-    // given a leader, a follower that is stopped, and a follower that is a new incarnation, and a
-    // leader that does not step down while it waits
-    final var cluster = startCluster(config -> config.setMaxQuorumResponseTimeout(LONG));
-    final var leader = cluster.leader();
-    stop(cluster.other());
-    setIncarnation(cluster.newIncarnation(), 1);
-
-    // when the leader appends an entry, that only the new incarnation can acknowledge
-    final var committed = new AtomicReference<CompletableFuture<Long>>();
-    onRaftThread(leader, () -> committed.set(appendEntry(leader)));
-
-    // then it does not commit, as the answers of the new incarnation do not count
-    Awaitility.await("heartbeats of the leader were answered a number of times")
-        .during(Duration.ofSeconds(2))
-        .atMost(Duration.ofSeconds(10))
-        .until(() -> !committed.get().isDone());
-
-    // and it commits when the member answers as the incarnation of the configuration again
-    setIncarnation(cluster.newIncarnation(), 0);
-    assertThat(committed.get().orTimeout(10, TimeUnit.SECONDS).join()).isPositive();
   }
 
   @Test
@@ -245,13 +218,6 @@ final class RaftIncarnationTest {
 
   private static Optional<RaftServer> leaderOf(final RaftServer... servers) {
     return Arrays.stream(servers).filter(RaftServer::isLeader).findAny();
-  }
-
-  private static CompletableFuture<Long> appendEntry(final RaftServer leader) {
-    final var result = new AppendResult();
-    final RaftContext context = leader.getContext();
-    ((LeaderRole) context.getRaftRole()).appendEntry(-1, -1, ByteBuffer.wrap(new byte[0]), result);
-    return result.commit();
   }
 
   private static void onRaftThread(final RaftServer server, final Runnable runnable) {

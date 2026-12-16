@@ -246,11 +246,12 @@ final class LeaderAppender {
 
   /**
    * Whether a request to the member completes for the member context as it is now. The context was
-   * reset when it followed another incarnation of the member, so a request to the previous one must
-   * not change what the context tracks, such as the requests in flight or the snapshot progress.
+   * reset when it followed another incarnation of the member, or closed when the member was
+   * removed, so a request sent before must not change what the context tracks, nor the leader's
+   * term.
    */
   private boolean isCurrent(final RaftMemberContext member, final long incarnation) {
-    return open && member.getMember().incarnation() == incarnation;
+    return open && member.isOpen() && member.getMember().incarnation() == incarnation;
   }
 
   /** Succeeds an attempt to contact a member. */
