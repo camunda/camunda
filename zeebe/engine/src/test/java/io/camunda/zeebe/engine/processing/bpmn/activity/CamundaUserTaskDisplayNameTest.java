@@ -13,6 +13,7 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.model.bpmn.builder.UserTaskBuilder;
+import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.DeploymentIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
@@ -96,6 +97,8 @@ public final class CamundaUserTaskDisplayNameTest {
         .isEqualTo("Review order");
     assertThat(displayNameOf(createInstance(b -> b.zeebeDisplayName("123"), Map.of())))
         .isEqualTo("123");
+    assertThat(displayNameOf(createInstance(b -> b.zeebeDisplayName("Order \" +"), Map.of())))
+        .isEqualTo("Order \" +");
   }
 
   @Test
@@ -232,20 +235,21 @@ public final class CamundaUserTaskDisplayNameTest {
   }
 
   @Test
-  public void shouldDeployAndCreateTaskWhenDisplayNameHasSyntaxError() {
-    // given
+  public void shouldRejectDeploymentWhenDisplayNameHasSyntaxError() {
+    // when
     final var deployment =
         ENGINE
             .deployment()
             .withXmlResource(process(b -> b.zeebeDisplayNameExpression("a & b")))
+            .expectRejection()
             .deploy();
-    assertThat(deployment.getIntent()).isEqualTo(DeploymentIntent.CREATED);
-
-    // when
-    final long pik = ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).create();
 
     // then
-    assertCreatedWithoutDisplayNameAndIncident(pik);
+    assertThat(deployment.getIntent()).isEqualTo(DeploymentIntent.CREATE);
+    assertThat(deployment.getRejectionType()).isEqualTo(RejectionType.INVALID_ARGUMENT);
+    assertThat(deployment.getRejectionReason())
+        .contains("Element: task > extensionElements > displayNameDefinition")
+        .contains("failed to parse expression 'a & b'");
   }
 
   @Test
