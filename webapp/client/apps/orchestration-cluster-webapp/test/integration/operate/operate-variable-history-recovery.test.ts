@@ -151,6 +151,10 @@ for (const view of ['Design System'] as const) {
 
 		if (view === 'Design System') {
 			historyTest.describe('history gap notice', () => {
+				historyTest.skip(
+					({enableOperateDesignSystem}) => !enableOperateDesignSystem,
+					'Carbon shows the history gap as an inline notification, not a focusable button with a tooltip, and the table has no accessible description for it',
+				);
 				historyTest.use({hasTouch: true, viewport: {width: 1440, height: 1300}});
 				const gapHeading = 'Earlier changes not recorded';
 				const changes = Array.from({length: 50}, (_, i): VariableHistoryItem => ({
