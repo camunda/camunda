@@ -7,6 +7,7 @@
  */
 package io.camunda.exporter.query;
 
+import static io.camunda.exporter.query.QueryExpr.dateRange;
 import static io.camunda.exporter.query.QueryExpr.exists;
 import static io.camunda.exporter.query.QueryExpr.longRange;
 import static io.camunda.exporter.query.QueryExpr.term;
@@ -151,6 +152,57 @@ class QueryExprTest {
                 "longField" : {
                   "gt" : 123,
                   "lte" : 456
+                }
+              }
+            }"""),
+        Arguments.of(
+            dateRange("dateField").gte("2026-12-16T14:25:00Z").build(),
+            """
+            {
+              "range" : {
+                "dateField" : {
+                  "gte" : "2026-12-16T14:25:00Z"
+                }
+              }
+            }"""),
+        Arguments.of(
+            dateRange("dateField").gt("2026-12-16T14:25:00Z").build(),
+            """
+            {
+              "range" : {
+                "dateField" : {
+                  "gt" : "2026-12-16T14:25:00Z"
+                }
+              }
+            }"""),
+        Arguments.of(
+            dateRange("dateField").lt("2026-12-17T10:00:00Z").build(),
+            """
+            {
+              "range" : {
+                "dateField" : {
+                  "lt" : "2026-12-17T10:00:00Z"
+                }
+              }
+            }"""),
+        Arguments.of(
+            dateRange("dateField").lte("2026-12-17T10:00:00Z").build(),
+            """
+            {
+              "range" : {
+                "dateField" : {
+                  "lte" : "2026-12-17T10:00:00Z"
+                }
+              }
+            }"""),
+        Arguments.of(
+            dateRange("dateField").gt("2026-12-16T14:25:00Z").lte("2026-12-17T10:00:00Z").build(),
+            """
+            {
+              "range" : {
+                "dateField" : {
+                  "gt" : "2026-12-16T14:25:00Z",
+                  "lte" : "2026-12-17T10:00:00Z"
                 }
               }
             }"""));
