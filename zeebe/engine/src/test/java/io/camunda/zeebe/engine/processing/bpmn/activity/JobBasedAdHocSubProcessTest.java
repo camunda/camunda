@@ -843,20 +843,32 @@ public class JobBasedAdHocSubProcessTest {
         .withVariable("result", "b")
         .complete();
 
+    // the ad-hoc worker job is created again once both inner instances have finished
+    Assertions.assertThat(
+            RecordingExporter.jobRecords(JobIntent.CREATED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withType(jobType)
+                .limit(2)
+                .count())
+        .isEqualTo(2);
+
     // when
     completeJob(jobType, true, false);
 
     // then
     Assertions.assertThat(
-            RecordingExporter.variableRecords(VariableIntent.CREATED)
+            RecordingExporter.records()
+                .limit(
+                    r ->
+                        r.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETED
+                            && r.getKey() == processInstanceKey)
+                .variableRecords()
+                .withIntent(VariableIntent.CREATED)
                 .withProcessInstanceKey(processInstanceKey)
-                .withName("results")
-                .withScopeKey(processInstanceKey)
-                .getFirst()
-                .getValue())
-        .describedAs("Should propagate the output collection to the process scope")
-        .extracting(VariableRecordValue::getName, VariableRecordValue::getValue)
-        .containsExactly("results", "[\"a\",\"b\"]");
+                .withScopeKey(processInstanceKey))
+        .describedAs("Should propagate the output collection and the mapped output")
+        .extracting(r -> r.getValue().getName(), r -> r.getValue().getValue())
+        .containsExactlyInAnyOrder(tuple("results", "[\"a\",\"b\"]"), tuple("resultCount", "2"));
   }
 
   @Test
