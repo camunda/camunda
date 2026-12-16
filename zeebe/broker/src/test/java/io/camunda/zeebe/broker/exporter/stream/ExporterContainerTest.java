@@ -1518,6 +1518,27 @@ final class ExporterContainerTest {
     }
 
     @Test
+    void shouldOpenTheReplacementWhenOpenIsRequestedDuringRestart() throws Exception {
+      // given
+      start(FakeExporter.class, Map.of());
+      final var original = (FakeExporter) exporterContainer.getExporter();
+
+      // when
+      onActor(
+          () -> {
+            exporterContainer.restart(descriptor.withArguments(Map.of("key", "new")), () -> {});
+            exporterContainer.openExporter();
+            return null;
+          });
+      awaitPreviousCall();
+
+      // then
+      assertThat(original.getController()).isNull();
+      final var replacement = (FakeExporter) exporterContainer.getExporter();
+      assertThat(replacement.getController()).isSameAs(exporterContainer);
+    }
+
+    @Test
     void shouldHoldBackRecordsUntilTheNewExporterCanBeConfigured() throws Exception {
       // given
       start(ConfigureFailingExporter.class, Map.of("fail", new AtomicBoolean()));
