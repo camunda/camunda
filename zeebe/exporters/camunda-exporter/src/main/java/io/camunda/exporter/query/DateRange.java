@@ -38,6 +38,10 @@ record DateRange(String field, String gte, String gt, String lte, String lt)
 
   @Override
   public QueryExpr build() {
+    if (gte == null && gt == null && lte == null && lt == null) {
+      throw new IllegalArgumentException(
+          "dateRange must have at least one of gte, gt, lte, or lt set");
+    }
     return this;
   }
 

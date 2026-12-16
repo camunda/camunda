@@ -97,6 +97,28 @@ class QueryExprTest {
         .hasMessage("terms must have at least one term");
   }
 
+  @Test
+  void shouldThrowExceptionIfNoBoundsSetWhenBuildingDateRange() {
+    // given
+    final var range = dateRange("field");
+
+    // when/then
+    assertThatThrownBy(range::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("dateRange must have at least one of gte, gt, lte, or lt set");
+  }
+
+  @Test
+  void shouldThrowExceptionIfNoBoundsSetWhenBuildingLongRange() {
+    // given
+    final var range = longRange("field");
+
+    // when/then
+    assertThatThrownBy(range::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("longRange must have at least one of gte, gt, lte, or lt set");
+  }
+
   static Stream<Arguments> exprProvider() {
     return Stream.of(
         Arguments.of(
