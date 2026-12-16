@@ -12,6 +12,7 @@ import static io.camunda.it.rdbms.db.fixtures.CommonFixtures.generateRandomStrin
 import static io.camunda.it.rdbms.db.fixtures.CommonFixtures.nextKey;
 import static io.camunda.it.rdbms.db.fixtures.VariableHistoryFixtures.countRows;
 import static io.camunda.it.rdbms.db.fixtures.VariableHistoryFixtures.createRandomVariableHistoryItem;
+import static io.camunda.it.rdbms.db.fixtures.VariableHistoryFixtures.variableHistoryTable;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.db.rdbms.sql.ProcessInstanceDependantMapper.DeleteProcessInstanceRelatedDataDto;
@@ -323,7 +324,9 @@ public class VariableHistoryIT {
     try (final var connection = testApplication.bean(DataSource.class).getConnection();
         final var statement =
             connection.prepareStatement(
-                "SELECT * FROM VARIABLE_HISTORY WHERE VARIABLE_HISTORY_ITEM_KEY = ?")) {
+                "SELECT * FROM "
+                    + variableHistoryTable(testApplication)
+                    + " WHERE VARIABLE_HISTORY_ITEM_KEY = ?")) {
       statement.setLong(1, variableHistoryItemKey);
       try (final var rs = statement.executeQuery()) {
         assertThat(rs.next()).as("row of key %d", variableHistoryItemKey).isTrue();
