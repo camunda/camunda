@@ -125,8 +125,13 @@ for bid in "${bug_ids[@]}"; do
     | if $helm == "true" then map(select(. != "qa/automation-found")) else . end' <<< "$pb")
   marker="Fingerprint: nightly-product-bug fp=${fp}"
 
-  existing=$(gh_bug api -X GET search/issues -f q="\"nightly-product-bug fp=${fp}\" repo:${bug_repo} is:issue" \
-    --jq '.items[0] // empty | {number, state, html_url}' 2>/dev/null || echo "")
+  # Anyone can paste the marker into an issue, so a hit counts only when a bot
+  # (this workflow's App) opened it and the marker stands on a line of its own.
+  existing=$({ gh_bug api -X GET search/issues -f q="\"nightly-product-bug fp=${fp}\" repo:${bug_repo} is:issue" \
+                 2>/dev/null || echo '{}'; } \
+    | jq -c --arg m "$marker" '[.items[]? | select(.user.type == "Bot" and .pull_request == null
+                                and ((.body // "") | split("\n") | map(rtrimstr("\r")) | index($m)))]
+                              | first // empty | {number, state, html_url}' 2>/dev/null || echo "")
   action=""
   if [ -n "$existing" ]; then
     number=$(jq -r .number <<< "$existing")

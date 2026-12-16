@@ -923,6 +923,7 @@ jobs:
           REVIEW_ACCEPTED: ${{ needs.review.outputs.accepted }}
           REVIEW_REJECTED: ${{ needs.review.outputs.rejected }}
           REVIEW_LEFT_OPEN: ${{ needs.review.outputs.left_open }}
+          REVIEW_FAILED: ${{ needs.review.outputs.failed }}
           REVIEW_PUSHED: ${{ needs.review.outputs.pushed }}
         run: |
           set -uo pipefail
@@ -967,8 +968,9 @@ jobs:
               }' > /tmp/fix-meta.json
           if [ -n "${REVIEW_THREADS:-}" ]; then
             jq --argjson t "${REVIEW_THREADS:-0}" --argjson a "${REVIEW_ACCEPTED:-0}" \
-               --argjson r "${REVIEW_REJECTED:-0}" --argjson o "${REVIEW_LEFT_OPEN:-0}" --arg c "${REVIEW_PUSHED:-}" \
-              '.review_round = {threads: $t, accepted: $a, rejected: $r, left_open: $o, commit: $c}' \
+               --argjson r "${REVIEW_REJECTED:-0}" --argjson o "${REVIEW_LEFT_OPEN:-0}" \
+               --argjson f "${REVIEW_FAILED:-0}" --arg c "${REVIEW_PUSHED:-}" \
+              '.review_round = {threads: $t, accepted: $a, rejected: $r, left_open: $o, failed: $f, commit: $c}' \
               /tmp/fix-meta.json > /tmp/fix-meta.next && mv /tmp/fix-meta.next /tmp/fix-meta.json
           fi
           jq -c '{prs: [.prs[] | {number, kind, verify}], product_bugs: (.product_bugs | length), dropped: (.dropped | length)}' /tmp/fix-meta.json
@@ -1466,7 +1468,8 @@ jobs:
             if [ -f /tmp/fix-meta.json ] && [ "$(jq -r 'has("review_round")' /tmp/fix-meta.json)" = "true" ]; then
               echo ""
               jq -r '.review_round
-                     | "**Copilot review:** \(.threads // 0) comment(s) — \(.accepted // 0) applied, \(.rejected // 0) rejected, \(.left_open // 0) left open"' \
+                     | "**Copilot review:** \(.threads // 0) comment(s) — \(.accepted // 0) applied, \(.rejected // 0) rejected, \(.left_open // 0) left open"
+                       + (if (.failed // 0) > 0 then ", \(.failed) could not be answered or resolved" else "" end)' \
                 /tmp/fix-meta.json
             fi
 
@@ -1610,8 +1613,10 @@ jobs:
             rr_acc=$(echo "$rr" | jq -r '.accepted // 0')
             rr_rej=$(echo "$rr" | jq -r '.rejected // 0')
             rr_open=$(echo "$rr" | jq -r '.left_open // 0')
+            rr_failed=$(echo "$rr" | jq -r '.failed // 0')
             rr_line="• Copilot review: ${rr_total} comment(s) — ${rr_acc} applied, ${rr_rej} rejected"
             [ "$rr_open" -gt 0 ] && rr_line="${rr_line}, :eyes: ${rr_open} left open for you"
+            [ "$rr_failed" -gt 0 ] && rr_line="${rr_line}, :warning: ${rr_failed} could not be answered or resolved"
             lines+=("$rr_line")
           fi
 

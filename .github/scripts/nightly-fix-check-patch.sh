@@ -53,6 +53,14 @@ grep -qE '^(GIT binary patch|Binary files .* differ$)' "$patch" && refuse "the c
 # Added lines are read from the hunks: a header ends at the first @@, so a
 # source line starting with "++ " is not mistaken for a "+++ b/" header.
 added=$(awk '/^diff --git /{h=0} /^@@ /{h=1; next} h && /^\+/' "$patch")
+# Unified CI lints an agent branch with plain `npm run lint`, which honours a
+# /* eslint ... */ comment; one naming prettier options can load a plugin the
+# change adds, with that job's Vault access. The suite has no such comment.
+# eslint-disable comments are not configuration and stay allowed.
+if sed 's/^+//' <<< "$added" | perl -0777 -ne 'exit(m{(?<![\w-])eslint(?![-\w])}s ? 0 : 1)'; then
+  refuse "the change configures eslint inline"
+fi
+
 scan_mode=forbid
 [ "$kind" = skip ] && scan_mode=skip
 if ! reason=$(python3 "$(dirname "$0")/oc-agent-test-modifier-scan.py" "$patch" "$scan_mode"); then
