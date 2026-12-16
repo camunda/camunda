@@ -86,6 +86,7 @@ jobs:
       threads: ${{ steps.copilot_review.outputs.thread_count }}
       head: ${{ steps.copilot_review.outputs.head }}
       marked_ready: ${{ steps.copilot_review.outputs.marked_ready }}
+      ready_pr: ${{ steps.copilot_review.outputs.ready_pr }}
     env:
       SUITE_PATH: qa/c8-orchestration-cluster-e2e-test-suite
     steps:
@@ -152,7 +153,9 @@ jobs:
           # returns it to draft after the round, whatever happened in between.
           if [ "$(gh pr view "$pr_num" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
             echo "PR #${pr_num} is a draft; marking it ready so Copilot reviews it."
-            echo "marked_ready=true" >> "$GITHUB_OUTPUT"
+            # Written before the state changes, so review-restore-draft has the
+            # PR even if this step times out before finish().
+            { echo "marked_ready=true"; echo "ready_pr=${pr_num}"; } >> "$GITHUB_OUTPUT"
             gh pr ready "$pr_num" --repo "$REPO" 2>/dev/null || true
           fi
 
@@ -813,7 +816,7 @@ jobs:
           # ready would skip the person's review this draft waits for.
           GH_TOKEN: ${{ steps.github-token.outputs.token || github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ needs.review-fetch.outputs.pr }}
+          PR: ${{ needs.review-fetch.outputs.ready_pr }}
         run: |
           set -euo pipefail
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::no PR number from the round"; exit 1; }
