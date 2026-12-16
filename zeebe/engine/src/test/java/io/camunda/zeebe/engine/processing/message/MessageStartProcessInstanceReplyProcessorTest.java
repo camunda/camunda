@@ -11,6 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -30,6 +32,7 @@ import io.camunda.zeebe.protocol.impl.record.value.message.MessageCorrelationRec
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageRecord;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageStartEventSubscriptionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageStartProcessInstanceRequestRecord;
+import io.camunda.zeebe.protocol.record.RecordMetadataDecoder;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.MessageCorrelationIntent;
@@ -59,6 +62,9 @@ public final class MessageStartProcessInstanceReplyProcessorTest {
   private static final long MESSAGE_START_EVENT_SUBSCRIPTION_KEY = 400L;
   private static final String BPMN_PROCESS_ID = "process";
   private static final String CORRELATION_KEY = "ck-1";
+  private static final long OPERATION_REFERENCE = 4711L;
+  private static final long NO_OPERATION_REFERENCE =
+      RecordMetadataDecoder.operationReferenceNullValue();
 
   private StateWriter mockStateWriter;
   private MessageState mockMessageState;
@@ -137,7 +143,39 @@ public final class MessageStartProcessInstanceReplyProcessorTest {
   private void givenPendingCorrelateRequest() {
     when(mockMessageCorrelationState.existsRequestDataForMessageKey(MESSAGE_KEY)).thenReturn(true);
     when(mockMessageCorrelationState.getRequestData(MESSAGE_KEY))
+        .thenReturn(
+            new RequestData()
+                .setRequestIdProp(7L)
+                .setRequestStreamIdProp(3)
+                .setOperationReferenceProp(OPERATION_REFERENCE));
+  }
+
+  /** Request data persisted by a version that did not store the operation reference yet. */
+  private void givenPendingCorrelateRequestWithoutOperationReference() {
+    when(mockMessageCorrelationState.existsRequestDataForMessageKey(MESSAGE_KEY)).thenReturn(true);
+    when(mockMessageCorrelationState.getRequestData(MESSAGE_KEY))
         .thenReturn(new RequestData().setRequestIdProp(7L).setRequestStreamIdProp(3));
+  }
+
+  private static MessageCorrelationRecord withOperationReference(final long operationReference) {
+    return argThat(r -> r.getOperationReference() == operationReference);
+  }
+
+  @SuppressWarnings("unchecked")
+  private void assertDeferredResponseOperationReference(
+      final MessageCorrelationIntent intent, final long expectedOperationReference) {
+    final var recordCaptor = ArgumentCaptor.forClass(MessageCorrelationRecord.class);
+    final ArgumentCaptor<Consumer<FollowUpEventMetadata.Builder>> metadataCaptor =
+        ArgumentCaptor.forClass(Consumer.class);
+    verify(mockStateWriter)
+        .appendFollowUpEvent(
+            eq(MESSAGE_KEY), eq(intent), recordCaptor.capture(), metadataCaptor.capture());
+    assertThat(FollowUpEventMetadata.of(metadataCaptor.getValue()).getOperationReference())
+        .describedAs("operation reference on the emitted %s record metadata", intent)
+        .isEqualTo(expectedOperationReference);
+    assertThat(recordCaptor.getValue().getOperationReference())
+        .describedAs("operation reference on the %s record value used for the response", intent)
+        .isEqualTo(expectedOperationReference);
   }
 
   private static StoredMessage createStoredMessage() {
@@ -266,10 +304,37 @@ public final class MessageStartProcessInstanceReplyProcessorTest {
           .writeAcceptedResponse(
               eq(MESSAGE_KEY),
               eq(MessageCorrelationIntent.CORRELATED),
-              any(),
+              withOperationReference(OPERATION_REFERENCE),
               eq(ValueType.MESSAGE_CORRELATION),
               eq(7L),
               eq(3));
+      assertDeferredResponseOperationReference(
+          MessageCorrelationIntent.CORRELATED, OPERATION_REFERENCE);
+    }
+
+    @Test
+    void shouldWriteDeferredCorrelatedResponseWithoutOperationReferenceFromPreviousVersion() {
+      // given the pending request was stored by a version that did not keep the reference
+      final var processor = startProcessor();
+      final var record = createMockReplyRecord();
+      when(mockMessageState.existMessageCorrelation(eq(MESSAGE_KEY), any())).thenReturn(false);
+      when(mockMessageState.getMessage(MESSAGE_KEY)).thenReturn(createStoredMessage());
+      givenPendingCorrelateRequestWithoutOperationReference();
+
+      // when
+      processor.processRecord(record);
+
+      // then the response is still written, with the reference left unset
+      verify(mockResponseWriter)
+          .writeAcceptedResponse(
+              eq(MESSAGE_KEY),
+              eq(MessageCorrelationIntent.CORRELATED),
+              withOperationReference(NO_OPERATION_REFERENCE),
+              eq(ValueType.MESSAGE_CORRELATION),
+              eq(7L),
+              eq(3));
+      assertDeferredResponseOperationReference(
+          MessageCorrelationIntent.CORRELATED, NO_OPERATION_REFERENCE);
     }
 
     @Test
@@ -359,7 +424,7 @@ public final class MessageStartProcessInstanceReplyProcessorTest {
           .writeRejectedResponse(
               eq(MESSAGE_KEY),
               eq(MessageCorrelationIntent.CORRELATE),
-              any(),
+              withOperationReference(OPERATION_REFERENCE),
               eq(ValueType.MESSAGE_CORRELATION),
               eq(RejectionType.NOT_FOUND),
               contains("business ID 'bid'"),
@@ -377,6 +442,8 @@ public final class MessageStartProcessInstanceReplyProcessorTest {
               anyInt());
       verify(mockStateWriter)
           .appendFollowUpEvent(eq(MESSAGE_KEY), eq(MessageIntent.EXPIRED), any());
+      assertDeferredResponseOperationReference(
+          MessageCorrelationIntent.NOT_CORRELATED, OPERATION_REFERENCE);
     }
 
     @Test
@@ -486,7 +553,7 @@ public final class MessageStartProcessInstanceReplyProcessorTest {
           .writeRejectedResponse(
               eq(MESSAGE_KEY),
               eq(MessageCorrelationIntent.CORRELATE),
-              any(),
+              withOperationReference(OPERATION_REFERENCE),
               eq(ValueType.MESSAGE_CORRELATION),
               eq(RejectionType.NOT_FOUND),
               contains("none was found"),
@@ -494,6 +561,34 @@ public final class MessageStartProcessInstanceReplyProcessorTest {
               eq(3));
       verify(mockStateWriter)
           .appendFollowUpEvent(eq(MESSAGE_KEY), eq(MessageIntent.EXPIRED), any());
+      assertDeferredResponseOperationReference(
+          MessageCorrelationIntent.NOT_CORRELATED, OPERATION_REFERENCE);
+    }
+
+    @Test
+    void shouldWriteDeferredNotCorrelatedResponseWithoutOperationReferenceFromPreviousVersion() {
+      // given the pending request was stored by a version that did not keep the reference
+      final var processor = noSubscriptionProcessor();
+      final var record = createMockReplyRecord();
+      givenPendingCorrelateRequestWithoutOperationReference();
+      when(mockMessageState.getMessage(MESSAGE_KEY)).thenReturn(createStoredMessage());
+
+      // when
+      processor.processRecord(record);
+
+      // then the rejection is still written, with the reference left unset
+      verify(mockResponseWriter)
+          .writeRejectedResponse(
+              eq(MESSAGE_KEY),
+              eq(MessageCorrelationIntent.CORRELATE),
+              withOperationReference(NO_OPERATION_REFERENCE),
+              eq(ValueType.MESSAGE_CORRELATION),
+              eq(RejectionType.NOT_FOUND),
+              anyString(),
+              eq(7L),
+              eq(3));
+      assertDeferredResponseOperationReference(
+          MessageCorrelationIntent.NOT_CORRELATED, NO_OPERATION_REFERENCE);
     }
 
     @Test
