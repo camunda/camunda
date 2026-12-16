@@ -90,7 +90,10 @@ export function Sharing() {
     const currentUrl = window.location.href;
     const baseUrl = currentUrl.substring(0, currentUrl.indexOf('#')).replace('external/', '');
 
-    return `${baseUrl}#/${type}/${evaluationResult.id}/`;
+    const {collectionId, id} = evaluationResult;
+    const collectionPath = collectionId ? `collection/${collectionId}/` : '';
+
+    return `${baseUrl}#/${collectionPath}${type}/${id}/`;
   }
 
   useEffect(() => {
