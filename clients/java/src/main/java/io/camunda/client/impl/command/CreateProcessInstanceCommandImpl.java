@@ -35,6 +35,7 @@ import io.camunda.client.impl.util.ParseUtil;
 import io.camunda.client.impl.util.TagUtil;
 import io.camunda.client.protocol.rest.CreateProcessInstanceResult;
 import io.camunda.client.protocol.rest.ProcessInstanceCreationInstruction;
+import io.camunda.client.protocol.rest.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.client.protocol.rest.ProcessInstanceCreationStubCallActivitiesInstruction;
 import io.camunda.client.protocol.rest.ProcessInstanceCreationTerminateInstruction;
 import io.camunda.zeebe.gateway.protocol.GatewayGrpc.GatewayStub;
@@ -48,6 +49,7 @@ import io.grpc.stub.StreamObserver;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -73,7 +75,6 @@ public final class CreateProcessInstanceCommandImpl
   private final ProcessInstanceCreationInstruction httpRequestObject =
       new ProcessInstanceCreationInstruction();
   private final CamundaClientConfiguration config;
-  private boolean restOnlyInstruction;
 
   public CreateProcessInstanceCommandImpl(
       final GatewayStub asyncStub,
@@ -135,7 +136,6 @@ public final class CreateProcessInstanceCommandImpl
         new ProcessInstanceCreationStubCallActivitiesInstruction()
             .type(STUB_CALL_ACTIVITIES.name())
             .processDefinitionIds(Arrays.asList(processDefinitionIds)));
-    restOnlyInstruction = true;
     return this;
   }
 
@@ -150,8 +150,7 @@ public final class CreateProcessInstanceCommandImpl
         httpClient,
         useRest,
         httpRequestObject,
-        config,
-        restOnlyInstruction);
+        config);
   }
 
   @Override
@@ -234,10 +233,18 @@ public final class CreateProcessInstanceCommandImpl
     if (useRest) {
       return sendRestRequest();
     }
-    if (restOnlyInstruction) {
+    if (hasRestOnlyInstruction(httpRequestObject)) {
       throw new IllegalStateException(REST_ONLY_INSTRUCTION_MESSAGE);
     }
     return sendGrpcRequest();
+  }
+
+  static boolean hasRestOnlyInstruction(final ProcessInstanceCreationInstruction request) {
+    final List<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions =
+        request.getRuntimeInstructions();
+    return runtimeInstructions != null
+        && runtimeInstructions.stream()
+            .anyMatch(ProcessInstanceCreationStubCallActivitiesInstruction.class::isInstance);
   }
 
   private CamundaFuture<ProcessInstanceEvent> sendRestRequest() {

@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.entry;
 
 import io.camunda.client.api.command.ClientException;
 import io.camunda.client.api.command.CommandWithTenantStep;
+import io.camunda.client.api.command.CreateProcessInstanceCommandStep1.CreateProcessInstanceCommandStep3;
 import io.camunda.client.api.command.FinalCommandStep;
 import io.camunda.client.api.response.ProcessInstanceEvent;
 import io.camunda.client.api.response.ProcessInstanceResult;
@@ -388,6 +389,22 @@ public final class CreateProcessInstanceTest extends ClientTest {
             .withResult();
 
     // when / then
+    assertThatThrownBy(command::send)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("stubCallActivities is only supported over REST");
+  }
+
+  @Test
+  public void shouldRejectStubCallActivitiesAddedAfterWithResultOverGrpc() {
+    // given
+    final CreateProcessInstanceCommandStep3 step3 =
+        client.newCreateInstanceCommand().processDefinitionKey(123);
+    final FinalCommandStep<ProcessInstanceResult> command = step3.withResult();
+
+    // when
+    step3.stubCallActivities("child-a");
+
+    // then
     assertThatThrownBy(command::send)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("stubCallActivities is only supported over REST");
