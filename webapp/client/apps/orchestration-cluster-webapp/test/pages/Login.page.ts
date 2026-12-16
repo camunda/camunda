@@ -14,7 +14,7 @@ class LoginPage extends BasePage {
 		return this.page.goto(`/operate/login${search}`);
 	}
 
-	get title() {
+	get operateTitle() {
 		return this.page.getByRole('heading', {name: 'Operate'});
 	}
 

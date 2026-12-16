@@ -28,7 +28,7 @@ class TasklistLoginPage extends LoginPage {
 		return this.page.getByRole('heading', {name: 'Something went wrong'});
 	}
 
-	override get title() {
+	get title() {
 		return this.page.getByRole('heading', {name: 'Tasklist'});
 	}
 

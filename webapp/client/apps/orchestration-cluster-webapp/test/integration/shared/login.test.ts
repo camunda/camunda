@@ -182,6 +182,6 @@ test('should render the shared login form for Operate', async ({network, loginPa
 
 	await loginPage.goto();
 
-	await expect(loginPage.title).toBeVisible();
+	await expect(loginPage.operateTitle).toBeVisible();
 	await expect(loginPage.showPasswordButton).toBeVisible();
 });
