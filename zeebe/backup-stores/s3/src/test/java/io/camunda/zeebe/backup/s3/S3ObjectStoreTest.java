@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.common.DeleteRetry;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupDeletionIncomplete;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReplicationFailed;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReplicationTimedOut;
@@ -103,6 +104,50 @@ final class S3ObjectStoreTest {
   private static final String BASE_PATH = "tenant-a/";
 
   @Mock private S3AsyncClient client;
+
+  @ParameterizedTest
+  @ValueSource(strings = {"SlowDown", "InternalError", "ServiceUnavailable", "RequestTimeout"})
+  void shouldRetryOnlyFailedDeletes(final String code) {
+    // given
+    final var batches = givenDeleteFailures(code, 1);
+
+    // when
+    store().delete(List.of("a", "b"));
+
+    // then
+    assertThat(batches)
+        .containsExactly(List.of(BASE_PATH + "a", BASE_PATH + "b"), List.of(BASE_PATH + "b"));
+  }
+
+  @Test
+  void shouldReportOnlyRemainingDeletesAfterRetries() {
+    // given
+    final var batches = givenDeleteFailures("SlowDown", 4);
+
+    // when / then
+    assertThatThrownBy(() -> store().delete(List.of("a", "b")))
+        .isInstanceOf(BackupDeletionIncomplete.class)
+        .hasMessageContaining("tenant-a/b (SlowDown")
+        .hasMessageNotContaining("tenant-a/a");
+    assertThat(batches).hasSize(4);
+  }
+
+  private List<List<String>> givenDeleteFailures(final String code, final int attempts) {
+    final var batches = new ArrayList<List<String>>();
+    when(client.deleteObjects(ArgumentMatchers.<Consumer<DeleteObjectsRequest.Builder>>any()))
+        .thenAnswer(
+            invocation -> {
+              final var request = DeleteObjectsRequest.builder();
+              invocation.<Consumer<DeleteObjectsRequest.Builder>>getArgument(0).accept(request);
+              batches.add(request.build().delete().objects().stream().map(id -> id.key()).toList());
+              final var response = DeleteObjectsResponse.builder();
+              if (batches.size() <= attempts) {
+                response.errors(S3Error.builder().code(code).key(BASE_PATH + "b").build());
+              }
+              return CompletableFuture.completedFuture(response.build());
+            });
+    return batches;
+  }
 
   @Test
   void shouldDeleteSelectedKeysInBatchesOfAtMostOneThousand() {
@@ -739,6 +784,7 @@ final class S3ObjectStoreTest {
     assertThatThrownBy(() -> store.delete(List.of("p/a", "p/b")))
         .isInstanceOf(BackupDeletionIncomplete.class)
         .hasMessage("Failed to delete 1 objects: tenant-a/p/a (AccessDenied: denied)");
+    verify(client).deleteObjects(ArgumentMatchers.<Consumer<DeleteObjectsRequest.Builder>>any());
     assertThatThrownBy(() -> store.deletePrefix("p/"))
         .isInstanceOf(BackupDeletionIncomplete.class)
         .hasMessage(
@@ -961,7 +1007,8 @@ final class S3ObjectStoreTest {
         BackupReadRateLimiter.unlimited(),
         Optional.empty(),
         multipartThreshold,
-        partSize);
+        partSize,
+        new DeleteRetry(ignored -> {}));
   }
 
   private void stubMultipartUpload() {

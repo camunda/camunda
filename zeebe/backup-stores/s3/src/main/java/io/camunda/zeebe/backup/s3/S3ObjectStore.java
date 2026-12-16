@@ -12,6 +12,7 @@ import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.common.BackupStoreFiles;
 import io.camunda.zeebe.backup.common.DeleteBatches;
+import io.camunda.zeebe.backup.common.DeleteRetry;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupDeletionIncomplete;
 import java.io.IOException;
 import java.io.InputStream;
@@ -61,6 +62,7 @@ import software.amazon.awssdk.services.s3.model.S3Object;
  */
 final class S3ObjectStore implements ObjectStore {
 
+  private static final int MAX_DELETE_BATCH_SIZE = 1000;
   private static final int MAX_KEYS_PER_PAGE = 1000;
   private static final int HTTP_NOT_FOUND = 404;
   private static final int HTTP_RANGE_NOT_SATISFIABLE = 416;
@@ -71,6 +73,7 @@ final class S3ObjectStore implements ObjectStore {
           .failureBehavior(FailureBehavior.DELETE)
           .build();
 
+  private final DeleteRetry deleteRetry;
   private final S3AsyncClient client;
   private final String bucket;
   private final String basePath;
@@ -108,6 +111,29 @@ final class S3ObjectStore implements ObjectStore {
       final Optional<Duration> apiCallTimeout,
       final long multipartThresholdBytes,
       final long multipartPartSizeBytes) {
+    this(
+        client,
+        bucket,
+        basePath,
+        replicationAwaiter,
+        readRateLimiter,
+        apiCallTimeout,
+        multipartThresholdBytes,
+        multipartPartSizeBytes,
+        DeleteRetry.DEFAULT);
+  }
+
+  S3ObjectStore(
+      final S3AsyncClient client,
+      final String bucket,
+      final String basePath,
+      final ReplicationAwaiter replicationAwaiter,
+      final BackupReadRateLimiter readRateLimiter,
+      final Optional<Duration> apiCallTimeout,
+      final long multipartThresholdBytes,
+      final long multipartPartSizeBytes,
+      final DeleteRetry deleteRetry) {
+    this.deleteRetry = deleteRetry;
     this.client = Objects.requireNonNull(client, "client");
     this.bucket = Objects.requireNonNull(bucket, "bucket");
     this.basePath = Objects.requireNonNull(basePath, "basePath");
@@ -330,22 +356,33 @@ final class S3ObjectStore implements ObjectStore {
 
   @Override
   public void delete(final Collection<String> keys) {
-    DeleteBatches.forEach(keys, MAX_KEYS_PER_PAGE, batch -> submitDeleteBatch("", batch));
+    DeleteBatches.forEach(keys, MAX_DELETE_BATCH_SIZE, batch -> submitDeleteBatch("", batch));
   }
 
   private void submitDeleteBatch(final String prefix, final List<String> keys) {
-    final var ids =
-        keys.stream().map(key -> ObjectIdentifier.builder().key(basePath + key).build()).toList();
+    final var errors =
+        deleteRetry.run(
+            keys.stream().map(key -> basePath + key).toList(),
+            this::deleteObjects,
+            error ->
+                switch (error.code()) {
+                  case "SlowDown", "InternalError", "ServiceUnavailable", "RequestTimeout" -> true;
+                  case null, default -> false;
+                },
+            S3Error::key);
+    if (!errors.isEmpty()) {
+      throw new BackupDeletionIncomplete(formatDeleteErrors(prefix, errors));
+    }
+  }
+
+  private List<S3Error> deleteObjects(final List<String> keys) {
+    final var ids = keys.stream().map(key -> ObjectIdentifier.builder().key(key).build()).toList();
     final var response =
         await(
             client.deleteObjects(
                 req ->
                     req.bucket(bucket).delete(Delete.builder().objects(ids).quiet(true).build())));
-    final var realErrors =
-        response.errors().stream().filter(err -> !"NoSuchKey".equals(err.code())).toList();
-    if (!realErrors.isEmpty()) {
-      throw new BackupDeletionIncomplete(formatDeleteErrors(prefix, realErrors));
-    }
+    return response.errors().stream().filter(err -> !"NoSuchKey".equals(err.code())).toList();
   }
 
   @Override
@@ -353,12 +390,12 @@ final class S3ObjectStore implements ObjectStore {
     ObjectStore.validateDeletePrefix(prefix);
     String startAfter = null;
     while (true) {
-      final var page = list(prefix, startAfter, MAX_KEYS_PER_PAGE);
+      final var page = list(prefix, startAfter, MAX_DELETE_BATCH_SIZE);
       if (page.isEmpty()) {
         return;
       }
       submitDeleteBatch(prefix, page.stream().map(StoredObject::key).toList());
-      if (page.size() < MAX_KEYS_PER_PAGE) {
+      if (page.size() < MAX_DELETE_BATCH_SIZE) {
         return;
       }
       startAfter = page.getLast().key();

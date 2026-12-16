@@ -20,6 +20,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.azure.core.http.HttpResponse;
 import com.azure.core.http.rest.PagedIterable;
 import com.azure.core.http.rest.Response;
 import com.azure.core.util.BinaryData;
@@ -36,6 +37,7 @@ import com.azure.storage.blob.options.BlobUploadFromFileOptions;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.common.DeleteRetry;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -62,7 +64,8 @@ final class AzureObjectStoreTest {
   private final BlobContainerClient container = mock(BlobContainerClient.class, RETURNS_DEEP_STUBS);
   private final BlobBatchClient batchClient = mock(BlobBatchClient.class);
   private final BlobBatch batch = mock(BlobBatch.class);
-  private final AzureObjectStore store = new AzureObjectStore(container, batchClient, () -> {});
+  private final AzureObjectStore store =
+      new AzureObjectStore(container, batchClient, "", () -> {}, new DeleteRetry(ignored -> {}));
 
   @ParameterizedTest
   @CsvSource({
@@ -98,6 +101,39 @@ final class AzureObjectStoreTest {
     assertThatThrownBy(() -> store.deletePrefix("p/")).isSameAs(forbidden);
   }
 
+  @ParameterizedTest
+  @ValueSource(ints = {429, 500, 502, 503, 504})
+  void shouldRetryOnlyFailedDeletes(final int status) {
+    // given
+    when(container.getBlobClient("a").getBlobUrl()).thenReturn("https://blob/a");
+    when(container.getBlobClient("b").getBlobUrl()).thenReturn("https://blob/b");
+    givenBatchResponses(List.of(okResponse(), failedResponse(failure(status)), okResponse()));
+
+    // when
+    store.delete(List.of("a", "b"));
+
+    // then
+    verify(batch).deleteBlob("https://blob/a");
+    verify(batch, times(2)).deleteBlob("https://blob/b");
+    verify(batchClient, times(2)).submitBatchWithResponse(eq(batch), eq(false), isNull(), isNull());
+  }
+
+  @Test
+  void shouldReportOnlyRemainingDeletesAfterRetries() {
+    // given
+    when(container.getBlobClient(anyString()).getBlobUrl()).thenReturn("https://blob/p");
+    final var busy = failedResponse(failure(503));
+    givenBatchResponses(List.of(okResponse(), busy, busy, busy, busy));
+
+    // when / then
+    assertThatThrownBy(() -> store.delete(List.of("p/a", "p/b")))
+        .isInstanceOfSatisfying(
+            BlobStorageException.class, error -> assertThat(error.getStatusCode()).isEqualTo(503))
+        .hasMessageContaining("p/b")
+        .hasMessageNotContaining("p/a");
+    verify(batchClient, times(4)).submitBatchWithResponse(eq(batch), eq(false), isNull(), isNull());
+  }
+
   @Test
   void shouldFailSelectiveDeleteOnPartialFailure() {
     // given
@@ -107,6 +143,7 @@ final class AzureObjectStoreTest {
 
     // when / then
     assertThatThrownBy(() -> store.delete(List.of("p/a", "p/b"))).isSameAs(forbidden);
+    verify(batchClient).submitBatchWithResponse(eq(batch), eq(false), isNull(), isNull());
   }
 
   @Test
@@ -476,9 +513,9 @@ final class AzureObjectStoreTest {
   }
 
   private static BlobStorageException failure(final int status) {
-    final var exception = mock(BlobStorageException.class);
-    when(exception.getStatusCode()).thenReturn(status);
-    return exception;
+    final var response = mock(HttpResponse.class);
+    when(response.getStatusCode()).thenReturn(status);
+    return new BlobStorageException("Delete failed", response, null);
   }
 
   @SuppressWarnings("unchecked")

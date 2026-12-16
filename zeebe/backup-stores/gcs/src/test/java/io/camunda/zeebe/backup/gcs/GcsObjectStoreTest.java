@@ -34,6 +34,7 @@ import com.google.cloud.storage.StorageBatchResult;
 import com.google.cloud.storage.StorageException;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.common.DeleteRetry;
 import io.camunda.zeebe.backup.gcs.GcsBackupConfig.Retry;
 import io.camunda.zeebe.backup.gcs.GcsBackupStoreException.BatchOperationException;
 import java.io.ByteArrayOutputStream;
@@ -54,6 +55,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -64,6 +67,57 @@ final class GcsObjectStoreTest {
   private static final Retry DEFAULT_RETRY = new Retry(Optional.empty(), Optional.empty());
 
   @Mock private Storage client;
+
+  @ParameterizedTest
+  @ValueSource(ints = {429, 500, 503, 599})
+  void shouldRetryOnlyFailedDeletes(final int status) {
+    // given
+    final var batch = givenDeleteFailure(status, 1);
+
+    // when
+    store(DEFAULT_RETRY).delete(List.of("a", "b"));
+
+    // then
+    verify(batch).delete(BlobId.of("bucket", "base/a"));
+    verify(batch, times(2)).delete(BlobId.of("bucket", "base/b"));
+    verify(batch, times(2)).submit();
+  }
+
+  @Test
+  void shouldReportOnlyRemainingDeletesAfterRetries() {
+    // given
+    final var batch = givenDeleteFailure(429, 4);
+
+    // when / then
+    assertThatThrownBy(() -> store(DEFAULT_RETRY).delete(List.of("a", "b")))
+        .isInstanceOf(BatchOperationException.class)
+        .hasMessage("Failed to delete 1 objects: b (429: busy)");
+    verify(batch, times(4)).submit();
+  }
+
+  @SuppressWarnings("unchecked")
+  private StorageBatch givenDeleteFailure(final int status, final int attempts) {
+    final var batch = mock(StorageBatch.class);
+    when(client.batch()).thenReturn(batch);
+    final StorageBatchResult<Boolean> success = mock(StorageBatchResult.class);
+    when(batch.delete(BlobId.of("bucket", "base/a"))).thenReturn(success);
+    final StorageBatchResult<Boolean> result = mock(StorageBatchResult.class);
+    final var remaining = new AtomicInteger(attempts);
+    doAnswer(
+            inv -> {
+              final Callback<Boolean, StorageException> callback = inv.getArgument(0);
+              if (remaining.getAndDecrement() > 0) {
+                callback.error(new StorageException(status, "busy"));
+              } else {
+                callback.success(true);
+              }
+              return null;
+            })
+        .when(result)
+        .notify(any());
+    when(batch.delete(BlobId.of("bucket", "base/b"))).thenReturn(result);
+    return batch;
+  }
 
   @Test
   @SuppressWarnings("unchecked")
@@ -106,6 +160,7 @@ final class GcsObjectStoreTest {
     assertThatThrownBy(() -> store.delete(List.of("p/gone", "p/denied")))
         .isInstanceOf(BatchOperationException.class)
         .hasRootCauseMessage("Forbidden");
+    verify(batch).submit();
     assertThatThrownBy(() -> store.deletePrefix("p/"))
         .isInstanceOf(BatchOperationException.class)
         .hasRootCauseMessage("Forbidden")
@@ -546,7 +601,8 @@ final class GcsObjectStoreTest {
   }
 
   private GcsObjectStore store(final Retry retry) {
-    return new GcsObjectStore(client, "bucket", "base/", BUFFER_SIZE, retry);
+    return new GcsObjectStore(
+        client, "bucket", "base/", BUFFER_SIZE, retry, new DeleteRetry(ignored -> {}));
   }
 
   private record RecordingWriter(WriteChannel channel, ByteArrayOutputStream written) {}
