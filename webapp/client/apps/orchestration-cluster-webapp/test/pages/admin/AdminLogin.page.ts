@@ -28,7 +28,7 @@ class AdminLoginPage extends LoginPage {
 		return this.page.getByRole('heading', {name: 'Something went wrong'});
 	}
 
-	get title() {
+	override get title() {
 		return this.page.getByRole('heading', {name: 'Admin'});
 	}
 
