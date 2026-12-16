@@ -41,7 +41,8 @@ public class DefaultExecutionQueue implements ExecutionQueue {
           Pattern.compile(".*\\.createIfNotExists$"),
           Pattern.compile("io.camunda.db.rdbms.sql.BatchOperationMapper.activate"),
           Pattern.compile("io.camunda.db.rdbms.sql.BatchOperationMapper.finalizeEndDate"),
-          Pattern.compile("io.camunda.db.rdbms.sql.FlowNodeInstanceMapper.updateNameIfNull"));
+          Pattern.compile("io.camunda.db.rdbms.sql.FlowNodeInstanceMapper.updateNameIfNull"),
+          Pattern.compile("io.camunda.db.rdbms.sql.CaseMapper.deleteStageNext"));
 
   private final SqlSessionFactory sessionFactory;
   private final List<PreFlushListener> preFlushListeners = new ArrayList<>();

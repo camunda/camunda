@@ -62,6 +62,36 @@
       AND ELEMENT_ID = #{elementId}
   </update>
 
+  <update id="updateProcessDefinitionId"
+    parameterType="io.camunda.db.rdbms.sql.CaseMapper$CaseProcessDefinitionIdDto">
+    UPDATE ${prefix}CASE_
+    SET PROCESS_DEFINITION_ID = #{processDefinitionId}
+    WHERE CASE_KEY = #{caseKey}
+  </update>
+
+  <update id="updateStage" parameterType="io.camunda.db.rdbms.write.domain.CaseStageDbModel">
+    UPDATE ${prefix}CASE_STAGE
+    SET NAME = #{name},
+        ALTERNATIVE = #{alternative},
+        START_STAGE = #{start},
+        STATE = #{state}
+    WHERE CASE_KEY = #{caseKey}
+      AND ELEMENT_ID = #{elementId}
+  </update>
+
+  <delete id="deleteStageNext"
+    parameterType="io.camunda.db.rdbms.sql.CaseMapper$CaseStageKeyDto">
+    DELETE FROM ${prefix}CASE_STAGE_NEXT
+    WHERE CASE_KEY = #{caseKey}
+      AND ELEMENT_ID = #{elementId}
+  </delete>
+
+  <delete id="deleteStage" parameterType="io.camunda.db.rdbms.sql.CaseMapper$CaseStageKeyDto">
+    DELETE FROM ${prefix}CASE_STAGE
+    WHERE CASE_KEY = #{caseKey}
+      AND ELEMENT_ID = #{elementId}
+  </delete>
+
   <select id="count" parameterType="io.camunda.db.rdbms.read.domain.CaseDbQuery"
     resultType="java.lang.Long">
     SELECT COUNT(*) FROM (

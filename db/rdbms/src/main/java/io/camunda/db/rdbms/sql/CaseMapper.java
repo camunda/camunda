@@ -29,6 +29,14 @@ public interface CaseMapper extends ProcessInstanceDependantMapper {
 
   void updateStageState(CaseStageStateDto dto);
 
+  void updateProcessDefinitionId(CaseProcessDefinitionIdDto dto);
+
+  void updateStage(CaseStageDbModel stage);
+
+  void deleteStageNext(CaseStageKeyDto dto);
+
+  void deleteStage(CaseStageKeyDto dto);
+
   Long count(CaseDbQuery query);
 
   List<CaseDbModel> search(CaseDbQuery query);
@@ -42,4 +50,8 @@ public interface CaseMapper extends ProcessInstanceDependantMapper {
   record CaseBusinessIdDto(Long caseKey, String businessId) {}
 
   record CaseStageStateDto(Long caseKey, String elementId, CaseStageState state) {}
+
+  record CaseProcessDefinitionIdDto(Long caseKey, String processDefinitionId) {}
+
+  record CaseStageKeyDto(Long caseKey, String elementId) {}
 }
