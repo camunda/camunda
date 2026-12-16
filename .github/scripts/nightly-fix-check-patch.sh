@@ -105,7 +105,10 @@ case "$kind" in
           title=$(jq -r --arg b "$bug" --arg f "${file#"${suite}"/}" \
             '[(.product_bugs // [])[] | select(.id == $b and .file == $f) | .test_name][0] // empty' "$meta")
           [ -n "$title" ] || refuse "a test.skip in ${file} is not in the file bug ${bug} names"
-          grep -qF -e "'${title}'" -e "\"${title}\"" -e "\`${title}\`" <<< "$line" \
+          # The title is the declaration's first argument: the same string in
+          # its callback would otherwise authorize skipping a different test.
+          declared=$(perl -ne 'print $2 if /\.skip\(\s*([\x27"`])((?:(?!\1).)*)\1/' <<< "$line")
+          [ "$declared" = "$title" ] \
             || refuse "a test.skip in ${file} does not declare the test bug ${bug} names"
         fi
       fi
