@@ -133,6 +133,10 @@ jobs:
           tar xzf "${RUNNER_TEMP}/conftest.tar.gz" -C "${RUNNER_TEMP}" conftest
           rm -f "${RUNNER_TEMP}/conftest.tar.gz"
           "${RUNNER_TEMP}/conftest" test --rego-version v0 -o github --policy .github .github/workflows/*.y*ml
+      - name: Check reusable workflow calls on a manual dispatch
+        run: |
+          python3 -m pip install --quiet -r .github/scripts/check-dispatch-call-types/requirements.txt
+          .github/scripts/check-dispatch-call-types/check_dispatch_call_types.py
       - name: Observe build status
         if: always()
         continue-on-error: true
@@ -3446,7 +3450,7 @@ jobs:
           persist-credentials: false
       - name: Install repository script test dependencies
         if: needs.detect-changes.outputs.scripts-changes == 'true'
-        run: python3 -m pip install --quiet pytest -r .github/actions/read-db-versions/requirements.txt -r .github/scripts/oc-api-design-review/requirements.txt
+        run: python3 -m pip install --quiet pytest -r .github/actions/read-db-versions/requirements.txt -r .github/scripts/oc-api-design-review/requirements.txt -r .github/scripts/check-dispatch-call-types/requirements.txt
       # setup-uv has no download timeout; bound each attempt, then fall back to GitHub Releases.
       - name: Install load-test script test dependencies (attempt 1 of 3)
         id: setup-uv-attempt-1

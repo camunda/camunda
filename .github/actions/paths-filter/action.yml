@@ -316,6 +316,7 @@ runs:
           - '.github/actionlint*'
           - '.github/conftest-*.rego'
           - '.github/scripts/download-with-retry.sh'
+          - '.github/scripts/check-dispatch-call-types/**'
 
         renovate-config-change:
           - '**/renovate.json5'
