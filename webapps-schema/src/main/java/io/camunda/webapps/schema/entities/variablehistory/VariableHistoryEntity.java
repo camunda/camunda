@@ -29,8 +29,8 @@ public class VariableHistoryEntity extends AbstractExporterEntity<VariableHistor
   @SinceVersion(value = "8.11.0", requireDefault = false)
   private String value;
 
-  // the whole value after the change. Null when value already holds it, and for an entry that
-  // fills one output collection item.
+  // the whole value after the change, or the whole item for an entry that fills one output
+  // collection item. Null when value already holds it.
   @SinceVersion(value = "8.11.0", requireDefault = false)
   private String fullValue;
 

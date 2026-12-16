@@ -27,8 +27,12 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.util.DateUtil;
+import io.camunda.zeebe.util.logging.ThrottledLogger;
+import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.NullMarked;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Writes one document per recorded variable change to the variable history. The variable handler
@@ -41,6 +45,10 @@ public class VariableHistoryHandler
   private final String indexName;
   private final int variableSizeThreshold;
   private final AuditLogConfiguration auditLogConfiguration;
+  // a cut that fails for every collection update must not warn on each of them
+  private final Logger cutFailureLog =
+      new ThrottledLogger(
+          LoggerFactory.getLogger(VariableHistoryHandler.class), Duration.ofMinutes(1));
 
   public VariableHistoryHandler(
       final String indexName,
@@ -114,8 +122,11 @@ public class VariableHistoryHandler
         .setActorId(actor.id())
         .setAgentElementId(actor.agentElementId());
 
-    // a preview above the threshold, as in the variable handler, but no cut of a growing list yet
-    final var value = recordValue.getValue();
+    // a preview above the threshold, as in the variable handler. A filled output collection item
+    // gets the same rule.
+    final var historyValue = VariableHistory.valueOf(record, cutFailureLog);
+    final var value = historyValue.value();
+    entity.setItemIndex(historyValue.itemIndex());
     if (value.length() > variableSizeThreshold) {
       entity.setValue(value.substring(0, variableSizeThreshold));
       entity.setFullValue(value);

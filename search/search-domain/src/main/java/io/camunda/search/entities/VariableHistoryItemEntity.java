@@ -17,12 +17,12 @@ import org.jspecify.annotations.Nullable;
  * One change of a variable.
  *
  * @param fullValue the whole value after the change, or {@code null} when the entry does not carry
- *     it. Readers must leave it {@code null} for an entry that records only the item added to the
- *     output collection of a multi-instance element or an ad-hoc sub-process: the REST mapping
- *     returns {@code fullValue} when {@code truncateValues} is false, so a non-null value would
- *     return the single item instead of the list. The get endpoint returns {@code fullValue}
- *     instead of {@code value} when {@code isPreview} is true and answers 500 when it is {@code
- *     null}, so readers must set it for every entry with {@code isPreview} true.
+ *     it. An entry for an update that fills one item of the output collection of a multi-instance
+ *     element or an ad-hoc sub-process carries only that item, not the list: {@code value} holds
+ *     the item or its preview, and {@code fullValue} holds the whole item when {@code value} is a
+ *     preview. The get endpoint returns {@code fullValue} instead of {@code value} when {@code
+ *     isPreview} is true and answers 500 when it is {@code null}, so readers must set it for every
+ *     entry with {@code isPreview} true.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record VariableHistoryItemEntity(
