@@ -1406,6 +1406,18 @@ final class ReconfigurationTest {
     @RegressionTest("https://github.com/camunda/camunda/issues/71321")
     void shouldKeepTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(
         @TempDir final Path tmp) {
+      assertTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(tmp, 0);
+    }
+
+    @RegressionTest("https://github.com/camunda/camunda/issues/71321")
+    void shouldStoreTermZeroWhenLeaderSendsOtherTermForInitialConfiguration(
+        @TempDir final Path tmp) {
+      // A leader without the fix can store another term for the initial configuration and send it.
+      assertTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(tmp, 3);
+    }
+
+    private void assertTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(
+        final Path tmp, final long configurationTerm) {
       // given
       final var id1 = MemberId.from("1");
       final var id2 = MemberId.from("2");
@@ -1413,8 +1425,8 @@ final class ReconfigurationTest {
       final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
       final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
       final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
-      // A leader sends the initial configuration with term 0. A replica gets it before its
-      // bootstrap when it starts later than the other replicas.
+      // A replica gets the initial configuration before its bootstrap when it starts later than
+      // the other replicas.
       final var configured =
           protocolFactory
               .newServerProtocol(MemberId.from("test-client"))
@@ -1424,12 +1436,15 @@ final class ReconfigurationTest {
                       .withTerm(5)
                       .withLeader(id1)
                       .withIndex(0)
-                      .withConfigurationTerm(0)
+                      .withConfigurationTerm(configurationTerm)
                       .withTime(Instant.now().toEpochMilli())
                       .withNewMembers(activeMembers(id1, id2, id3))
                       .withOldMembers(List.of())
                       .build());
-      assertThat(configured).succeedsWithin(Duration.ofSeconds(5));
+      // A rejected request lets the bootstrap create the initial configuration itself.
+      assertThat(configured)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));
 
       // when
       CompletableFuture.allOf(
