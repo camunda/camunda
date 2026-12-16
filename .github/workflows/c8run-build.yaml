@@ -170,7 +170,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, macos-15-intel]
     name: C8Run Test ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # macos-15-intel usually needs 8-11 minutes, but healthy runs have taken up to 14m51s.
+    timeout-minutes: 20
     needs: camunda-dist-build
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
