@@ -395,6 +395,35 @@ describe('<InstancesTable />', () => {
     );
   });
 
+  it('should select all again with one click after deselecting every instance', async () => {
+    const {user} = render(<InstancesTable />, {wrapper: createWrapper()});
+
+    const header = await screen.findByRole('checkbox', {
+      name: /select all rows/i,
+    });
+    await user.click(header);
+    expect(header).toBeChecked();
+    const rows = screen.getAllByRole('checkbox', {
+      name: /select row/i,
+      checked: true,
+    });
+    expect(rows).toHaveLength(2);
+
+    for (const row of rows) {
+      await user.click(row);
+    }
+    expect(header).not.toBeChecked();
+    expect(
+      screen.getAllByRole('checkbox', {name: /select row/i, checked: false}),
+    ).toHaveLength(2);
+
+    await user.click(header);
+    expect(header).toBeChecked();
+    expect(
+      screen.getAllByRole('checkbox', {name: /select row/i, checked: true}),
+    ).toHaveLength(2);
+  });
+
   it('should show toolbar on row selection and hide it when discarded', async () => {
     const {user} = render(<InstancesTable />, {wrapper: createWrapper()});
 

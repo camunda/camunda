@@ -55,13 +55,26 @@ class InstancesSelection {
   init() {
     this.autorunDisposer = autorun(() => {
       const {selectionMode, selectedIds} = this.state;
-      const {totalCount} = this.runtime;
+      const {totalCount, hasMoreTotalItems, visibleIds} = this.runtime;
+
+      if (selectionMode === 'EXCLUDE' && selectedIds.length === 0) {
+        this.#setMode('ALL');
+        return;
+      }
 
       if (
-        (selectionMode === 'EXCLUDE' && selectedIds.length === 0) ||
-        (selectionMode === 'INCLUDE' &&
-          selectedIds.length === totalCount &&
-          totalCount !== 0)
+        selectionMode !== 'INCLUDE' ||
+        selectedIds.length !== totalCount ||
+        totalCount === 0 ||
+        hasMoreTotalItems
+      ) {
+        return;
+      }
+
+      const visible = new Set(visibleIds);
+      if (
+        visible.size === totalCount &&
+        selectedIds.every((id) => visible.has(id))
       ) {
         this.#setMode('ALL');
         this.#setSelectedIds([]);
@@ -119,12 +132,10 @@ class InstancesSelection {
   };
 
   selectAll = () => {
-    if (this.state.selectionMode === 'INCLUDE' && this.selectedCount === 0) {
-      this.#setMode('ALL');
-    } else {
-      this.#setMode('INCLUDE');
-      this.#setSelectedIds([]);
-    }
+    this.#setMode(
+      !this.isAllChecked && this.selectedCount === 0 ? 'ALL' : 'INCLUDE',
+    );
+    this.#setSelectedIds([]);
   };
 
   select = (id: string) => {
@@ -152,8 +163,14 @@ class InstancesSelection {
     switch (selectionMode) {
       case 'INCLUDE':
         return selectedIds.length;
-      case 'EXCLUDE':
-        return (totalCount ?? 0) - selectedIds.length;
+      case 'EXCLUDE': {
+        const distinctVisibleSelectedCount = new Set(this.checkedIds).size;
+
+        return Math.max(
+          (totalCount ?? 0) - selectedIds.length,
+          distinctVisibleSelectedCount,
+        );
+      }
       default:
         return totalCount;
     }
@@ -166,7 +183,17 @@ class InstancesSelection {
   }
 
   get isAllChecked(): boolean {
-    return this.state.selectionMode === 'ALL';
+    const {selectionMode} = this.state;
+    const {totalCount, hasMoreTotalItems, visibleIds} = this.runtime;
+
+    return (
+      selectionMode === 'ALL' ||
+      (selectionMode === 'EXCLUDE' &&
+        !hasMoreTotalItems &&
+        totalCount > 0 &&
+        new Set(visibleIds).size === totalCount &&
+        this.selectedCount === totalCount)
+    );
   }
 
   get isSelectedCountTruncated(): boolean {
@@ -287,7 +314,8 @@ class InstancesSelection {
       return selectedIds;
     }
 
-    return visibleIds.filter((id) => !selectedIds.includes(id));
+    const excluded = new Set(selectedIds);
+    return visibleIds.filter((id) => !excluded.has(id));
   }
 
   get excludedIds() {
