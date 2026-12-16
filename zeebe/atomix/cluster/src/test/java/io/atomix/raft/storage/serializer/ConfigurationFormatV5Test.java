@@ -294,6 +294,18 @@ final class ConfigurationFormatV5Test {
   }
 
   @Test
+  void shouldRejectAConfigurationFileOfVersion5WithTheBlockOfVersion4() {
+    // given - the block of version 4, so the membership version would be read from the members
+    final var file = writeFileWithOneMemberAndOneFence();
+    file.putShort(MetaStoreSerializer.VERSION_LENGTH, (short) 25);
+
+    // when, then
+    assertThatThrownBy(() -> metaStoreSerializer.readConfiguration(file.byteBuffer().rewind()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("block of at least 33 bytes, but got 25 bytes");
+  }
+
+  @Test
   void shouldRejectAConfigurationFileWithAMemberEntryShorterThanVersion5() {
     // given - a member entry of version 4, so its incarnation would be read from its memberId
     final var file = writeFileWithOneMemberAndOneFence();

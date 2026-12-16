@@ -117,6 +117,14 @@ public class MetaStoreSerializer {
     final long timestamp = configurationDecoder.timestamp();
     final boolean force = BooleanType.TRUE.equals(configurationDecoder.force());
     final int actingVersion = configurationDecoder.actingVersion();
+    // a shorter block would make the membership version be read from the groups after it
+    if (actingVersion >= ConfigurationDecoder.membershipVersionSinceVersion()
+        && headerDecoder.blockLength() < ConfigurationDecoder.BLOCK_LENGTH) {
+      throw new IllegalStateException(
+          "Expected a configuration file (version %d) block of at least %d bytes, but got %d bytes"
+              .formatted(
+                  actingVersion, ConfigurationDecoder.BLOCK_LENGTH, headerDecoder.blockLength()));
+    }
 
     final var newMembersDecoder = configurationDecoder.newMembers();
     final var newMembers = new ArrayList<RaftMember>(newMembersDecoder.count());
