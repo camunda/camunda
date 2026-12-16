@@ -171,7 +171,7 @@ public final class IndexCopier {
 
   /** The clone is done and its copy is gone: only the marker the clone inherited is left. */
   private void stripMarker(final String source) throws IOException {
-    ops.writeMeta(source, withoutMarker(new Original(source, ops.read(source)).meta));
+    ops.writeMeta(source, withoutMarker(new Original(source, ops.read(source)).meta), fence::check);
     LOG.info("removed the marker of {}", source);
   }
 
@@ -269,7 +269,7 @@ public final class IndexCopier {
     if (resuming) {
       resumeReindex(source, tmp, baselines);
     } else {
-      ops.reindex(source, tmp);
+      ops.reindex(source, tmp, fence::check);
     }
 
     if (verificationFailed(source, tmp, baselines)) {
@@ -375,7 +375,7 @@ public final class IndexCopier {
         inspector.exactDocCount(tmp),
         inspector.changedSince(source, baselines))) {
       LOG.info("no reindex of {} runs and {} lacks documents, reindexing the rest", source, tmp);
-      ops.reindexIntoPartial(source, tmp);
+      ops.reindexIntoPartial(source, tmp, fence::check);
     } else {
       // either the copy is full, or the source changed and the verification deletes the copy for
       // the redo
@@ -415,8 +415,7 @@ public final class IndexCopier {
       final TmpCopy.Recorded recorded)
       throws IOException {
     // a pod that was superseded must not set the progress back behind the pod that took over
-    fence.check();
-    ops.writeMeta(tmp, marked(tmp, sourceMeta, baselines, progress, recorded));
+    ops.writeMeta(tmp, marked(tmp, sourceMeta, baselines, progress, recorded), fence::check);
   }
 
   private static Map<String, JsonData> marked(
