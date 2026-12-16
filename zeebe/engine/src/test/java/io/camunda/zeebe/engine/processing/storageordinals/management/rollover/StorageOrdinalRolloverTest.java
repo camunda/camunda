@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import io.camunda.zeebe.engine.util.EngineRule;
+import io.camunda.zeebe.engine.util.EngineRule.ResetRecordingExporterTestWatcherMode;
 import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.Record;
@@ -32,9 +33,14 @@ public final class StorageOrdinalRolloverTest {
   private static final Duration ROLLOVER_INTERVAL =
       FixedStorageOrdinalRolloverStrategy.DEFAULT_ROLLOVER_DELAY;
 
+  // The engine issues the first storage ordinal at its start. Thus the recording exporter is reset
+  // before the engine starts and not at the start of each test, where the reset can remove the
+  // first records.
   @Rule
   public final EngineRule engine =
       EngineRule.singlePartition()
+          .withResetRecordingExporterTestWatcherMode(
+              ResetRecordingExporterTestWatcherMode.BEFORE_ALL_TESTS_AND_AFTER_EACH_TEST)
           .withEngineConfig(
               c -> c.setArchiverlessEnabled(true).setFixedStorageOrdinals(List.of(11, 22, 33)));
 
