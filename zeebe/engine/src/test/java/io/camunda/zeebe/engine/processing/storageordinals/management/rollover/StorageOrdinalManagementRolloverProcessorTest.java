@@ -8,12 +8,14 @@
 package io.camunda.zeebe.engine.processing.storageordinals.management.rollover;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -47,6 +49,7 @@ final class StorageOrdinalManagementRolloverProcessorTest {
   private static final long NOW = 5000L;
   private static final long KEY = 42L;
   private static final String SCOPE = "global";
+  private static final String OTHER_SCOPE = "4";
 
   private final StorageOrdinalManagementState managementState =
       mock(StorageOrdinalManagementState.class);
@@ -147,6 +150,112 @@ final class StorageOrdinalManagementRolloverProcessorTest {
     assertThat(closed.getValue().getIssuedByStrategy()).isEqualTo("earlier");
     assertThat(closed.getValue().getIssuedByStrategyScope()).isEqualTo(SCOPE);
     assertThat(closed.getValue().getReplacedStorageOrdinal()).isEqualTo(5);
+  }
+
+  @Test
+  void shouldCloseNewStorageOrdinalInTheScopeThatStillHasItActive() {
+    // given a new storage ordinal that is still active in another scope
+    when(managementState.getStorageOrdinal(11))
+        .thenReturn(Optional.of(stored(11, StorageOrdinalStatus.ACTIVE, OTHER_SCOPE)));
+    final var value = rollover(11, -1);
+
+    // when
+    processor.processRecord(command(value));
+
+    // then the other scope gives the storage ordinal up before the scope of the command gets it
+    final var closed = ArgumentCaptor.forClass(StorageOrdinalManagementRecord.class);
+    final var order = inOrder(stateWriter);
+    order
+        .verify(stateWriter)
+        .appendFollowUpEvent(eq(KEY), eq(StorageOrdinalManagementIntent.CLOSED), closed.capture());
+    order
+        .verify(stateWriter)
+        .appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ROLLED_OVER, value);
+    verify(keyGenerator).nextKey();
+    verifyNoRejection();
+
+    assertThat(closed.getValue().getStorageOrdinal()).isEqualTo(11);
+    assertThat(closed.getValue().getIssuedByStrategyScope()).isEqualTo(OTHER_SCOPE);
+    assertThat(closed.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
+    assertThat(closed.getValue().getTransitionedAt()).isEqualTo(NOW);
+    assertThat(closed.getValue().getClosedByStrategy()).isEqualTo("fixed");
+    assertThat(closed.getValue().getCreatedAt()).isEqualTo(500L);
+    assertThat(closed.getValue().getIssuedByStrategy()).isEqualTo("earlier");
+  }
+
+  @Test
+  void shouldCloseReplacedStorageOrdinalBeforeTheNewOneOfAnotherScope() {
+    // given an active storage ordinal of the scope, and a new one that is still active in another
+    // scope
+    when(managementState.maybeActiveStorageOrdinalByStrategyScope(SCOPE))
+        .thenReturn(OptionalInt.of(33));
+    when(managementState.getStorageOrdinal(33))
+        .thenReturn(Optional.of(stored(33, StorageOrdinalStatus.ACTIVE)));
+    when(managementState.getStorageOrdinal(11))
+        .thenReturn(Optional.of(stored(11, StorageOrdinalStatus.ACTIVE, OTHER_SCOPE)));
+    final var value = rollover(11, 33);
+
+    // when
+    processor.processRecord(command(value));
+
+    // then
+    final var closed = ArgumentCaptor.forClass(StorageOrdinalManagementRecord.class);
+    final var order = inOrder(stateWriter);
+    order
+        .verify(stateWriter, times(2))
+        .appendFollowUpEvent(eq(KEY), eq(StorageOrdinalManagementIntent.CLOSED), closed.capture());
+    order
+        .verify(stateWriter)
+        .appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ROLLED_OVER, value);
+    verify(keyGenerator).nextKey();
+    verifyNoRejection();
+
+    assertThat(closed.getAllValues())
+        .extracting(
+            StorageOrdinalManagementRecord::getStorageOrdinal,
+            StorageOrdinalManagementRecord::getIssuedByStrategyScope,
+            StorageOrdinalManagementRecord::getStatus,
+            StorageOrdinalManagementRecord::getClosedByStrategy)
+        .containsExactly(
+            tuple(33, SCOPE, StorageOrdinalStatus.CLOSED, "fixed"),
+            tuple(11, OTHER_SCOPE, StorageOrdinalStatus.CLOSED, "fixed"));
+  }
+
+  @Test
+  void shouldNotCloseNewStorageOrdinalThatIsClosedInAnotherScope() {
+    // given
+    when(managementState.getStorageOrdinal(11))
+        .thenReturn(Optional.of(stored(11, StorageOrdinalStatus.CLOSED, OTHER_SCOPE)));
+    final var value = rollover(11, -1);
+
+    // when
+    processor.processRecord(command(value));
+
+    // then
+    verify(stateWriter).appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ROLLED_OVER, value);
+    verify(stateWriter, never())
+        .appendFollowUpEvent(
+            anyLong(), eq(StorageOrdinalManagementIntent.CLOSED), any(RecordValue.class));
+    verifyNoRejection();
+  }
+
+  @Test
+  void shouldNotCloseNewStorageOrdinalThatIsStoredAsActiveForTheSameScope() {
+    // given a stored record of the new storage ordinal for the scope of the command, which is not
+    // the active storage ordinal of that scope
+    when(managementState.getStorageOrdinal(11))
+        .thenReturn(Optional.of(stored(11, StorageOrdinalStatus.ACTIVE)));
+    final var value = rollover(11, -1);
+
+    // when
+    processor.processRecord(command(value));
+
+    // then
+    verify(stateWriter).appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ROLLED_OVER, value);
+    verify(stateWriter, never())
+        .appendFollowUpEvent(
+            anyLong(), eq(StorageOrdinalManagementIntent.CLOSED), any(RecordValue.class));
+    verifyNoRejection();
   }
 
   @Test
@@ -258,13 +367,18 @@ final class StorageOrdinalManagementRolloverProcessorTest {
 
   private static PersistedStorageOrdinal stored(
       final int storageOrdinal, final StorageOrdinalStatus status) {
+    return stored(storageOrdinal, status, SCOPE);
+  }
+
+  private static PersistedStorageOrdinal stored(
+      final int storageOrdinal, final StorageOrdinalStatus status, final String scope) {
     return new PersistedStorageOrdinal()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(500L)
         .setStatus(status)
         .setStatusTransitionedAt(500L)
         .setIssuedByStrategy("earlier")
-        .setIssuedByStrategyScope(SCOPE)
+        .setIssuedByStrategyScope(scope)
         .setReplacedStorageOrdinal(5);
   }
 
