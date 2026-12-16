@@ -1358,6 +1358,94 @@ final class ReconfigurationTest {
       assertThat(m1.isLeader()).isTrue();
       assertThat(appendEntry(awaitLeader(m1)).commit()).succeedsWithin(Duration.ofSeconds(5));
     }
+
+    @RegressionTest("https://github.com/camunda/camunda/issues/71321")
+    void shouldKeepTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(
+        @TempDir final Path tmp) {
+      // given
+      final var id1 = MemberId.from("1");
+      final var id2 = MemberId.from("2");
+      final var id3 = MemberId.from("3");
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      // A leader sends the initial configuration with term 0. A replica gets it before its
+      // bootstrap when it starts later than the other replicas.
+      final var configured =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .configure(
+                  id3,
+                  ConfigureRequest.builder()
+                      .withTerm(5)
+                      .withLeader(id1)
+                      .withIndex(0)
+                      .withConfigurationTerm(0)
+                      .withTime(Instant.now().toEpochMilli())
+                      .withNewMembers(activeMembers(id1, id2, id3))
+                      .withOldMembers(List.of())
+                      .build());
+      assertThat(configured).succeedsWithin(Duration.ofSeconds(5));
+
+      // when
+      CompletableFuture.allOf(
+              m1.bootstrap(id1, id2, id3), m2.bootstrap(id1, id2, id3), m3.bootstrap(id1, id2, id3))
+          .join();
+
+      // then
+      assertThat(m3.getContext().getCluster().getConfiguration())
+          .extracting(Configuration::index, Configuration::term)
+          .containsExactly(0L, 0L);
+    }
+
+    @RegressionTest("https://github.com/camunda/camunda/issues/71321")
+    void shouldDemoteMemberWhenStoredTermOfInitialConfigurationDiffers(@TempDir final Path tmp) {
+      // given
+      final var id1 = MemberId.from("1");
+      final var id2 = MemberId.from("2");
+      final var id3 = MemberId.from("3");
+      // Older versions can store the leader term for the initial configuration.
+      try (final var metaStore = storage(tmp, id3).openMetaStore()) {
+        metaStore.storeConfiguration(
+            new Configuration(0, 5, Instant.now().toEpochMilli(), activeMembers(id1, id2, id3)));
+      }
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      CompletableFuture.allOf(
+              m1.bootstrap(id1, id2, id3), m2.bootstrap(id1, id2, id3), m3.bootstrap(id1, id2, id3))
+          .join();
+      assertThat(appendEntry(awaitLeader(m1, m2, m3)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+      final var leader = getLeaderServer(List.of(m1, m2, m3)).orElseThrow();
+      final var term = leader.getTerm();
+      // Only m3 stores the other term. The requester and the leader disagree only if one is m3.
+      final var requester = leader == m3 ? m1 : m3;
+
+      // when
+      // The broker retries a rejected demotion, so the test retries it as well.
+      Awaitility.await("the requester is demoted")
+          .atMost(Duration.ofSeconds(30))
+          .ignoreExceptions()
+          .until(
+              () -> {
+                requester.cluster().getLocalMember().demote(Type.PASSIVE).get(5, TimeUnit.SECONDS);
+                return true;
+              });
+
+      // then
+      // A new leader can pair two replicas that agree, so the demotion then proves nothing.
+      Assumptions.assumeTrue(
+          leader.isLeader() && leader.getTerm() == term, "the leader changed during the test");
+      assertThat(appendEntry(awaitLeader(m1, m2, m3)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+    }
+
+    private static List<RaftMember> activeMembers(final MemberId... memberIds) {
+      return Arrays.stream(memberIds)
+          .<RaftMember>map(memberId -> new DefaultRaftMember(memberId, Type.ACTIVE, Instant.EPOCH))
+          .toList();
+    }
   }
 
   @Nested
