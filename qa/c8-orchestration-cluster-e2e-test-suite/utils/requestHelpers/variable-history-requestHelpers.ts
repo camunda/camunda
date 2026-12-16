@@ -26,7 +26,7 @@ export async function createProcessInstanceWithVariables(
   return String((await res.json()).processInstanceKey);
 }
 
-export async function setVariables(
+export async function setVariablesViaApi(
   request: APIRequestContext,
   elementInstanceKey: string,
   variables: Record<string, unknown>,

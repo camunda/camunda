@@ -14,7 +14,7 @@ import {
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
   searchElementInstanceByElementIdAndState,
-  setVariables,
+  setVariablesViaApi,
 } from '@requestHelpers';
 
 const PROCESS_ID = 'variable_history_operate_process';
@@ -53,7 +53,7 @@ test.describe('Variable History - local variable scope', () => {
         PROCESS_ID,
         {amount: 1},
       );
-      await setVariables(request, processInstanceKey, {note: 'global'});
+      await setVariablesViaApi(request, processInstanceKey, {note: 'global'});
       const userTaskInstanceKey =
         await searchElementInstanceByElementIdAndState(
           request,
@@ -61,8 +61,13 @@ test.describe('Variable History - local variable scope', () => {
           'review_amount',
           'ACTIVE',
         );
-      await setVariables(request, userTaskInstanceKey, {note: 'local'}, true);
-      await setVariables(
+      await setVariablesViaApi(
+        request,
+        userTaskInstanceKey,
+        {note: 'local'},
+        true,
+      );
+      await setVariablesViaApi(
         request,
         userTaskInstanceKey,
         {note: 'local updated'},
