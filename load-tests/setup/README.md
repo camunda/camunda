@@ -791,8 +791,8 @@ _You need a Kubernetes Cluster at your disposal to run the load test itself, whi
 ```
 
 Similar to the `newLoadTest.sh`, it will create a new Kubernetes namespace and a new folder with the given name.
-The namespace gets a `deadline-date` label (`ttl_days` from today, default 1), and the daily TTL cleanup workflow deletes it once that date has passed.
-To keep it longer, run `kubectl label namespace <namespace> deadline-date=<YYYY-MM-DD> --overwrite`.
+The namespace gets a `deadline-date` label (`ttl_days` from today, default 1), and the daily TTL cleanup workflow (04:00 UTC, benchmark cluster only) deletes it on that date.
+To keep it longer, run `kubectl label namespace <namespace> deadline-date=<YYYY-MM-DD> --overwrite`, with the day after the last day you need it.
 Afterwards, we can deploy our load test applications (via the [Load Test Helm Chart](https://github.com/camunda/camunda-load-tests-helm)).
 
 Before doing that, you need to provide the Camunda SaaS credentials for the cluster you want to test. The `newCloudLoadTest.sh` script has already created a `credentials.txt` file inside the newly created namespace folder.

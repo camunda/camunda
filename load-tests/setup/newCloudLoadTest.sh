@@ -11,7 +11,8 @@ Usage: newCloudLoadTest.sh <namespace> [ttl_days]
 Arguments:
   namespace          Base namespace name. Will be prefixed with "c8-" if missing.
   ttl_days           Optional. Non-negative integer for namespace TTL in days. Default: 1.
-                     The TTL cleanup workflow deletes the namespace once the deadline passed.
+                     The TTL cleanup workflow deletes the namespace on its deadline date
+                     (daily run at 04:00 UTC, benchmark cluster only).
 
 Options:
   -h, --help         Show this help message.
@@ -64,7 +65,7 @@ if [ "${LOAD_TEST_SKIP_KUBECTL:-false}" != "true" ]; then
   kubectl label namespace "$namespace" camunda.io/created-by="$git_author" --overwrite
 
   # Label namespace with the deadline, so the TTL cleanup workflow (which only selects
-  # namespaces carrying a deadline-date label) deletes it once the deadline passed.
+  # namespaces carrying a deadline-date label) deletes it on the deadline date.
   kubectl label namespace "$namespace" deadline-date="$deadline_date" --overwrite
 fi
 
