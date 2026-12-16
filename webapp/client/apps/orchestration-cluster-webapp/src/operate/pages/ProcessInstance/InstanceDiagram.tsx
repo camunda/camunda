@@ -19,8 +19,8 @@ import {DiagramShell} from '#/operate/shared/DiagramShell/DiagramShell';
 import {isInstanceRunning} from '#/operate/shared/utils/processInstance';
 import {useDiagramXml} from '#/operate/pages/Processes/useDiagramXml';
 import {useProcessInstanceWaitStateStatistics} from './processInstance.queries';
-import {useProcessInstancePage} from './useProcessInstancePage';
 import {processInstanceSearchSchema} from './processInstanceSearch';
+import {useProcessInstancePage} from './useProcessInstancePage';
 import {
 	useInstanceDiagramData,
 	elementDrilldownQuery,
@@ -61,16 +61,14 @@ function InstanceDiagram({
 	const previousInstanceId = useRef(processInstanceId);
 	const currentInstanceId = useRef<string | null>(processInstanceId);
 	const selectedElementId = selection.anchorElementId ?? selection.elementId;
-	const previousSelection = useRef({elementId: selectedElementId, elementInstanceKey: selection.elementInstanceKey});
+	const requestedSelection = useRef({elementId: selectedElementId, elementInstanceKey: selection.elementInstanceKey});
 	useEffect(() => {
-		if (
-			previousSelection.current.elementId !== selectedElementId ||
-			previousSelection.current.elementInstanceKey !== selection.elementInstanceKey
-		) {
+		const requested = requestedSelection.current;
+		if (requested.elementId !== selectedElementId || requested.elementInstanceKey !== selection.elementInstanceKey) {
 			drillDownVersion.current++;
 			setPendingDrillDownElementId(null);
+			requestedSelection.current = {elementId: selectedElementId, elementInstanceKey: selection.elementInstanceKey};
 		}
-		previousSelection.current = {elementId: selectedElementId, elementInstanceKey: selection.elementInstanceKey};
 	}, [selectedElementId, selection.elementInstanceKey]);
 	const {
 		data: diagram,
@@ -128,6 +126,7 @@ function InstanceDiagram({
 
 	const selectElement = (elementId: string, isMultiInstanceBody?: boolean) => {
 		drillDownVersion.current++;
+		requestedSelection.current = {elementId, elementInstanceKey: undefined};
 		setPendingDrillDownElementId(null);
 		void navigate({
 			to: '.',
@@ -217,6 +216,7 @@ function InstanceDiagram({
 		}
 		const pathname = router.history.location.pathname;
 		const version = ++drillDownVersion.current;
+		const {elementId: requestedElementId, elementInstanceKey: requestedElementInstanceKey} = requestedSelection.current;
 		const isCurrentDrillDown = () => {
 			if (
 				!isCurrentInstanceRoute() ||
@@ -226,10 +226,10 @@ function InstanceDiagram({
 			) {
 				return false;
 			}
-			const currentSearch = processInstanceSearchSchema.parse(router.state.location.search);
+			const liveSearch = processInstanceSearchSchema.parse(router.parseLocation(router.history.location).search);
 			return (
-				(currentSearch.anchorElementId ?? currentSearch.elementId) === selectedElementId &&
-				currentSearch.elementInstanceKey === selection.elementInstanceKey
+				(liveSearch.anchorElementId ?? liveSearch.elementId) === requestedElementId &&
+				liveSearch.elementInstanceKey === requestedElementInstanceKey
 			);
 		};
 		setPendingDrillDownElementId(elementId);
@@ -251,7 +251,7 @@ function InstanceDiagram({
 				const calledInstance = called.items[0];
 				if (called.page.totalItems === 1 && calledInstance) {
 					await navigate({
-						to: '/operate/processes/$processInstanceId/details',
+						to: '/operate/processes/$processInstanceId',
 						params: {processInstanceId: calledInstance.processInstanceKey},
 						search: {},
 					});

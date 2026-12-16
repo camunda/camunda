@@ -12,6 +12,10 @@ import {test, expect} from '#/pw-modules/test-extend';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {createIncident} from '#/shared-test-modules/api-mocks/incidents';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
+import {
+	callActivityDiagramHandlers,
+	calledInstanceWithIncidentHandlers,
+} from '#/shared-test-modules/called-process-instance-handlers';
 import {processInstanceHeaderHandlers} from '#/shared-test-modules/process-instance-header-handlers';
 import {mockQueryProcessInstanceIncidentsEndpoint} from '#/shared-test-modules/mock-handlers';
 
@@ -50,4 +54,27 @@ test('should show the process instance incidents and load the next page when scr
 	await page.getByRole('row').filter({hasText: 'Failure 49'}).scrollIntoViewIfNeeded();
 
 	await expect(page.getByRole('row').filter({hasText: 'Failure 50'})).toBeVisible();
+});
+
+test('should open the Incidents tab of a called process instance that has an incident', async ({
+	network,
+	page,
+	operateProcessInstancePage,
+}) => {
+	const parent = createProcessInstance({processInstanceKey: '123'});
+	const child = createProcessInstance({
+		processInstanceKey: '1234',
+		parentProcessInstanceKey: parent.processInstanceKey,
+		hasIncident: true,
+	});
+	network.use(...processInstanceHeaderHandlers(parent));
+	network.use(...callActivityDiagramHandlers());
+	await operateProcessInstancePage.goto(parent.processInstanceKey);
+	await expect(operateProcessInstancePage.diagramElement('call-activity')).toBeVisible();
+
+	network.use(...calledInstanceWithIncidentHandlers(parent, child, 'Called element error.'));
+	await operateProcessInstancePage.diagramElement('call-activity').dblclick();
+
+	await expect(page).toHaveURL('/operate/processes/1234/incidents');
+	await expect(operateProcessInstancePage.incidentRow('Called element error.')).toBeVisible();
 });
