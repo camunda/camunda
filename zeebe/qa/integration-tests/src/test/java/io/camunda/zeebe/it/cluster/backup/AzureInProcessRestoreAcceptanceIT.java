@@ -17,7 +17,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers
 final class AzureInProcessRestoreAcceptanceIT implements InProcessRestoreAcceptance {
   @Container private static final AzuriteContainer AZURITE_CONTAINER = new AzuriteContainer();
-  private static final String CONTAINER_NAME = RandomStringUtils.randomAlphabetic(10).toLowerCase();
+  private final String containerName = RandomStringUtils.randomAlphabetic(10).toLowerCase();
 
   @Override
   public void configureBackupStore(final Camunda cfg) {
@@ -25,6 +25,6 @@ final class AzureInProcessRestoreAcceptanceIT implements InProcessRestoreAccepta
     backup.setStore(PrimaryStorageBackup.BackupStoreType.AZURE);
     final var azure = backup.getAzure();
     azure.setConnectionString(AZURITE_CONTAINER.getConnectString());
-    azure.setBasePath(CONTAINER_NAME);
+    azure.setBasePath(containerName);
   }
 }
