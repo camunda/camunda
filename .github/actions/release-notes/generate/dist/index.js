@@ -534,6 +534,9 @@ async function run() {
         core.warning(oversizedBodyWarning);
     (0, node_fs_1.mkdirSync)(input.outputDir, { recursive: true }); // writeFileSync doesn't create the dir; recursive for a nested output-dir too
     (0, node_fs_1.writeFileSync)(`${input.outputDir}/CHANGELOG-${input.targetVersion}.md`, result.fullAsset);
+    // The same text as the customer-body output, as a file: up to 125,000 characters is too
+    // close to the 128 KiB limit on a single environment variable to pass through `env:`.
+    (0, node_fs_1.writeFileSync)(`${input.outputDir}/release-body.md`, result.customerBody);
     (0, node_fs_1.writeFileSync)(`${input.outputDir}/changelog.json`, JSON.stringify(result.changelogJson, null, 2));
     (0, node_fs_1.writeFileSync)(`${input.outputDir}/labels.json`, JSON.stringify(result.labelsJson, null, 2));
     (0, node_fs_1.writeFileSync)(`${input.outputDir}/audit.json`, JSON.stringify(result.auditJson, null, 2));

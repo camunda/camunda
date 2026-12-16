@@ -292,6 +292,9 @@ async function run(): Promise<void> {
   mkdirSync(input.outputDir, { recursive: true }); // writeFileSync doesn't create the dir; recursive for a nested output-dir too
 
   writeFileSync(`${input.outputDir}/CHANGELOG-${input.targetVersion}.md`, result.fullAsset);
+  // The same text as the customer-body output, as a file: up to 125,000 characters is too
+  // close to the 128 KiB limit on a single environment variable to pass through `env:`.
+  writeFileSync(`${input.outputDir}/release-body.md`, result.customerBody);
   writeFileSync(`${input.outputDir}/changelog.json`, JSON.stringify(result.changelogJson, null, 2));
   writeFileSync(`${input.outputDir}/labels.json`, JSON.stringify(result.labelsJson, null, 2));
   writeFileSync(`${input.outputDir}/audit.json`, JSON.stringify(result.auditJson, null, 2));
