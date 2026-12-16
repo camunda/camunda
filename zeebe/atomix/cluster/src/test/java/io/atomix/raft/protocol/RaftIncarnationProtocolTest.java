@@ -9,8 +9,10 @@ package io.atomix.raft.protocol;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.atomix.cluster.MemberId;
 import io.atomix.raft.partition.impl.RaftNamespaces;
 import io.atomix.raft.protocol.RaftResponse.Status;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import org.junit.jupiter.api.Test;
@@ -89,6 +91,29 @@ final class RaftIncarnationProtocolTest {
     configureResponse.stampIncarnation(10);
     final var installResponse = new InstallResponse(Status.OK, null, 1024, false);
     installResponse.stampIncarnation(11);
+    final var configure =
+        ConfigureRequest.builder()
+            .withTerm(3)
+            .withLeader(MemberId.from("1"))
+            .withIndex(4)
+            .withTime(5)
+            .withNewMembers(new ArrayList<>())
+            .withOldMembers(new ArrayList<>())
+            .build();
+    configure.stampIncarnation(12);
+    final var install =
+        InstallRequest.builder()
+            .withCurrentTerm(3)
+            .withLeader(MemberId.from("1"))
+            .withIndex(4)
+            .withTerm(2)
+            .withVersion(1)
+            .withData(ByteBuffer.wrap(new byte[] {1}))
+            .withChunkId(ByteBuffer.wrap(new byte[] {2}))
+            .withInitial(true)
+            .withComplete(true)
+            .build();
+    install.stampIncarnation(13);
 
     // when
     final PollRequest pollRead = roundTrip(poll);
@@ -99,6 +124,8 @@ final class RaftIncarnationProtocolTest {
     final AppendResponse appendResponseRead = roundTrip(appendResponse);
     final ConfigureResponse configureResponseRead = roundTrip(configureResponse);
     final InstallResponse installResponseRead = roundTrip(installResponse);
+    final ConfigureRequest configureRead = roundTrip(configure);
+    final InstallRequest installRead = roundTrip(install);
 
     // then
     assertThat(pollRead.incarnation()).isEqualTo(4);
@@ -109,12 +136,13 @@ final class RaftIncarnationProtocolTest {
     assertThat(appendResponseRead.incarnation()).isEqualTo(9);
     assertThat(configureResponseRead.incarnation()).isEqualTo(10);
     assertThat(installResponseRead.incarnation()).isEqualTo(11);
+    assertThat(configureRead.incarnation()).isEqualTo(12);
+    assertThat(installRead.incarnation()).isEqualTo(13);
     assertThat(pollResponseRead.term()).isEqualTo(3);
   }
 
-  @SuppressWarnings("unchecked")
   private static <T> T read(final String hex) {
-    return (T) RaftNamespaces.RAFT_PROTOCOL.deserialize(HexFormat.of().parseHex(hex));
+    return RaftNamespaces.RAFT_PROTOCOL.deserialize(HexFormat.of().parseHex(hex));
   }
 
   private static <T> T roundTrip(final T message) {
