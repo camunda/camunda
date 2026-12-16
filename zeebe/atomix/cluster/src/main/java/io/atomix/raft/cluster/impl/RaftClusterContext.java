@@ -148,8 +148,15 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    * Starts this server without a configuration: as an inactive member with the given incarnation,
    * which neither votes nor polls nor takes entries, until the leader sends a configuration that
    * has it as a passive member of this incarnation (see {@code InactiveRole#onConfigure}). A server
-   * that has a stored configuration or configuration entry, for example after a restart, starts
-   * from it instead, and follows the incarnation of that configuration.
+   * whose stored configuration has the member, for example after a restart, starts from it and the
+   * newer configuration entries of its log instead, and follows the incarnation of that
+   * configuration.
+   *
+   * <p>Only a stored configuration can say that the data is of this life of the member: it is
+   * stored once committed, and this server accepts only a configuration with its own incarnation. A
+   * configuration entry without it can be one that the leader replicated from before this life,
+   * with an earlier incarnation of the member as a voter, and a stored configuration without the
+   * member says nothing about its incarnation.
    */
   public CompletableFuture<Void> startWithoutConfiguration(final long incarnation) {
     final var started = new CompletableFuture<Void>();
@@ -159,8 +166,9 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
               try {
                 start(incarnation);
                 reloadStoredConfiguration();
-                reloadConfigurationFromLog();
-                if (configuration == null) {
+                if (hasLocalMember(configuration)) {
+                  reloadConfigurationFromLog();
+                } else {
                   localMember.update(Type.INACTIVE, Instant.now());
                   startedWithoutConfiguration = true;
                 }
@@ -177,11 +185,17 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   /**
-   * Returns true if this server started without a configuration and has none yet. Must be called on
-   * the Raft thread.
+   * Returns true if this server started without a configuration and has none with the member yet.
+   * Must be called on the Raft thread.
    */
   public boolean isAwaitingConfiguration() {
-    return startedWithoutConfiguration && configuration == null;
+    return startedWithoutConfiguration && !hasLocalMember(configuration);
+  }
+
+  private boolean hasLocalMember(final Configuration configuration) {
+    return configuration != null
+        && configuration.allMembers().stream()
+            .anyMatch(member -> member.memberId().equals(localMember.memberId()));
   }
 
   @Override
