@@ -24,8 +24,10 @@ tools:
   github:
     mode: gh-proxy
     toolsets: [default]
-  # The agent only reads the pre-computed files under /tmp/gh-aw/data.
+  # The agent only reads the pre-computed files under /tmp/gh-aw/data. gh-aw adds its default
+  # read-only commands (echo, ls, sort, ...) and gh for the gh-proxy GitHub tool on top.
   bash: [cat, head, tail, wc, grep]
+  edit: false
 steps:
   - name: Collect cost-relevant workflow diffs (DataOps)
     shell: bash
@@ -74,11 +76,32 @@ steps:
       } > /tmp/gh-aw/data/summary.txt
       cat /tmp/gh-aw/data/summary.txt
 safe-outputs:
-  # Only the body of the one persistent report issue can be written.
-  update-issue:
-    max: 1
-    target: "61419"
-    body: true
+  # The only write is the body of the persistent report issue. A script rather than update-issue,
+  # whose handler also applies any state, labels, assignees or milestone the agent sends.
+  scripts:
+    update-report:
+      description: Replace the body of the weekly CI cost report issue with the new report
+      inputs:
+        body:
+          description: The full report in GitHub-flavored markdown
+          required: true
+          type: string
+      script: |
+        // Same sanitizing the built-in update-issue applies to bodies.
+        const report = typeof item.body === "string" ? sanitizeContent(item.body).trim() : "";
+        if (!report) {
+          return { success: false, error: "update_report needs a non-empty body" };
+        }
+        if (report.length > 60000) {
+          return { success: false, error: `update_report body is ${report.length} characters, limit 60000` };
+        }
+        await github.rest.issues.update({
+          owner: context.repo.owner,
+          repo: context.repo.repo,
+          issue_number: 61419,
+          body: report,
+        });
+        return { success: true };
   threat-detection:
     continue-on-error: false
     engine:
@@ -131,14 +154,14 @@ Use exactly one persistent issue for reporting: #61419 (`Weekly CI Change Cost I
 
    Changes that only affect standard free GitHub-hosted runners have zero cost impact and must not appear in the report.
 
-4. **Generate report body**. The body must fit under the 10 KB `update-issue` safe-output limit; the structural caps below keep it well under that budget without measuring bytes:
+4. **Generate report body**. The body must stay under 10 KB; the structural caps below keep it well under that budget without measuring bytes:
    - A summary section with the total number of CI changes and how many are cost-relevant (use the counts in `/tmp/gh-aw/data/summary.txt`)
    - A table of cost-impacting changes with columns: File, Change Type, Impact Level, Description including link to commit or Pull Request. Include at most **15 rows**, ranked by Impact Level (High → Medium → Low). Keep each Description cell under **200 characters**. If more than 15 cost-impacting changes were detected, note the omitted count in the summary.
    - Up to **5 recommendations** for cost optimization where applicable, one short paragraph each. Only include recommendations that would actually **save money** (e.g. shrink a paid runner, remove a redundant paid-runner job, tighten path filters on a paid-runner workflow, add concurrency cancellation). Do **not** include speculative future-watch items, "monitor X", "audit for potential future migration", or anything that does not reduce spend today. If there are no money-saving recommendations, omit the section entirely rather than padding it.
    - Address the report to the CI DRI by mentioning `@camunda/monorepo-ci-dri` in the report body (e.g. in the summary or a short intro line) so they are notified.
    - Do NOT inline diff snippets, `<details>` blocks, or per-change breakdowns — link to the commit or PR instead.
 
-5. **Update the persistent issue**: replace the body of issue #61419 with the generated report body using `update-issue`.
+5. **Update the persistent issue**: call `update_report` once with the generated report as `body`; it replaces the body of issue #61419.
 
 ## Output Format
 
