@@ -10,6 +10,7 @@ import type {TFunction} from 'i18next';
 import type {AuditLog, AuditLogOperationType} from '@camunda/camunda-api-zod-schemas/8.11/audit-log';
 import type {BatchOperationType} from '@camunda/camunda-api-zod-schemas/8.11';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 
 const INVALID_PROCESS_INSTANCE_KEY = '-1';
 
@@ -101,6 +102,28 @@ function mapToCellEntityKeyData(
 	}
 }
 
+function getVariableHistoryLink(item: AuditLog) {
+	if (
+		item.entityType !== 'VARIABLE' ||
+		!ENABLE_VARIABLE_HISTORY ||
+		!isValidProcessInstanceKey(item.processInstanceKey)
+	) {
+		return null;
+	}
+
+	return {
+		processInstanceId: item.processInstanceKey,
+		search: {
+			variableHistory: item.entityKey,
+			elementInstanceKey:
+				item.elementInstanceKey === null || item.elementInstanceKey === item.processInstanceKey
+					? undefined
+					: item.elementInstanceKey,
+		},
+		variableName: item.entityDescription?.trim() || item.entityKey,
+	};
+}
+
 const USER_TASK_OPERATIONS: Set<AuditLogOperationType> = new Set(['ASSIGN', 'UNASSIGN']);
 
 type CellDetailsData = {property?: string; value?: string | null};
@@ -134,4 +157,5 @@ export {
 	isValidProcessInstanceKey,
 	mapToCellEntityKeyData,
 	mapToCellDetailsData,
+	getVariableHistoryLink,
 };

@@ -17,6 +17,7 @@ import {useVariableHistoryFilterFocus} from './useVariableHistoryFilterFocus';
 import {VariableHistoryTable} from './VariableHistoryTable';
 import {VariableHistoryError} from './VariableHistoryError';
 import {
+	BackButton,
 	BackButtonContainer,
 	Container,
 	Count,
@@ -24,6 +25,7 @@ import {
 	FilterChip,
 	FilterControls,
 	Header,
+	HeaderNote,
 	MessageContainer,
 	Title,
 	ValuePreview,
@@ -48,15 +50,9 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 		<Container aria-labelledby={headingId}>
 			<Header>
 				<BackButtonContainer>
-					<Button
-						kind="ghost"
-						size="sm"
-						hasIconOnly
-						renderIcon={ArrowLeft}
-						iconDescription={t('operate.processInstance.variableHistory.back')}
-						tooltipPosition="right"
-						onClick={history.back}
-					/>
+					<BackButton kind="ghost" size="sm" renderIcon={ArrowLeft} onClick={history.back}>
+						{t('operate.processInstance.variableHistory.back')}
+					</BackButton>
 				</BackButtonContainer>
 				<Title id={headingId} ref={headingRef} tabIndex={-1}>
 					{t('operate.processInstance.variableHistory.heading', {name: history.name})}
@@ -87,7 +83,14 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				{history.variableError !== null && (
 					<VariableHistoryError title={history.variableError} onRetry={history.retryVariable} />
 				)}
+				{history.isVariableForbidden && (
+					<HeaderNote>
+						<span>{t('operate.processInstance.variableHistory.currentVariableForbidden')}</span>
+						<span>{history.forbiddenInfo}</span>
+					</HeaderNote>
+				)}
 				{history.countLabel !== null && <Count>{history.countLabel}</Count>}
+				{history.unrecordedSources !== null && <HeaderNote>{history.unrecordedSources}</HeaderNote>}
 				{(history.filterLabel !== null || history.selectionLabel !== null) && (
 					<FilterControls>
 						{history.filterLabel !== null && (
@@ -124,9 +127,9 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 			</Header>
 			{history.isForbidden ? (
 				<MessageContainer>
-					<ErrorMessage
+					<EmptyMessage
 						message={t('operate.processInstance.variableHistory.forbidden')}
-						additionalInfo={t('operate.processInstance.variableHistory.forbiddenInfo')}
+						additionalInfo={history.forbiddenInfo}
 					/>
 				</MessageContainer>
 			) : history.hasLoadError ? (
@@ -170,7 +173,10 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					hasElementFilter={history.hasElementFilter}
 					sortLabel={history.sortLabel}
 					businessObjects={history.businessObjects}
+					hasGap={history.hasGap}
 					gapReason={history.gapReason}
+					previousValueLabel={history.previousValueLabel}
+					forbiddenInfo={history.forbiddenInfo}
 					resolveElementName={history.resolveElementName}
 					onSort={history.toggleSort}
 					onVerticalScrollEndReach={history.fetchNextPage}

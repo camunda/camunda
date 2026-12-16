@@ -2351,9 +2351,11 @@
 					"sortByTimeOldestFirst": "Ordenar por hora, actualmente los más antiguos primero",
 					"actorTypes": {
 						"USER": "Usuario",
-						"CLIENT": "Cliente",
-						"ENGINE": "Motor",
 						"UNKNOWN": "Desconocido"
+					},
+					"actorTypeDescriptions": {
+						"CLIENT": "Cliente (job worker o integración)",
+						"ENGINE": "Motor (mapeo o script)"
 					},
 					"agentActor": "Agente de IA · {{client}}",
 					"operations": {
@@ -2409,25 +2411,25 @@
 					"fullValueError": "No pudimos cargar el valor histórico completo",
 					"fullValueForbidden": "No tiene permiso para ver el valor histórico completo",
 					"forbidden": "No tiene permiso para ver el historial de esta variable",
-					"forbiddenInfo": "Contacte con su administrador para solicitar acceso.",
+					"forbiddenInfo": "Pida a su administrador el permiso «Leer instancia de proceso» sobre {{process}}.",
 					"expandRow": "Expandir cambio",
 					"collapseRow": "Contraer cambio",
 					"previousValue": "Valor anterior",
+					"previousRecordedValue": "Valor registrado anterior",
 					"newValue": "Valor nuevo",
 					"initialValue": "Valor inicial",
 					"notRecorded": "No registrado",
+					"copyPreviousValue": "Copiar valor anterior",
+					"copyNewValue": "Copiar valor nuevo",
+					"copyInitialValue": "Copiar valor inicial",
 					"openFullDiff": "Abrir comparación completa",
+					"openFullValue": "Abrir valor completo",
 					"fullDiffTitle": "Cambio de {{name}} por {{actor}} el {{time}}",
 					"close": "Cerrar",
 					"loadingChange": "Cargando cambio",
 					"entryError": "No pudimos cargar este cambio",
 					"entryForbidden": "No tiene permiso para ver este cambio",
-					"operationTypes": {
-						"CREATE": "Creada",
-						"UPDATE": "Actualizada"
-					},
 					"meta": {
-						"changeType": "Tipo de cambio",
 						"elementInstanceKey": "Clave de instancia de elemento"
 					}
 				}
@@ -2485,7 +2487,8 @@
 					"viewBatchOperation": "Ver operación por lotes {{key}}",
 					"viewProcessInstance": "Ver instancia de proceso {{key}}",
 					"viewDecisionInstance": "Ver instancia de decisión {{key}}",
-					"viewUserTask": "Ver tarea de usuario {{key}}"
+					"viewUserTask": "Ver tarea de usuario {{key}}",
+					"viewHistory": "Ver historial"
 				},
 				"details": {
 					"batchOperationType": "Tipo de operación por lotes",

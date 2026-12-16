@@ -2363,9 +2363,11 @@
 					"sortByTimeOldestFirst": "Sort by time, currently oldest first",
 					"actorTypes": {
 						"USER": "User",
-						"CLIENT": "Client",
-						"ENGINE": "Engine",
 						"UNKNOWN": "Unknown"
+					},
+					"actorTypeDescriptions": {
+						"CLIENT": "Client (job worker or integration)",
+						"ENGINE": "Engine (mapping or script)"
 					},
 					"agentActor": "AI agent · {{client}}",
 					"operations": {
@@ -2421,25 +2423,25 @@
 					"fullValueError": "Couldn't load the full historical value",
 					"fullValueForbidden": "You don't have permission to view the full historical value",
 					"forbidden": "You don't have permission to view the history of this variable",
-					"forbiddenInfo": "Contact your admin to request access.",
+					"forbiddenInfo": "Ask your admin for the Read process instance permission on {{process}}.",
 					"expandRow": "Expand change",
 					"collapseRow": "Collapse change",
 					"previousValue": "Previous value",
+					"previousRecordedValue": "Previous recorded value",
 					"newValue": "New value",
 					"initialValue": "Initial value",
 					"notRecorded": "Not recorded",
+					"copyPreviousValue": "Copy previous value",
+					"copyNewValue": "Copy new value",
+					"copyInitialValue": "Copy initial value",
 					"openFullDiff": "Open full diff",
+					"openFullValue": "Open full value",
 					"fullDiffTitle": "Change of {{name}} by {{actor}} at {{time}}",
 					"close": "Close",
 					"loadingChange": "Loading change",
 					"entryError": "Couldn't load this change",
 					"entryForbidden": "You don't have permission to view this change",
-					"operationTypes": {
-						"CREATE": "Created",
-						"UPDATE": "Updated"
-					},
 					"meta": {
-						"changeType": "Change type",
 						"elementInstanceKey": "Element instance key"
 					}
 				}
@@ -2497,7 +2499,8 @@
 					"viewBatchOperation": "View batch operation {{key}}",
 					"viewProcessInstance": "View process instance {{key}}",
 					"viewDecisionInstance": "View decision instance {{key}}",
-					"viewUserTask": "View user task {{key}}"
+					"viewUserTask": "View user task {{key}}",
+					"viewHistory": "View history"
 				},
 				"details": {
 					"batchOperationType": "Batch operation type",

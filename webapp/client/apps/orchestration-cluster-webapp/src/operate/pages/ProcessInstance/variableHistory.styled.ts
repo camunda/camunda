@@ -8,6 +8,7 @@
 
 import styled from 'styled-components';
 import {styles} from '@carbon/type';
+import {Button} from '@carbon/react';
 
 const Container = styled.section`
 	height: 100%;
@@ -22,6 +23,19 @@ const Header = styled.header`
 	gap: var(--cds-spacing-03);
 	padding: 0 var(--cds-spacing-05) var(--cds-spacing-04);
 	border-bottom: 1px solid var(--cds-border-subtle-01);
+`;
+
+const BackButton = styled(Button)`
+	&& {
+		padding-inline-end: var(--cds-spacing-05);
+		gap: var(--cds-spacing-03);
+	}
+
+	&& .cds--btn__icon {
+		position: static;
+		order: -1;
+		margin: 0;
+	}
 `;
 
 const BackButtonContainer = styled.div`
@@ -62,6 +76,13 @@ const Count = styled.p`
 	color: var(--cds-text-secondary);
 `;
 
+const HeaderNote = styled.p`
+	display: flex;
+	flex-direction: column;
+	${styles.helperText01};
+	color: var(--cds-text-secondary);
+`;
+
 const FilterControls = styled.div`
 	display: flex;
 	flex-wrap: wrap;
@@ -82,6 +103,16 @@ const ScrollContainer = styled.div`
 	overflow: auto;
 	container-type: inline-size;
 	background-color: var(--cds-layer);
+
+	.cds--data-table-content {
+		overflow-x: visible;
+	}
+
+	thead {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+	}
 
 	th {
 		white-space: nowrap;
@@ -153,6 +184,10 @@ const IdentifierText = styled.span`
 const TwoLines = styled.span`
 	display: flex;
 	flex-direction: column;
+`;
+
+const ActorLines = styled(TwoLines)`
+	min-width: 3.5rem;
 `;
 
 const SecondaryLine = styled.span`
@@ -257,10 +292,12 @@ const MessageContainer = styled.div`
 export {
 	Container,
 	Header,
+	BackButton,
 	BackButtonContainer,
 	Title,
 	Facts,
 	Count,
+	HeaderNote,
 	FilterControls,
 	FilterChip,
 	ScrollContainer,
@@ -270,6 +307,7 @@ export {
 	ElementButton,
 	IdentifierText,
 	TwoLines,
+	ActorLines,
 	SecondaryLine,
 	InlineError,
 	MessageContainer,

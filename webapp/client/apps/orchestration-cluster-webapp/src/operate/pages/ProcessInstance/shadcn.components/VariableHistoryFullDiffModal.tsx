@@ -27,13 +27,20 @@ type Props = {
 	title: string;
 	previousValue: VariableHistoryPreviousValue;
 	newValue: string;
+	previousValueLabel: string;
 	onClose: () => void;
 };
 
-const VariableHistoryFullDiffModal: React.FC<Props> = ({title, previousValue, newValue, onClose}) => {
+const VariableHistoryFullDiffModal: React.FC<Props> = ({
+	title,
+	previousValue,
+	newValue,
+	previousValueLabel,
+	onClose,
+}) => {
 	const {t} = useTranslation();
-	const previousValueLabel = t('operate.processInstance.variableHistory.previousValue');
 	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
+	const initialValueLabel = t('operate.processInstance.variableHistory.initialValue');
 
 	return (
 		<Dialog
@@ -49,43 +56,62 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({title, previousValue, ne
 					<DialogTitle>{title}</DialogTitle>
 				</DialogHeader>
 				<DialogBody className="flex flex-col gap-1">
-					<div className="grid grid-cols-2 gap-4">
-						<div className="flex min-h-8 items-center justify-between gap-2">
-							<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle">
-								{previousValueLabel}
-							</Text>
-							{previousValue.kind !== 'value' && (
-								<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle italic">
-									{getPreviousValueLabel(t, previousValue)}
+					{previousValue.kind === 'initial' ? (
+						<>
+							<div className="flex min-h-8 items-center">
+								<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle">
+									{initialValueLabel}
 								</Text>
-							)}
-						</div>
-						<div className="flex min-h-8 items-center">
-							<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle">
-								{newValueLabel}
-							</Text>
-						</div>
-					</div>
-					{previousValue.kind === 'value' ? (
-						<DiffEditor
-							originalValue={beautifyJSONPreservingNumbers(previousValue.value)}
-							modifiedValue={beautifyJSONPreservingNumbers(newValue)}
-							originalAriaLabel={previousValueLabel}
-							modifiedAriaLabel={newValueLabel}
-							height="60vh"
-							isInlineViewAllowed={false}
-							focusesChanges
-						/>
-					) : (
-						<div className="grid grid-cols-2 gap-4">
-							<div />
+							</div>
 							<RichTextEditor
 								value={beautifyJSONPreservingNumbers(newValue)}
 								readOnly
 								autoFocus={false}
 								height="60vh"
+								options={{ariaLabel: initialValueLabel}}
 							/>
-						</div>
+						</>
+					) : (
+						<>
+							<div className="grid grid-cols-2 gap-4">
+								<div className="flex min-h-8 items-center justify-between gap-2">
+									<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle">
+										{previousValueLabel}
+									</Text>
+									{previousValue.kind === 'notRecorded' && (
+										<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle italic">
+											{getPreviousValueLabel(t, previousValue)}
+										</Text>
+									)}
+								</div>
+								<div className="flex min-h-8 items-center">
+									<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle">
+										{newValueLabel}
+									</Text>
+								</div>
+							</div>
+							{previousValue.kind === 'value' ? (
+								<DiffEditor
+									originalValue={beautifyJSONPreservingNumbers(previousValue.value)}
+									modifiedValue={beautifyJSONPreservingNumbers(newValue)}
+									originalAriaLabel={previousValueLabel}
+									modifiedAriaLabel={newValueLabel}
+									height="60vh"
+									isInlineViewAllowed={false}
+									focusesChanges
+								/>
+							) : (
+								<div className="grid grid-cols-2 gap-4">
+									<div />
+									<RichTextEditor
+										value={beautifyJSONPreservingNumbers(newValue)}
+										readOnly
+										autoFocus={false}
+										height="60vh"
+									/>
+								</div>
+							)}
+						</>
 					)}
 				</DialogBody>
 				<DialogFooter>

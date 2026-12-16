@@ -25,15 +25,18 @@ function getVariableHistoryActor(
 			return {typeLabel: t('operate.processInstance.variableHistory.actorTypes.USER'), name: actorId ?? unknown};
 		case 'CLIENT':
 			return agentElementId === null
-				? {typeLabel: t('operate.processInstance.variableHistory.actorTypes.CLIENT'), name: actorId ?? unknown}
+				? {
+						typeLabel: t('operate.processInstance.variableHistory.actorTypeDescriptions.CLIENT'),
+						name: actorId ?? unknown,
+					}
 				: {
 						typeLabel: t('operate.processInstance.variableHistory.agentActor', {client: actorId ?? unknown}),
 						name: getElementName(agentElementId),
 					};
 		case 'ENGINE':
 			return {
-				typeLabel: t('operate.processInstance.variableHistory.actorTypes.ENGINE'),
-				name: t('operate.processInstance.variableHistory.actorTypes.ENGINE'),
+				typeLabel: t('operate.processInstance.variableHistory.actorTypeDescriptions.ENGINE'),
+				name: t('operate.processInstance.variableHistory.actorTypeDescriptions.ENGINE'),
 			};
 		case 'UNKNOWN':
 			return {typeLabel: unknown, name: unknown};

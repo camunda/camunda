@@ -20,6 +20,7 @@ import {DiffColumnHeader, DiffColumns, DiffContainer, Placeholder} from './varia
 type Props = {
 	previousValue: VariableHistoryPreviousValue;
 	newValue: string;
+	previousValueLabel: string;
 };
 
 const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({label, children}) => {
@@ -33,25 +34,58 @@ const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({lab
 	);
 };
 
-const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue}) => {
+const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue, previousValueLabel}) => {
 	const {t} = useTranslation();
-	const previousValueLabel = t('operate.processInstance.variableHistory.previousValue');
 	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
 	const previousText = previousValue.kind === 'value' ? beautifyJSONPreservingNumbers(previousValue.value) : '';
 	const newText = beautifyJSONPreservingNumbers(newValue);
+
+	if (previousValue.kind === 'initial') {
+		const initialValueLabel = t('operate.processInstance.variableHistory.initialValue');
+
+		return (
+			<DiffContainer>
+				<ColumnHeader label={initialValueLabel}>
+					<CopyButton
+						value={newValue}
+						label={t('operate.processInstance.variableHistory.copyInitialValue')}
+						hasIconOnly
+						tooltipAlignment="end"
+					/>
+				</ColumnHeader>
+				<RichTextEditor
+					value={newText}
+					readOnly
+					autoFocus={false}
+					height={getDiffEditorHeight('', newText)}
+					options={{ariaLabel: initialValueLabel}}
+				/>
+			</DiffContainer>
+		);
+	}
 
 	return (
 		<DiffContainer>
 			<DiffColumns>
 				<ColumnHeader label={previousValueLabel}>
 					{previousValue.kind === 'value' ? (
-						<CopyButton value={previousValue.value} hasIconOnly tooltipAlignment="end" />
+						<CopyButton
+							value={previousValue.value}
+							label={t('operate.processInstance.variableHistory.copyPreviousValue')}
+							hasIconOnly
+							tooltipAlignment="end"
+						/>
 					) : (
 						<Placeholder>{getPreviousValueLabel(t, previousValue)}</Placeholder>
 					)}
 				</ColumnHeader>
 				<ColumnHeader label={newValueLabel}>
-					<CopyButton value={newValue} hasIconOnly tooltipAlignment="end" />
+					<CopyButton
+						value={newValue}
+						label={t('operate.processInstance.variableHistory.copyNewValue')}
+						hasIconOnly
+						tooltipAlignment="end"
+					/>
 				</ColumnHeader>
 			</DiffColumns>
 			{previousValue.kind === 'value' ? (

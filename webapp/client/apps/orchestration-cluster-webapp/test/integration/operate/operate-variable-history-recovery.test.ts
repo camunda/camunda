@@ -164,50 +164,37 @@ for (const [view, documentsRole, selectedAttribute] of [
 				}));
 
 				historyTest(
-					'should describe the table in both sort orders and explain the gap by keyboard and touch',
+					'should describe the table in both sort orders and show the reason for the gap',
 					async ({network, openHistory, page}) => {
 						const table = page.getByRole('table', {name: 'Changes of order'});
-						const gapNotice = page.getByRole('button', {name: gapHeading});
+						const gapNotice = page.getByRole('status', {name: gapHeading});
 						const reason =
 							'Recording started after this variable was created, or this cluster does not record the source of those changes.';
-						const tooltip = page.getByRole('tooltip', {name: reason});
 						network.use(historyPage(changes));
 						await openHistory();
 
 						await expect(gapNotice).toBeInViewport({ratio: 1});
 						await expect(table).toHaveAccessibleDescription(gapHeading);
-						await expect(page.getByRole('status', {name: gapHeading})).toBeVisible();
-						await expect(page.getByText(reason)).toHaveCount(0);
+						await expect(gapNotice.getByText(reason)).toBeVisible();
 						await expect(page.getByRole('heading', {name: 'History of order'})).toBeFocused();
-						await page.keyboard.press('Tab');
-						await expect(gapNotice).toBeFocused();
-						await expect(tooltip).toBeVisible();
-						await expect(gapNotice).toHaveAccessibleDescription(reason);
-						await page.keyboard.press('Escape');
-						await expect(tooltip).toBeHidden();
-						await expect(gapNotice).toBeFocused();
 
 						network.use(historyPage([...changes].reverse()));
 						await table.getByRole('button', {name: 'Sort by time, currently latest first'}).tap();
 						await expect(table.getByRole('button', {name: 'Sort by time, currently oldest first'})).toBeVisible();
 						await expect(gapNotice).toBeInViewport({ratio: 1});
 						await expect(table).toHaveAccessibleDescription(gapHeading);
-						await gapNotice.tap();
-						await expect(tooltip).toBeVisible();
-						await gapNotice.tap();
-						await expect(tooltip).toBeHidden();
+						await expect(gapNotice.getByText(reason)).toBeVisible();
 					},
 				);
 
 				for (const [key, focusedButton, targetRole, targetName] of [
-					['Tab', gapHeading, 'heading', 'History of order'],
 					['Shift+Tab', 'Back to variables', 'button', 'Back to variables'],
 				] as const) {
 					historyTest(
 						`should preserve focus across updates and focus ${targetName} when the notice disappears`,
 						async ({network, openHistory, page}) => {
 							const table = page.getByRole('table', {name: 'Changes of order'});
-							const gapNotice = page.getByRole('button', {name: gapHeading});
+							const gapNotice = page.getByRole('status', {name: gapHeading});
 							const focusedControl = page.getByRole('button', {name: focusedButton});
 							await page.clock.install();
 							network.use(
@@ -504,11 +491,11 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const previousCopy = table
 					.getByRole('group', {name: 'Previous value'})
 					.last()
-					.getByRole('button', {name: 'Copy to clipboard'});
+					.getByRole('button', {name: 'Copy previous value'});
 				const newCopy = table
 					.getByRole('group', {name: 'New value'})
 					.last()
-					.getByRole('button', {name: 'Copy to clipboard'});
+					.getByRole('button', {name: 'Copy new value'});
 				await previousCopy.click();
 				await expect
 					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -741,9 +728,11 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await createdRow.getByRole('button', {name: 'Expand change'}).click();
 				const previous = table.getByRole('group', {name: 'Previous value'});
 				const next = table.getByRole('group', {name: 'New value'});
-				await expect(previous.getByText('Initial value')).toBeVisible();
-				await expect(next).toBeVisible();
-				await expect(table.getByRole('button', {name: 'Copy to clipboard'})).toHaveCount(1);
+				await expect(
+					table.getByRole('group', {name: 'Initial value'}).getByRole('button', {name: 'Copy initial value'}),
+				).toBeVisible();
+				await expect(previous).toHaveCount(0);
+				await expect(next).toHaveCount(0);
 				await createdRow.getByRole('button', {name: 'Collapse change'}).click();
 
 				await table
@@ -768,10 +757,10 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await expect(detailsRow).toContainText('"paid in full"');
 				await expect(detailsRow.getByRole('textbox', {name: 'Previous value'})).toBeVisible();
 				await expect(detailsRow.getByRole('textbox', {name: 'New value'})).toBeVisible();
-				await expect(table.getByRole('button', {name: 'Copy to clipboard'})).toHaveCount(2);
-				await previous.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await expect(table.getByRole('button', {name: /^Copy (previous|new) value$/})).toHaveCount(2);
+				await previous.getByRole('button', {name: 'Copy previous value'}).click();
 				await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(created.value);
-				await next.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await next.getByRole('button', {name: 'Copy new value'}).click();
 				await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('"paid in full"');
 				await openFullDiffButton.focus();
 				await page.keyboard.press('Enter');
@@ -832,11 +821,11 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const newValue = table.getByRole('group', {name: 'New value'}).last();
 				await expect(detailsRow).toContainText('9007199254740992');
 				await expect(detailsRow).toContainText('9007199254740993');
-				await previousValue.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await previousValue.getByRole('button', {name: 'Copy previous value'}).click();
 				await expect
 					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 					.toBe('{"amount":9007199254740992}');
-				await newValue.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await newValue.getByRole('button', {name: 'Copy new value'}).click();
 				await expect
 					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 					.toBe('{"amount":9007199254740993}');
@@ -877,7 +866,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 					.first();
 				await expect(previousValue.getByText('Not recorded')).toBeVisible();
 				await expect(detailsRow).toContainText('9007199254740993');
-				await newValue.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await newValue.getByRole('button', {name: 'Copy new value'}).click();
 				await expect
 					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 					.toBe('{"amount":9007199254740993}');

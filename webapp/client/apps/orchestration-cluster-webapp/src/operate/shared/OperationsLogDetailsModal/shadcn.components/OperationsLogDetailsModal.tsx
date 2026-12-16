@@ -30,6 +30,7 @@ import {McpIcon} from '#/operate/shared/OperationsLogDetailsModal/McpIcon';
 import {
 	formatBatchTitle,
 	formatModalHeading,
+	getVariableHistoryLink,
 	hasActorIcon,
 	isValidProcessInstanceKey,
 	mapToCellDetailsData,
@@ -156,6 +157,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 		auditLog.decisionDefinitionId,
 	);
 	const detailsData = mapToCellDetailsData(t, auditLog);
+	const variableHistoryLink = getVariableHistoryLink(auditLog);
 
 	return (
 		<Sheet
@@ -245,6 +247,20 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							<span>
 								{renderEntityKey(auditLog, entityKeyData)} {auditLog.entityDescription?.trim() || entityKeyData.name}
 							</span>
+							{variableHistoryLink !== null && (
+								<div>
+									<EntityLink
+										to={`${OPERATE_BASE}/processes/$processInstanceId/variables` as const}
+										params={{processInstanceId: variableHistoryLink.processInstanceId}}
+										search={variableHistoryLink.search}
+										aria-label={t('operate.processInstance.variableHistory.viewHistory', {
+											name: variableHistoryLink.variableName,
+										})}
+									>
+										{t('operate.operationsLog.entityLinks.viewHistory')}
+									</EntityLink>
+								</div>
+							)}
 						</Row>
 						{PARENT_ENTITY_TYPES.includes(auditLog.entityType) &&
 						isValidProcessInstanceKey(auditLog.processInstanceKey) ? (

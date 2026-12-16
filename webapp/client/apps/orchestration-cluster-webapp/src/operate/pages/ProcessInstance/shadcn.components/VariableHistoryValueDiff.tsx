@@ -8,8 +8,7 @@
 
 import {useId} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Text} from '@camunda/design-system';
-import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
+import {CopyButton, Text} from '@camunda/design-system';
 import {DiffEditor} from '#/operate/shared/Editors/shadcn.components/DiffEditor';
 import {RichTextEditor} from '#/operate/shared/Editors/shadcn.components/RichTextEditor';
 import {beautifyJSONPreservingNumbers} from '../beautifyJSONPreservingNumbers';
@@ -20,6 +19,7 @@ import type {VariableHistoryPreviousValue} from '../VariableHistoryPreviousValue
 type Props = {
 	previousValue: VariableHistoryPreviousValue;
 	newValue: string;
+	previousValueLabel: string;
 };
 
 const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({label, children}) => {
@@ -35,19 +35,47 @@ const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({lab
 	);
 };
 
-const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue}) => {
+const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue, previousValueLabel}) => {
 	const {t} = useTranslation();
-	const previousValueLabel = t('operate.processInstance.variableHistory.previousValue');
 	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
 	const previousText = previousValue.kind === 'value' ? beautifyJSONPreservingNumbers(previousValue.value) : '';
 	const newText = beautifyJSONPreservingNumbers(newValue);
+
+	if (previousValue.kind === 'initial') {
+		const initialValueLabel = t('operate.processInstance.variableHistory.initialValue');
+
+		return (
+			<div className="flex flex-col gap-1">
+				<ColumnHeader label={initialValueLabel}>
+					<CopyButton
+						value={newValue}
+						size="sm"
+						copyLabel={t('operate.processInstance.variableHistory.copyInitialValue')}
+					/>
+				</ColumnHeader>
+				<div className="overflow-hidden rounded-sm border border-border">
+					<RichTextEditor
+						value={newText}
+						readOnly
+						autoFocus={false}
+						height={getDiffEditorHeight('', newText)}
+						options={{ariaLabel: initialValueLabel}}
+					/>
+				</div>
+			</div>
+		);
+	}
 
 	return (
 		<div className="flex flex-col gap-1">
 			<div className="grid grid-cols-2 gap-4">
 				<ColumnHeader label={previousValueLabel}>
 					{previousValue.kind === 'value' ? (
-						<CopyButton value={previousValue.value} hasIconOnly tooltipAlignment="end" />
+						<CopyButton
+							value={previousValue.value}
+							size="sm"
+							copyLabel={t('operate.processInstance.variableHistory.copyPreviousValue')}
+						/>
 					) : (
 						<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle italic">
 							{getPreviousValueLabel(t, previousValue)}
@@ -55,7 +83,11 @@ const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue}) =>
 					)}
 				</ColumnHeader>
 				<ColumnHeader label={newValueLabel}>
-					<CopyButton value={newValue} hasIconOnly tooltipAlignment="end" />
+					<CopyButton
+						value={newValue}
+						size="sm"
+						copyLabel={t('operate.processInstance.variableHistory.copyNewValue')}
+					/>
 				</ColumnHeader>
 			</div>
 			{previousValue.kind === 'value' ? (

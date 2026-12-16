@@ -8,8 +8,8 @@
 
 import {useCallback, useEffect, useId, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Badge, Button, DefinitionTooltip, Heading, IconButton, StatusIcon} from '@camunda/design-system';
-import {ArrowLeft, Filter, X} from '@camunda/design-system/icons';
+import {Alert, Badge, Button, EmptyState, Heading, IconButton, StatusIcon} from '@camunda/design-system';
+import {ArrowLeft, Filter, Lock, X} from '@camunda/design-system/icons';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
 import {useVariableHistory} from '../useVariableHistory';
 import {useVariableHistoryFilterFocus} from '../useVariableHistoryFilterFocus';
@@ -18,11 +18,10 @@ import {VariableHistoryTable} from './VariableHistoryTable';
 const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	const {t} = useTranslation();
 	const headingRef = useRef<HTMLHeadingElement>(null);
-	const gapTriggerRef = useRef<HTMLButtonElement>(null);
 	const gapNoticeId = useId();
 	const history = useVariableHistory(variableKey);
 	const headingId = `variable-history-${variableKey}`;
-	const gapHeading = history.gapReason === null ? undefined : t('operate.processInstance.variableHistory.gapHeading');
+	const gapHeading = history.hasGap ? t('operate.processInstance.variableHistory.gapHeading') : undefined;
 	const filterFocus = useVariableHistoryFilterFocus({
 		headingRef,
 		filterBySelection: history.filterBySelection,
@@ -31,13 +30,6 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 
 	useEffect(() => {
 		headingRef.current?.focus();
-	}, []);
-
-	const setGapTrigger = useCallback((trigger: HTMLButtonElement | null) => {
-		if (trigger === null && gapTriggerRef.current === document.activeElement) {
-			headingRef.current?.focus();
-		}
-		gapTriggerRef.current = trigger;
 	}, []);
 
 	const linkTableToGapNotice = useCallback(
@@ -112,8 +104,17 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				{history.variableError !== null && (
 					<DataLoadErrorAlert title={history.variableError} onRetry={history.retryVariable} />
 				)}
+				{history.isVariableForbidden && (
+					<Alert
+						title={t('operate.processInstance.variableHistory.currentVariableForbidden')}
+						description={history.forbiddenInfo}
+					/>
+				)}
 				{history.countLabel !== null && (
 					<p className="m-0 text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
+				)}
+				{history.unrecordedSources !== null && (
+					<p className="m-0 text-xs text-neutral-foreground-subtle">{history.unrecordedSources}</p>
 				)}
 				<p
 					id={gapNoticeId}
@@ -121,16 +122,14 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					aria-label={gapHeading}
 					className="m-0 text-xs text-neutral-foreground-subtle empty:sr-only"
 				>
-					{history.gapReason !== null && (
-						<DefinitionTooltip
-							ref={setGapTrigger}
-							align="bottom-start"
-							definition={history.gapReason}
-							className="inline-flex min-h-6 items-center gap-1"
-						>
-							<StatusIcon variant="info" />
-							{gapHeading}
-						</DefinitionTooltip>
+					{history.hasGap && (
+						<>
+							<span className="inline-flex min-h-6 items-center gap-1">
+								<StatusIcon variant="info" />
+								{gapHeading}
+							</span>
+							{history.gapReason !== null && <span className="block">{history.gapReason}</span>}
+						</>
 					)}
 				</p>
 				{(history.filterLabel !== null || history.selectionLabel !== null) && (
@@ -172,9 +171,12 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				)}
 			</header>
 			{history.isForbidden ? (
-				<DataLoadErrorAlert
-					title={t('operate.processInstance.variableHistory.forbidden')}
-					description={t('operate.processInstance.variableHistory.forbiddenInfo')}
+				<EmptyState
+					size="sm"
+					headingLevel={4}
+					icon={<Lock aria-hidden />}
+					heading={t('operate.processInstance.variableHistory.forbidden')}
+					description={history.forbiddenInfo}
 				/>
 			) : history.hasLoadError ? (
 				<DataLoadErrorAlert
@@ -184,10 +186,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				/>
 			) : (
 				<>
-					<div
-						ref={history.gapReason === null ? undefined : linkTableToGapNotice}
-						className="@container min-h-0 flex-1"
-					>
+					<div ref={history.hasGap ? linkTableToGapNotice : undefined} className="@container min-h-0 flex-1">
 						<VariableHistoryTable
 							variableName={history.name}
 							items={history.items}
@@ -201,6 +200,8 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 							isFetchingNextPage={history.isFetchingNextPage}
 							filterLabel={history.filterLabel}
 							businessObjects={history.businessObjects}
+							previousValueLabel={history.previousValueLabel}
+							forbiddenInfo={history.forbiddenInfo}
 							resolveElementName={history.resolveElementName}
 							onRemoveFilter={filterFocus.removeFilter}
 							onSort={history.toggleSort}
