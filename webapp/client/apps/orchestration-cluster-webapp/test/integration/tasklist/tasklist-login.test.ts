@@ -92,11 +92,7 @@ test('should preserve a Tasklist URL through login', async ({network, page, task
 	await expect(tasklistIndexPage.noTasksMessage).toBeVisible();
 });
 
-test('should show an error for wrong credentials submitted with the keyboard', async ({
-	network,
-	page,
-	tasklistLoginPage,
-}) => {
+test('should submit prefilled credentials without changing focus', async ({network, page, tasklistLoginPage}) => {
 	network.use(mockLoginEndpoint({successResponse: new HttpResponse(null, {status: 401})}));
 
 	await tasklistLoginPage.goto();
@@ -104,9 +100,10 @@ test('should show an error for wrong credentials submitted with the keyboard', a
 	await expect(tasklistLoginPage.usernameInput).toBeFocused();
 	await expect(tasklistLoginPage.errorMessage).toHaveCount(0);
 
-	await page.keyboard.type('demo');
-	await page.keyboard.press('Tab');
-	await page.keyboard.type('wrong-password');
+	await tasklistLoginPage.simulateAutofill('demo', 'wrong-password');
+	await expect(tasklistLoginPage.usernameInput).toHaveValue('demo');
+	await expect(tasklistLoginPage.passwordInput).toHaveValue('wrong-password');
+	await expect(tasklistLoginPage.usernameInput).toBeFocused();
 	await page.keyboard.press('Enter');
 
 	await expect(tasklistLoginPage.errorMessage).toContainText(/username and password do not match/i);

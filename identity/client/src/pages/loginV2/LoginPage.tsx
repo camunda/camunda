@@ -104,7 +104,15 @@ const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
         name="password"
         autoComplete="current-password"
       />
-      <Button type="submit">{t("login")}</Button>
+      <Button
+        type="submit"
+        onMouseDown={(event) => {
+          // Avoid moving the button on blur before its first click submits the form.
+          event.preventDefault();
+        }}
+      >
+        {t("login")}
+      </Button>
     </form>
   );
 };

@@ -48,6 +48,21 @@ class LoginPage extends BasePage {
 		await this.usernameInput.fill(username);
 		await this.passwordInput.fill(password);
 	}
+
+	async simulateAutofill(username: string, password: string) {
+		for (const [field, value] of [
+			[this.usernameInput, username],
+			[this.passwordInput, password],
+		] as const) {
+			await field.evaluate((element, filledValue) => {
+				if (!(element instanceof HTMLInputElement)) {
+					throw new Error('Expected a login input');
+				}
+				element.setRangeText(filledValue, 0, element.value.length);
+				element.dispatchEvent(new Event('input', {bubbles: true}));
+			}, value);
+		}
+	}
 }
 
 export {LoginPage};

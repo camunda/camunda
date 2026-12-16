@@ -72,11 +72,7 @@ test('should preserve an Admin URL through login', async ({network, page, adminI
 	await expect(adminIndexPage.sectionHeading('Users')).toBeVisible();
 });
 
-test('should show an error for wrong credentials submitted with the keyboard', async ({
-	network,
-	page,
-	adminLoginPage,
-}) => {
+test('should submit prefilled credentials without changing focus', async ({network, page, adminLoginPage}) => {
 	network.use(mockLoginEndpoint({successResponse: new HttpResponse(null, {status: 401})}));
 
 	await adminLoginPage.goto();
@@ -84,9 +80,10 @@ test('should show an error for wrong credentials submitted with the keyboard', a
 	await expect(adminLoginPage.usernameInput).toBeFocused();
 	await expect(adminLoginPage.errorMessage).toHaveCount(0);
 
-	await page.keyboard.type('demo');
-	await page.keyboard.press('Tab');
-	await page.keyboard.type('wrong-password');
+	await adminLoginPage.simulateAutofill('demo', 'wrong-password');
+	await expect(adminLoginPage.usernameInput).toHaveValue('demo');
+	await expect(adminLoginPage.passwordInput).toHaveValue('wrong-password');
+	await expect(adminLoginPage.usernameInput).toBeFocused();
 	await page.keyboard.press('Enter');
 
 	await expect(adminLoginPage.errorMessage).toContainText(/username and password do not match/i);
