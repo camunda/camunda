@@ -30,10 +30,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.logging.Logger;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -46,7 +46,7 @@ final class SwappableDataSource extends SwappableClient<HikariDataSource> implem
   static final String USERNAME = "data.secondary-storage.rdbms.username";
   static final String PASSWORD = "data.secondary-storage.rdbms.password";
 
-  private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(SwappableDataSource.class);
+  private static final Logger LOG = LoggerFactory.getLogger(SwappableDataSource.class);
 
   /** Long enough for a schema migration that holds a connection on the old pool to finish. */
   private static final Duration DRAIN_TIMEOUT = Duration.ofMinutes(10);
@@ -171,7 +171,7 @@ final class SwappableDataSource extends SwappableClient<HikariDataSource> implem
   }
 
   @Override
-  public Logger getParentLogger() throws SQLFeatureNotSupportedException {
+  public java.util.logging.Logger getParentLogger() throws SQLFeatureNotSupportedException {
     throw new SQLFeatureNotSupportedException();
   }
 

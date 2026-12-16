@@ -166,14 +166,13 @@ public class MyBatisConfiguration {
       final ObjectProvider<RefreshableClients> refreshableClients,
       final ObjectProvider<PhysicalTenantActorSchedulers> actorSchedulers)
       throws IOException {
-    final var schedulers = actorSchedulers.getIfAvailable();
+    final var schedulers = Optional.ofNullable(actorSchedulers.getIfAvailable());
     return RdbmsDataSources.of(
         physicalTenantResolver.mapValues(
             camunda -> camunda.getData().getSecondaryStorage().getRdbms()),
         meterRegistry,
         refreshableClients.getIfAvailable(),
-        physicalTenantId ->
-            schedulers == null ? Optional.empty() : schedulers.threadGroupOf(physicalTenantId));
+        physicalTenantId -> schedulers.flatMap(s -> s.threadGroupOf(physicalTenantId)));
   }
 
   @Bean
