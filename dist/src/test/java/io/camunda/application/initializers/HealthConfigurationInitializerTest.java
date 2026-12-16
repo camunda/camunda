@@ -59,6 +59,30 @@ class HealthConfigurationInitializerTest {
     when(environment.getProperty("camunda.mcp.enabled", Boolean.class, false)).thenReturn(false);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"broker", "gateway", "operate", "tasklist", "identity", "admin"})
+  void shouldKeepPhysicalTenantsOutOfNodeProbeGroups(final String profile) {
+    // given
+    try (final var context = new GenericApplicationContext()) {
+      final var env = context.getEnvironment();
+      env.setActiveProfiles(profile);
+      env.getPropertySources()
+          .addFirst(
+              new MapPropertySource(
+                  "test", Map.of("camunda.data.secondary-storage.type", "elasticsearch")));
+
+      // when
+      initializer.initialize(context);
+
+      // then
+      for (final var group : List.of("liveness", "readiness", "startup", "status")) {
+        final var included =
+            env.getProperty("management.endpoint.health.group." + group + ".include", "");
+        assertThat(included).doesNotContain("physicalTenants");
+      }
+    }
+  }
+
   @Nested
   class LivenessGroup {
 

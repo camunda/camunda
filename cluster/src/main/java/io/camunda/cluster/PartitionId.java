@@ -8,7 +8,6 @@
 package io.camunda.cluster;
 
 import java.util.Comparator;
-import org.jspecify.annotations.NonNull;
 
 /** Identifies a partition within a partition group. */
 public record PartitionId(String group, int number) implements Comparable<PartitionId> {
@@ -33,7 +32,7 @@ public record PartitionId(String group, int number) implements Comparable<Partit
   }
 
   @Override
-  public int compareTo(@NonNull final PartitionId o) {
+  public int compareTo(final PartitionId o) {
     return COMPARATOR.compare(this, o);
   }
 }

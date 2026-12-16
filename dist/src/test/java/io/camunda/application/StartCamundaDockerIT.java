@@ -8,7 +8,9 @@
 package io.camunda.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -40,7 +42,19 @@ public class StartCamundaDockerIT extends AbstractCamundaDockerIT {
 
     // when
     startContainer(camundaContainer);
-    // then - verify overall health endpoint
+    // then - verify physical tenant is running and healthy, then verify overall health endpoint
+    final var lifecycleSince =
+        await()
+            .until(
+                () ->
+                    getHealth(camundaContainer, "/actuator/health")
+                        .at("/components/physicalTenants/details/default"),
+                tenant ->
+                    "RUNNING".equals(tenant.path("state").asText())
+                        && "UP".equals(tenant.path("status").asText())
+                        && !tenant.path("since").asText().isEmpty())
+            .path("since")
+            .asText();
     assertHealthEndpoint(
         camundaContainer,
         "/actuator/health",
@@ -102,6 +116,12 @@ public class StartCamundaDockerIT extends AbstractCamundaDockerIT {
                 "livenessState": {"status": "UP"},
                 "nodeIdProvider":{"status":"UP"},
                 "nodeIdProviderReady":{"status":"UP"},
+                "physicalTenants": {
+                  "status": "UP",
+                  "details": {
+                    "default": {"state": "RUNNING", "status": "UP", "since": "%s"}
+                  }
+                },
                 "physicalTenantSchemaInitialization": {
                   "status": "UP",
                   "details": {
@@ -114,7 +134,8 @@ public class StartCamundaDockerIT extends AbstractCamundaDockerIT {
               },
               "groups": ["liveness", "readiness", "startup", "status"]
             }
-            """);
+            """
+            .formatted(lifecycleSince));
 
     // verify readiness probe
     assertHealthEndpoint(
@@ -160,14 +181,19 @@ public class StartCamundaDockerIT extends AbstractCamundaDockerIT {
         "http://%s:%d%s", container.getHost(), container.getMappedPort(MANAGEMENT_PORT), path);
   }
 
-  private void assertHealthEndpoint(
-      final GenericContainer<?> container, final String path, final String expectedJson)
+  private JsonNode getHealth(final GenericContainer<?> container, final String path)
       throws IOException, ParseException {
     try (final var response = httpClient.execute(new HttpGet(healthUrl(container, path)))) {
       assertThat(response.getCode()).isEqualTo(200);
-      final var actual = OBJECT_MAPPER.readTree(EntityUtils.toString(response.getEntity()));
-      final var expected = OBJECT_MAPPER.readTree(expectedJson);
-      assertThat(actual).isEqualTo(expected);
+      return OBJECT_MAPPER.readTree(EntityUtils.toString(response.getEntity()));
     }
+  }
+
+  private void assertHealthEndpoint(
+      final GenericContainer<?> container, final String path, final String expectedJson)
+      throws IOException, ParseException {
+    final var actual = getHealth(container, path);
+    final var expected = OBJECT_MAPPER.readTree(expectedJson);
+    assertThat(actual).isEqualTo(expected);
   }
 }
