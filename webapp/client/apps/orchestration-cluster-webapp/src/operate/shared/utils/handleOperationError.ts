@@ -9,7 +9,7 @@
 import {t} from 'i18next';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 
-function handleOperationError(statusCode?: number) {
+function handleOperationError(statusCode?: number, subtitle?: string) {
 	notificationsStore.displayNotification(
 		statusCode === 403
 			? {
@@ -21,6 +21,7 @@ function handleOperationError(statusCode?: number) {
 			: {
 					kind: 'error',
 					title: t('operate.shared.operations.creationErrorTitle'),
+					subtitle,
 					isDismissable: true,
 				},
 	);

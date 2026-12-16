@@ -31,6 +31,7 @@ import {
 	createBatchOperationItem,
 	createQueryBatchOperationItemsResponse,
 } from '#/shared-test-modules/api-mocks/batch-operations';
+import {createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {useState} from 'react';
 import {userEvent} from 'vitest/browser';
@@ -1282,6 +1283,72 @@ describe('<InstancesTable />', () => {
 
 		await expect.element(screen.getByText('Failed to suspend process instance')).toBeVisible();
 		await expect.element(screen.getByText('Internal Server Error')).toBeVisible();
+	});
+
+	it('should show the API problem detail when a suspend is rejected with a 409', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '1', state: 'ACTIVE'})],
+					}),
+				),
+			}),
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json(createQueryBatchOperationItemsResponse({items: []})),
+			}),
+			mockSuspendProcessInstanceEndpoint({
+				successResponse: HttpResponse.json(
+					createProblemDetails({status: 409, detail: 'Instance is in an invalid state for this command'}),
+					{status: 409},
+				),
+			}),
+		);
+
+		const screen = await renderInstancesTable();
+
+		await userEvent.click(getRowAction(screen, '1', 'Suspend Instance'));
+
+		await expect.element(screen.getByText('Failed to suspend process instance')).toBeVisible();
+		await expect.element(screen.getByText('Instance is in an invalid state for this command')).toBeVisible();
+	});
+
+	it.for([
+		{
+			name: 'the API problem detail',
+			response: HttpResponse.json(createProblemDetails({status: 403, detail: 'Cancel is not allowed here'}), {
+				status: 403,
+			}),
+			subtitle: 'Cancel is not allowed here',
+		},
+		{
+			name: 'Forbidden when the body and status text are blank',
+			response: new HttpResponse(null, {status: 403, statusText: ' '}),
+			subtitle: 'Forbidden',
+		},
+	])('should show $name when a cancel is rejected with a 403', async ({response, subtitle}, {worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '1', state: 'ACTIVE'})],
+					}),
+				),
+			}),
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json(createQueryBatchOperationItemsResponse({items: []})),
+			}),
+			mockGetProcessInstanceCallHierarchyEndpoint({successResponse: HttpResponse.json([])}),
+			mockCancelProcessInstanceEndpoint({successResponse: response}),
+		);
+
+		const screen = await renderInstancesTable();
+
+		await userEvent.click(screen.getByRole('button', {name: /cancel/i}));
+		await userEvent.click(screen.getByRole('button', {name: 'Apply', exact: true}));
+
+		await expect.element(screen.getByText('Failed to cancel process instance')).toBeVisible();
+		await expect.element(screen.getByText(subtitle, {exact: true})).toBeVisible();
 	});
 
 	it('should notify the user when a resume fails', async ({worker}) => {
