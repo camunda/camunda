@@ -40,7 +40,7 @@ drop() {
 # broken, so merging a PR cannot close an issue the agent names.
 defang() {
   sed -E 's/@([A-Za-z0-9_-])/@\xe2\x80\x8b\1/g; s/#([0-9])/#\xe2\x80\x8b\1/g
-          s/\b([Cc]lose|[Ff]ix|[Rr]esolve)([sd]?|e[sd])(:?[[:space:]]+https?:)/\1\xe2\x80\x8b\2\3/g' | head -c "${1:-20000}"
+          s/\b(close|fix|resolve)([sd]?|e[sd])(:?[[:space:]]+https?:)/\1\xe2\x80\x8b\2\3/gI' | head -c "${1:-20000}"
 }
 one_line() { tr '\n\r\t' '   ' | defang 120 | sed 's/[[:space:]]*$//'; }
 # Verify details carry test titles from the agent's code.

@@ -56,6 +56,8 @@ CHECKS = [
      "the change puts a test object in an array"),
 ]
 ANY_SKIP = re.compile(r"\.skip\b")
+# A member access left open at the end of a line, continued by the next one.
+DANGLING = re.compile(r"(?:\.|\[)\s*$")
 # job.fail() is the Zeebe job API; .fail on anything else may be a test modifier.
 FAIL = re.compile(r"\.\s*fail\b")
 JOB_BEFORE = re.compile(r"(?<![\w$.])job\s*$")
@@ -117,15 +119,15 @@ def added_runs(patch):
     is unchanged has the call only on a context line, so context counts.
     """
     runs, cur, in_hunk = [], [], False
-    configure_files, path = set(), None
+    configure_files, path, prev_context = set(), None, ""
     # Only "\n" ends a diff line; splitlines() would also break on \v, \f
     # and others, cutting an added line before its modifier.
     for line in patch.split("\n"):
         if line.startswith("diff --git "):
             in_hunk = False
-            path = line
+            path, prev_context = line, ""
         elif line.startswith("@@ "):
-            in_hunk = True
+            in_hunk, prev_context = True, ""
             if cur:
                 runs.append((path, cur))
                 cur = []
@@ -133,8 +135,17 @@ def added_runs(patch):
         if in_hunk and line[:1] in (" ", "+", "-") and CONFIGURE.search(normalise(line[1:])):
             configure_files.add(path)
         if in_hunk and line.startswith("+"):
+            if not cur and DANGLING.search(strip_comments(prev_context)):
+                cur.append(".")  # the added text continues a member access
             cur.append(line[1:])
             continue
+        # A removed line is not in the new code, and a blank or comment-only
+        # unchanged line adds nothing to it: neither ends a run of added text.
+        if in_hunk and (line.startswith("-") or (
+                line.startswith(" ") and not strip_comments(line[1:]).strip())):
+            continue
+        if in_hunk and line.startswith(" "):
+            prev_context = line[1:]
         if cur:
             runs.append((path, cur))
             cur = []
@@ -155,6 +166,9 @@ def main():
         line_skips += sum(len(LINE_SKIP.findall(line)) for line in run)
         # \r, U+2028 and U+2029 end a line in JavaScript.
         raw = re.sub("[\r\u2028\u2029]", "\n", "\n".join(run))
+        if DANGLING.search(strip_comments(raw)) or run[0] == ".":
+            print("the change leaves a member access open across an unchanged line")
+            sys.exit(1)
         variants = [normalise(raw), normalise(strip_comments(raw))]
         for text in variants:
             for pattern, reason in CHECKS:
