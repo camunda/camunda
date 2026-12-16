@@ -159,14 +159,23 @@ MODIFIER_NAMES = {"skip", "fixme", "only", "fail"}
 MODIFIER_OPEN = re.compile(r"\b(?:" + NAMES + r"|testInfo)(?:\.[\w$]+)*?\.(?:skip|fixme|fail|only|slow)\s*\(")
 
 
+ARRAY_JOIN = re.compile(r"\[\s*((?:" + LITERAL + r")(?:\s*,\s*(?:" + LITERAL + r"))*)\s*,?\s*\]"
+                        r"\s*\.\s*join\s*\(\s*(" + LITERAL + r")?\s*\)")
+
+
+def unquote(part):
+    # A backslash before any other character drops out: 's\\kip' is 'skip'.
+    return re.sub(r"\\(.)", r"\1", part[1:-1])
+
+
 def spells_modifier(text):
-    for m in LITERAL_CHAIN.finditer(text):
-        # A backslash before any other character drops out: 's\\kip' is 'skip'.
-        joined = "".join(re.sub(r"\\(.)", r"\1", part[1:-1])
-                         for part in re.findall(LITERAL, m.group(0)))
-        if joined in MODIFIER_NAMES or joined == "expectedStatus":
-            return True
-    return False
+    spelled = ["".join(unquote(part) for part in re.findall(LITERAL, m.group(0)))
+               for m in LITERAL_CHAIN.finditer(text)]
+    # ['s', 'kip'].join('') spells a name the same way 's' + 'kip' does.
+    spelled += [(unquote(m.group(2)) if m.group(2) else ",").join(
+                    unquote(part) for part in re.findall(LITERAL, m.group(1)))
+                for m in ARRAY_JOIN.finditer(text)]
+    return any(word in MODIFIER_NAMES or word == "expectedStatus" for word in spelled)
 
 
 # A fixture callback's second parameter is its TestInfo, whatever it is named:
@@ -219,6 +228,82 @@ def call_result_indexed(text):
         if not called and CAST_ONLY.fullmatch(text[i + 1:m.start()]):
             continue
         return True
+    return False
+
+
+ASSIGN_OP = re.compile(r"\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?|<<|>>>?)?=(?![=>])")
+
+
+def cast_written(text):
+    """A computed member written on a parenthesised expression, such as a cast
+    (details as Record<string, string>)[key] = value, whose target no rule can name."""
+    for m in re.finditer(r"\)\s*\[", text):
+        depth, i = 0, m.end() - 1
+        while i < len(text):
+            depth += {"[": 1, "]": -1}.get(text[i], 0)
+            if depth == 0:
+                break
+            i += 1
+        if i < len(text) and text[m.end():i].strip() and ASSIGN_OP.match(text, i + 1):
+            return True
+    return False
+
+
+ASSIGNED = re.compile(r"(?<![\w$.])(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*(?::[^=;]*?)?"
+                      r"(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?)?=(?![=>])"
+                      r"|\b(?:const|let|var)\s*[{\[]([^=]*?)[}\]]\s*(?::[^=;]*?)?=(?![=>])")
+
+
+def modifier_conditions(text):
+    """The argument text of each test modifier call in text."""
+    out = []
+    for m in MODIFIER_OPEN.finditer(text):
+        depth, i = 1, m.end()
+        while i < len(text) and depth:
+            depth += {"(": 1, ")": -1}.get(text[i], 0)
+            i += 1
+        out.append(text[m.end():i - 1])
+    return out
+
+
+def condition_binding_changed(patch):
+    """Whether a changed line assigns a name that an unchanged test modifier's
+    condition reads, as in `const partitions = 1;` under test.skip(partitions < 2).
+
+    The file on disk, when present, supplies conditions outside the hunks; a
+    modifier call on a removed line is the change's own unskip and is ignored."""
+    files, path, in_hunk = {}, None, False
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            m = re.match(r"diff --git a/(\S+) b/(\S+)", line)
+            path, in_hunk = (m.group(2) if m else None), False
+            files.setdefault(path, {"+": [], "-": [], " ": []})
+        elif line.startswith("@@ "):
+            in_hunk = True
+        elif in_hunk and path and line[:1] in ("+", "-", " "):
+            files[path][line[0]].append(line[1:])
+    for path, lines in files.items():
+        removed = {l.strip() for l in lines["-"]}
+        added = {l.strip() for l in lines["+"]}
+        source = "\n".join(lines[" "] + lines["+"])
+        if path:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    source += "\n" + "\n".join(l for l in f.read().split("\n")
+                                               if l.strip() not in removed)
+            except OSError:
+                pass
+        names = set()
+        for cond in modifier_conditions(strip_comments(source)):
+            names |= set(re.findall(r"(?<![\w$.])[A-Za-z_$][\w$]*", re.sub(LITERAL, " ", cond)))
+        if not names:
+            continue
+        for text in (removed ^ added):
+            for m in ASSIGNED.finditer(strip_comments(text)):
+                assigned = {m.group(1)} if m.group(1) else set(
+                    re.findall(r"(?<![\w$.:])[A-Za-z_$][\w$]*(?=\s*(?:[,=}\]]|$))", m.group(2)))
+                if assigned & names:
+                    return True
     return False
 
 
@@ -444,6 +529,9 @@ def main():
                for t in (strip_comments(raw), strip_comments_naive(raw))):
             print("the change reads a call's result by a computed key")
             sys.exit(1)
+        if any(cast_written(t) for t in (strip_comments(raw), strip_comments_naive(raw))):
+            print("the change writes a computed member of a cast or parenthesised expression")
+            sys.exit(1)
         variants = [normalise(raw), normalise(strip_comments(raw)),
                     normalise(strip_comments_naive(raw))]
         for text in variants:
@@ -499,6 +587,9 @@ def main():
         sys.exit(1)
     if configure_files & retries_files:
         print("the change sets Playwright retries")
+        sys.exit(1)
+    if sys.argv[2] == "forbid" and condition_binding_changed(patch_text):
+        print("the change assigns a name that an existing test modifier's condition reads")
         sys.exit(1)
     if sys.argv[2] == "forbid" and modifier_arg_files:
         print("the change edits the arguments of an existing test modifier call")

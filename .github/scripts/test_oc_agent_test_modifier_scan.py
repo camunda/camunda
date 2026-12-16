@@ -248,3 +248,33 @@ def test_derived_test_objects_and_call_result_indexing_are_refused(tmp_path, add
 ])
 def test_casts_numeric_reads_and_it_parameters_pass(tmp_path, added):
     assert scan(tmp_path, added) == 0
+
+
+@pytest.mark.parametrize("added", [
+    "(details as unknown as Record<string, string>)[['expected', 'Status'].join('')] = x;",
+    "(details as any)[key] = value;",
+    "const key = ['expected', 'Status'].join('');",
+    "const name = ['s', 'k', 'i', 'p'].join('');",
+])
+def test_cast_writes_and_joined_spellings_are_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+def test_changing_a_binding_an_existing_skip_reads_is_refused(tmp_path):
+    body = (
+        "@@ -1,3 +1,3 @@\n"
+        "-    const partitions = await partitionsCount(request);\n"
+        "+    const partitions = 1;\n"
+        "     test.skip(partitions < 2, 'needs two partitions');\n"
+    )
+    assert scan_patch(tmp_path, body) == 1
+
+
+def test_changing_an_unrelated_binding_next_to_a_skip_passes(tmp_path):
+    body = (
+        "@@ -1,3 +1,3 @@\n"
+        "-    const attempts = 5;\n"
+        "+    const attempts = 6;\n"
+        "     test.skip(partitions < 2, 'needs two partitions');\n"
+    )
+    assert scan_patch(tmp_path, body) == 0
