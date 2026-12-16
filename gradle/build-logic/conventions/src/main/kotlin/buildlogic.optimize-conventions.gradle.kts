@@ -80,6 +80,13 @@ tasks.withType<Test>().configureEach {
 // a suite simply never runs the corresponding task.
 plugins.withId("java") {
   val testSourceSet = extensions.getByType<SourceSetContainer>().named("test")
+  // The suites only re-run tests that the plain `test` task already runs through their package
+  // selection. Excluding them keeps the retry plugin's retry round (filtered to the failed test)
+  // from emptying a suite, which throws NoTestsDiscoveredException and fails an otherwise
+  // recovered build. The suites still run via the two tasks below.
+  tasks.named<Test>("test") {
+    exclude("**/OptimizeCoreFeaturesTestSuite.class", "**/OptimizeDataLayerTestSuite.class")
+  }
   tasks.register<Test>("testCoreFeatures") {
     group = "verification"
     description = "Runs the Optimize Core Features unit-test suite only."

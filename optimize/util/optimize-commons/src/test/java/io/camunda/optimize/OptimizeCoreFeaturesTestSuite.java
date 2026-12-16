@@ -12,9 +12,7 @@ import org.junit.platform.suite.api.SelectClasses;
 import org.junit.platform.suite.api.SelectPackages;
 import org.junit.platform.suite.api.Suite;
 
-// Test-retry rounds filter the task down to the failed test, so the suite may legitimately
-// discover nothing; do not fail in that case.
-@Suite(failIfNoTests = false)
+@Suite
 @SelectPackages({"io.camunda.optimize"})
 @SelectClasses({CodeQualityTest.class})
 @ExcludePackages({"io.camunda.optimize.upgrade"})
