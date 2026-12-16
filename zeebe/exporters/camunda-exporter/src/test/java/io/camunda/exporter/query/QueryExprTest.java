@@ -15,16 +15,11 @@ import static io.camunda.exporter.query.QueryExpr.longRange;
 import static io.camunda.exporter.query.QueryExpr.not;
 import static io.camunda.exporter.query.QueryExpr.term;
 import static io.camunda.exporter.query.QueryExpr.terms;
+import static io.camunda.exporter.utils.QueryJsonUtils.toNormalisedJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import co.elastic.clients.json.JsonpUtils;
-import co.elastic.clients.json.jackson.JacksonJsonpMapper;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,34 +27,27 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class QueryExprTest {
-  private final ObjectMapper objectMapper =
-      new ObjectMapper()
-          .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
-          .enable(SerializationFeature.INDENT_OUTPUT);
-  private final JacksonJsonpMapper jacksonJsonpMapper = new JacksonJsonpMapper();
 
   @ParameterizedTest
   @MethodSource("exprProvider")
-  void shouldConvertQueryExprToElasticsearchQuery(final QueryExpr expr, final String expected)
-      throws JsonProcessingException {
+  void shouldConvertQueryExprToElasticsearchQuery(final QueryExpr expr, final String expected) {
     // given/when
     final var query = expr.toElasticsearchQuery();
 
     // then
-    final String json = toNormalisedJson(JsonpUtils.toJsonString(query, jacksonJsonpMapper));
+    final String json = toNormalisedJson(query);
 
     assertThat(json).isEqualTo(expected);
   }
 
   @ParameterizedTest
   @MethodSource("exprProvider")
-  void shouldConvertQueryExprToOpenSearchQuery(final QueryExpr expr, final String expected)
-      throws JsonProcessingException {
+  void shouldConvertQueryExprToOpenSearchQuery(final QueryExpr expr, final String expected) {
     // given/when
     final var query = expr.toOpenSearchQuery();
 
     // then
-    final String json = toNormalisedJson(query.toJsonString());
+    final String json = toNormalisedJson(query);
 
     assertThat(json).isEqualTo(expected);
   }
@@ -320,9 +308,5 @@ class QueryExprTest {
                 } ]
               }
             }"""));
-  }
-
-  private String toNormalisedJson(final String json) throws JsonProcessingException {
-    return objectMapper.writeValueAsString(objectMapper.readValue(json, Map.class));
   }
 }
