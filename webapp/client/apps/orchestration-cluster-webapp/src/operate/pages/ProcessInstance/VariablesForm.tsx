@@ -18,7 +18,8 @@ import {useProcessInstancePage} from './useProcessInstancePage';
 import {useProcessInstanceModification} from './useProcessInstanceModification';
 import {getAddVariableModifications} from './modifications/modificationSelectors';
 import {variableQueryKeys} from './variables.queries';
-import {getSaveFailure, saveVariable} from './saveVariable';
+import {saveVariable} from './saveVariable';
+import {VariableSaveError} from './VariableSaveError';
 import {hasScopeVariable} from './hasScopeVariable';
 import {VariablesFormContent} from './VariablesFormContent';
 import type {VariableFormValues} from './variableFormValues';
@@ -79,7 +80,7 @@ const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
 						isDismissable: true,
 					});
 				} catch (error) {
-					const failure = await getSaveFailure(error);
+					const failure = await VariableSaveError.details(error);
 					notificationsStore.displayNotification(
 						failure.status === 403
 							? {

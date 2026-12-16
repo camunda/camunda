@@ -400,6 +400,23 @@ describe('<ProcessInstanceVariables /> editing', () => {
 		},
 	);
 
+	it('should show only the save error title when offline', async ({worker}) => {
+		worker.use(
+			mockQueryVariablesEndpoint({successResponse: variablesResponse([createVariable({name: 'amount'})])}),
+			mockUpdateElementInstanceVariablesEndpoint({successResponse: HttpResponse.error()}),
+		);
+		const screen = await renderVariables();
+
+		await userEvent.click(screen.getByRole('button', {name: 'Add Variable'}));
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'foo');
+		await appendToNewValue(screen.getByRole('group', {name: 'Value'}), '1');
+		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+
+		await expect.element(screen.getByText('Variable could not be saved')).toBeVisible();
+		await expect.element(screen.getByText(/Failed to fetch|TypeError/i)).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', {name: 'Add Variable'})).toBeEnabled();
+	});
+
 	it('should keep the status text and hide the problem detail when the duplicate name check fails', async ({
 		worker,
 	}) => {

@@ -10,10 +10,10 @@ import type {QueryClient} from '@tanstack/react-query';
 import isEqual from 'lodash/isEqual';
 import type {QueryVariablesResponseBody, Variable} from '@camunda/camunda-api-zod-schemas/8.11';
 import {endpoints} from '#/shared/http/endpoints';
-import {getErrorMessage} from '#/shared/http/getErrorMessage';
-import {request, requestErrorSchema, type RequestError} from '#/shared/http/request';
+import {request} from '#/shared/http/request';
 import {waitUntilReady} from '#/shared/http/waitUntilReady';
 import {instanceRequest} from './processInstance.queries';
+import {VariableSaveError} from './VariableSaveError';
 import {variableQuery} from './variables.queries';
 
 type VariableToSave = {
@@ -23,15 +23,6 @@ type VariableToSave = {
 	value: string;
 	variableKey?: string;
 };
-
-class VariableUpdateRejectedError extends Error {
-	readonly requestError: RequestError;
-
-	constructor(requestError: RequestError) {
-		super('Variable update rejected');
-		this.requestError = requestError;
-	}
-}
 
 const isSameJson = (a: string, b: string) => {
 	try {
@@ -67,7 +58,7 @@ async function saveVariable(
 	);
 
 	if (error !== null) {
-		throw new VariableUpdateRejectedError(error);
+		throw new VariableSaveError(error);
 	}
 
 	if (variableKey !== undefined) {
@@ -102,17 +93,4 @@ async function saveVariable(
 	}
 }
 
-async function getSaveFailure(error: unknown) {
-	if (error instanceof VariableUpdateRejectedError) {
-		const {response} = error.requestError;
-		return {
-			status: response?.status,
-			message: response && response.status !== 403 ? await getErrorMessage(error.requestError) : response?.statusText,
-		};
-	}
-
-	const response = requestErrorSchema.safeParse(error).data?.response ?? null;
-	return {status: response?.status, message: response?.statusText};
-}
-
-export {saveVariable, getSaveFailure};
+export {saveVariable};
