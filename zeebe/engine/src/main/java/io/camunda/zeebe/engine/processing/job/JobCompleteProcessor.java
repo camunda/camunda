@@ -357,18 +357,23 @@ public final class JobCompleteProcessor
         }
       }
       case AD_HOC_SUB_PROCESS -> handleAdHocSubProcessJob(commandWriter, value, elementInstance);
-      default -> {
-        final long scopeKey = elementInstance.getValue().getFlowScopeKey();
+      // a stub job stands in for the child process, so its completion completes the call activity
+      // the same way the completion of a service task job completes the service task
+      case CALL_ACTIVITY_STUB -> completeElementOfJob(value, elementInstance);
+      default -> completeElementOfJob(value, elementInstance);
+    }
+  }
 
-        if (elementInstanceState.getInstanceState(scopeKey)
-            == ProcessInstanceIntent.ELEMENT_ACTIVATED) {
-          eventHandle.triggeringProcessEvent(value);
-          commandWriter.appendFollowUpCommand(
-              elementInstanceKey,
-              ProcessInstanceIntent.COMPLETE_ELEMENT,
-              elementInstance.getValue());
-        }
-      }
+  private void completeElementOfJob(final JobRecord value, final ElementInstance elementInstance) {
+    final long scopeKey = elementInstance.getValue().getFlowScopeKey();
+
+    if (elementInstanceState.getInstanceState(scopeKey)
+        == ProcessInstanceIntent.ELEMENT_ACTIVATED) {
+      eventHandle.triggeringProcessEvent(value);
+      commandWriter.appendFollowUpCommand(
+          value.getElementInstanceKey(),
+          ProcessInstanceIntent.COMPLETE_ELEMENT,
+          elementInstance.getValue());
     }
   }
 
