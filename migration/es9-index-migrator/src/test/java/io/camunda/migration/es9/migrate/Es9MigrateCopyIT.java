@@ -319,16 +319,17 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     // then: a late write of the old pod would set the progress behind the pod that took over
     assertThatThrownBy(copy).isInstanceOf(SupersededException.class);
     final var marker =
-        client
-            .indices()
-            .getMapping(g -> g.index(tmp))
-            .get(tmp)
-            .mappings()
-            .meta()
-            .get(TmpCopy.Marker.KEY)
-            .toJson()
-            .toString();
-    assertThat(marker).contains("\"copy_complete\":false");
+        JSON.readTree(
+            client
+                .indices()
+                .getMapping(g -> g.index(tmp))
+                .get(tmp)
+                .mappings()
+                .meta()
+                .get(TmpCopy.Marker.KEY)
+                .toJson()
+                .toString());
+    assertThat(marker.get(TmpCopy.Marker.COPY_COMPLETE).asBoolean()).isFalse();
   }
 
   @Test
@@ -400,19 +401,9 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
 
     // when
     final var waitingClient = new ElasticsearchClient(waitingTransport);
-    final var retrier = new Retrier();
-    final var fence = TestFences.acquired(client, JOB);
     // a slice of one second, so that the wait that runs out does not take the 20 seconds of a run
-    final var copier =
-        new IndexCopier(
-            new IndexOperations(
-                waitingClient,
-                retrier,
-                settings(Map.of(MigratorSettings.WAIT_SLICE_VARIABLE, "1s"))),
-            new ClusterInspector(waitingClient, retrier),
-            new IndexDeleter(waitingClient, retrier, fence),
-            fence);
-    final var copied = copier.copy(DATED);
+    final var copied =
+        copier(waitingClient, Map.of(MigratorSettings.WAIT_SLICE_VARIABLE, "1s")).copy(DATED);
 
     // then
     assertThat(copied).isTrue();
@@ -697,12 +688,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     final var dying = crashBefore("es/indices.clone", 1);
     assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
     final var url = elasticsearchUrl();
-    http(
-        "POST",
-        url + "/" + TmpCopy.tmpName(DATED) + "/_clone/" + DATED + "?timeout=1s",
-        """
-        {"settings":{"index.number_of_replicas":0,"index.routing.allocation.require._name":"nowhere","index.blocks.write":false}}\
-        """);
+    cloneTheCopyToANodeThatDoesNotExist();
     final var counters = new Counters();
     final var restarted =
         new ElasticsearchClient(
@@ -730,28 +716,15 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     restore(DATED);
     final var dying = crashBefore("es/indices.clone", 1);
     assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
-    http(
-        "POST",
-        elasticsearchUrl() + "/" + TmpCopy.tmpName(DATED) + "/_clone/" + DATED + "?timeout=1s",
-        """
-        {"settings":{"index.number_of_replicas":0,"index.routing.allocation.require._name":"nowhere","index.blocks.write":false}}\
-        """);
-    final var retrier = new Retrier();
-    final var fence = TestFences.acquired(client, JOB);
+    cloneTheCopyToANodeThatDoesNotExist();
     final var impatient =
-        new IndexCopier(
-            new IndexOperations(
-                client,
-                retrier,
-                settings(
-                    Map.of(
-                        MigratorSettings.WAIT_SLICE_VARIABLE,
-                        "200ms",
-                        MigratorSettings.GREEN_TIMEOUT_VARIABLE,
-                        "500ms"))),
-            new ClusterInspector(client, retrier),
-            new IndexDeleter(client, retrier, fence),
-            fence);
+        copier(
+            client,
+            Map.of(
+                MigratorSettings.WAIT_SLICE_VARIABLE,
+                "200ms",
+                MigratorSettings.GREEN_TIMEOUT_VARIABLE,
+                "500ms"));
 
     // when
     final var copy = (ThrowingCallable) () -> impatient.copy(DATED);
@@ -763,6 +736,16 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     assertThat(TestFences.acquired(client, JOB).state().hold()).isNull();
     assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
     assertThat(indexExists(DATED)).isTrue();
+  }
+
+  /** The source is then a half-done clone: it exists, and it is red until it is allocated again. */
+  private static void cloneTheCopyToANodeThatDoesNotExist() throws Exception {
+    http(
+        "POST",
+        elasticsearchUrl() + "/" + TmpCopy.tmpName(DATED) + "/_clone/" + DATED + "?timeout=1s",
+        """
+        {"settings":{"index.number_of_replicas":0,"index.routing.allocation.require._name":"nowhere","index.blocks.write":false}}\
+        """);
   }
 
   private static void allocateAgain(final String settingsUrl) throws IOException {
@@ -1126,10 +1109,15 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   }
 
   private static IndexCopier copier(final ElasticsearchClient copyClient) throws IOException {
+    return copier(copyClient, Map.of());
+  }
+
+  private static IndexCopier copier(
+      final ElasticsearchClient copyClient, final Map<String, Object> settings) throws IOException {
     final var retrier = new Retrier();
     final var fence = TestFences.acquired(client, JOB);
     return new IndexCopier(
-        new IndexOperations(copyClient, retrier, settings(Map.of())),
+        new IndexOperations(copyClient, retrier, settings(settings)),
         new ClusterInspector(copyClient, retrier),
         new IndexDeleter(copyClient, retrier, fence),
         fence);
