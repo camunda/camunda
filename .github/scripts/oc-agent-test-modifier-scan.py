@@ -177,6 +177,21 @@ STATUS_WRITE = re.compile(r"\]\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?)?=(?!=)\s*(['\"
                           r"(?:passed|failed|timedOut|skipped|interrupted)\1")
 
 
+# A test object handed out as a value: returned, passed as an argument, put in
+# an object, or the result of a ternary or logical expression. Its holder can
+# then be indexed by a key no rule sees. Checked before normalise(), which
+# drops the parentheses around a lone test name. `it` is left out: it is also
+# a common parameter name, and the suite imports test.
+TEST_VALUE = re.compile(
+    r"(?:\breturn\s+|=>\s*|[(,?:\[]\s*|\|\|\s*|&&\s*|\?\?\s*)\(?\s*(?:test|describe)"
+    r"\s*(?:\)\s*)?(?:\s(?:as|satisfies)\s[^,;)\]}]*)?[,;)\]}\n]"
+    r"|\{[^{}]*\b(?:test|describe)\s*[,}]")
+# import {test, expect} from '...' and export {test} name test without handing it
+# out under another name; a renaming `as` is refused by its own rule.
+IMPORT_FROM = re.compile(r"\b(?:import|export)\b[^;'\"`]*?\bfrom\s*(['\"`])[^'\"`\n]*\1"
+                         r"|\bexport\s*\{[^{}]*\}")
+
+
 def info_alias_indexed(text):
     for name in set(INFO_PARAM.findall(text)):
         if re.search(r"(?<![\w$.])" + re.escape(name) + r"[\s)!]*\[", text):
@@ -346,6 +361,21 @@ def removal_exposes_code(patch):
     return False
 
 
+def worker_context_changed(patch):
+    """Whether a hunk shows a job.fail() call or removes a worker callback line."""
+    in_hunk = False
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif line.startswith("@@ "):
+            in_hunk = True
+        elif in_hunk and line[:1] in (" ", "-") and (
+                re.search(r"\bjob\s*(?:\?\.|!\.|\.)\s*fail\b", line[1:])
+                or (line[0] == "-" and re.search(r"\b(?:createWorker|taskHandler)\b", line[1:]))):
+            return True
+    return False
+
+
 def zeebe_client_worker_change(patch):
     """Whether a changed line of utils/zeebeClient touches the worker."""
     in_file = False
@@ -375,6 +405,10 @@ def main():
         raw = re.sub("[\r\u2028\u2029]", "\n", "\n".join(run))
         if DANGLING.search(strip_comments(raw)) or run[0] == ".":
             print("the change leaves a member access open across an unchanged line")
+            sys.exit(1)
+        if any(TEST_VALUE.search(IMPORT_FROM.sub(" ", t))
+               for t in (strip_comments(raw), strip_comments_naive(raw))):
+            print("the change hands a test object out as a value")
             sys.exit(1)
         variants = [normalise(raw), normalise(strip_comments(raw)),
                     normalise(strip_comments_naive(raw))]
@@ -415,8 +449,10 @@ def main():
                 retries_files.add(path)
         norm_skips += max(len(LINE_SKIP.findall(t)) for t in variants)
 
-    if job_fail and foreign_job:
-        print("the change calls job.fail and binds job outside a Zeebe worker callback")
+    # Unchanged job.fail() calls may sit under a new binding: refused when the
+    # patch adds or shows one, or rewrites a worker callback they may sit in.
+    if foreign_job and (job_fail or worker_context_changed(patch_text)):
+        print("the change binds job outside a Zeebe worker callback")
         sys.exit(1)
     # A re-bound worker helper turns unchanged job.fail() calls in its
     # callbacks into test modifiers, so it is refused whatever else changes.

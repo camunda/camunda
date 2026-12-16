@@ -59,6 +59,9 @@ def scan(tmp_path, added, mode="forbid", path="tests/a.spec.ts"):
         "test.describe.configure?.({retries: 100});",
         "test.info().expectedStatus = 'failed';",
         "test.info().expectedStatus &&= 'failed';",
+        "function h() { return test; } const key = 'SKIP'.toLowerCase(); const omit = (h() as any)[key]; omit('e', async () => {});",
+        "const omit = id(test)[key]; omit('e', async () => {});",
+        "const o = {t: test}; const omit = o.t[key];",
         "export default test;",
         "import check from '../fixtures'; const key = 'SKIP'.toLowerCase(); const omit = (check as unknown as Record<string, typeof check>)[key]!; omit('example', async () => {});",
         "import check, {expect} from '../fixtures';",
@@ -189,5 +192,28 @@ def test_deleting_a_balanced_comment_passes(tmp_path):
         " const x = 1;\n"
         "-/* old note */\n"
         " const y = 2;\n"
+    )
+    assert scan_patch(tmp_path, body) == 0
+
+
+def test_new_job_binding_over_unchanged_job_fail_is_refused(tmp_path):
+    body = (
+        "@@ -1,4 +1,4 @@\n"
+        "-  zeebe.createWorker({taskType: 't', taskHandler: async (job) => {\n"
+        "+  ((job) => {\n"
+        "     if (bad) return job.fail('broken');\n"
+        "     return job.complete();\n"
+        "-  }});\n"
+        "+  })(test.info());\n"
+    )
+    assert scan_patch(tmp_path, body) == 1
+
+
+def test_a_job_variable_in_an_api_test_passes(tmp_path):
+    body = (
+        "@@ -1,2 +1,3 @@\n"
+        " const request = ctx;\n"
+        "+const job = await searchJobs(request);\n"
+        " expect(job.jobKey).toBeDefined();\n"
     )
     assert scan_patch(tmp_path, body) == 0
