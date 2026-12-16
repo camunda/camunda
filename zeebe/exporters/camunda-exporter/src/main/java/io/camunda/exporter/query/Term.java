@@ -7,6 +7,9 @@
  */
 package io.camunda.exporter.query;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 record Term(String field, Value<?> term) implements QueryExpr {
   @Override
   public co.elastic.clients.elasticsearch._types.query_dsl.Query toElasticsearchQuery() {

@@ -7,6 +7,9 @@
  */
 package io.camunda.exporter.query;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 record StringValue(String value) implements Value<String> {
   @Override
   public co.elastic.clients.elasticsearch._types.FieldValue toElasticsearchFieldValue() {

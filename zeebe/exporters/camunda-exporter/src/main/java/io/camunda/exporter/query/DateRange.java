@@ -7,9 +7,17 @@
  */
 package io.camunda.exporter.query;
 
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.opensearch.client.json.JsonData;
 
-record DateRange(String field, String gte, String gt, String lte, String lt)
+@NullMarked
+record DateRange(
+    String field,
+    @Nullable String gte,
+    @Nullable String gt,
+    @Nullable String lte,
+    @Nullable String lt)
     implements RangeBuilder<String>, QueryExpr {
 
   static RangeBuilder<String> builder(final String field) {
@@ -63,7 +71,7 @@ record DateRange(String field, String gte, String gt, String lte, String lt)
         .toQuery();
   }
 
-  private JsonData toJsonData(final String value) {
+  private @Nullable JsonData toJsonData(final @Nullable String value) {
     return value == null ? null : JsonData.of(value);
   }
 }

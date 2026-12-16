@@ -7,9 +7,13 @@
  */
 package io.camunda.exporter.query;
 
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.opensearch.client.json.JsonData;
 
-record LongRange(String field, Long gte, Long gt, Long lte, Long lt)
+@NullMarked
+record LongRange(
+    String field, @Nullable Long gte, @Nullable Long gt, @Nullable Long lte, @Nullable Long lt)
     implements RangeBuilder<Long>, QueryExpr {
 
   static RangeBuilder<Long> builder(final String field) {
@@ -63,7 +67,7 @@ record LongRange(String field, Long gte, Long gt, Long lte, Long lt)
         .toQuery();
   }
 
-  private JsonData toJsonData(final Long value) {
+  private @Nullable JsonData toJsonData(final @Nullable Long value) {
     return value == null ? null : JsonData.of(value);
   }
 }

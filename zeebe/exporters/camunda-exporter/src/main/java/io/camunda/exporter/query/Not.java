@@ -7,10 +7,13 @@
  */
 package io.camunda.exporter.query;
 
+import org.jspecify.annotations.NullMarked;
+
 /**
  * Represents a logical NOT of a query expression. This is used to construct queries that match if
  * the provided expression is not satisfied.
  */
+@NullMarked
 record Not(QueryExpr query) implements QueryExpr {
   @Override
   public co.elastic.clients.elasticsearch._types.query_dsl.Query toElasticsearchQuery() {

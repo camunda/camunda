@@ -7,6 +7,9 @@
  */
 package io.camunda.exporter.query;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public interface RangeBuilder<T> {
   RangeBuilder<T> gte(T value);
 
