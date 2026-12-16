@@ -12,7 +12,6 @@ import type {BatchOperationType} from '@camunda/camunda-api-zod-schemas/8.11';
 import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 import {getClientConfig} from '#/shared/config/getClientConfig';
-import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 
 const INVALID_PROCESS_INSTANCE_KEY = '-1';
 
@@ -104,10 +103,10 @@ function mapToCellEntityKeyData(
 	}
 }
 
-function getVariableHistoryLink(t: TFunction, item: AuditLog) {
+function getVariableHistoryLink(t: TFunction, item: AuditLog, isVariableHistoryEnabled: boolean) {
 	if (
 		item.entityType !== 'VARIABLE' ||
-		!ENABLE_VARIABLE_HISTORY ||
+		!isVariableHistoryEnabled ||
 		!isValidProcessInstanceKey(item.processInstanceKey)
 	) {
 		return null;
