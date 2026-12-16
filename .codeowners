@@ -509,3 +509,9 @@ optimize.Dockerfile         @camunda/optimize
 /.github/pr-review-agent/operate-admin.yml          @camunda/operate-admin-pod
 /.github/workflows/ai-pr-review-tasklist.yml        @camunda/employee-engagement-tasklist
 /.github/pr-review-agent/tasklist.yml               @camunda/employee-engagement-tasklist
+
+# Core Features owns the previous minor check (its script and test), not all of
+# zb-db. Overrides the broad /zeebe/zb-db/ rule above (Distributed Platform).
+# Uses /* instead of / so these reliably override it (see the note above).
+/zeebe/zb-db/src/previous-minor/* @camunda/core-features
+/zeebe/zb-db/src/test/java/io/camunda/zeebe/db/previousminor/* @camunda/core-features
