@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import software.amazon.awssdk.core.FileTransformerConfiguration;
@@ -89,6 +90,7 @@ final class S3ObjectStore implements ObjectStore {
       final String bucket,
       final String basePath,
       final ReplicationAwaiter replicationAwaiter,
+      final ExecutorService executor,
       final BackupReadRateLimiter readRateLimiter,
       final Optional<Duration> apiCallTimeout) {
     this(
@@ -96,6 +98,7 @@ final class S3ObjectStore implements ObjectStore {
         bucket,
         basePath,
         replicationAwaiter,
+        executor,
         readRateLimiter,
         apiCallTimeout,
         S3ObjectUploader.DEFAULT_MULTIPART_THRESHOLD_BYTES,
@@ -107,6 +110,7 @@ final class S3ObjectStore implements ObjectStore {
       final String bucket,
       final String basePath,
       final ReplicationAwaiter replicationAwaiter,
+      final ExecutorService executor,
       final BackupReadRateLimiter readRateLimiter,
       final Optional<Duration> apiCallTimeout,
       final long multipartThresholdBytes,
@@ -116,6 +120,7 @@ final class S3ObjectStore implements ObjectStore {
         bucket,
         basePath,
         replicationAwaiter,
+        executor,
         readRateLimiter,
         apiCallTimeout,
         multipartThresholdBytes,
@@ -128,6 +133,7 @@ final class S3ObjectStore implements ObjectStore {
       final String bucket,
       final String basePath,
       final ReplicationAwaiter replicationAwaiter,
+      final ExecutorService executor,
       final BackupReadRateLimiter readRateLimiter,
       final Optional<Duration> apiCallTimeout,
       final long multipartThresholdBytes,
@@ -142,15 +148,11 @@ final class S3ObjectStore implements ObjectStore {
         new S3ObjectUploader(
             client,
             bucket,
+            executor,
             readRateLimiter,
             apiCallTimeout,
             multipartThresholdBytes,
             multipartPartSizeBytes);
-  }
-
-  /** Stops rate-limited uploads that are still reading local files. */
-  void close() {
-    uploader.close();
   }
 
   @Override

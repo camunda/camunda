@@ -24,10 +24,13 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,6 +47,9 @@ final class ReplicationAwaiterTest {
 
   private static final Duration POLL_INTERVAL = Duration.ofMillis(10);
   private static final Duration WAIT = Duration.ofSeconds(10);
+
+  @AutoClose
+  private final ExecutorService storeExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
   @Mock private S3AsyncClient client;
 
@@ -97,7 +103,8 @@ final class ReplicationAwaiterTest {
               }
               maxHeadsInFlight.accumulateAndGet(headsInFlight.incrementAndGet(), Math::max);
               final var delayed = new CompletableFuture<HeadObjectResponse>();
-              CompletableFuture.delayedExecutor(delay.toMillis(), TimeUnit.MILLISECONDS)
+              CompletableFuture.delayedExecutor(
+                      delay.toMillis(), TimeUnit.MILLISECONDS, storeExecutor)
                   .execute(
                       () -> {
                         headsInFlight.decrementAndGet();
@@ -153,6 +160,7 @@ final class ReplicationAwaiterTest {
     // then
     assertThat(replicated).succeedsWithin(WAIT);
     assertThat(heads).containsEntry("replicated", 1).containsEntry("slow", 3);
+    assertThat(headThreads.get("slow").isVirtual()).isTrue();
   }
 
   @Test
@@ -306,8 +314,48 @@ final class ReplicationAwaiterTest {
     // then - cancelling an outstanding request frees a slot for the next live wait
     assertThat(queued).succeedsWithin(WAIT);
     assertThat(heads).containsOnlyKeys("a", "b", "queued");
-    assertThat(headThreads.get("queued")).isNotSameAs(Thread.currentThread());
+    assertThat(headThreads.get("queued").isVirtual()).isTrue();
     second.cancel(true);
+  }
+
+  @Test
+  void shouldEndOutstandingAndQueuedWaitsOnClose() {
+    // given
+    final var awaiter = awaiter(WAIT, 2);
+    hangingHeads.add("busy");
+    final var busy = awaiter.awaitReplication(List.of("busy"), awaiter.deadline());
+    final var queued = awaiter.awaitReplication(List.of("queued"), awaiter.deadline());
+
+    // when
+    awaiter.close();
+
+    // then
+    assertThat(busy).isCompletedExceptionally();
+    assertThat(queued).isCompletedExceptionally();
+    assertThat(heads).containsOnlyKeys("busy");
+  }
+
+  @Test
+  void shouldFinishOldestReadyWaitBeforeStartingANewerWait() {
+    // given - hold the only slot until both waits are queued
+    final var awaiter = awaiter(WAIT, 2);
+    hangingHeads.addAll(List.of("busy", "newer"));
+    final var busy = awaiter.awaitReplication(List.of("busy"), awaiter.deadline());
+    final var keys = List.of("a", "b", "c");
+    keys.forEach(key -> reportStatuses(key, ReplicationStatus.COMPLETED));
+    final var oldest = awaiter.awaitReplication(keys, awaiter.deadline());
+    final var newer = awaiter.awaitReplication(List.of("newer"), awaiter.deadline());
+
+    // when
+    busy.cancel(true);
+
+    // then - round-robin would get stuck on the newer wait after the first key
+    try {
+      assertThat(oldest).succeedsWithin(Duration.ofSeconds(2));
+      assertThat(newer).isNotDone();
+    } finally {
+      newer.cancel(true);
+    }
   }
 
   @Test
@@ -417,7 +465,7 @@ final class ReplicationAwaiterTest {
             .withReplicationPollInterval(pollInterval)
             .withReplicationTimeout(timeout)
             .build();
-    return new PollingReplicationAwaiter(client, config);
+    return new PollingReplicationAwaiter(client, config, storeExecutor);
   }
 
   private void reportStatuses(final String key, final ReplicationStatus... keyStatuses) {

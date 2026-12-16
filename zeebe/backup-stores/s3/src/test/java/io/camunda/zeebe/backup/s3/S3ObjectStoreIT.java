@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.Random;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.AfterEach;
@@ -129,8 +130,8 @@ final class S3ObjectStoreIT {
     final var bucket = RandomStringUtils.randomAlphabetic(10).toLowerCase();
     createBucket(bucket);
     final var config = configFor(bucket, "mp-tenant");
-    final var client = S3BackupStore.buildClient(config);
-    try {
+    try (final var client = S3BackupStore.buildClient(config);
+        final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       final long fiveMiB = 5L * 1024 * 1024;
       final var objectStore =
           new S3ObjectStore(
@@ -138,6 +139,7 @@ final class S3ObjectStoreIT {
               bucket,
               "mp-tenant/",
               ReplicationAwaiter.NONE,
+              executor,
               rateLimited ? BackupReadRateLimiter.of(1L << 40) : BackupReadRateLimiter.unlimited(),
               Optional.of(Duration.ofMinutes(1)),
               fiveMiB,
@@ -155,9 +157,6 @@ final class S3ObjectStoreIT {
       // then
       assertThat(found).isTrue();
       assertThat(Files.readAllBytes(downloaded)).isEqualTo(payload);
-      objectStore.close();
-    } finally {
-      client.close();
     }
   }
 
