@@ -86,7 +86,7 @@ test('should have no accessibility violations with a selected row and the bulk d
 }) => {
 	await operatePreviewDecisionsPage.goto('?evaluated=true&failed=true');
 	await page.getByRole('checkbox', {name: 'Select row 1'}).click();
-	await expect(page.getByRole('toolbar', {name: 'Bulk actions'})).toContainText('1 item selected');
+	await expect(page.getByRole('group', {name: 'Bulk actions'})).toContainText('1 item selected');
 	await page.getByRole('button', {name: 'Delete', exact: true}).click();
 	await expect(page.getByRole('alertdialog')).toBeVisible();
 
@@ -192,7 +192,7 @@ test('should have no accessibility violations in the bulk action bar with a sele
 }) => {
 	await operatePreviewDecisionsPage.goto('?evaluated=true&failed=true');
 	await page.getByRole('checkbox', {name: 'Select row 1'}).click();
-	await expect(page.getByRole('toolbar', {name: 'Bulk actions'})).toContainText('1 item selected');
+	await expect(page.getByRole('group', {name: 'Bulk actions'})).toContainText('1 item selected');
 
 	const results = await makeAxeBuilder().include('[data-slot="data-table-batch-actions"]').analyze();
 	expect(results.violations).toEqual([]);
