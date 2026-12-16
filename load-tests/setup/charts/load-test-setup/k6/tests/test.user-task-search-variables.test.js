@@ -145,6 +145,24 @@ describe("test.user-task-search-variables.js k6 test script", () => {
     assert.equal(JSON.stringify(first.limit0).length, 8191);
   });
 
+  it("should generate limit values of the requested size and reject sizes above the preview", () => {
+    // when
+    const small = script.limitVariables(script.randomGenerator(7), 1000);
+
+    // then
+    for (const value of Object.values(small)) {
+      assert.equal(value.length, 1000);
+    }
+    assert.equal(script.readSettings({}).limitChars, script.LIMIT_CHARS);
+    assert.equal(script.readSettings({ LIMIT_CHARS: "1000" }).limitChars, 1000);
+    for (const invalid of ["0", "8190", "abc", "10.5"]) {
+      assert.throws(
+        () => script.readSettings({ LIMIT_CHARS: invalid }),
+        /Invalid LIMIT_CHARS/,
+      );
+    }
+  });
+
   it("should generate realistic values of 10 to 200 characters with the expected types", () => {
     // when
     const variables = script.realisticVariables(script.randomGenerator(3));

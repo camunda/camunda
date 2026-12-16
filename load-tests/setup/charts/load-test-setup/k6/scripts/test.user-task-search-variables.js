@@ -35,6 +35,9 @@
  * Settings, as environment variables (`k6.tests.user-task-search-variables.env.<NAME>`):
  *
  * * REALISTIC_TASKS (default 10000), LIMIT_TASKS (default 2000): pool sizes, at least 100 each.
+ * * LIMIT_CHARS (8189): characters of each limit variable, between 1 and 8189. A smaller value gives
+ *   smaller pages for the same number of tasks. A pool keeps the size it was created with: use a
+ *   fresh namespace, or a new process definition, when changing it.
  * * QUIET (15m), SINGLE (10m), PLATEAU (15m): phase durations, as `<number><s|m|h>`.
  * * CLIENTS (4:16:64): client counts of the clients phase, separated by colons (commas need
  *   escaping in Helm `--set`).
@@ -122,6 +125,16 @@ function parsePoolSize(env, name, fallback) {
   return size;
 }
 
+function parseLimitChars(env) {
+  const chars = Number(env.LIMIT_CHARS || LIMIT_CHARS);
+  if (!Number.isInteger(chars) || chars < 1 || chars > LIMIT_CHARS) {
+    throw new Error(
+      `Invalid LIMIT_CHARS "${env.LIMIT_CHARS}": expected an integer from 1 to ${LIMIT_CHARS}`,
+    );
+  }
+  return chars;
+}
+
 /* Parse a `true` or `false` setting. */
 function parseBoolean(env, name, fallback) {
   const text = env[name] || fallback;
@@ -135,6 +148,7 @@ export function readSettings(env) {
   return {
     realisticTasks: parsePoolSize(env, "REALISTIC_TASKS", "10000"),
     limitTasks: parsePoolSize(env, "LIMIT_TASKS", "2000"),
+    limitChars: parseLimitChars(env),
     quiet: parseDuration(env.QUIET || "15m"),
     single: parseDuration(env.SINGLE || "10m"),
     plateau: parseDuration(env.PLATEAU || "15m"),
@@ -258,10 +272,10 @@ export function cjkString(random, length) {
   return parts.join("");
 }
 
-/* 10 variables at the preview limit. */
-export function limitVariables(random) {
+/* 10 variables at the preview limit, or of `chars` characters. */
+export function limitVariables(random, chars = LIMIT_CHARS) {
   return Object.fromEntries(
-    LIMIT_NAMES.map((name) => [name, cjkString(random, LIMIT_CHARS)]),
+    LIMIT_NAMES.map((name) => [name, cjkString(random, chars)]),
   );
 }
 
@@ -307,7 +321,7 @@ function deploy(pool) {
 
 /* Create the missing instances of the pool, then wait until all its tasks are searchable. A task
  * created just before a restart may not be searchable yet: the pool can end up slightly larger. */
-function fillPool(pool, size) {
+function fillPool(pool, size, limitChars) {
   deploy(pool);
   const existing = countOpenTasks(pool);
   const missing = size - existing;
@@ -320,7 +334,7 @@ function fillPool(pool, size) {
   for (let created = 0; created < missing;) {
     const response = client.createProcessInstance(
       pool.processDefinitionId,
-      variablesOf[pool.name](random),
+      variablesOf[pool.name](random, limitChars),
     );
     if (response.status !== 200) {
       console.error(
@@ -384,7 +398,7 @@ export function setup() {
 
   const data = {
     realisticTasks: fillPool(REALISTIC, current.realisticTasks),
-    limitTasks: fillPool(LIMIT, current.limitTasks),
+    limitTasks: fillPool(LIMIT, current.limitTasks, current.limitChars),
   };
   assertVariablesReturned(REALISTIC, REALISTIC_NAMES);
   assertVariablesReturned(LIMIT, LIMIT_NAMES);
