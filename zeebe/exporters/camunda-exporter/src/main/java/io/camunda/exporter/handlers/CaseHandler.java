@@ -37,7 +37,8 @@ public class CaseHandler implements OrdinalIndexExportHandler<CaseEntity, CaseRe
           CaseIntent.SUSPENDED,
           CaseIntent.RESUMED,
           CaseIntent.COMPLETED,
-          CaseIntent.TERMINATED);
+          CaseIntent.TERMINATED,
+          CaseIntent.MIGRATED);
 
   private final String indexName;
 
