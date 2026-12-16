@@ -65,7 +65,8 @@ public final class PrepareExecutor {
     final var classified = classifyPre8Indices();
     final var markers = inspector.markers();
     final var groups = groupsWithWork(classified, markers);
-    final var blockers = findBlockers(classified, inspectCopies(markers), groups.isEmpty());
+    final var blockers =
+        findBlockers(classified, markers, inspectCopies(markers), groups.isEmpty());
     if (!blockers.isEmpty()) {
       blockers.forEach(b -> LOG.error("blocker: {}", b));
       return new ModeResult.NeedsHumanUnclean(
@@ -124,9 +125,13 @@ public final class PrepareExecutor {
   }
 
   private List<String> findBlockers(
-      final List<Classification> classified, final List<TmpCopy> copies, final boolean noWork)
+      final List<Classification> classified,
+      final MarkerScan markers,
+      final List<TmpCopy> copies,
+      final boolean noWork)
       throws IOException {
     final var blockers = new ArrayList<>(streamBlockers(classified));
+    blockers.addAll(markerlessCopyBlockers(classified, markers));
     blockers.addAll(PreflightChecks.tmpBlockers(copies));
     blockers.addAll(unusableCopyBlockers(copies));
     final var budget = inspector.shardBudget();
@@ -135,6 +140,26 @@ public final class PrepareExecutor {
         PreflightChecks.blockers(
             classified, budget.currentShards(), budget.limit(), noWork ? 0 : requiredFreeShards));
     return blockers;
+  }
+
+  /**
+   * A temporary copy without a readable marker is deleted only when its source is a pre-8 index
+   * that is copied again. Otherwise, it may hold the only copy of the data. This needs a human to
+   * decide.
+   */
+  private static List<String> markerlessCopyBlockers(
+      final List<Classification> classified, final MarkerScan markers) {
+    final var toCopy =
+        classified.stream()
+            .filter(c -> c.action() == Action.COPY)
+            .map(c -> c.index().name())
+            .collect(Collectors.toSet());
+    return markers.copies().stream()
+        .filter(c -> c.marker() == null && !toCopy.contains(TmpCopy.sourceName(c.name())))
+        .map(c ->
+            ReasonCode.UNKNOWN_INDEX.with(
+                c.name() + " has no readable marker and its source is not a pre-8 index to copy"))
+        .toList();
   }
 
   /** Finishing an interrupted swap clones the copy, which a closed or red copy cannot be. */

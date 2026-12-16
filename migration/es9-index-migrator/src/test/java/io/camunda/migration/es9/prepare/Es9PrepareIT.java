@@ -86,6 +86,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
       http("DELETE", url + "/_data_stream/" + stream, null, 404);
     }
     http("DELETE", url + "/" + COPY_OF_COPIED_OC + "?ignore_unavailable=true", null);
+    http("DELETE", url + "/es9-migration-tmp-optimize-foo?ignore_unavailable=true", null);
     http("DELETE", url + "/unrelated-index?ignore_unavailable=true", null);
     http("DELETE", url + "/" + StateStore.INDEX + "?ignore_unavailable=true", null);
     http(
@@ -444,21 +445,39 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   }
 
   @Test
-  void shouldReportTheGroupOfACopyWithoutAnyMarker() throws Exception {
-    // given
-    http("PUT", elasticsearchUrl() + "/es9-migration-tmp-optimize-foo", "{}");
+  void shouldReportTheGroupOfACopyWithoutAnyMarkerWhoseSourceIsCopiedAgain() throws Exception {
+    // given: migrate deletes such a copy and copies the source from the start
+    restore(COPIED_OC);
+    http("PUT", elasticsearchUrl() + "/" + COPY_OF_COPIED_OC, "{}");
 
     // when
     final var result = prepare();
 
     // then
     assertThat(result).isInstanceOf(ModeResult.Done.class);
-    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"optimize\"]}");
+    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"oc\"]}");
+  }
+
+  @Test
+  void shouldBlockACopyWithoutAnyMarkerWhoseSourceIsNotCopied() throws Exception {
+    // given: nothing would delete it, and it may be the only copy of the data
+    http("PUT", elasticsearchUrl() + "/es9-migration-tmp-optimize-foo", "{}");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result))
+        .contains(
+            ReasonCode.UNKNOWN_INDEX.with(
+                "es9-migration-tmp-optimize-foo has no readable marker and its source is not a pre-8"
+                    + " index to copy"));
   }
 
   @Test
   void shouldIgnoreACopyWhoseMarkerIsMalformed() throws Exception {
     // given
+    restore(COPIED_OC);
     http(
         "PUT",
         elasticsearchUrl() + "/" + COPY_OF_COPIED_OC,
