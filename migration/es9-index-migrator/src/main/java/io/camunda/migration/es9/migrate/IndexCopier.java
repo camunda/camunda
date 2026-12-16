@@ -424,18 +424,14 @@ public final class IndexCopier {
       final Progress progress,
       final TmpCopy.@Nullable Recorded recorded) {
     final var meta = new HashMap<>(sourceMeta);
-    final var marker = new HashMap<String, Object>();
-    marker.put(TmpCopy.Marker.SOURCE_NAME, TmpCopy.sourceName(tmp));
-    marker.put(TmpCopy.Marker.BASELINES, baselines);
-    marker.put(TmpCopy.Marker.COPY_COMPLETE, progress != Progress.CREATED);
-    marker.put(TmpCopy.Marker.SWAP_STARTED, progress == Progress.SWAP_STARTED);
-    if (recorded != null) {
-      marker.put(TmpCopy.Marker.DOC_COUNT, recorded.docCount());
-      marker.put(TmpCopy.Marker.ALIASES, recorded.aliases());
-      marker.put(TmpCopy.Marker.BLOCKS, recorded.blocks());
-      marker.put(TmpCopy.Marker.LIFECYCLE, recorded.lifecycle());
-    }
-    meta.put(TmpCopy.Marker.KEY, JsonData.of(marker, MAPPER));
+    final var marker =
+        new TmpCopy.Marker(
+            TmpCopy.sourceName(tmp),
+            baselines,
+            progress != Progress.CREATED,
+            progress == Progress.SWAP_STARTED,
+            recorded);
+    meta.put(TmpCopy.Marker.KEY, JsonData.of(marker.toMap(), MAPPER));
     return meta;
   }
 
