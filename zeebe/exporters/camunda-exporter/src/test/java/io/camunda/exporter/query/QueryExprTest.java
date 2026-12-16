@@ -7,6 +7,7 @@
  */
 package io.camunda.exporter.query;
 
+import static io.camunda.exporter.query.QueryExpr.exists;
 import static io.camunda.exporter.query.QueryExpr.term;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -74,6 +75,14 @@ class QueryExprTest {
                 "longField" : {
                   "value" : 1234
                 }
+              }
+            }"""),
+        Arguments.of(
+            exists("myField"),
+            """
+            {
+              "exists" : {
+                "field" : "myField"
               }
             }"""));
   }

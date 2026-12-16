@@ -12,6 +12,10 @@ package io.camunda.exporter.query;
  */
 public interface QueryExpr {
 
+  static QueryExpr exists(final String field) {
+    return new Exists(field);
+  }
+
   static QueryExpr term(final String field, final String term) {
     return new Term(field, Value.of(term));
   }
