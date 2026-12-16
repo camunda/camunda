@@ -17,7 +17,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
@@ -38,7 +38,7 @@ import java.util.Optional;
  */
 @ExcludeAuthorizationCheck
 public final class StorageOrdinalManagementRolloverProcessor
-    implements TypedRecordProcessor<StorageOrdinalRecord> {
+    implements TypedRecordProcessor<StorageOrdinalManagementRecord> {
 
   private final StorageOrdinalManagementBehaviours managementBehaviours;
   private final TypedRejectionWriter rejectionWriter;
@@ -56,9 +56,9 @@ public final class StorageOrdinalManagementRolloverProcessor
   }
 
   @Override
-  public void processRecord(final TypedRecord<StorageOrdinalRecord> command) {
-    final StorageOrdinalRecord ordinalRecord = command.getValue();
-    StorageOrdinalRecord closeReplacedRecord = null;
+  public void processRecord(final TypedRecord<StorageOrdinalManagementRecord> command) {
+    final StorageOrdinalManagementRecord ordinalRecord = command.getValue();
+    StorageOrdinalManagementRecord closeReplacedRecord = null;
 
     final int newOrdinal = ordinalRecord.getStorageOrdinal();
     if (newOrdinal < StorageOrdinalUtils.MIN_RESERVED_STORAGE_ORDINAL) {

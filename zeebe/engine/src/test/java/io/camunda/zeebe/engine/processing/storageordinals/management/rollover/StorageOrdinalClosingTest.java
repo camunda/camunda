@@ -12,13 +12,13 @@ import static org.awaitility.Awaitility.await;
 
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.RecordToWrite;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
-import io.camunda.zeebe.protocol.record.value.StorageOrdinalRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalManagementRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import java.time.Duration;
@@ -42,7 +42,7 @@ public final class StorageOrdinalClosingTest {
   public void shouldRejectCloseOfStorageOrdinalThatIsNotActive() {
     // given a storage ordinal that was never active for its scope
     final var command =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(77)
             .setStatus(StorageOrdinalStatus.CLOSED)
             .setIssuedByStrategy("other")
@@ -56,7 +56,7 @@ public final class StorageOrdinalClosingTest {
 
     // then
     final var rejection =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE)
+        RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.CLOSE)
             .onlyCommandRejections()
             .withStorageOrdinal(77)
             .getFirst();
@@ -69,7 +69,7 @@ public final class StorageOrdinalClosingTest {
   public void shouldCloseActiveStorageOrdinalThatNoStrategyManages() {
     // given
     final var active =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(2000)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("other")
@@ -78,7 +78,7 @@ public final class StorageOrdinalClosingTest {
             .setTransitionedAt(1000L);
     engine.writeRecords(
         RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, active));
-    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+    RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
         .withStorageOrdinal(2000)
         .getFirst();
 
@@ -87,7 +87,7 @@ public final class StorageOrdinalClosingTest {
 
     // then
     final var event =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSED)
+        RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.CLOSED)
             .withStorageOrdinal(2000)
             .getFirst();
     assertThat(event.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
@@ -96,7 +96,7 @@ public final class StorageOrdinalClosingTest {
     assertThat(event.getValue().getClosedByStrategy()).isEmpty();
 
     final var command =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE)
+        RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.CLOSE)
             .withStorageOrdinal(2000)
             .getFirst();
     assertThat(command.getPosition()).isLessThan(event.getPosition());
@@ -111,14 +111,14 @@ public final class StorageOrdinalClosingTest {
     // when a marker close command goes through the engine. It is rejected, because its storage
     // ordinal is not active
     final var marker =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(999)
             .setStatus(StorageOrdinalStatus.CLOSED)
             .setIssuedByStrategy("other")
             .setIssuedByStrategyScope("4");
     engine.writeRecords(
         RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.CLOSE, marker));
-    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE)
+    RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.CLOSE)
         .onlyCommandRejections()
         .withStorageOrdinal(999)
         .getFirst();
@@ -133,7 +133,8 @@ public final class StorageOrdinalClosingTest {
             record ->
                 record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT
                     && record.getIntent() == StorageOrdinalManagementIntent.CLOSE)
-        .map(record -> ((StorageOrdinalRecordValue) record.getValue()).getStorageOrdinal())
+        .map(
+            record -> ((StorageOrdinalManagementRecordValue) record.getValue()).getStorageOrdinal())
         .toList();
   }
 
@@ -189,6 +190,7 @@ public final class StorageOrdinalClosingTest {
       final int storageOrdinal) {
     return record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT
         && record.getIntent() == intent
-        && ((StorageOrdinalRecordValue) record.getValue()).getStorageOrdinal() == storageOrdinal;
+        && ((StorageOrdinalManagementRecordValue) record.getValue()).getStorageOrdinal()
+            == storageOrdinal;
   }
 }

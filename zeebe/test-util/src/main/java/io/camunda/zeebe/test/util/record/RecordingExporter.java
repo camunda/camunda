@@ -139,7 +139,7 @@ import io.camunda.zeebe.protocol.record.value.RoleRecordValue;
 import io.camunda.zeebe.protocol.record.value.SecretReferenceRecordValue;
 import io.camunda.zeebe.protocol.record.value.SignalRecordValue;
 import io.camunda.zeebe.protocol.record.value.SignalSubscriptionRecordValue;
-import io.camunda.zeebe.protocol.record.value.StorageOrdinalRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalManagementRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantRecordValue;
 import io.camunda.zeebe.protocol.record.value.TimerRecordValue;
 import io.camunda.zeebe.protocol.record.value.UsageMetricRecordValue;
@@ -554,14 +554,14 @@ public final class RecordingExporter implements Exporter {
     return probeBatchRecords().withIntent(intent);
   }
 
-  public static StorageOrdinalRecordStream storageOrdinalRecords() {
-    return new StorageOrdinalRecordStream(
-        records(ValueType.STORAGE_ORDINAL_MANAGEMENT, StorageOrdinalRecordValue.class));
+  public static StorageOrdinalManagementRecordStream storageOrdinalManagementRecords() {
+    return new StorageOrdinalManagementRecordStream(
+        records(ValueType.STORAGE_ORDINAL_MANAGEMENT, StorageOrdinalManagementRecordValue.class));
   }
 
-  public static StorageOrdinalRecordStream storageOrdinalRecords(
+  public static StorageOrdinalManagementRecordStream storageOrdinalManagementRecords(
       final StorageOrdinalManagementIntent intent) {
-    return storageOrdinalRecords().withIntent(intent);
+    return storageOrdinalManagementRecords().withIntent(intent);
   }
 
   public static CaseRecordStream caseRecords() {

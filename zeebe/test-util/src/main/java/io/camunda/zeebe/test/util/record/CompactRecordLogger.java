@@ -151,7 +151,7 @@ import io.camunda.zeebe.protocol.record.value.RuntimeInstructionRecordValue;
 import io.camunda.zeebe.protocol.record.value.SecretReferenceRecordValue;
 import io.camunda.zeebe.protocol.record.value.SignalRecordValue;
 import io.camunda.zeebe.protocol.record.value.SignalSubscriptionRecordValue;
-import io.camunda.zeebe.protocol.record.value.StorageOrdinalRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalManagementRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.TenantRecordValue;
 import io.camunda.zeebe.protocol.record.value.TimerRecordValue;
@@ -2419,7 +2419,7 @@ public class CompactRecordLogger {
   }
 
   private String summarizeStorageOrdinal(final Record<?> record) {
-    final var value = (StorageOrdinalRecordValue) record.getValue();
+    final var value = (StorageOrdinalManagementRecordValue) record.getValue();
     return "ordinal:%d status:%s strategy:%s scope:%s"
         .formatted(
             value.getStorageOrdinal(),

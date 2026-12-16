@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,8 +83,9 @@ final class StorageOrdinalManagementRolledOverApplierTest {
         .hasValueSatisfying(persisted -> assertThat(persisted.getCreatedAt()).isEqualTo(3_000L));
   }
 
-  private static StorageOrdinalRecord rolledOver(final int storageOrdinal, final long createdAt) {
-    return new StorageOrdinalRecord()
+  private static StorageOrdinalManagementRecord rolledOver(
+      final int storageOrdinal, final long createdAt) {
+    return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(createdAt)
         .setStatus(StorageOrdinalStatus.ACTIVE)

@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -75,9 +75,9 @@ final class StorageOrdinalManagementClosedApplierTest {
             persisted -> assertThat(persisted.getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE));
   }
 
-  private static StorageOrdinalRecord record(
+  private static StorageOrdinalManagementRecord record(
       final int storageOrdinal, final long transitionedAt, final StorageOrdinalStatus status) {
-    return new StorageOrdinalRecord()
+    return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(1_000L)
         .setStatus(status)

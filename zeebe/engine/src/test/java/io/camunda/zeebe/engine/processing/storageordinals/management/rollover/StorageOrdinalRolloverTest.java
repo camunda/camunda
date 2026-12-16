@@ -12,12 +12,12 @@ import static org.awaitility.Awaitility.await;
 
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.RecordToWrite;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
-import io.camunda.zeebe.protocol.record.value.StorageOrdinalRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalManagementRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import java.time.Duration;
@@ -41,7 +41,7 @@ public final class StorageOrdinalRolloverTest {
     // given a first storage ordinal for a scope that the scheduler does not issue for, so that the
     // scope has no active storage ordinal
     final var command =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(77)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("other")
@@ -55,7 +55,8 @@ public final class StorageOrdinalRolloverTest {
 
     // then
     final var event =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        RecordingExporter.storageOrdinalManagementRecords(
+                StorageOrdinalManagementIntent.ROLLED_OVER)
             .withStorageOrdinal(77)
             .getFirst();
     assertThat(event.getKey()).isGreaterThan(0L);
@@ -78,15 +79,16 @@ public final class StorageOrdinalRolloverTest {
 
     // then the one command gives the close of 11 first, and then the rollover to 22
     final var command =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER)
+        RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.ROLLOVER)
             .withStorageOrdinal(22)
             .getFirst();
     final var closed =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSED)
+        RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.CLOSED)
             .withStorageOrdinal(11)
             .getFirst();
     final var rolledOver =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        RecordingExporter.storageOrdinalManagementRecords(
+                StorageOrdinalManagementIntent.ROLLED_OVER)
             .withStorageOrdinal(22)
             .getFirst();
 
@@ -106,7 +108,7 @@ public final class StorageOrdinalRolloverTest {
     // given
     advanceUntilRolledOver(11);
     final var staleCommand =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(55)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
@@ -120,7 +122,7 @@ public final class StorageOrdinalRolloverTest {
 
     // then
     final var rejection =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER)
+        RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.ROLLOVER)
             .onlyCommandRejections()
             .withStorageOrdinal(55)
             .getFirst();
@@ -135,7 +137,7 @@ public final class StorageOrdinalRolloverTest {
     // because another strategy issued it and it is outside the reserved range
     advanceUntilRolledOver(11);
     final var unmanaged =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(2001)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("other")
@@ -143,7 +145,7 @@ public final class StorageOrdinalRolloverTest {
             .setReplacedStorageOrdinal(11);
     engine.writeRecords(
         RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, unmanaged));
-    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+    RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
         .withStorageOrdinal(2001)
         .getFirst();
 
@@ -153,11 +155,12 @@ public final class StorageOrdinalRolloverTest {
     // then the first storage ordinal of the fixed strategy replaces it in one step, and no close
     // command is sent
     final var rolledOver =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        RecordingExporter.storageOrdinalManagementRecords(
+                StorageOrdinalManagementIntent.ROLLED_OVER)
             .filter(record -> record.getValue().getReplacedStorageOrdinal() == 2001)
             .getFirst();
     final var closed =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSED)
+        RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.CLOSED)
             .withStorageOrdinal(2001)
             .getFirst();
 
@@ -176,7 +179,8 @@ public final class StorageOrdinalRolloverTest {
 
     // then
     final var event =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        RecordingExporter.storageOrdinalManagementRecords(
+                StorageOrdinalManagementIntent.ROLLED_OVER)
             .getFirst();
     assertThat(event.getValue().getStorageOrdinal()).isEqualTo(11);
     assertThat(event.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE);
@@ -184,7 +188,7 @@ public final class StorageOrdinalRolloverTest {
     assertThat(event.getValue().getIssuedByStrategyScope()).isEqualTo("global");
 
     final var command =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER)
+        RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.ROLLOVER)
             .withStorageOrdinal(11)
             .getFirst();
     assertThat(command.getPosition()).isLessThan(event.getPosition());
@@ -200,7 +204,8 @@ public final class StorageOrdinalRolloverTest {
 
     // then
     final var event =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        RecordingExporter.storageOrdinalManagementRecords(
+                StorageOrdinalManagementIntent.ROLLED_OVER)
             .withStorageOrdinal(22)
             .getFirst();
     assertThat(event.getValue().getIssuedByStrategy()).isEqualTo("fixed");
@@ -233,7 +238,8 @@ public final class StorageOrdinalRolloverTest {
     // then the second use keeps the creation time of the first use, and has its own values for
     // the activation
     final var events =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        RecordingExporter.storageOrdinalManagementRecords(
+                StorageOrdinalManagementIntent.ROLLED_OVER)
             .withStorageOrdinal(11)
             .limit(2)
             .toList();
@@ -252,7 +258,8 @@ public final class StorageOrdinalRolloverTest {
     // given
     advanceUntilRolledOver(11);
     final long positionBeforeRestart =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        RecordingExporter.storageOrdinalManagementRecords(
+                StorageOrdinalManagementIntent.ROLLED_OVER)
             .withStorageOrdinal(11)
             .getFirst()
             .getPosition();
@@ -272,7 +279,8 @@ public final class StorageOrdinalRolloverTest {
     // given the first storage ordinal, which the engine issues at its start. The clock does not
     // move, so the storage ordinal is not due
     final long positionBeforeRestart =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        RecordingExporter.storageOrdinalManagementRecords(
+                StorageOrdinalManagementIntent.ROLLED_OVER)
             .withStorageOrdinal(11)
             .getFirst()
             .getPosition();
@@ -282,14 +290,14 @@ public final class StorageOrdinalRolloverTest {
     engine.stop();
     engine.start();
     final var marker =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(999)
             .setStatus(StorageOrdinalStatus.CLOSED)
             .setIssuedByStrategy("other")
             .setIssuedByStrategyScope("4");
     engine.writeRecords(
         RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.CLOSE, marker));
-    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE)
+    RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.CLOSE)
         .onlyCommandRejections()
         .withStorageOrdinal(999)
         .getFirst();
@@ -317,7 +325,8 @@ public final class StorageOrdinalRolloverTest {
                 record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT
                     && record.getIntent() == StorageOrdinalManagementIntent.ROLLED_OVER
                     && record.getPosition() > position)
-        .map(record -> ((StorageOrdinalRecordValue) record.getValue()).getStorageOrdinal())
+        .map(
+            record -> ((StorageOrdinalManagementRecordValue) record.getValue()).getStorageOrdinal())
         .toList();
   }
 
@@ -377,6 +386,7 @@ public final class StorageOrdinalRolloverTest {
   private static boolean isRolledOver(final Record<?> record, final int storageOrdinal) {
     return record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT
         && record.getIntent() == StorageOrdinalManagementIntent.ROLLED_OVER
-        && ((StorageOrdinalRecordValue) record.getValue()).getStorageOrdinal() == storageOrdinal;
+        && ((StorageOrdinalManagementRecordValue) record.getValue()).getStorageOrdinal()
+            == storageOrdinal;
   }
 }

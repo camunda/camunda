@@ -25,7 +25,7 @@ import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdi
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
 import io.camunda.zeebe.protocol.Protocol;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
@@ -133,7 +133,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     scheduledRun().execute(taskResultBuilder);
 
     // then
-    final var command = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    final var command = ArgumentCaptor.forClass(StorageOrdinalManagementRecord.class);
     verify(taskResultBuilder)
         .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), command.capture());
     assertThat(command.getValue().getStorageOrdinal()).isEqualTo(11);
@@ -160,7 +160,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     scheduledRun().execute(taskResultBuilder);
 
     // then
-    final var command = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    final var command = ArgumentCaptor.forClass(StorageOrdinalManagementRecord.class);
     verify(taskResultBuilder)
         .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), command.capture());
     assertThat(command.getValue().getStorageOrdinal()).isEqualTo(22);
@@ -201,7 +201,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     scheduledRun().execute(taskResultBuilder);
 
     // then the command keeps the creation time, and all other values are those of the new use
-    final var command = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    final var command = ArgumentCaptor.forClass(StorageOrdinalManagementRecord.class);
     verify(taskResultBuilder)
         .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), command.capture());
     assertThat(command.getValue().getStorageOrdinal()).isEqualTo(22);
@@ -230,7 +230,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     scheduledRun().execute(taskResultBuilder);
 
     // then one rollover command replaces it, and no close command is sent for it
-    final var command = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    final var command = ArgumentCaptor.forClass(StorageOrdinalManagementRecord.class);
     verify(taskResultBuilder)
         .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), command.capture());
     assertThat(command.getValue().getStorageOrdinal()).isEqualTo(11);
@@ -253,14 +253,14 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     scheduledRun().execute(taskResultBuilder);
 
     // then the strategy issues its first storage ordinal with nothing to replace
-    final var rollover = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    final var rollover = ArgumentCaptor.forClass(StorageOrdinalManagementRecord.class);
     verify(taskResultBuilder)
         .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), rollover.capture());
     assertThat(rollover.getValue().getStorageOrdinal()).isEqualTo(11);
     assertThat(rollover.getValue().getReplacedStorageOrdinal()).isEqualTo(-1);
 
     // and a close command is sent for the unmanaged one
-    final var close = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    final var close = ArgumentCaptor.forClass(StorageOrdinalManagementRecord.class);
     verify(taskResultBuilder)
         .appendCommandRecord(eq(StorageOrdinalManagementIntent.CLOSE), close.capture());
     assertThat(close.getValue().getStorageOrdinal()).isEqualTo(2001);
@@ -288,9 +288,16 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     // when
     scheduledRun().execute(taskResultBuilder);
 
-    // then no command is sent, and the next run is not at a time in the past
+    // then no command is sent, and the next run is after the default interval of the scheduler,
+    // not at a time in the past
     verify(taskResultBuilder, never()).appendCommandRecord(any(), any());
-    verify(scheduleService).runAtAsync(eq(NOW + ROLLOVER_INTERVAL), any(Task.class));
+    verify(scheduleService)
+        .runAtAsync(
+            eq(
+                NOW
+                    + StorageOrdinalRolloverExecutionScheduler.DEFAULT_ORDINAL_ROLLOVER_DURATION
+                        .toMillis()),
+            any(Task.class));
     verify(scheduleService, times(2)).runAtAsync(anyLong(), any(Task.class));
   }
 

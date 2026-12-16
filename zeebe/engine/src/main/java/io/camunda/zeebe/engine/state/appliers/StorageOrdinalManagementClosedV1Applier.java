@@ -9,15 +9,15 @@ package io.camunda.zeebe.engine.state.appliers;
 
 import io.camunda.zeebe.engine.state.TypedEventApplier;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 
 /**
- * Sets the stored storage ordinal to {@code CLOSED} and removes the active pointer of each scope
- * that points to it.
+ * Sets the stored storage ordinal to {@code CLOSED} and removes the active pointer of its scope, if
+ * that pointer points to it.
  */
 public final class StorageOrdinalManagementClosedV1Applier
-    implements TypedEventApplier<StorageOrdinalManagementIntent, StorageOrdinalRecord> {
+    implements TypedEventApplier<StorageOrdinalManagementIntent, StorageOrdinalManagementRecord> {
 
   private final MutableStorageOrdinalManagementState ordinalManagementState;
 
@@ -27,7 +27,7 @@ public final class StorageOrdinalManagementClosedV1Applier
   }
 
   @Override
-  public void applyState(final long key, final StorageOrdinalRecord value) {
+  public void applyState(final long key, final StorageOrdinalManagementRecord value) {
     ordinalManagementState.closeStorageOrdinal(value);
     ordinalManagementState.removeActiveStorageOrdinal(value);
   }

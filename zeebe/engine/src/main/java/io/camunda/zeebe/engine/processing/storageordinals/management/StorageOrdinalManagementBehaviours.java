@@ -10,7 +10,7 @@ package io.camunda.zeebe.engine.processing.storageordinals.management;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategy;
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.time.InstantSource;
 import java.util.Comparator;
@@ -41,8 +41,8 @@ public final class StorageOrdinalManagementBehaviours {
   }
 
   /** Copies a persisted storage ordinal into a new storage ordinal record. */
-  public StorageOrdinalRecord wrap(final PersistedStorageOrdinal persisted) {
-    return new StorageOrdinalRecord()
+  public StorageOrdinalManagementRecord wrap(final PersistedStorageOrdinal persisted) {
+    return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(persisted.getStorageOrdinal())
         .setCreatedAt(persisted.getCreatedAt())
         .setStatus(persisted.getStatus())
@@ -60,10 +60,10 @@ public final class StorageOrdinalManagementBehaviours {
    * @param replacesOrdinal the storage ordinal that the new one replaces as the active storage
    *     ordinal of the scope, or {@code -1} if the scope has none
    */
-  public StorageOrdinalRecord createStorageOrdinal(
+  public StorageOrdinalManagementRecord createStorageOrdinal(
       final StorageOrdinalRolloverStrategy strategy, final int ordinal, final int replacesOrdinal) {
     final long now = clock.millis();
-    return new StorageOrdinalRecord()
+    return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(ordinal)
         .setCreatedAt(now)
         .setIssuedByStrategy(strategy.getShortCode())
@@ -92,8 +92,8 @@ public final class StorageOrdinalManagementBehaviours {
    * @param replacesOrdinal the storage ordinal that this one replaces as the active storage ordinal
    *     of the scope, or {@code -1} if the scope has none
    */
-  public StorageOrdinalRecord reactivateOrdinal(
-      final StorageOrdinalRecord storageOrdinalRecord,
+  public StorageOrdinalManagementRecord reactivateOrdinal(
+      final StorageOrdinalManagementRecord storageOrdinalRecord,
       final StorageOrdinalRolloverStrategy strategy,
       final int replacesOrdinal) {
     return storageOrdinalRecord
@@ -113,8 +113,8 @@ public final class StorageOrdinalManagementBehaviours {
    *     {@code null} if no strategy made it. With {@code null}, the strategy of an earlier close is
    *     cleared
    */
-  public StorageOrdinalRecord closeOrdinal(
-      final StorageOrdinalRecord storageOrdinalRecord, final String closedByStrategy) {
+  public StorageOrdinalManagementRecord closeOrdinal(
+      final StorageOrdinalManagementRecord storageOrdinalRecord, final String closedByStrategy) {
     return storageOrdinalRecord
         .setStatus(StorageOrdinalStatus.CLOSED)
         .setTransitionedAt(clock.millis())
@@ -127,7 +127,7 @@ public final class StorageOrdinalManagementBehaviours {
    * applies.
    */
   public Optional<StorageOrdinalRolloverStrategy> maybeGetRolloverUsingStrategy(
-      final StorageOrdinalRecord ordinalRecord) {
+      final StorageOrdinalManagementRecord ordinalRecord) {
     return rolloverStrategies.stream()
         .filter(strategy -> strategy.shouldApply(ordinalRecord))
         .min(Comparator.comparingInt(StorageOrdinalRolloverStrategy::getPriority));

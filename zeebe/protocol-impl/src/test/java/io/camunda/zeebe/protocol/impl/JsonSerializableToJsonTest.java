@@ -115,7 +115,7 @@ import io.camunda.zeebe.protocol.impl.record.value.scaling.ScaleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.secretreference.SecretReferenceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalRecord;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalSubscriptionRecord;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.impl.record.value.tenant.TenantRecord;
 import io.camunda.zeebe.protocol.impl.record.value.timer.TimerRecord;
 import io.camunda.zeebe.protocol.impl.record.value.user.UserRecord;
@@ -5697,13 +5697,14 @@ final class JsonSerializableToJsonTest {
         """
       },
       /////////////////////////////////////////////////////////////////////////////////////////////
-      /////////////////////////////////// StorageOrdinalRecord ///////////////////////////////////
+      /////////////////////////////////// StorageOrdinalManagementRecord
+      // ///////////////////////////////////
       /////////////////////////////////////////////////////////////////////////////////////////////
       {
-        "StorageOrdinalRecord",
-        (Supplier<StorageOrdinalRecord>)
+        "StorageOrdinalManagementRecord",
+        (Supplier<StorageOrdinalManagementRecord>)
             () ->
-                new StorageOrdinalRecord()
+                new StorageOrdinalManagementRecord()
                     .setStorageOrdinal(11)
                     .setCreatedAt(1000L)
                     .setStatus(StorageOrdinalStatus.CLOSED)
@@ -5726,8 +5727,8 @@ final class JsonSerializableToJsonTest {
         """
       },
       {
-        "Empty StorageOrdinalRecord",
-        (Supplier<StorageOrdinalRecord>) StorageOrdinalRecord::new,
+        "Empty StorageOrdinalManagementRecord",
+        (Supplier<StorageOrdinalManagementRecord>) StorageOrdinalManagementRecord::new,
         """
         {
           "storageOrdinal": 0,
