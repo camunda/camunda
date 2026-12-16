@@ -16,7 +16,7 @@ import {
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
   findUserTask,
-  setVariables,
+  setVariablesViaApi,
 } from '@requestHelpers';
 
 const PROCESS_ID = 'variable_history_operate_process';
@@ -67,7 +67,7 @@ test.describe('Variable History - element link and filter', () => {
         }),
         204,
       );
-      await setVariables(request, processInstanceKey, {amount: 3});
+      await setVariablesViaApi(request, processInstanceKey, {amount: 3});
       await expectVariableHistoryCount(
         request,
         {processInstanceKey, name: 'amount'},

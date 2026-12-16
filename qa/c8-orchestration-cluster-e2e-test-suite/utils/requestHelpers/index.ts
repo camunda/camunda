@@ -65,7 +65,7 @@ export {
 } from './variable-requestHelpers';
 export {
   createProcessInstanceWithVariables,
-  setVariables,
+  setVariablesViaApi,
   expectVariableHistoryCount,
 } from './variable-history-requestHelpers';
 export {assertRoleInResponse} from './role-requestHelpers';
