@@ -28,7 +28,8 @@ class ClusterAdminBasicAuthPropertiesTest {
     final var env = env(Map.of());
 
     // when
-    final List<ClusterAdminUser> users = ClusterAdminBasicAuthProperties.loadAndValidate(env);
+    final List<ClusterAdminUser> users =
+        ClusterAdminBasicAuthProperties.loadAndValidate(env).getUsers();
 
     // then
     assertThat(users).isEmpty();
@@ -40,7 +41,8 @@ class ClusterAdminBasicAuthPropertiesTest {
     final var env = env(Map.of("camunda.security.cluster-admin.basic.users", ""));
 
     // when
-    final List<ClusterAdminUser> users = ClusterAdminBasicAuthProperties.loadAndValidate(env);
+    final List<ClusterAdminUser> users =
+        ClusterAdminBasicAuthProperties.loadAndValidate(env).getUsers();
 
     // then
     assertThat(users).isEmpty();
@@ -58,7 +60,8 @@ class ClusterAdminBasicAuthPropertiesTest {
                 "camunda.security.cluster-admin.basic.users[1].password", "secret2"));
 
     // when
-    final List<ClusterAdminUser> users = ClusterAdminBasicAuthProperties.loadAndValidate(env);
+    final List<ClusterAdminUser> users =
+        ClusterAdminBasicAuthProperties.loadAndValidate(env).getUsers();
 
     // then
     assertThat(users)
@@ -72,16 +75,17 @@ class ClusterAdminBasicAuthPropertiesTest {
     final var env =
         env(
             Map.of(
-                "camunda.security.cluster-admin.basic.users[0].name", "admin",
+                "camunda.security.cluster-admin.basic.users[0].name", "alice",
                 "camunda.security.cluster-admin.basic.users[0].password", "secret",
-                "camunda.security.cluster-admin.basic.users[1].name", "admin",
+                "camunda.security.cluster-admin.basic.users[1].name", "alice",
                 "camunda.security.cluster-admin.basic.users[1].password", "other-secret"));
 
     // when/then
     assertThatThrownBy(() -> ClusterAdminBasicAuthProperties.loadAndValidate(env))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("duplicate")
-        .hasMessageContaining("admin");
+        .hasMessageContaining(
+            "users[1] has the same name as camunda.security.cluster-admin.basic.users[0]")
+        .hasMessageNotContaining("alice");
   }
 
   @Test

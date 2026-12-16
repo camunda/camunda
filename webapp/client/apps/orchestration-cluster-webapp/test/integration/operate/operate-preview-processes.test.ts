@@ -8,21 +8,28 @@
 
 import {test, expect} from '#/pw-modules/test-extend';
 import {HttpResponse} from 'msw';
+import {z} from 'zod';
+import type {ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
 import {
 	mockCurrentUserEndpoint,
+	mockGetBatchOperationEndpoint,
 	mockGetIncidentProcessInstanceStatisticsByErrorEndpoint,
+	mockGetProcessDefinitionEndpoint,
 	mockGetProcessDefinitionInstanceStatisticsEndpoint,
 	mockGetProcessDefinitionStatisticsEndpoint,
 	mockGetProcessDefinitionXmlEndpoint,
-	mockLicenseEndpoint,
-	mockQueryBatchOperationItemsEndpoint,
+	mockQueryAuditLogsEndpoint,
+	mockQueryDecisionDefinitionsEndpoint,
 	mockQueryProcessDefinitionsEndpoint,
 	mockQueryProcessInstancesEndpoint,
+	mockResumeProcessDefinitionsEndpoint,
+	mockSuspendProcessDefinitionsEndpoint,
 	mockSystemConfigurationEndpoint,
 } from '#/shared-test-modules/mock-handlers';
+import {createQueryAuditLogsResponse} from '#/shared-test-modules/api-mocks/audit-logs';
+import {createBatchOperation} from '#/shared-test-modules/api-mocks/batch-operations';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
-import {createLicense} from '#/shared-test-modules/api-mocks/license';
-import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
+import {createQueryDecisionDefinitionsResponse} from '#/shared-test-modules/api-mocks/decision-definitions';
 import {
 	createProcessDefinition,
 	createQueryProcessDefinitionsResponse,
@@ -33,6 +40,27 @@ import {
 	createQueryProcessInstancesResponse,
 } from '#/shared-test-modules/api-mocks/process-instances';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
+import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
+import type {Page} from '@playwright/test';
+import type {OperatePreviewProcessesPage} from '#/pages/operate/OperatePreviewProcesses.page';
+import {batchMoveScenarioHandlers, defaultOperatePreviewProcessesHandlers} from './operate-preview-processes.handlers';
+
+const BATCH_MOVE_SCHEDULED_TEXT =
+	'Move 1 instance from “Review invoice” to “end_event”. Review the modification to confirm it.';
+
+type PlanBatchMoveArgs = {
+	page: Page;
+	operatePreviewProcessesPage: OperatePreviewProcessesPage;
+};
+
+async function planBatchMove({page, operatePreviewProcessesPage}: PlanBatchMoveArgs) {
+	await operatePreviewProcessesPage.instancesTable.getByRole('checkbox', {name: 'Select instance 1'}).click();
+	await page.getByRole('button', {name: 'Move'}).click();
+	await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
+	await page.locator('[data-element-id="end_event"]').click();
+	await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
+	await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+}
 
 const BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="d" targetNamespace="http://bpmn.io/schema/bpmn">
@@ -48,34 +76,30 @@ const BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>`;
 
-test.beforeEach(({network}) => {
-	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
-		}),
-		mockSystemConfigurationEndpoint({
-			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
-		}),
-		mockLicenseEndpoint({
-			successResponse: HttpResponse.json(createLicense()),
-		}),
-		mockQueryProcessDefinitionsEndpoint({
-			successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
-		}),
-		mockQueryProcessInstancesEndpoint({
-			successResponse: HttpResponse.json(
-				createQueryProcessInstancesResponse({
-					items: [
-						createProcessInstance({processInstanceKey: '2251799813685249', processDefinitionName: 'Order process'}),
-					],
-				}),
-			),
-		}),
-		mockQueryBatchOperationItemsEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
-		}),
-	);
-});
+function mockOrderVersions(items: ProcessDefinition[]) {
+	return mockQueryProcessDefinitionsEndpoint({
+		schema: z.object({filter: z.object({processDefinitionId: z.object({$eq: z.literal('order')})})}),
+		successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items})),
+		failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+	});
+}
+
+function mockSuspendedAndDeletedVersions() {
+	const suspended = createProcessDefinition({
+		processDefinitionId: 'order',
+		name: 'Order process',
+		processDefinitionKey: '2251799813685279',
+		version: 3,
+		state: 'SUSPENDED',
+	});
+	return mockOrderVersions([
+		suspended,
+		{...suspended, processDefinitionKey: '2251799813685222', version: 2, state: 'ACTIVE'},
+		{...suspended, processDefinitionKey: '2251799813685111', version: 1, state: 'DELETED'},
+	]);
+}
+
+test.use({handlers: [defaultOperatePreviewProcessesHandlers, {scope: 'test'}]});
 
 test.describe('Operate Processes DS preview (/operate-preview/processes)', () => {
 	test('should render the filters and the process instances table', async ({operatePreviewProcessesPage}) => {
@@ -83,7 +107,9 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 
 		await expect(operatePreviewProcessesPage.heading).toBeAttached();
 		await expect(operatePreviewProcessesPage.nameFilter).toBeVisible();
-		await expect(operatePreviewProcessesPage.diagramPanel.getByText('There is no Process selected')).toBeVisible();
+		await expect(
+			operatePreviewProcessesPage.diagramPanel.getByRole('heading', {name: 'Select a process'}),
+		).toBeVisible();
 		await expect(operatePreviewProcessesPage.instancesTable).toBeVisible();
 		await expect(operatePreviewProcessesPage.instancesTable.getByText('Order process')).toBeVisible();
 	});
@@ -111,7 +137,149 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 		await expect(panel.getByText('Order process')).toBeVisible();
 		await expect(panel.getByRole('button', {name: /Process ID/})).toBeVisible();
 		await expect(panel.getByRole('region', {name: 'Diagram', exact: true})).toBeVisible();
-		await expect(panel.getByText('There is no Process selected')).toBeHidden();
+		await expect(panel.getByRole('heading', {name: 'Select a process'})).toBeHidden();
+	});
+
+	test('should resume a suspended version and show it as active once Operate reports it', async ({
+		network,
+		operatePreviewProcessesPage,
+	}) => {
+		const suspended = createProcessDefinition({
+			processDefinitionId: 'order',
+			name: 'Order process',
+			processDefinitionKey: '2251799813685279',
+			version: 1,
+			state: 'SUSPENDED',
+		});
+		const active = {...suspended, state: 'ACTIVE' as const};
+		network.use(
+			mockOrderVersions([suspended]),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+			mockResumeProcessDefinitionsEndpoint({
+				schema: z.strictObject({
+					processDefinitionKey: z.literal(suspended.processDefinitionKey),
+					includeProcessInstances: z.literal(false),
+				}),
+				successResponse: HttpResponse.json({
+					processDefinitions: [
+						{processDefinitionKey: suspended.processDefinitionKey, processDefinitionVersion: 1, outcome: 'RESUMED'},
+					],
+					batchOperationKey: null,
+				}),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(active)}),
+		);
+		await operatePreviewProcessesPage.goto(
+			'?active=true&process=order&version=1&enableProcessDefinitionSuspension=true',
+		);
+
+		await expect(operatePreviewProcessesPage.suspendedBadge).toBeVisible();
+		await operatePreviewProcessesPage.resumeDefinitionButton('Order process - Version 1').click();
+		network.use(mockOrderVersions([active]));
+		await operatePreviewProcessesPage.confirmResumptionButton.click();
+
+		await expect(operatePreviewProcessesPage.notification('Version 1 resumed')).toBeVisible();
+		await expect(operatePreviewProcessesPage.suspendedBadge).toBeHidden();
+		await expect(operatePreviewProcessesPage.suspendDefinitionButton('Order process - Version 1')).toBeEnabled();
+	});
+
+	test('should open the batch operation that suspends the running instances of a suspended version', async ({
+		network,
+		page,
+		operatePreviewProcessesPage,
+	}) => {
+		const active = createProcessDefinition({
+			processDefinitionId: 'order',
+			name: 'Order process',
+			processDefinitionKey: '2251799813685279',
+			version: 1,
+		});
+		const suspended = {...active, state: 'SUSPENDED' as const};
+		network.use(
+			mockOrderVersions([active]),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+			mockSuspendProcessDefinitionsEndpoint({
+				schema: z.strictObject({
+					processDefinitionKey: z.literal(active.processDefinitionKey),
+					includeProcessInstances: z.literal(true),
+				}),
+				successResponse: HttpResponse.json({
+					processDefinitions: [
+						{processDefinitionKey: active.processDefinitionKey, processDefinitionVersion: 1, outcome: 'SUSPENDED'},
+					],
+					batchOperationKey: '2251799813685999',
+				}),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(suspended)}),
+			mockGetBatchOperationEndpoint({
+				successResponse: HttpResponse.json(createBatchOperation({batchOperationKey: '2251799813685999'})),
+			}),
+		);
+		await operatePreviewProcessesPage.goto(
+			'?active=true&process=order&version=1&enableProcessDefinitionSuspension=true',
+		);
+
+		await operatePreviewProcessesPage.suspendDefinitionButton('Order process - Version 1').click();
+		await operatePreviewProcessesPage.includeRunningInstancesInSuspension();
+		network.use(mockOrderVersions([suspended]));
+		await operatePreviewProcessesPage.confirmSuspensionButton.click();
+		await expect(operatePreviewProcessesPage.notification('Version 1 suspended')).toBeVisible();
+		await expect(operatePreviewProcessesPage.suspendedBadge).toBeVisible();
+		await operatePreviewProcessesPage.operationDetailsButton.click();
+
+		await expect(page).toHaveURL(/\/operate-preview\/batch-operations\/2251799813685999$/);
+	});
+
+	test('should not offer definition suspension without the feature flag', async ({
+		network,
+		operatePreviewProcessesPage,
+	}) => {
+		network.use(
+			mockSuspendedAndDeletedVersions(),
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
+			}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+		);
+		await operatePreviewProcessesPage.goto('?active=true&process=order&version=3');
+
+		await expect(operatePreviewProcessesPage.deleteDefinitionButton('Order process - Version 3')).toBeEnabled();
+		await expect(operatePreviewProcessesPage.suspendedBadge).toBeHidden();
+		await expect(operatePreviewProcessesPage.resumeDefinitionButton('Order process - Version 3')).toBeHidden();
+		await operatePreviewProcessesPage.versionCombobox.click();
+		await expect(operatePreviewProcessesPage.versionOption('3')).toBeVisible();
+		await expect(operatePreviewProcessesPage.versionOption('2')).toBeVisible();
+		await expect(operatePreviewProcessesPage.versionOption('1 (Deleted)')).toBeVisible();
+	});
+
+	test('should not mark suspended versions in the Operations Log without the feature flag', async ({
+		network,
+		operatePreviewOperationsLogPage,
+	}) => {
+		network.use(
+			mockSuspendedAndDeletedVersions(),
+			mockQueryDecisionDefinitionsEndpoint({
+				successResponse: HttpResponse.json(createQueryDecisionDefinitionsResponse()),
+			}),
+			mockQueryAuditLogsEndpoint({successResponse: HttpResponse.json(createQueryAuditLogsResponse())}),
+		);
+		await operatePreviewOperationsLogPage.goto('?process=order&version=3');
+
+		await expect(operatePreviewOperationsLogPage.versionCombobox).toBeEnabled();
+		await operatePreviewOperationsLogPage.versionCombobox.click();
+		await expect(operatePreviewOperationsLogPage.versionOption('3')).toBeVisible();
+		await expect(operatePreviewOperationsLogPage.versionOption('1 (Deleted)')).toBeVisible();
 	});
 
 	test('should keep the Carbon Processes route working', async ({network, operateProcessesPage, page}) => {
@@ -135,6 +303,7 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 	});
 
 	test('should show an error state in the table when the search fails and recover on try again', async ({
+		expectAfterRetries,
 		network,
 		operatePreviewProcessesPage,
 	}) => {
@@ -144,9 +313,7 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 			}),
 		);
 		await operatePreviewProcessesPage.goto('?active=true');
-		await expect(operatePreviewProcessesPage.instancesTable.getByText("Couldn't fetch data")).toBeVisible({
-			timeout: 15000,
-		});
+		await expectAfterRetries(operatePreviewProcessesPage.instancesTable.getByText("Couldn't fetch data"));
 
 		network.use(
 			mockQueryProcessInstancesEndpoint({
@@ -179,5 +346,203 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 			timeout: 15000,
 		});
 		await expect(operatePreviewProcessesPage.instancesTable.getByRole('button', {name: 'Try again'})).toBeVisible();
+	});
+
+	test.describe('batch modification mode', () => {
+		test.use({
+			handlers: [[...batchMoveScenarioHandlers, ...defaultOperatePreviewProcessesHandlers], {scope: 'test'}],
+		});
+
+		test('should enter batch modification mode, select a target, and exit', async ({
+			operatePreviewProcessesPage,
+			page,
+		}) => {
+			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1');
+
+			await operatePreviewProcessesPage.instancesTable.getByRole('checkbox', {name: 'Select instance 1'}).click();
+			await page.getByRole('button', {name: 'Move'}).click();
+			await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
+
+			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeDisabled();
+
+			await page.locator('[data-element-id="end_event"]').click();
+			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
+
+			await page.getByRole('button', {name: 'Exit'}).click();
+			await page.getByRole('alertdialog').getByRole('button', {name: 'Exit'}).click();
+
+			await expect(page.getByText('Batch modification mode', {exact: true})).toBeHidden();
+		});
+
+		test('should keep the planned move when canceling browser back in batch modification mode', async ({
+			operatePreviewProcessesPage,
+			page,
+		}) => {
+			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a');
+			await page.getByRole('combobox', {name: 'Element', exact: true}).click();
+			await page.getByRole('option', {name: 'Review invoice', exact: true}).click();
+			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe('task-1');
+
+			await planBatchMove({page, operatePreviewProcessesPage});
+
+			await page.goBack();
+			await expect(page.getByRole('alertdialog')).toBeVisible();
+			await page.getByRole('alertdialog').getByRole('button', {name: 'Cancel'}).click();
+
+			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
+			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe('task-1');
+			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+		});
+
+		test('should discard the planned move when confirming browser back in batch modification mode', async ({
+			operatePreviewProcessesPage,
+			page,
+		}) => {
+			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a');
+			await page.getByRole('combobox', {name: 'Element', exact: true}).click();
+			await page.getByRole('option', {name: 'Review invoice', exact: true}).click();
+			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe('task-1');
+
+			await planBatchMove({page, operatePreviewProcessesPage});
+
+			await page.goBack();
+			await expect(page.getByRole('alertdialog')).toBeVisible();
+			await page.getByRole('alertdialog').getByRole('button', {name: 'Exit'}).click();
+
+			await expect(page.getByText('Batch modification mode', {exact: true})).toBeHidden();
+			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeHidden();
+			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe(null);
+			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeHidden();
+		});
+
+		test('should show exit confirmation when navigating to another page and keep the plan on cancel', async ({
+			operatePreviewProcessesPage,
+			page,
+		}) => {
+			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1');
+			await planBatchMove({page, operatePreviewProcessesPage});
+
+			await page.getByRole('link', {name: 'Dashboard', exact: true}).click();
+			await expect(page.getByRole('alertdialog')).toBeVisible();
+			await page.getByRole('alertdialog').getByRole('button', {name: 'Cancel'}).click();
+
+			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
+			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+		});
+
+		test('should keep batch mode active when changing an unlocked state filter', async ({
+			operatePreviewProcessesPage,
+			page,
+		}) => {
+			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1');
+			await planBatchMove({page, operatePreviewProcessesPage});
+
+			await page.getByRole('checkbox', {name: 'Completed'}).click();
+
+			await expect(page.getByRole('alertdialog')).toHaveCount(0);
+			await expect(page.getByRole('checkbox', {name: 'Completed'})).toBeChecked();
+			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe('task-1');
+		});
+
+		test('should keep batch mode active when sorting instances table', async ({operatePreviewProcessesPage, page}) => {
+			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1');
+			await planBatchMove({page, operatePreviewProcessesPage});
+
+			await page.getByRole('button', {name: 'Name', exact: true}).click();
+
+			await expect(page.getByRole('alertdialog')).toHaveCount(0);
+			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
+			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe('task-1');
+			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+		});
+
+		test('should keep the planned move when sorting from legacy aliases and going back', async ({
+			operatePreviewProcessesPage,
+			page,
+		}) => {
+			await operatePreviewProcessesPage.goto(
+				'?processDefinitionId=my_simple_process&processDefinitionVersion=1&tenantId=tenant-a&elementId=task-1',
+			);
+			await planBatchMove({page, operatePreviewProcessesPage});
+
+			await page.getByRole('button', {name: 'Name', exact: true}).click();
+			await page.goBack();
+
+			await expect(page.getByRole('alertdialog')).toHaveCount(0);
+			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
+			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+		});
+
+		test('should keep the planned move for quoted boolean legacy aliases when sorting and going back', async ({
+			operatePreviewProcessesPage,
+			page,
+		}) => {
+			await operatePreviewProcessesPage.goto(
+				'?processDefinitionId=%22true%22&processDefinitionVersion=1&tenantId=tenant-a&elementId=task-1',
+			);
+			await planBatchMove({page, operatePreviewProcessesPage});
+
+			await page.getByRole('button', {name: 'Name', exact: true}).click();
+			await page.goBack();
+
+			await expect(page.getByRole('alertdialog')).toHaveCount(0);
+			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
+			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+		});
+
+		test('should keep tenant filter enabled and stay in mode when tenant changes', async ({
+			network,
+			operatePreviewProcessesPage,
+			page,
+		}) => {
+			network.use(
+				mockCurrentUserEndpoint({
+					successResponse: HttpResponse.json(
+						createCurrentUser({
+							tenants: [
+								{tenantId: 'tenant-a', name: 'Tenant A', description: null},
+								{tenantId: 'tenant-b', name: 'Tenant B', description: null},
+							],
+						}),
+					),
+				}),
+				mockSystemConfigurationEndpoint({
+					successResponse: HttpResponse.json(
+						createSystemConfiguration({
+							components: {active: ['operate']},
+							deployment: {
+								isMultiTenancyEnabled: true,
+								isTenantsApiEnabled: true,
+								isWaitStatesEnabled: true,
+								maxRequestSize: 0,
+							},
+						}),
+					),
+				}),
+			);
+			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1');
+			await planBatchMove({page, operatePreviewProcessesPage});
+
+			await expect(page.getByRole('combobox', {name: 'Select a tenant'})).toBeEnabled();
+			await page.getByRole('combobox', {name: 'Select a tenant'}).click();
+			await page.getByRole('option', {name: 'Tenant B'}).click();
+
+			await expect(page.getByRole('alertdialog')).toHaveCount(0);
+			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect.poll(() => new URL(page.url()).searchParams.get('tenantId')).toBe('tenant-b');
+			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeDisabled();
+			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toHaveCount(0);
+			await expect.poll(() => new URL(page.url()).searchParams.get('process')).toBe(null);
+			await expect.poll(() => new URL(page.url()).searchParams.get('version')).toBe(null);
+			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe(null);
+		});
 	});
 });

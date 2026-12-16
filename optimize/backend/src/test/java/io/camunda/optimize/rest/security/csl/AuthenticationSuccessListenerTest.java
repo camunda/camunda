@@ -25,6 +25,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.optimize.service.security.UserIdMigrationService;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -68,6 +69,9 @@ class AuthenticationSuccessListenerTest {
 
   @BeforeEach
   void setUp() {
+    // a mock skips default methods; the real hasAuthentication() treats the exception from
+    // getCamundaAuthentication() as "no authentication", as the provider contract says
+    lenient().doCallRealMethod().when(camundaAuthenticationProvider).hasAuthentication();
     lenient()
         .when(camundaAuthenticationProvider.getCamundaAuthentication())
         .thenReturn(camundaAuthentication);
@@ -109,6 +113,19 @@ class AuthenticationSuccessListenerTest {
 
     listener.onInteractiveAuthenticationSuccess(loginEventWith(PREVIOUS_USER_ID));
 
+    verifyNoInteractions(userIdMigrationService);
+  }
+
+  @Test
+  void shouldNotMigrateWhenCslHasNoAuthentication() {
+    // given - with no CSL authentication there is no current user id to migrate onto
+    when(camundaAuthenticationProvider.getCamundaAuthentication())
+        .thenThrow(new MissingCamundaAuthenticationException("no authentication"));
+
+    // when
+    listener.onInteractiveAuthenticationSuccess(loginEventWith(PREVIOUS_USER_ID));
+
+    // then
     verifyNoInteractions(userIdMigrationService);
   }
 

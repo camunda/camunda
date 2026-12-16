@@ -219,6 +219,82 @@ public class SwimProtocolTest extends ConcurrentTestCase {
         .untilAsserted(() -> assertThat(notifiedValues.getLast()).isEqualTo("published"));
   }
 
+  @Test
+  public void shouldNotLeaveRemotePeerWithIntermediatePropertyValue() throws Exception {
+    // given - member 1 and 2 are partitioned; a long gossip interval keeps member 1 from checking
+    // its metadata again, a long failure timeout keeps either member from dropping the other
+    reset(false);
+    final var protocol1 =
+        startProtocol(
+            member1,
+            config ->
+                config
+                    .setGossipInterval(Duration.ofSeconds(5))
+                    .setFailureTimeout(Duration.ofSeconds(30)),
+            member1.id().toString());
+    final var protocol2 =
+        startProtocol(
+            member2,
+            config -> config.setFailureTimeout(Duration.ofSeconds(30)),
+            member2.id().toString());
+    awaitMembers(member2, member1, member2);
+    unicastServiceFactory.partition(member1.address(), member2.address());
+    messagingServiceFactory.partition(member1.address(), member2.address());
+
+    final var published = new CountDownLatch(1);
+    protocol1.addListener(
+        event -> {
+          if (event.type() == METADATA_CHANGED
+              && "published".equals(event.member().properties().getProperty("foo"))) {
+            published.countDown();
+          }
+        });
+
+    // when - the property changes after it was published, a probe or sync reaches member 2, and
+    // the property is reverted before the next metadata check
+    member1.properties().setProperty("foo", "published");
+    assertThat(published.await(30, TimeUnit.SECONDS)).isTrue();
+    member1.properties().setProperty("foo", "changed");
+    final long publishedIncarnation = incarnationNumber(protocol1, member1);
+    messagingServiceFactory.heal(member1.address(), member2.address());
+    Awaitility.await("until member 2 knows the published incarnation number of member 1")
+        .atMost(Duration.ofSeconds(4))
+        .until(() -> incarnationNumber(protocol2, member1) >= publishedIncarnation);
+    member1.properties().setProperty("foo", "published");
+    unicastServiceFactory.heal(member1.address(), member2.address());
+
+    // then - member 2 ends up knowing the current property value of member 1
+    Awaitility.await("until member 2 knows the current property value of member 1")
+        .atMost(Duration.ofSeconds(15))
+        .untilAsserted(
+            () ->
+                assertThat(protocol2.getMember(member1.id()).properties().getProperty("foo"))
+                    .isEqualTo("published"));
+  }
+
+  @Test
+  public void shouldIncrementIncarnationNumberWhenPublishingPropertyChange() throws Exception {
+    // given - a single member, so that no peer can dispute its incarnation number
+    reset(false);
+    final var protocol = startProtocol(member1, member1.id().toString());
+    final long initialIncarnation = incarnationNumber(protocol, member1);
+    final var published = new CountDownLatch(1);
+    protocol.addListener(
+        event -> {
+          if (event.type() == METADATA_CHANGED
+              && "bar".equals(event.member().properties().getProperty("foo"))) {
+            published.countDown();
+          }
+        });
+
+    // when
+    member1.properties().setProperty("foo", "bar");
+
+    // then - peers adopt the published properties only with a higher incarnation number
+    assertThat(published.await(10, TimeUnit.SECONDS)).isTrue();
+    assertThat(incarnationNumber(protocol, member1)).isGreaterThan(initialIncarnation);
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   public void shouldReceiveMultipleEventsOnTwoNodeCluster(final boolean withVersions)
@@ -597,6 +673,11 @@ public class SwimProtocolTest extends ConcurrentTestCase {
         state,
         incarnationNumber,
         instanceId);
+  }
+
+  /** The incarnation number the given protocol currently holds for the member. */
+  private long incarnationNumber(final SwimMembershipProtocol protocol, final Member member) {
+    return ((SwimMember) protocol.getMember(member.id())).getIncarnationNumber();
   }
 
   /** The instance ID the member would report to the rest of the cluster for its current run. */

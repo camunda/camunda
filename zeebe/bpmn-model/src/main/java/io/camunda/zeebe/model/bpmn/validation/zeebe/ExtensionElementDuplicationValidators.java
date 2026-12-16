@@ -25,12 +25,14 @@ import io.camunda.zeebe.model.bpmn.instance.Process;
 import io.camunda.zeebe.model.bpmn.instance.ScriptTask;
 import io.camunda.zeebe.model.bpmn.instance.SendTask;
 import io.camunda.zeebe.model.bpmn.instance.ServiceTask;
+import io.camunda.zeebe.model.bpmn.instance.SubProcess;
 import io.camunda.zeebe.model.bpmn.instance.UserTask;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAdHoc;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAgentDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAssignmentDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledDecision;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCase;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeDisplayNameDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeExecutionListeners;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeFormDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeIoMapping;
@@ -38,6 +40,7 @@ import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeJobPriorityDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeLinkedResources;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebePriorityDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeScript;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeStage;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeTaskDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeTaskHeaders;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeTaskListeners;
@@ -110,6 +113,9 @@ public class ExtensionElementDuplicationValidators {
                   ZeebePriorityDefinition.class, ZeebeConstants.ELEMENT_PRIORITY_DEFINITION),
           ExtensionElementsDuplicationValidator.verifyThat(UserTask.class)
               .hasSingleExtensionElement(
+                  ZeebeDisplayNameDefinition.class, ZeebeConstants.ELEMENT_DISPLAY_NAME_DEFINITION),
+          ExtensionElementsDuplicationValidator.verifyThat(UserTask.class)
+              .hasSingleExtensionElement(
                   ZeebeTaskListeners.class, ZeebeConstants.ELEMENT_TASK_LISTENERS),
 
           // business rule task
@@ -138,6 +144,10 @@ public class ExtensionElementDuplicationValidators {
           ExtensionElementsDuplicationValidator.verifyThat(ScriptTask.class)
               .hasSingleExtensionElement(
                   ZeebeJobPriorityDefinition.class, ZeebeConstants.ELEMENT_JOB_PRIORITY_DEFINITION),
+
+          // sub-process (also covers ad-hoc and event sub-processes)
+          ExtensionElementsDuplicationValidator.verifyThat(SubProcess.class)
+              .hasSingleExtensionElement(ZeebeStage.class, ZeebeConstants.ELEMENT_STAGE),
 
           // ad-hoc subprocess
           ExtensionElementsDuplicationValidator.verifyThat(AdHocSubProcess.class)

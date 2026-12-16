@@ -10,6 +10,7 @@ package io.camunda.search.clients.transformers.sort;
 import static io.camunda.webapps.schema.descriptors.template.TaskTemplate.BUSINESS_ID;
 import static io.camunda.webapps.schema.descriptors.template.TaskTemplate.COMPLETION_TIME;
 import static io.camunda.webapps.schema.descriptors.template.TaskTemplate.CREATION_TIME;
+import static io.camunda.webapps.schema.descriptors.template.TaskTemplate.DISPLAY_NAME;
 import static io.camunda.webapps.schema.descriptors.template.TaskTemplate.DUE_DATE;
 import static io.camunda.webapps.schema.descriptors.template.TaskTemplate.FOLLOW_UP_DATE;
 import static io.camunda.webapps.schema.descriptors.template.TaskTemplate.NAME;
@@ -27,6 +28,7 @@ public class UserTaskFieldSortingTransformer implements FieldSortingTransformer 
       case "followUpDate" -> FOLLOW_UP_DATE;
       case "name" -> NAME;
       case "businessId" -> BUSINESS_ID;
+      case "displayName" -> DISPLAY_NAME;
       default -> throw new IllegalArgumentException("Unknown sortField: " + domainField);
     };
   }

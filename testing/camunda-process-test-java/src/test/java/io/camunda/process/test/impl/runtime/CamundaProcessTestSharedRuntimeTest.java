@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.process.test.api.CamundaClientBuilderFactory;
 import io.camunda.process.test.api.CamundaProcessTestRuntimeMode;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestSharedRuntime.SharedRuntimeStorage;
 import java.net.URI;
 import java.util.function.Supplier;

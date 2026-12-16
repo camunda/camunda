@@ -24,6 +24,7 @@ import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.util.Either;
+import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -38,9 +39,34 @@ final class CommandApiRequestHandler
   private @Nullable LogStreamWriter leadingStream;
   private boolean isDiskSpaceAvailable = true;
   private boolean processingPaused;
+  private boolean frozenForTransfer;
 
   CommandApiRequestHandler(final PartitionId partitionId) {
     super("CommandApi", partitionId, CommandApiRequestReader::new, CommandApiResponseWriter::new);
+  }
+
+  @Override
+  protected boolean pausesWhenCpuBudgetExhausted() {
+    // keeps running to reject new commands while the CPU budget is exhausted
+    return false;
+  }
+
+  @Override
+  protected @Nullable ErrorResponseWriter rejectBeforeDecoding(
+      final int partitionId, final ErrorResponseWriter errorWriter) {
+    if (!isDiskSpaceAvailable) {
+      return errorWriter.outOfDiskSpace(partitionId);
+    }
+    if (leadingStream == null || frozenForTransfer) {
+      // the gateway retries a leader mismatch against the next leader; other errors reach the
+      // client
+      return errorWriter.partitionLeaderMismatch(partitionId);
+    }
+    if (actor.isCpuBudgetExhausted()) {
+      return errorWriter.resourceExhausted(
+          "CPU budget exhausted for partition '%d'.".formatted(partitionId));
+    }
+    return null;
   }
 
   @Override
@@ -83,18 +109,15 @@ final class CommandApiRequestHandler
       final CommandApiResponseWriter responseWriter,
       final ErrorResponseWriter errorWriter) {
 
-    if (!isDiskSpaceAvailable) {
-      return Either.left(errorWriter.outOfDiskSpace(partitionId));
-    }
-
     if (processingPaused) {
       return Either.left(
           errorWriter.partitionUnavailable(
               String.format("Processing paused for partition '%s'", partitionId)));
     }
 
+    final var logStreamWriter = Objects.requireNonNull(leadingStream);
+
     final var command = reader.getMessageDecoder();
-    final var logStreamWriter = leadingStream;
 
     final var valueType = command.valueType();
     final var intent = Intent.fromProtocolValue(valueType, command.intent());
@@ -108,11 +131,6 @@ final class CommandApiRequestHandler
     metadata.intent(intent);
     metadata.valueType(valueType);
     metadata.operationReference(operationReference);
-
-    if (logStreamWriter == null) {
-      errorWriter.partitionLeaderMismatch(partitionId);
-      return Either.left(errorWriter);
-    }
 
     if (value == null) {
       errorWriter.unsupportedMessage(valueType.name(), SUPPORTED_VALUE_TYPES);
@@ -160,7 +178,15 @@ final class CommandApiRequestHandler
   }
 
   void addPartition(final int partitionId, final LogStreamWriter logStreamWriter) {
-    actor.submit(() -> leadingStream = logStreamWriter);
+    actor.submit(
+        () -> {
+          leadingStream = logStreamWriter;
+          frozenForTransfer = false;
+        });
+  }
+
+  void onTransferFreeze(final boolean frozen) {
+    actor.submit(() -> frozenForTransfer = frozen);
   }
 
   void removePartition(final int partitionId) {

@@ -1,0 +1,33 @@
+[
+  {
+    "extension": "revapi.filter",
+    "id": "filter",
+    "configuration": {
+      "archives": {
+        "justification": "Ignore everything not included in the module itself",
+        "include": [
+          "io\\.camunda:zeebe-log-format:.*"
+        ]
+      },
+      "elements": {
+        "exclude": [
+          {
+            "justification": "Low-level framing descriptors are internal to Zeebe and not part of the public API.",
+            "matcher": "java-package",
+            "match": "/io\\.camunda\\.zeebe\\.log\\.format\\.framing(\\..*)?/"
+          },
+          {
+            "justification": "Generated SBE journal codecs are internal wire codecs and not part of the public API.",
+            "matcher": "java-package",
+            "match": "/io\\.camunda\\.zeebe\\.journal\\.file(\\..*)?/"
+          },
+          {
+            "justification": "Generated SBE Raft entry codecs are internal wire codecs and not part of the public API.",
+            "matcher": "java-package",
+            "match": "/io\\.atomix\\.raft\\.storage\\.serializer(\\..*)?/"
+          }
+        ]
+      }
+    }
+  }
+]

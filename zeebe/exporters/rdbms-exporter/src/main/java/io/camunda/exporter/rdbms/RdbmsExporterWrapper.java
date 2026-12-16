@@ -21,6 +21,8 @@ import io.camunda.exporter.rdbms.handlers.AgentDefinitionExportHandler;
 import io.camunda.exporter.rdbms.handlers.AgentHistoryExportHandler;
 import io.camunda.exporter.rdbms.handlers.AgentInstanceExportHandler;
 import io.camunda.exporter.rdbms.handlers.AuditLogExportHandler;
+import io.camunda.exporter.rdbms.handlers.CaseExportHandler;
+import io.camunda.exporter.rdbms.handlers.CaseStageExportHandler;
 import io.camunda.exporter.rdbms.handlers.ClusterVariableExportHandler;
 import io.camunda.exporter.rdbms.handlers.CorrelatedMessageSubscriptionFromMessageStartEventSubscriptionExportHandler;
 import io.camunda.exporter.rdbms.handlers.CorrelatedMessageSubscriptionFromProcessMessageSubscriptionExportHandler;
@@ -40,7 +42,6 @@ import io.camunda.exporter.rdbms.handlers.JobMetricsBatchExportHandler;
 import io.camunda.exporter.rdbms.handlers.MappingRuleExportHandler;
 import io.camunda.exporter.rdbms.handlers.MessageSubscriptionExportHandler;
 import io.camunda.exporter.rdbms.handlers.MessageSubscriptionFromMessageStartEventSubscriptionExportHandler;
-import io.camunda.exporter.rdbms.handlers.ProcessDefinitionSuspensionExportHandler;
 import io.camunda.exporter.rdbms.handlers.ProcessExportHandler;
 import io.camunda.exporter.rdbms.handlers.ProcessInstanceBusinessIdExportHandler;
 import io.camunda.exporter.rdbms.handlers.ProcessInstanceExportHandler;
@@ -241,16 +242,15 @@ public class RdbmsExporterWrapper implements Exporter {
       final ExporterConfiguration config,
       final HistoryCleanupService historyCleanupService) {
 
+    builder.withHandler(
+        ValueType.PROCESS,
+        new ProcessExportHandler(
+            rdbmsWriters.getProcessDefinitionWriter(),
+            cacheRegistry.processCache(),
+            config.getExtensionProperties(),
+            partitionId == PROCESS_DEFINITION_PARTITION));
+
     if (partitionId == PROCESS_DEFINITION_PARTITION) {
-      builder.withHandler(
-          ValueType.PROCESS,
-          new ProcessExportHandler(
-              rdbmsWriters.getProcessDefinitionWriter(),
-              cacheRegistry.processCache(),
-              config.getExtensionProperties()));
-      builder.withHandler(
-          ValueType.PROCESS_DEFINITION_SUSPENSION,
-          new ProcessDefinitionSuspensionExportHandler(rdbmsWriters.getProcessDefinitionWriter()));
       builder.withHandler(
           ValueType.MAPPING_RULE,
           new MappingRuleExportHandler(rdbmsWriters.getMappingRuleWriter()));
@@ -294,7 +294,7 @@ public class RdbmsExporterWrapper implements Exporter {
         new IncidentExportHandler(
             rdbmsWriters.getIncidentWriter(),
             cacheRegistry.processCache(),
-            rdbmsWriters.getErrorMessageSize()));
+            rdbmsWriters.getTreePathSize()));
     builder.withHandler(
         ValueType.INCIDENT,
         new ProcessInstanceIncidentExportHandler(rdbmsWriters.getProcessInstanceWriter()));
@@ -307,7 +307,7 @@ public class RdbmsExporterWrapper implements Exporter {
             rdbmsWriters.getProcessInstanceWriter(),
             historyCleanupService,
             cacheRegistry.processCache(),
-            rdbmsWriters.getErrorMessageSize()));
+            rdbmsWriters.getTreePathSize()));
     builder.withHandler(
         ValueType.PROCESS_INSTANCE_BUSINESS_ID,
         new ProcessInstanceBusinessIdExportHandler(rdbmsWriters.getProcessInstanceWriter()));
@@ -316,7 +316,7 @@ public class RdbmsExporterWrapper implements Exporter {
         new FlowNodeExportHandler(
             rdbmsWriters.getFlowNodeInstanceWriter(),
             cacheRegistry.processCache(),
-            rdbmsWriters.getErrorMessageSize()));
+            rdbmsWriters.getTreePathSize()));
     builder.withHandler(
         ValueType.PROCESS_INSTANCE,
         new FlowNodeInstanceNameFromAdHocActivityHandler(
@@ -326,6 +326,9 @@ public class RdbmsExporterWrapper implements Exporter {
     builder.withHandler(
         ValueType.USER_TASK,
         new UserTaskExportHandler(rdbmsWriters.getUserTaskWriter(), cacheRegistry.processCache()));
+    builder.withHandler(ValueType.CASE, new CaseExportHandler(rdbmsWriters.getCaseWriter()));
+    builder.withHandler(
+        ValueType.CASE_STAGE, new CaseStageExportHandler(rdbmsWriters.getCaseWriter()));
     builder.withHandler(ValueType.JOB, new JobExportHandler(rdbmsWriters.getJobWriter()));
     builder.withHandler(
         ValueType.AGENT_INSTANCE,

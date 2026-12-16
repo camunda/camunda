@@ -13,8 +13,15 @@ import io.atomix.raft.RaftServer.Role;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
+import io.camunda.zeebe.broker.backup.upload.LogUploadService;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressBroadcaster;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.stream.ExporterDirector;
@@ -30,7 +37,8 @@ import io.camunda.zeebe.broker.transport.partitionapi.InterPartitionCommandSende
 import io.camunda.zeebe.broker.transport.snapshotapi.SnapshotApiRequestHandler;
 import io.camunda.zeebe.db.SnapshotCopy;
 import io.camunda.zeebe.db.ZeebeDb;
-import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessorFactory;
+import io.camunda.zeebe.engine.api.EngineDependencies;
+import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.state.QueryService;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -40,6 +48,7 @@ import io.camunda.zeebe.stream.impl.StreamProcessor;
 import io.camunda.zeebe.transport.impl.AtomixServerTransport;
 import io.camunda.zeebe.util.health.ComponentTreeListener;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.Collection;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -66,6 +75,10 @@ public interface PartitionTransitionContext extends PartitionContext {
 
   void setStreamProcessor(StreamProcessor streamProcessor);
 
+  default OpenTelemetry getOpenTelemetry() {
+    return OpenTelemetry.noop();
+  }
+
   void setCurrentTerm(long term);
 
   void setCurrentRole(Role role);
@@ -78,7 +91,9 @@ public interface PartitionTransitionContext extends PartitionContext {
 
   CommandApiService getCommandApiService();
 
-  TypedRecordProcessorFactory getTypedRecordProcessorFactory();
+  EngineDependencies getEngineDependencies();
+
+  EngineFactory getEngineFactory();
 
   ConcurrencyControl getConcurrencyControl();
 
@@ -143,6 +158,44 @@ public interface PartitionTransitionContext extends PartitionContext {
   @Nullable BackupStore getBackupStore();
 
   void setBackupStore(@Nullable BackupStore backupStore);
+
+  /** Runs CPU-intensive backup compression for all partitions of the physical tenant. */
+  @Nullable BackupCompressor getBackupCompressor();
+
+  void setBackupCompressor(@Nullable BackupCompressor backupCompressor);
+
+  UploadProgress getUploadProgress();
+
+  @Nullable UploadProgressDistributionService getUploadProgressDistributionService();
+
+  void setUploadProgressDistributionService(
+      @Nullable UploadProgressDistributionService uploadProgressDistributionService);
+
+  /**
+   * Returns the installed {@link UploadProgressDistributionService}, which only broadcasts on
+   * leaders, or a no-op broadcaster when none is installed.
+   */
+  @Override
+  default UploadProgressBroadcaster getUploadProgressBroadcaster() {
+    final var service = getUploadProgressDistributionService();
+    return service != null ? service : UploadProgressBroadcaster.noop();
+  }
+
+  @Nullable LogUploadService getLogUploadService();
+
+  void setLogUploadService(@Nullable LogUploadService logUploadService);
+
+  @Nullable SnapshotUploader getSnapshotUploader();
+
+  void setSnapshotUploader(@Nullable SnapshotUploader snapshotUploader);
+
+  /**
+   * The single per-partition decision whether new backups use the streaming layout, shared by the
+   * checkpoint snapshot reservation and the backup service so both make the same choice.
+   */
+  BackupFormatGate getBackupFormatGate();
+
+  void setBackupFormatGate(BackupFormatGate backupFormatGate);
 
   /**
    * Returns a meter registry which already has some common tags for the partition (so you can omit

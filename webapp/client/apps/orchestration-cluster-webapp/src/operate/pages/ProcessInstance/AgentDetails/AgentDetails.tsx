@@ -164,7 +164,6 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
 				</AccordionItem>
 				<AccordionItem
 					data-testid="agent-usage-section"
-					aria-label={t('operate.processInstance.details.agent.usage')}
 					title={
 						<AgentSectionTitle icon={<MeterAlt size={16} />}>
 							{t('operate.processInstance.details.agent.usage')}

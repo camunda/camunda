@@ -19,9 +19,9 @@ STATUS_FIELD_ID = "PVTSSF_lADOACVKPs4BKNKDzg6JEH8"  # Status field ID
 DELAYED_OPTION_ID = "47fc9ee4"  # "Delayed" option ID
 
 TEAM_SLUGS = {
-    "area/backend": "monorepo-backend-engineers",
-    "area/build": "monorepo-devops-engineers",
-    "area/frontend": "monorepo-frontend-engineers",
+    "area/backend": "virtual-monorepo-renovate-backend",
+    "area/build": "virtual-monorepo-renovate-build",
+    "area/frontend": "virtual-monorepo-renovate-frontend",
     "area/load-tests": "reliability-testing",
 }
 
@@ -114,10 +114,17 @@ def poll_for_team_reviewer(pr_number, team_slug):
         return None  # No reviewer in dry-run
 
     org = REPO.split('/')[0]
-    team_url = f"https://api.github.com/orgs/{org}/teams/{team_slug}/members"
-    team_resp = requests.get(team_url, headers=headers)
-    team_resp.raise_for_status()
-    team_members = set([member['login'] for member in team_resp.json()])
+    team_members = set()
+    page = 1
+    while True:
+        team_url = f"https://api.github.com/orgs/{org}/teams/{team_slug}/members?per_page=100&page={page}"
+        team_resp = requests.get(team_url, headers=headers)
+        team_resp.raise_for_status()
+        data = team_resp.json()
+        if not data:
+            break
+        team_members.update(member['login'] for member in data)
+        page += 1
 
     elapsed = 0
     while elapsed < MAX_POLL_SECONDS:

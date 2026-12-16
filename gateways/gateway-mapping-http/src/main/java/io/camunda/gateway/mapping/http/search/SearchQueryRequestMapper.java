@@ -31,6 +31,7 @@ import io.camunda.search.query.AuditLogQuery;
 import io.camunda.search.query.AuthorizationQuery;
 import io.camunda.search.query.BatchOperationItemQuery;
 import io.camunda.search.query.BatchOperationQuery;
+import io.camunda.search.query.CaseQuery;
 import io.camunda.search.query.ClusterVariableQuery;
 import io.camunda.search.query.CorrelatedMessageSubscriptionQuery;
 import io.camunda.search.query.DecisionDefinitionQuery;
@@ -58,6 +59,7 @@ import io.camunda.search.query.TypedSearchQueryBuilder;
 import io.camunda.search.query.UsageMetricsQuery;
 import io.camunda.search.query.UserQuery;
 import io.camunda.search.query.UserTaskQuery;
+import io.camunda.search.query.VariableHistoryItemQuery;
 import io.camunda.search.query.VariableNameQuery;
 import io.camunda.search.query.VariableQuery;
 import io.camunda.search.sort.SortOption;
@@ -66,6 +68,8 @@ import io.camunda.zeebe.util.Either;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
@@ -85,6 +89,14 @@ public final class SearchQueryRequestMapper {
           io.camunda.gateway.protocol.model.DecisionInstanceFilter.Builder.create().build();
   public static final io.camunda.gateway.protocol.model.JobFilter EMPTY_JOB_FILTER =
       io.camunda.gateway.protocol.model.JobFilter.Builder.create().build();
+
+  // Together these bound the cost of one search with variables, which grows with names x tasks:
+  // the store looks up every name on every scope of every task of the page in one query, and each
+  // value is a preview of up to 8,191 characters, so at these limits a response can already carry
+  // about 8 MB of variable values. Raising either one raises the memory, the store load and the
+  // latency of a single request accordingly.
+  private static final int MAX_INCLUDE_VARIABLES = 10;
+  private static final int MAX_PAGE_LIMIT_WITH_INCLUDE_VARIABLES = 100;
 
   private SearchQueryRequestMapper() {}
 
@@ -284,6 +296,22 @@ public final class SearchQueryRequestMapper {
             SearchQuerySortRequestMapper::applyAgentInstanceSortField);
     final var filter = SearchQueryFilterMapper.toAgentInstanceFilter(request.getFilter());
     return buildSearchQuery(filter, sort, page, SearchQueryBuilders::agentInstanceSearchQuery);
+  }
+
+  public static Either<ProblemDetail, CaseQuery> toCaseQuery(
+      final io.camunda.gateway.protocol.model.@Nullable CaseSearchQuery request) {
+    if (request == null) {
+      return Either.right(SearchQueryBuilders.caseSearchQuery().build());
+    }
+
+    final var page = toSearchQueryPage(request.getPage());
+    final var sort =
+        SearchQuerySortRequestMapper.toSearchQuerySort(
+            SearchQuerySortRequestMapper.fromCaseSearchQuerySortRequest(request.getSort()),
+            SortOptionBuilders::caseSort,
+            SearchQuerySortRequestMapper::applyCaseSortField);
+    final var filter = SearchQueryFilterMapper.toCaseFilter(request.getFilter());
+    return buildSearchQuery(filter, sort, page, SearchQueryBuilders::caseSearchQuery);
   }
 
   public static Either<ProblemDetail, AgentInstanceHistoryQuery> toAgentInstanceHistoryQuery(
@@ -595,7 +623,43 @@ public final class SearchQueryRequestMapper {
             SortOptionBuilders::userTask,
             SearchQuerySortRequestMapper::applyUserTaskSortField);
     final var filter = SearchQueryFilterMapper.toUserTaskFilter(request.getFilter());
-    return buildSearchQuery(filter, sort, page, SearchQueryBuilders::userTaskSearchQuery);
+    final List<String> includeVariables =
+        Objects.requireNonNullElse(request.getIncludeVariables(), List.of());
+    return buildSearchQuery(
+        filter,
+        sort,
+        page,
+        validateIncludeVariables(includeVariables, request.getPage()),
+        () -> SearchQueryBuilders.userTaskSearchQuery().includeVariables(includeVariables));
+  }
+
+  /**
+   * Caps the cost of a search that returns variables: each requested name is looked up on the
+   * scopes of every user task of the page. An empty list reads no variables, so it is not limited.
+   */
+  private static List<String> validateIncludeVariables(
+      final List<String> includeVariables, final @Nullable SearchQueryPageRequest page) {
+    if (includeVariables.isEmpty()) {
+      return List.of();
+    }
+    final List<String> violations = new ArrayList<>();
+    if (includeVariables.stream().anyMatch(Objects::isNull)) {
+      violations.add(ERROR_MESSAGE_NULL_INCLUDE_VARIABLE);
+    }
+    if (includeVariables.size() > MAX_INCLUDE_VARIABLES) {
+      violations.add(
+          ERROR_MESSAGE_TOO_MANY_INCLUDE_VARIABLES.formatted(
+              includeVariables.size(), MAX_INCLUDE_VARIABLES));
+    }
+    Optional.ofNullable(page)
+        .flatMap(SearchQueryRequestMapper::getPageLimit)
+        .filter(limit -> limit > MAX_PAGE_LIMIT_WITH_INCLUDE_VARIABLES)
+        .ifPresent(
+            limit ->
+                violations.add(
+                    ERROR_MESSAGE_PAGE_LIMIT_TOO_HIGH_WITH_INCLUDE_VARIABLES.formatted(
+                        limit, MAX_PAGE_LIMIT_WITH_INCLUDE_VARIABLES)));
+    return violations;
   }
 
   public static Either<ProblemDetail, VariableQuery> toUserTaskVariableQuery(
@@ -828,6 +892,31 @@ public final class SearchQueryRequestMapper {
     return buildSearchQuery(filter, sort, page, SearchQueryBuilders::auditLogSearchQuery);
   }
 
+  public static Either<ProblemDetail, VariableHistoryItemQuery> toVariableHistoryItemQuery(
+      final @Nullable VariableHistoryItemSearchQuery request, final boolean truncateValues) {
+    if (request == null) {
+      return Either.right(
+          SearchQueryBuilders.variableHistoryItemSearchQuery(
+              q -> q.resultConfig(r -> r.includeFullValue(!truncateValues))));
+    }
+
+    final var page = toSearchQueryPage(request.getPage());
+    final var sort =
+        SearchQuerySortRequestMapper.toSearchQuerySort(
+            SearchQuerySortRequestMapper.fromVariableHistoryItemSearchQuerySortRequest(
+                request.getSort()),
+            SortOptionBuilders::variableHistoryItem,
+            SearchQuerySortRequestMapper::applyVariableHistoryItemSortField);
+    final var filter = SearchQueryFilterMapper.toVariableHistoryItemFilter(request.getFilter());
+    return buildSearchQuery(
+        filter,
+        sort,
+        page,
+        () ->
+            SearchQueryBuilders.variableHistoryItemSearchQuery()
+                .resultConfig(r -> r.includeFullValue(!truncateValues)));
+  }
+
   public static Either<ProblemDetail, AuditLogQuery> toUserTaskAuditLogQuery(
       final @Nullable UserTaskAuditLogSearchQueryRequest request) {
     if (request == null) {
@@ -1035,20 +1124,13 @@ public final class SearchQueryRequestMapper {
 
   private static void validatePageAttributes(
       final SearchQueryPageRequest requestedPage, final List<String> violations) {
-    final Integer limit =
-        switch (requestedPage) {
-          case final CursorBackwardPagination req -> req.getLimit();
-          case final CursorForwardPagination req -> req.getLimit();
-          case final OffsetPagination req -> req.getLimit();
-          case final LimitPagination req -> req.getLimit();
-          default -> null;
-        };
-
-    if (limit != null && limit < 0) {
-      violations.add(
-          ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE.formatted(
-              "page.limit", limit, "a non-negative number"));
-    }
+    getPageLimit(requestedPage)
+        .filter(limit -> limit < 0)
+        .ifPresent(
+            limit ->
+                violations.add(
+                    ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE.formatted(
+                        "page.limit", limit, "a non-negative number")));
 
     if (requestedPage instanceof final OffsetPagination req) {
       final Integer from = req.getFrom();
@@ -1058,6 +1140,17 @@ public final class SearchQueryRequestMapper {
                 "page.from", from, "a non-negative number"));
       }
     }
+  }
+
+  private static Optional<Integer> getPageLimit(final SearchQueryPageRequest requestedPage) {
+    return Optional.ofNullable(
+        switch (requestedPage) {
+          case final CursorBackwardPagination req -> req.getLimit();
+          case final CursorForwardPagination req -> req.getLimit();
+          case final OffsetPagination req -> req.getLimit();
+          case final LimitPagination req -> req.getLimit();
+          default -> null;
+        });
   }
 
   private static SearchQueryPage innerToSearchQueryPage(
@@ -1172,6 +1265,20 @@ public final class SearchQueryRequestMapper {
           final Either<List<String>, S> sorting,
           final Either<List<String>, SearchQueryPage> page,
           final Supplier<B> queryBuilderSupplier) {
+    return buildSearchQuery(filter, sorting, page, List.of(), queryBuilderSupplier);
+  }
+
+  private static <
+          T,
+          B extends TypedSearchQueryBuilder<T, B, F, S>,
+          F extends FilterBase,
+          S extends SortOption>
+      Either<ProblemDetail, T> buildSearchQuery(
+          final Either<List<String>, F> filter,
+          final Either<List<String>, S> sorting,
+          final Either<List<String>, SearchQueryPage> page,
+          final List<String> otherViolations,
+          final Supplier<B> queryBuilderSupplier) {
     final List<String> validationErrors = new ArrayList<>();
     if (filter.isLeft()) {
       validationErrors.addAll(filter.getLeft());
@@ -1182,6 +1289,7 @@ public final class SearchQueryRequestMapper {
     if (page.isLeft()) {
       validationErrors.addAll(page.getLeft());
     }
+    validationErrors.addAll(otherViolations);
 
     return getResult(
         RequestValidator.createProblemDetail(validationErrors),

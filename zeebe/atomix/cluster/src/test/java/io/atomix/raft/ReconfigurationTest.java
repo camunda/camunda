@@ -8,6 +8,7 @@
 package io.atomix.raft;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.MemberId;
@@ -19,17 +20,25 @@ import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.JoinRequest;
+import io.atomix.raft.protocol.LeadershipTransferInitiateRequest;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.protocol.TransferRequest;
 import io.atomix.raft.protocol.VersionedAppendRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.log.entry.ConfigurationEntry;
+import io.atomix.raft.storage.log.entry.InitialEntry;
+import io.atomix.raft.storage.log.entry.RaftLogEntry;
+import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
 import io.atomix.raft.storage.system.Configuration;
 import io.atomix.utils.concurrent.SingleThreadContext;
+import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
+import io.camunda.zeebe.test.util.junit.RegressionTest;
 import io.camunda.zeebe.test.util.junit.SlowTest;
 import io.camunda.zeebe.util.FileUtil;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -61,6 +70,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -208,12 +218,7 @@ final class ReconfigurationTest {
       final Consumer<RaftPartitionConfig> configCustomizer) {
     final var memberId = membershipService.getLocalMember().id();
     final var protocol = protocolFactory.newServerProtocol(memberId);
-    final var storage =
-        RaftStorage.builder(meterRegistry)
-            .withDirectory(dir.resolve(memberId.toString()).toFile())
-            .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
-            .withMaxSegmentSize(1024 * 10)
-            .build();
+    final var storage = storage(dir, memberId);
     final var partitionConfig =
         new RaftPartitionConfig()
             .setElectionTimeout(Duration.ofMillis(500))
@@ -229,6 +234,14 @@ final class ReconfigurationTest {
             .build();
     servers.add(server);
     return server;
+  }
+
+  private RaftStorage storage(final Path dir, final MemberId memberId) {
+    return RaftStorage.builder(meterRegistry)
+        .withDirectory(dir.resolve(memberId.toString()).toFile())
+        .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
+        .withMaxSegmentSize(1024 * 10)
+        .build();
   }
 
   @Nested
@@ -615,11 +628,15 @@ final class ReconfigurationTest {
       final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1));
       CompletableFuture.allOf(m1.bootstrap(id1, id2), m2.bootstrap(id1, id2)).join();
       awaitLeaderIsIn(servers, m1);
+      // a new leader rejects configuration changes until it has committed an entry in its term,
+      // which it can no longer do once appends to m2 are dropped
+      assertThat(appendEntry(awaitLeader(m1)).commit()).succeedsWithin(Duration.ofSeconds(5));
 
       final var dropAppendsToM2 = new AtomicBoolean(true);
       dropEntryAppendsTo(m1, id2, dropAppendsToM2);
-      m2.leave();
+      final var m2Leaves = m2.leave();
       Awaitility.await("m1 appended the joint configuration")
+          .failFast("m1 rejected the leave request", m2Leaves::isCompletedExceptionally)
           .untilAsserted(
               () ->
                   assertThat(m1.getContext().getCluster().getConfiguration())
@@ -2236,6 +2253,347 @@ final class ReconfigurationTest {
 
     private Map<MemberId, Type> newMembers() {
       return Map.of(id1, Type.ACTIVE, id2, Type.ACTIVE);
+    }
+  }
+
+  /** A passive member has no vote, so no path may make it a candidate or the leader. */
+  @Nested
+  final class PassiveMemberLeadership {
+
+    @Test
+    void shouldRejectAnointOfPassiveMember(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+      final var passive = servers.get(2);
+
+      // when
+      final var anointed = passive.anoint();
+
+      // then
+      assertThat(anointed)
+          .failsWithin(Duration.ofSeconds(5))
+          .withThrowableOfType(ExecutionException.class)
+          .withCauseInstanceOf(IllegalStateException.class);
+      assertThat(passive.getRole()).isEqualTo(RaftServer.Role.PASSIVE);
+      assertThat(leader.isLeader()).isTrue();
+    }
+
+    @Test
+    void shouldKeepPassiveMemberPassiveOnStepDown(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var passive = servers.get(2);
+
+      // when
+      final var steppedDown = passive.stepDown();
+
+      // then
+      assertThat(steppedDown).succeedsWithin(Duration.ofSeconds(5));
+      assertThat(passive.getRole()).isEqualTo(RaftServer.Role.PASSIVE);
+    }
+
+    @Test
+    void shouldNotBecomeCandidateWhileDemotedAndStillFollower(@TempDir final Path tmp) {
+      // given a follower whose demotion is appended: its type changed, its role still is FOLLOWER
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+      final var follower = servers.get(0) == leader ? servers.get(1) : servers.get(0);
+      final var context = follower.getContext();
+
+      // when a poll or a timeout-now would make it a candidate
+      CompletableFuture.runAsync(
+              () -> {
+                ((DefaultRaftMember) context.getCluster().getLocalMember())
+                    .update(Type.PASSIVE, Instant.now());
+                context.transition(RaftServer.Role.CANDIDATE);
+              },
+              context.getThreadContext())
+          .join();
+
+      // then
+      assertThat(follower.getRole()).isEqualTo(RaftServer.Role.FOLLOWER);
+    }
+
+    @Test
+    void shouldRejectTransferToPassiveMember(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+
+      // when
+      final var response =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .transfer(
+                  leader.cluster().getLocalMember().memberId(),
+                  TransferRequest.builder().withMember(MemberId.from("3")).build());
+
+      // then
+      assertThat(response)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .satisfies(
+              transferResponse -> {
+                assertThat(transferResponse.status()).isEqualTo(Status.ERROR);
+                assertThat(transferResponse.error().type())
+                    .isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+              });
+      assertThat(leader.isLeader()).isTrue();
+    }
+
+    @Test
+    void shouldRejectCoordinatedTransferToPassiveMember(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+
+      // when
+      final var response =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .leadershipTransferInitiate(
+                  leader.cluster().getLocalMember().memberId(),
+                  LeadershipTransferInitiateRequest.builder()
+                      .withDesiredLeader(MemberId.from("3"))
+                      .withCoordinator(MemberId.from("coordinator"))
+                      .withCoordinatorConfigVersion(1)
+                      .withCorrelationId(1)
+                      .build());
+
+      // then
+      assertThat(response)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .satisfies(
+              initiateResponse ->
+                  assertThat(initiateResponse.rejectionReason())
+                      .isEqualTo(LeadershipTransferResult.NOT_MEMBER));
+      assertThat(leader.isLeader()).isTrue();
+    }
+
+    /** Starts a cluster [1A, 2A] that member 3 joins as a PASSIVE member. */
+    private List<RaftServer> startWithPassiveMember(final Path tmp) {
+      final var id1 = MemberId.from("1");
+      final var id2 = MemberId.from("2");
+      final var id3 = MemberId.from("3");
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      CompletableFuture.allOf(m1.bootstrap(id1, id2), m2.bootstrap(id1, id2)).join();
+      assertThat(appendEntry(awaitLeader(m1, m2)).commit()).succeedsWithin(Duration.ofSeconds(5));
+
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      assertThat(m3.join(Type.PASSIVE, List.of(id1, id2, id3)))
+          .succeedsWithin(Duration.ofSeconds(30));
+      return List.of(m1, m2, m3);
+    }
+  }
+
+  @Nested
+  final class Restoring {
+    private final MemberId id1 = MemberId.from("1");
+    private final MemberId id2 = MemberId.from("2");
+    private final MemberId id3 = MemberId.from("3");
+    private final MemberId id4 = MemberId.from("4");
+
+    /**
+     * The checkpoint record can follow a committed joint configuration entry before the final
+     * entry. Then the restored log ends in the joint configuration. The restore stores the restored
+     * members at the last index. Raft must use these members and must not leave the joint
+     * configuration towards its new members.
+     */
+    @RegressionTest("https://github.com/camunda/camunda/issues/60088")
+    void shouldUseRestoredMembersWhenRestoredLogEndsInJointConfiguration(@TempDir final Path tmp)
+        throws FlushException {
+      // given
+      // In the backed up cluster, member 3 leaves. The backup ends before the final configuration.
+      final var backup =
+          List.of(
+              new RaftLogEntry(1, new InitialEntry()),
+              applicationEntry(1, 1),
+              new RaftLogEntry(
+                  1,
+                  new ConfigurationEntry(
+                      System.currentTimeMillis(),
+                      activeMembers(id1, id2),
+                      activeMembers(id1, id2, id3))),
+              // the checkpoint record
+              applicationEntry(1, 2));
+      final var restoredMembers = List.of(id1, id2, id3);
+      for (final var memberId : restoredMembers) {
+        restore(tmp, memberId, backup, restoredMembers);
+      }
+
+      // when
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      final var started =
+          CompletableFuture.allOf(
+              m1.bootstrap(id1, id2, id3),
+              m2.bootstrap(id1, id2, id3),
+              m3.bootstrap(id1, id2, id3));
+
+      // then
+      assertThat(appendEntry(awaitLeader(m1, m2, m3)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+      awaitAgreedMembers(List.of(m1, m2, m3), id1, id2, id3);
+      assertThat(started).succeedsWithin(Duration.ofSeconds(30));
+
+      // A later membership change needs a leader that is not in joint consensus
+      final var m4 = createServer(tmp, StaticClusterMembershipService.of(id4, id1, id2, id3));
+      assertThat(m4.join(id1, id2, id3)).succeedsWithin(Duration.ofSeconds(30));
+      awaitAgreedMembers(List.of(m1, m2, m3, m4), id1, id2, id3, id4);
+      assertThat(appendEntry(awaitLeader(m1, m2, m3, m4)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+    }
+
+    /**
+     * The restore stores the restored members without a configuration entry in the log. A replica
+     * that starts with empty data after the restore has only the initial configuration. The leader
+     * must send it the stored configuration, or every change that the replica requests is stale.
+     */
+    @RegressionTest("https://github.com/camunda/camunda/issues/73675")
+    void shouldDemoteReplicaThatStartedEmptyAfterRestore(@TempDir final Path tmp)
+        throws IOException, FlushException {
+      // given
+      final var backup =
+          List.of(
+              new RaftLogEntry(1, new InitialEntry()),
+              applicationEntry(1, 1),
+              // the checkpoint record
+              applicationEntry(1, 2));
+      final var restoredMembers = List.of(id1, id2, id3);
+      for (final var memberId : restoredMembers) {
+        restore(tmp, memberId, backup, restoredMembers);
+      }
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      CompletableFuture.allOf(
+              m1.bootstrap(id1, id2, id3), m2.bootstrap(id1, id2, id3), m3.bootstrap(id1, id2, id3))
+          .join();
+      assertThat(appendEntry(awaitLeader(m1, m2, m3)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+      final var leader = getLeaderServer(List.of(m1, m2, m3)).orElseThrow();
+      final var follower =
+          Stream.of(m1, m2, m3).filter(server -> server != leader).findFirst().orElseThrow();
+      final var followerId = follower.cluster().getLocalMember().memberId();
+      final var others =
+          Stream.of(id1, id2, id3).filter(id -> !id.equals(followerId)).toArray(MemberId[]::new);
+      // A configure request that is still open to the follower reaches the empty replica as well,
+      // and the test then passes without the fix.
+      final var term = leader.getTerm();
+      Awaitility.await("the leader configured the follower in its term")
+          .until(() -> leader.getTerm() != term || hasConfiguredInTerm(leader, followerId, term));
+      Assumptions.assumeTrue(
+          leader.isLeader() && leader.getTerm() == term, "the leader changed during the test");
+      follower.shutdown().join();
+      servers.remove(follower);
+      FileUtil.deleteFolder(tmp.resolve(followerId.toString()));
+      Files.createDirectory(tmp.resolve(followerId.toString()));
+      final var emptyReplica =
+          createServer(tmp, StaticClusterMembershipService.of(followerId, others));
+      emptyReplica.bootstrap(id1, id2, id3);
+      assertThat(appendEntry(awaitLeader(m1, m2, m3, emptyReplica)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+
+      // when
+      // The broker retries a rejected demotion, so the test retries it as well.
+      Awaitility.await("the replica that started empty is demoted")
+          .atMost(Duration.ofSeconds(30))
+          .ignoreExceptions()
+          .until(
+              () -> {
+                emptyReplica
+                    .cluster()
+                    .getLocalMember()
+                    .demote(Type.PASSIVE)
+                    .get(5, TimeUnit.SECONDS);
+                return true;
+              });
+
+      // then
+      // A new leader sends its configuration to every member, so the demotion then proves nothing.
+      Assumptions.assumeTrue(
+          leader.isLeader() && leader.getTerm() == term, "the leader changed during the test");
+      assertThat(appendEntry(awaitLeader(m1, m2, m3, emptyReplica)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+    }
+
+    private static boolean hasConfiguredInTerm(
+        final RaftServer leader, final MemberId member, final long term) throws Exception {
+      final var configured = new CompletableFuture<Boolean>();
+      leader
+          .getContext()
+          .getThreadContext()
+          .execute(
+              () ->
+                  configured.complete(
+                      leader.getContext().getTerm() == term
+                          && leader
+                                  .getContext()
+                                  .getCluster()
+                                  .getMemberContext(member)
+                                  .getConfigTerm()
+                              == term));
+      return configured.get(10, TimeUnit.SECONDS);
+    }
+
+    /** The restore copies the log of the backup, so the test writes the entries directly. */
+    private void restore(
+        final Path dir,
+        final MemberId memberId,
+        final List<RaftLogEntry> backup,
+        final List<MemberId> restoredMembers)
+        throws FlushException {
+      final var storage = storage(dir, memberId);
+      try (final var metaStore = storage.openMetaStore();
+          final var log = storage.openLog(metaStore, null)) {
+        backup.forEach(log::append);
+        log.flush();
+        final var last = log.getLastEntry();
+        storage.storeConfigurationAt(last.index(), last.term(), restoredMembers);
+      }
+    }
+
+    private static RaftLogEntry applicationEntry(final long term, final long position) {
+      return new RaftLogEntry(
+          term, new SerializedApplicationEntry(position, position, ByteBuffer.allocate(0)));
+    }
+
+    private static List<RaftMember> activeMembers(final MemberId... memberIds) {
+      return Arrays.stream(memberIds)
+          .<RaftMember>map(memberId -> new DefaultRaftMember(memberId, Type.ACTIVE, Instant.EPOCH))
+          .toList();
+    }
+
+    private static void awaitAgreedMembers(
+        final List<RaftServer> replicas, final MemberId... expectedMembers) {
+      Awaitility.await("every replica uses the members %s".formatted(List.of(expectedMembers)))
+          .untilAsserted(
+              () -> {
+                assertThat(replicas)
+                    .allSatisfy(
+                        replica -> {
+                          final var configuration =
+                              replica.getContext().getCluster().getConfiguration();
+                          assertThat(configuration.requiresJointConsensus())
+                              .describedAs("%s is in joint consensus", replica.name())
+                              .isFalse();
+                          assertThat(configuration.newMembers())
+                              .describedAs("the members of %s", replica.name())
+                              .extracting(RaftMember::memberId, RaftMember::getType)
+                              .containsExactlyInAnyOrderElementsOf(
+                                  Arrays.stream(expectedMembers)
+                                      .map(memberId -> tuple(memberId, Type.ACTIVE))
+                                      .toList());
+                        });
+                assertThat(replicas)
+                    .describedAs("the configuration index of every replica")
+                    .extracting(
+                        replica -> replica.getContext().getCluster().getConfiguration().index())
+                    .containsOnly(
+                        replicas.getFirst().getContext().getCluster().getConfiguration().index());
+              });
     }
   }
 }

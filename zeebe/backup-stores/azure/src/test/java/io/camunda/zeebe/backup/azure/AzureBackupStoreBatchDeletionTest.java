@@ -15,9 +15,9 @@ import com.azure.storage.blob.BlobServiceClientBuilder;
 import com.azure.storage.blob.specialized.BlobLeaseClientBuilder;
 import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
-import io.camunda.zeebe.backup.azure.util.AzuriteContainer;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.testkit.support.TestBackupProvider;
+import io.camunda.zeebe.test.testcontainers.AzuriteContainer;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -34,7 +34,7 @@ public class AzureBackupStoreBatchDeletionTest {
     // given
     final var config =
         new AzureBackupConfig.Builder()
-            .withConnectionString(AZURITE.getConnectString())
+            .withConnectionString(AZURITE.externalConnectionString())
             .withContainerName(containerName)
             .build();
 

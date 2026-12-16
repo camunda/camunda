@@ -67,12 +67,14 @@ public final class Broker implements AutoCloseable {
             systemContext.getBrokerConfiguration(),
             springBrokerBridge,
             scheduler,
+            systemContext.getPhysicalTenantActorSchedulers(),
             healthCheckService,
             new ClusterServicesImpl(systemContext.getCluster()),
             systemContext.getBrokerClient(),
             additionalPartitionListeners,
             systemContext.getShutdownTimeout(),
             systemContext.getMeterRegistry(),
+            systemContext.getOpenTelemetry(),
             systemContext.getPhysicalTenantContexts(),
             systemContext.getUserServicesForTenant(),
             systemContext.getPasswordEncoder(),
@@ -81,7 +83,8 @@ public final class Broker implements AutoCloseable {
             systemContext.getSearchClientsProxy(),
             systemContext.getExportedPositionSuppliers(),
             systemContext.getNodeIdProvider(),
-            systemContext.getPhysicalTenantIds());
+            systemContext.getPhysicalTenantIds(),
+            systemContext.getCpuAllocationConfiguration());
 
     brokerStartupActor = new BrokerStartupActor(startupContext);
     scheduler.submitActor(brokerStartupActor);

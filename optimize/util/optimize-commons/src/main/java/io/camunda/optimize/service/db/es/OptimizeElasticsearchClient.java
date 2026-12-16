@@ -201,7 +201,7 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
     final String endpoint = "/" + indexNameService.getIndexPrefix() + "*/_settings";
     final Request request = new Request(HttpGet.METHOD_NAME, endpoint);
     request.setOptions(transportOptionsProvider.getRequestOptions());
-    final Response response = restClient.performRequest(request);
+    final Response response = performRequestFailingOnErrorStatus(request);
     final Map<String, Map> responseContentAsMap =
         OPTIMIZE_MAPPER.readValue(response.getEntity().getContent(), Map.class);
     for (final Map contentEntry : responseContentAsMap.values()) {
@@ -306,7 +306,17 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
 
   public Response performRequest(final Request request) throws IOException {
     request.setOptions(transportOptionsProvider.getRequestOptions());
-    return restClient.performRequest(request);
+    return performRequestFailingOnErrorStatus(request);
+  }
+
+  // Rest5Client only throws for 5xx and hands back 4xx (e.g. a 404 index_not_found_exception) as
+  // a regular response, unlike the former RestClient which threw for every non-2xx status.
+  private Response performRequestFailingOnErrorStatus(final Request request) throws IOException {
+    final Response response = restClient.performRequest(request);
+    if (response.getStatusCode() >= 300) {
+      throw new ResponseException(response);
+    }
+    return response;
   }
 
   public final <T> IndexResponse index(final IndexRequest<T> indexRequest) throws IOException {
@@ -831,7 +841,7 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
       final HttpEntity entity =
           new StringEntity(extractQuery(searchRequest), ContentType.APPLICATION_JSON);
       request.setEntity(entity);
-      final Response response = restClient.performRequest(request);
+      final Response response = performRequestFailingOnErrorStatus(request);
       final Map map = OPTIMIZE_MAPPER.readValue(response.getEntity().getContent(), Map.class);
       replaceNullWithNanInAggregations(map);
       return SearchResponse.of(

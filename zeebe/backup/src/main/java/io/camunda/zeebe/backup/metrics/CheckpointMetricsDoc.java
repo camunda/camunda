@@ -83,6 +83,31 @@ public enum CheckpointMetricsDoc implements ExtendedMeterDocumentation {
     public KeyName[] getKeyNames() {
       return new KeyName[] {PartitionKeyNames.PARTITION};
     }
+  },
+  /**
+   * Number of times a confirmed backup started a new backup range after a previous backup because
+   * continuity could not be preserved.
+   */
+  BACKUP_RANGE_SPLITS {
+    @Override
+    public String getName() {
+      return "zeebe.backup.range.splits";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.COUNTER;
+    }
+
+    @Override
+    public String getDescription() {
+      return "Number of times a confirmed backup started a new backup range after a previous backup because continuity could not be preserved";
+    }
+
+    @Override
+    public KeyName[] getKeyNames() {
+      return new KeyName[] {PartitionKeyNames.PARTITION};
+    }
   };
 
   public enum CheckpointMetricsKeyName implements KeyName {

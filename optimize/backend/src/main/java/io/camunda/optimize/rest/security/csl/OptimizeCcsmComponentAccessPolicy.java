@@ -12,7 +12,7 @@ import io.camunda.identity.sdk.authentication.exception.TokenExpiredException;
 import io.camunda.identity.sdk.authentication.exception.TokenVerificationException;
 import io.camunda.optimize.rest.exceptions.NotAuthorizedException;
 import io.camunda.optimize.service.security.CCSMTokenService;
-import io.camunda.optimize.service.util.configuration.condition.CCSMCondition;
+import io.camunda.optimize.service.security.access.CslManagementIdentityCondition;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.Either;
 import org.slf4j.Logger;
@@ -30,9 +30,12 @@ import org.springframework.stereotype.Component;
  * because the Identity SDK needs the raw token to resolve the permission, and because the claims of
  * an authentication fall back to the id token when the access token cannot be decoded, which would
  * make the permission claim disappear instead of failing the check.
+ *
+ * <p>Active while Management Identity decides access. When it is switched off, CSL's own check port
+ * decides from Optimize's access store.
  */
 @Component
-@Conditional(CCSMCondition.class)
+@Conditional(CslManagementIdentityCondition.class)
 @ConditionalOnProperty(
     name = "optimize.security.csl.enabled",
     havingValue = "true",

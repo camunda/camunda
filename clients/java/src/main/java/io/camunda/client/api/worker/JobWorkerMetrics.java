@@ -77,6 +77,27 @@ public interface JobWorkerMetrics {
   default void streamInactivityRecreated() {}
 
   /**
+   * Called every time the worker sends a poll request to activate jobs, before the request goes
+   * out. At most one poll is in flight per worker.
+   *
+   * <p>A poll that never gets a response is the failure this exists to expose: the worker then
+   * stops polling without logging anything. Measuring how long the oldest poll has been in flight
+   * shows it, which counting the jobs activated cannot, because an idle worker and a stalled one
+   * both activate nothing.
+   *
+   * <p>The returned callback ends the poll. The worker runs it exactly once, on whichever of these
+   * comes first: the poll got a response, successful or not, the worker is closed while the poll is
+   * still in flight, or the next poll starts while this one was never ended. A response that
+   * arrives after the worker was closed does not run it again. The worker holds on to it, so an
+   * instance that is shared by several workers still tells their polls apart.
+   *
+   * @return the callback that ends the poll, never {@code null}; the default does nothing
+   */
+  default Runnable pollStarted() {
+    return () -> {};
+  }
+
+  /**
    * Returns a new builder for the Micrometer bridge.
    *
    * @throws UnsupportedOperationException if Micrometer is not found in the class path

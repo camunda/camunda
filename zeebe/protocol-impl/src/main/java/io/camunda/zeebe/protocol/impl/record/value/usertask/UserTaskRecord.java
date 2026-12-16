@@ -114,6 +114,7 @@ public final class UserTaskRecord extends UnifiedRecordValue implements UserTask
       new LongProperty(ROOT_PROCESS_INSTANCE_KEY_VALUE, -1L);
   private final IntegerProperty storageOrdinalProp = new IntegerProperty(STORAGE_ORDINAL_VALUE, 0);
   private final StringProperty businessIdProp = new StringProperty("businessId", EMPTY_STRING);
+  private final StringProperty displayNameProp = new StringProperty("displayName", EMPTY_STRING);
 
   /**
    * Tracks the names of user task attributes that are intended to be modified (e.g. on `UPDATE`),
@@ -158,7 +159,7 @@ public final class UserTaskRecord extends UnifiedRecordValue implements UserTask
   private final LongProperty listenersConfigKeyProp = new LongProperty("listenersConfigKey", -1L);
 
   public UserTaskRecord() {
-    super(27);
+    super(28);
     declareProperty(userTaskKeyProp)
         .declareProperty(assigneeProp)
         .declareProperty(candidateGroupsListProp)
@@ -185,7 +186,8 @@ public final class UserTaskRecord extends UnifiedRecordValue implements UserTask
         .declareProperty(listenersConfigKeyProp)
         .declareProperty(rootProcessInstanceKeyProp)
         .declareProperty(storageOrdinalProp)
-        .declareProperty(businessIdProp);
+        .declareProperty(businessIdProp)
+        .declareProperty(displayNameProp);
   }
 
   /** Like {@link #wrap(UserTaskRecord)} but does not set the variables. */
@@ -217,6 +219,7 @@ public final class UserTaskRecord extends UnifiedRecordValue implements UserTask
     rootProcessInstanceKeyProp.setValue(record.getRootProcessInstanceKey());
     storageOrdinalProp.setValue(record.getStorageOrdinal());
     businessIdProp.setValue(record.getBusinessIdBuffer());
+    displayNameProp.setValue(record.getDisplayNameBuffer());
   }
 
   /**
@@ -488,6 +491,26 @@ public final class UserTaskRecord extends UnifiedRecordValue implements UserTask
   @JsonIgnore
   public DirectBuffer getBusinessIdBuffer() {
     return businessIdProp.getValue();
+  }
+
+  @Override
+  public String getDisplayName() {
+    return bufferAsString(displayNameProp.getValue());
+  }
+
+  public UserTaskRecord setDisplayName(final String displayName) {
+    displayNameProp.setValue(displayName);
+    return this;
+  }
+
+  public UserTaskRecord setDisplayName(final DirectBuffer displayName) {
+    displayNameProp.setValue(displayName);
+    return this;
+  }
+
+  @JsonIgnore
+  public DirectBuffer getDisplayNameBuffer() {
+    return displayNameProp.getValue();
   }
 
   public UserTaskRecord setProcessDefinitionVersion(final int version) {

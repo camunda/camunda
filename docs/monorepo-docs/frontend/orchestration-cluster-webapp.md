@@ -1,8 +1,8 @@
 # Orchestration cluster webapp
 
 `@camunda/orchestration-cluster-webapp` is the unified React webapp for Operate, Tasklist, and
-Admin. Tasklist lives here under `src/tasklist/`; the app is replacing the remaining legacy
-frontends shipped from `operate/client` and `identity/client`.
+Admin. Operate and Tasklist live here under `src/operate/` and `src/tasklist/`; the app is
+replacing the remaining legacy frontend shipped from `identity/client`.
 
 ## Tech stack
 
@@ -139,7 +139,9 @@ Co-located styles and tests mirror the component name (e.g. `DashboardPage.modul
   dark themes.
 - **Visual regression** — Playwright; uses a containerized browser
   (`CONTAINERIZED_BROWSER=true` runs the official `mcr.microsoft.com/playwright`
-  image) for stable rendering across machines.
+  image) for stable rendering across machines. Temporarily disabled in
+  CI: don't add new screenshot tests or commit baseline PNGs, see
+  [#72857](https://github.com/camunda/camunda/issues/72857).
 - **Docs screenshots** — Playwright in the same containerized browser;
   generates the images for docs.camunda.io pages. Run manually, no CI.
 

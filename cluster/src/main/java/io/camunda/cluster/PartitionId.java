@@ -13,6 +13,13 @@ import org.jspecify.annotations.NonNull;
 /** Identifies a partition within a partition group. */
 public record PartitionId(String group, int number) implements Comparable<PartitionId> {
 
+  /**
+   * The group of the system partition, which belongs to no physical tenant. The groups of the data
+   * partitions are named after physical tenants, whose ids are lowercase alphanumeric, so the
+   * leading underscore keeps this name apart from every physical tenant id.
+   */
+  public static final String SYSTEM_PARTITION_GROUP = "_system";
+
   private static final Comparator<PartitionId> COMPARATOR =
       Comparator.comparing(PartitionId::group).thenComparingInt(PartitionId::number);
 

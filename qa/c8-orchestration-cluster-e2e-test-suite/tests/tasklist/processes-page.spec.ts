@@ -14,6 +14,13 @@ import {sleep} from 'utils/sleep';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {waitForAssertion} from 'utils/waitForAssertion';
 import {buildUrl, jsonHeaders} from 'utils/http';
+import {
+  deployUserTaskProcessVersions,
+  searchProcessInstances,
+  suspendDefinitionAndWait,
+} from '@requestHelpers';
+import {cancelProcessInstance} from 'utils/zeebeClient';
+import {defaultAssertionOptions, uniquePrefixedId} from 'utils/constants';
 
 test.beforeAll(async () => {
   await deploy([
@@ -315,5 +322,66 @@ test.describe('process page', () => {
       expect(response.status()).toBe(200);
       expect((await response.json()).page.totalItems).toBe(0);
     }).toPass({timeout: 60000});
+  });
+});
+
+test.describe('process page with a suspended latest version', () => {
+  let instancesToCancel: string[] = [];
+
+  test.beforeEach(async ({page, loginPage, taskPanelPage}) => {
+    instancesToCancel = [];
+    await navigateToApp(page, 'tasklist');
+    await loginPage.login('demo', 'demo');
+    await expect(taskPanelPage.taskListPageBanner).toBeVisible();
+  });
+
+  test.afterEach(async ({page}, testInfo) => {
+    await captureScreenshot(page, testInfo);
+    await captureFailureVideo(page, testInfo);
+    for (const processInstanceKey of instancesToCancel) {
+      await cancelProcessInstance(processInstanceKey);
+    }
+  });
+
+  test('start process uses the latest active version', async ({
+    page,
+    request,
+    tasklistHeader,
+    tasklistProcessesPage,
+  }) => {
+    const processDefinitionId = uniquePrefixedId('qa-pd-suspend-tasklist');
+    const [activeVersion, suspendedVersion] =
+      await deployUserTaskProcessVersions(processDefinitionId, 2);
+    await suspendDefinitionAndWait(
+      request,
+      suspendedVersion!.processDefinitionKey,
+    );
+
+    await tasklistHeader.clickProcessesTab();
+    await expect(page).toHaveURL('/tasklist/processes');
+    await tasklistProcessesPage.continueButton.click();
+    await tasklistProcessesPage.searchForProcess(processDefinitionId);
+
+    // Version 2 carries the name with the "-v2" suffix, so the tile's name
+    // tells which version it starts.
+    await expect(tasklistProcessesPage.processTile).toHaveCount(1);
+    await expect(
+      tasklistProcessesPage.processTileHeading(processDefinitionId),
+    ).toBeVisible();
+
+    await tasklistProcessesPage.clickStartProcessButton(processDefinitionId);
+    await expect(page.getByText('Process has started')).toBeVisible();
+
+    await expect(async () => {
+      const instances = await searchProcessInstances(request, {
+        processDefinitionId,
+      });
+      instancesToCancel = instances.map(
+        (instance) => instance.processInstanceKey,
+      );
+      expect(
+        instances.map((instance) => instance.processDefinitionKey),
+      ).toEqual([activeVersion!.processDefinitionKey]);
+    }).toPass(defaultAssertionOptions);
   });
 });

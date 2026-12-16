@@ -27,22 +27,18 @@ import org.springframework.core.env.ConfigurableEnvironment;
  */
 @Configuration
 @Profile("!restore")
-@EnableConfigurationProperties({WebappProperties.class, LegacyOperateProperties.class})
+@EnableConfigurationProperties(WebappProperties.class)
 @DependsOn("unifiedConfigurationHelper")
 public class WebappPropertiesOverride {
 
   private static final List<String> KNOWN_COMPONENTS = List.of("admin", "operate", "tasklist");
 
   private final WebappProperties webappProperties;
-  private final LegacyOperateProperties legacyOperateProperties;
   private final ConfigurableEnvironment environment;
 
   public WebappPropertiesOverride(
-      final WebappProperties webappProperties,
-      final LegacyOperateProperties legacyOperateProperties,
-      final ConfigurableEnvironment environment) {
+      final WebappProperties webappProperties, final ConfigurableEnvironment environment) {
     this.webappProperties = webappProperties;
-    this.legacyOperateProperties = legacyOperateProperties;
     this.environment = environment;
   }
 
@@ -75,7 +71,7 @@ public class WebappPropertiesOverride {
 
   private void applyEnterpriseFallback(final WebappProperties target) {
     if (environment.getProperty("camunda.webapp.enterprise") == null
-        && (legacyOperateProperties.isEnterprise()
+        && (Binder.get(environment).bind("camunda.operate.enterprise", Boolean.class).orElse(false)
             || Binder.get(environment)
                 .bind("camunda.tasklist.enterprise", Boolean.class)
                 .orElse(false))) {

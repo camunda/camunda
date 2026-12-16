@@ -266,18 +266,34 @@
     WHERE BATCH_OPERATION_KEY = #{batchOperationKey}
   </update>
 
+  <!-- Sets the end date only when the batch operation has finished and all of its items have
+       settled. Every statement that can make this true calls it after changing the state or one
+       of the counts, so it does not matter which of them is exported last. A flush can contain
+       several of these calls with different timestamps and all of them run after the count
+       updates, so a later timestamp replaces an earlier one: the end date is the latest of them. -->
+  <update id="finalizeEndDate"
+    parameterType="io.camunda.db.rdbms.sql.BatchOperationMapper$BatchOperationFinalizeEndDateDto">
+    UPDATE ${prefix}BATCH_OPERATION
+    SET END_DATE = #{endDate, jdbcType=TIMESTAMP}
+    WHERE BATCH_OPERATION_KEY = #{batchOperationKey}
+      AND (END_DATE IS NULL OR END_DATE &lt; #{endDate, jdbcType=TIMESTAMP})
+      AND STATE IN ('COMPLETED', 'PARTIALLY_COMPLETED', 'FAILED')
+      AND OPERATIONS_COMPLETED_COUNT + OPERATIONS_FAILED_COUNT >= OPERATIONS_TOTAL_COUNT
+  </update>
+
 
   <insert id="upsertItem"
     parameterType="io.camunda.db.rdbms.sql.BatchOperationMapper$BatchOperationItemDto"
     databaseId="postgresql">
     INSERT INTO ${prefix}BATCH_OPERATION_ITEM
-    (BATCH_OPERATION_KEY, ITEM_KEY, PROCESS_INSTANCE_KEY, ROOT_PROCESS_INSTANCE_KEY, PROCESSED_DATE, STATE)
+    (BATCH_OPERATION_KEY, ITEM_KEY, PROCESS_INSTANCE_KEY, ROOT_PROCESS_INSTANCE_KEY, PROCESSED_DATE, STATE, ERROR_MESSAGE)
     VALUES (#{batchOperationKey},
     #{itemKey},
     #{processInstanceKey},
     #{rootProcessInstanceKey},
     #{processedDate},
-    #{state})
+    #{state},
+    #{errorMessage})
     ON CONFLICT (BATCH_OPERATION_KEY, ITEM_KEY) DO UPDATE SET
     STATE          = #{state},
     PROCESSED_DATE = #{processedDate},
@@ -310,13 +326,14 @@
     parameterType="io.camunda.db.rdbms.sql.BatchOperationMapper$BatchOperationItemDto"
     databaseId="mariadb">
     INSERT INTO ${prefix}BATCH_OPERATION_ITEM
-    (BATCH_OPERATION_KEY, ITEM_KEY, PROCESS_INSTANCE_KEY, ROOT_PROCESS_INSTANCE_KEY, PROCESSED_DATE, STATE)
+    (BATCH_OPERATION_KEY, ITEM_KEY, PROCESS_INSTANCE_KEY, ROOT_PROCESS_INSTANCE_KEY, PROCESSED_DATE, STATE, ERROR_MESSAGE)
     VALUES (#{batchOperationKey},
     #{itemKey},
     #{processInstanceKey},
     #{rootProcessInstanceKey},
     #{processedDate},
-    #{state})
+    #{state},
+    #{errorMessage})
     ON DUPLICATE KEY UPDATE
     STATE = #{state}, PROCESSED_DATE = #{processedDate}, ERROR_MESSAGE = #{errorMessage}
   </insert>
@@ -325,13 +342,14 @@
     parameterType="io.camunda.db.rdbms.sql.BatchOperationMapper$BatchOperationItemDto"
     databaseId="mysql">
     INSERT INTO ${prefix}BATCH_OPERATION_ITEM
-    (BATCH_OPERATION_KEY, ITEM_KEY, PROCESS_INSTANCE_KEY, ROOT_PROCESS_INSTANCE_KEY, PROCESSED_DATE, STATE)
+    (BATCH_OPERATION_KEY, ITEM_KEY, PROCESS_INSTANCE_KEY, ROOT_PROCESS_INSTANCE_KEY, PROCESSED_DATE, STATE, ERROR_MESSAGE)
     VALUES (#{batchOperationKey},
     #{itemKey},
     #{processInstanceKey},
     #{rootProcessInstanceKey},
     #{processedDate},
-    #{state})
+    #{state},
+    #{errorMessage})
     ON DUPLICATE KEY UPDATE
     STATE = #{state}, PROCESSED_DATE = #{processedDate}, ERROR_MESSAGE = #{errorMessage}
   </insert>
@@ -408,7 +426,8 @@
   <update id="incrementOperationsTotalCount"
     parameterType="io.camunda.db.rdbms.sql.BatchOperationMapper$BatchOperationUpdateTotalCountDto">
     UPDATE ${prefix}BATCH_OPERATION
-    SET OPERATIONS_TOTAL_COUNT = OPERATIONS_TOTAL_COUNT + #{operationsTotalCount}
+    SET OPERATIONS_TOTAL_COUNT = OPERATIONS_TOTAL_COUNT + #{operationsTotalCount},
+        END_DATE = CASE WHEN STATE = 'CANCELED' THEN END_DATE ELSE NULL END
     WHERE BATCH_OPERATION_KEY = #{batchOperationKey}
   </update>
 
@@ -494,6 +513,14 @@
 
   <sql id="searchFilter">
     WHERE 1 = 1
+    <!-- authorization filters -->
+    <if test="authorizedResourceIds != null and !authorizedResourceIds.isEmpty()">
+      AND BATCH_OPERATION_KEY IN
+      <foreach collection="authorizedResourceIds" item="resourceId" open="(" separator=","
+        close=")">
+        #{resourceId}
+      </foreach>
+    </if>
     <!-- basic filters -->
     <if
       test="filter.batchOperationKeyOperations != null and !filter.batchOperationKeyOperations.isEmpty()">
@@ -565,6 +592,14 @@
 
   <sql id="itemSearchFilter">
     WHERE 1 = 1
+    <!-- authorization filters -->
+    <if test="authorizedResourceIds != null and !authorizedResourceIds.isEmpty()">
+      AND bi.BATCH_OPERATION_KEY IN
+      <foreach collection="authorizedResourceIds" item="resourceId" open="(" separator=","
+        close=")">
+        #{resourceId}
+      </foreach>
+    </if>
     <!-- basic filters -->
     <if
       test="filter.batchOperationKeyOperations != null and !filter.batchOperationKeyOperations.isEmpty()">

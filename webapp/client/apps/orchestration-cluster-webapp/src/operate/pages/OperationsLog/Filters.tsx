@@ -36,6 +36,7 @@ import {
 	selectedDefinitionsQuery,
 } from '#/operate/shared/queries/processDefinitions.queries';
 import type {OperationsLogSearch} from './operationsLog.schema';
+import {ENABLE_PROCESS_DEFINITION_SUSPENSION} from '#/shared/feature-flags';
 
 type Props = {
 	search: OperationsLogSearch;
@@ -327,6 +328,18 @@ const ProcessVersionDropdown: React.FC<{
 		distinctVersions.length > 1 || isAllVersionsSelected
 			? [{version: undefined, state: undefined}, ...distinctVersions]
 			: distinctVersions;
+	const getVersionLabel = (item: {version: number | undefined; state: string | undefined} | null) => {
+		if (item?.version === undefined) {
+			return t('operate.processes.filters.allVersions');
+		}
+		if (item.state === 'DELETED') {
+			return t('operate.operationsLog.filters.deletedVersion', {version: item.version});
+		}
+		if (ENABLE_PROCESS_DEFINITION_SUSPENSION && item.state === 'SUSPENDED') {
+			return t('operate.operationsLog.filters.suspendedVersion', {version: item.version});
+		}
+		return String(item.version);
+	};
 	return (
 		<>
 			<Dropdown
@@ -338,13 +351,7 @@ const ProcessVersionDropdown: React.FC<{
 						? [...versions, {version: value, state: undefined}]
 						: versions
 				}
-				itemToString={(item) =>
-					item?.version === undefined
-						? t('operate.processes.filters.allVersions')
-						: item.state === 'DELETED'
-							? t('operate.operationsLog.filters.deletedVersion', {version: item.version})
-							: String(item.version)
-				}
+				itemToString={getVersionLabel}
 				selectedItem={
 					value === undefined && !isAllVersionsSelected
 						? null

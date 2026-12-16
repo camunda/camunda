@@ -18,6 +18,7 @@ package io.camunda.process.test.impl.runtime;
 import io.camunda.client.api.response.Topology;
 import io.camunda.process.test.api.CamundaClientBuilderFactory;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerContext;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.containers.CamundaContainer;
 import io.camunda.process.test.impl.containers.CamundaContainer.MultiTenancyConfiguration;
 import io.camunda.process.test.impl.containers.ConnectorsContainer;
@@ -85,7 +86,7 @@ public class CamundaProcessTestContainerRuntime
   private boolean isStarted = false;
 
   public CamundaProcessTestContainerRuntime(
-      final CamundaProcessTestRuntimeBuilder builder, final ContainerFactory containerFactory) {
+      final CamundaProcessTestRuntimeBuilderImpl builder, final ContainerFactory containerFactory) {
     this.containerFactory = containerFactory;
 
     camundaClientBuilderFactory = builder.getConfiguredCamundaClientBuilderFactory();
@@ -114,7 +115,7 @@ public class CamundaProcessTestContainerRuntime
     }
   }
 
-  private void createAdditionalContainers(final CamundaProcessTestRuntimeBuilder builder) {
+  private void createAdditionalContainers(final CamundaProcessTestRuntimeBuilderImpl builder) {
     final ContainerContext containerContext = new ContainerContext(network, containers);
     builder
         .getContainerProviders()
@@ -133,7 +134,7 @@ public class CamundaProcessTestContainerRuntime
    * {@see https://github.com/camunda/camunda/issues/29854}
    */
   private ElasticsearchContainer createElasticsearchContainer(
-      final Network network, final CamundaProcessTestRuntimeBuilder builder) {
+      final Network network, final CamundaProcessTestRuntimeBuilderImpl builder) {
     final ElasticsearchContainer container =
         containerFactory
             .createElasticsearchContainer(
@@ -152,7 +153,7 @@ public class CamundaProcessTestContainerRuntime
   }
 
   private CamundaContainer createCamundaContainer(
-      final Network network, final CamundaProcessTestRuntimeBuilder builder) {
+      final Network network, final CamundaProcessTestRuntimeBuilderImpl builder) {
     final CamundaContainer container =
         containerFactory
             .createCamundaContainer(
@@ -176,7 +177,7 @@ public class CamundaProcessTestContainerRuntime
   }
 
   private ConnectorsContainer createConnectorsContainer(
-      final Network network, final CamundaProcessTestRuntimeBuilder builder) {
+      final Network network, final CamundaProcessTestRuntimeBuilderImpl builder) {
     final ConnectorsContainer container =
         newConnectorsContainer(builder)
             .withLogConsumer(
@@ -205,7 +206,7 @@ public class CamundaProcessTestContainerRuntime
   }
 
   private ConnectorsContainer newConnectorsContainer(
-      final CamundaProcessTestRuntimeBuilder builder) {
+      final CamundaProcessTestRuntimeBuilderImpl builder) {
     final String imageName = builder.getConnectorsDockerImageName();
     final String imageVersion = builder.getConnectorsDockerImageVersion();
     if (!builder.isManagedScriptsEnabled()) {
@@ -337,8 +338,8 @@ public class CamundaProcessTestContainerRuntime
     return normalizedVersion.contains("snapshot") || normalizedVersion.contains("latest");
   }
 
-  public static CamundaProcessTestRuntimeBuilder newBuilder() {
-    return new CamundaProcessTestRuntimeBuilder();
+  public static CamundaProcessTestRuntimeBuilderImpl newBuilder() {
+    return new CamundaProcessTestRuntimeBuilderImpl();
   }
 
   public static CamundaProcessTestRuntime newDefaultRuntime() {

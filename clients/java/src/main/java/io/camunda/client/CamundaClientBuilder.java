@@ -337,6 +337,23 @@ public interface CamundaClientBuilder {
   CamundaClientBuilder keepAlive(Duration keepAlive);
 
   /**
+   * The maximum time to establish a connection to one address of the REST API. The REST client
+   * tries every address a host name resolves to one after the other, and an address that does not
+   * answer, for example the one of a deleted pod, blocks the request until this time has passed.
+   * The default is 10 seconds. The same limit applies to the TLS handshake that follows. Zero
+   * disables the limit of the connect and of the TLS handshake, so that only the timeout of the
+   * operating system applies to the connect and a handshake can wait forever. Does not apply to
+   * gRPC.
+   *
+   * <p>Property: {@code camunda.client.connectTimeout} (milliseconds). Environment variable: {@code
+   * CAMUNDA_CONNECT_TIMEOUT} (milliseconds).
+   *
+   * @throws IllegalArgumentException if the timeout is negative or longer than 1 hour. Use {@link
+   *     Duration#ZERO} to disable the limit.
+   */
+  CamundaClientBuilder connectTimeout(Duration connectTimeout);
+
+  /**
    * Custom implementations of the gRPC {@code ClientInterceptor} middleware API. The interceptors
    * will be applied to every gRPC call that the client makes. More details can be found at {@link
    * <a href="https://grpc.io/docs/guides/interceptors/">grpc.io</a>}.
@@ -389,8 +406,12 @@ public interface CamundaClientBuilder {
   CamundaClientBuilder maxMetadataSize(int maxSize);
 
   /**
-   * A custom streamEnabled allows the client to use job stream instead of job poll. The default
-   * value is set as enabled.
+   * Sets whether job workers use job streaming by default, in addition to polling. Individual
+   * workers can override this with {@link JobWorkerBuilderStep3#streamEnabled(boolean)}. Default
+   * value is {@code false}, so job workers only poll unless streaming is enabled.
+   *
+   * @param streamEnabled whether job workers stream jobs by default
+   * @return this builder for chaining
    */
   CamundaClientBuilder defaultJobWorkerStreamEnabled(boolean streamEnabled);
 

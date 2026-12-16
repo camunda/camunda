@@ -12,9 +12,9 @@ import {keepPreviousData, useInfiniteQuery} from '@tanstack/react-query';
 import {useForm, useFormState} from 'react-final-form';
 import {FieldArray} from 'react-final-form-arrays';
 import {useTranslation} from 'react-i18next';
-import {IconButton, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger} from '@camunda/design-system';
-import {Pencil} from '@camunda/design-system/icons';
-import {EmptyMessage} from '#/operate/shared/EmptyMessage/shadcn.components/EmptyMessage';
+import {EmptyState, IconButton, SearchInput, ToggleGroup, ToggleGroupItem} from '@camunda/design-system';
+import {Pencil, Search} from '@camunda/design-system/icons';
+import {PanelSearchBar} from '#/operate/shared/PanelSearchBar/shadcn.components/PanelSearchBar';
 import {PreviewDocumentButton} from '#/operate/shared/Documents/shadcn.components/PreviewDocumentButton';
 import {DownloadDocumentButton} from '#/operate/shared/Documents/shadcn.components/DownloadDocumentButton';
 import {StructuredList, StructuredRows} from '#/operate/shared/StructuredList/shadcn.components/StructuredList';
@@ -34,6 +34,8 @@ import {VariableEditButtons} from './VariableEditButtons';
 import {parseDocumentVariable} from '../parseDocumentVariable';
 import {ViewDocumentListButton} from './ViewDocumentListButton';
 import {VariablesError} from './VariablesError';
+import {VariableHistoryButton} from './VariableHistoryButton';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {NewVariableName} from './NewVariableName';
 import {NewVariableValue} from './NewVariableValue';
 import {NewVariableOperations} from './NewVariableOperations';
@@ -45,6 +47,7 @@ const OPERATIONS_CLASS = 'flex min-w-10 justify-end';
 const NAME_COLUMN_WIDTH = '35%';
 const VALUE_COLUMN_WIDTH = 'auto';
 const OPERATIONS_COLUMN_WIDTH = '120px';
+const OPERATIONS_WITH_HISTORY_COLUMN_WIDTH = '152px';
 
 const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 	const {t} = useTranslation();
@@ -54,21 +57,24 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 	const {isModificationModeEnabled} = useProcessInstanceModification();
 	const {canQuery, isVariableModificationAllowed} = useVariableScope();
 	const canEditVariables = useCanEditVariables();
+	const showHistoryButton = ENABLE_VARIABLE_HISTORY && !isModificationModeEnabled;
+	const operationsColumnWidth = showHistoryButton ? OPERATIONS_WITH_HISTORY_COLUMN_WIDTH : OPERATIONS_COLUMN_WIDTH;
 	const [searchValue, setSearchValue] = useState('');
 	const [showDocumentsOnly, setShowDocumentsOnly] = useState(false);
 	const debouncedSearchValue = useDebouncedValue(searchValue, SEARCH_DEBOUNCE_MS);
 	const searchTerm = isModificationModeEnabled ? '' : debouncedSearchValue;
 	const documentsOnly = showDocumentsOnly && !isModificationModeEnabled;
-	const {data, error, isLoading, isPlaceholderData, hasNextPage, isFetchingNextPage, fetchNextPage} = useInfiniteQuery({
-		...variablesQuery({
-			processInstanceKey: processInstanceId,
-			scopeKey: canQuery ? scopeKey : null,
-			searchTerm,
-			documentsOnly,
-		}),
-		placeholderData: keepPreviousData,
-		refetchOnMount: false,
-	});
+	const {data, error, isLoading, isPlaceholderData, hasNextPage, isFetchingNextPage, fetchNextPage, refetch} =
+		useInfiniteQuery({
+			...variablesQuery({
+				processInstanceKey: processInstanceId,
+				scopeKey: canQuery ? scopeKey : null,
+				searchTerm,
+				documentsOnly,
+			}),
+			placeholderData: keepPreviousData,
+			refetchOnMount: false,
+		});
 	const pages = useMemo(
 		() =>
 			(data?.pages ?? []).map((page) =>
@@ -101,9 +107,9 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 	return (
 		<>
 			{!isModificationModeEnabled && (
-				<div className="flex flex-col items-start gap-2 border-b border-border px-4 pt-1 pb-4 md:flex-row md:items-center">
+				<PanelSearchBar className="px-4">
 					<SearchInput
-						className="w-full md:w-auto md:min-w-0 md:flex-1"
+						className="min-w-0 flex-[1_1_12rem]"
 						size="sm"
 						aria-label={t('operate.processInstance.variables.search')}
 						placeholder={t('operate.processInstance.variables.search')}
@@ -116,32 +122,47 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 						}}
 						onClear={() => setSearchValue('')}
 					/>
-					<Tabs
+					<ToggleGroup
+						type="single"
+						variant="outline"
+						aria-label={t('operate.processInstance.variables.filter')}
 						value={showDocumentsOnly ? 'documents' : 'all'}
-						onValueChange={(value) => setShowDocumentsOnly(value === 'documents')}
+						onValueChange={(value) => {
+							if (value !== '') {
+								setShowDocumentsOnly(value === 'documents');
+							}
+						}}
 					>
-						<TabsList variant="line" aria-label={t('operate.processInstance.variables.filter')}>
-							<TabsTrigger value="all">{t('operate.processInstance.variables.filterAll')}</TabsTrigger>
-							<TabsTrigger value="documents">{t('operate.processInstance.variables.filterDocuments')}</TabsTrigger>
-						</TabsList>
-						<TabsContent value={showDocumentsOnly ? 'documents' : 'all'} className="hidden" />
-					</Tabs>
-				</div>
+						<ToggleGroupItem value="all">{t('operate.processInstance.variables.filterAll')}</ToggleGroupItem>
+						<ToggleGroupItem value="documents">
+							{t('operate.processInstance.variables.filterDocuments')}
+						</ToggleGroupItem>
+					</ToggleGroup>
+				</PanelSearchBar>
 			)}
 			<div
 				className={cn(
 					'flex min-h-0 flex-1 flex-col transition-opacity duration-150',
+					error === null && !isEmptyResult && 'p-4',
 					isPlaceholderData && 'pointer-events-none opacity-50',
 				)}
 			>
-				{error !== null && <VariablesError error={error} />}
+				{error !== null && <VariablesError error={error} onRetry={() => void refetch()} />}
 				{error === null && isEmptyResult && (
 					<div className="flex flex-1 items-center justify-center">
-						<EmptyMessage
-							message={t(
+						<EmptyState
+							size="sm"
+							headingLevel={3}
+							icon={<Search aria-hidden />}
+							heading={t(
 								hasSearchTerm
-									? 'operate.processInstance.variables.noSearchResults'
-									: 'operate.processInstance.variables.noDocuments',
+									? 'operate.processInstance.ds.variables.noSearchResultsHeading'
+									: 'operate.processInstance.ds.variables.noDocumentsHeading',
+							)}
+							description={t(
+								hasSearchTerm
+									? 'operate.processInstance.ds.variables.noSearchResultsDescription'
+									: 'operate.processInstance.ds.variables.noDocumentsDescription',
 							)}
 						/>
 					</div>
@@ -149,9 +170,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 				{error === null && !isEmptyResult && (
 					<StructuredList
 						className="[&_table]:table-fixed"
-						isFlush={false}
 						cellClassName="align-middle"
-						containerClassName="rounded-none border-0 shadow-none"
 						label={t('operate.processInstance.variables.list')}
 						headerSize="sm"
 						headerColumns={[
@@ -159,7 +178,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 							{cellContent: t('operate.processInstance.variables.value'), width: VALUE_COLUMN_WIDTH},
 							{
 								cellContent: <span className="sr-only">{t('operate.processInstance.operations.actions')}</span>,
-								width: OPERATIONS_COLUMN_WIDTH,
+								width: operationsColumnWidth,
 							},
 						]}
 						onVerticalScrollEndReach={() => {
@@ -192,7 +211,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 																}}
 															/>
 														),
-														width: OPERATIONS_COLUMN_WIDTH,
+														width: operationsColumnWidth,
 													},
 												],
 											}))}
@@ -257,6 +276,9 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 														variableName={name}
 													/>
 												)}
+												{showHistoryButton && initialValues?.name !== name && (
+													<VariableHistoryButton variableKey={variableKey} variableName={name} />
+												)}
 												{documentResult === null &&
 													canEditRow &&
 													(initialValues?.name === name ? (
@@ -278,7 +300,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 													))}
 											</div>
 										),
-										width: OPERATIONS_COLUMN_WIDTH,
+										width: operationsColumnWidth,
 									},
 								],
 							};

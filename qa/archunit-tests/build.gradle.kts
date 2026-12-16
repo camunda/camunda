@@ -22,6 +22,7 @@ dependencies {
   testImplementation(project(":camunda-security-protocol"))
   testImplementation(project(":zeebe-stream-platform"))
   testImplementation(project(":zeebe-workflow-engine"))
+  testImplementation(project(":zeebe-workflow-engine-api"))
   testImplementation(project(":zeebe-util"))
   testImplementation(project(":zeebe-bpmn-model"))
   testImplementation(project(":zeebe-scheduler"))
@@ -48,4 +49,4 @@ configurations.named("testRuntimeClasspath") {
   exclude(group = "org.apache.logging.log4j", module = "log4j-to-slf4j")
 }
 
-tasks.withType<Test>().configureEach { maxHeapSize = "8g" }
+testJvmHeap.set("8g")

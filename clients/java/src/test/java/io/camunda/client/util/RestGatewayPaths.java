@@ -31,6 +31,8 @@ public class RestGatewayPaths {
       REST_API_PATH + "/agent-instances/%s/history/search";
   private static final String URL_AGENT_INSTANCES_SEARCH =
       REST_API_PATH + "/agent-instances/search";
+  private static final String URL_CASE = REST_API_PATH + "/cases/%s";
+  private static final String URL_CASES_SEARCH = REST_API_PATH + "/cases/search";
   private static final String URL_BATCH_OPERATION = REST_API_PATH + "/batch-operations/%s";
   private static final String URL_BATCH_OPERATIONS_SEARCH =
       REST_API_PATH + "/batch-operations/search";
@@ -76,6 +78,10 @@ public class RestGatewayPaths {
   private static final String URL_MESSAGE_PUBLICATION = REST_API_PATH + "/messages/publication";
   private static final String URL_MESSAGE_CORRELATION = REST_API_PATH + "/messages/correlation";
   private static final String URL_PROCESS_DEFINITION = REST_API_PATH + "/process-definitions/%s";
+  private static final String URL_PROCESS_DEFINITIONS_SUSPENSION =
+      REST_API_PATH + "/process-definitions/suspension";
+  private static final String URL_PROCESS_DEFINITIONS_RESUMPTION =
+      REST_API_PATH + "/process-definitions/resumption";
   private static final String URL_PROCESS_DEFINITION_FORM =
       REST_API_PATH + "/process-definitions/%s/form";
   private static final String URL_PROCESS_INSTANCE = REST_API_PATH + "/process-instances/%s";
@@ -124,6 +130,7 @@ public class RestGatewayPaths {
   private static final String URL_USER = REST_API_PATH + "/users/%s";
   private static final String URL_USERS = REST_API_PATH + "/users";
   private static final String URL_USER_TASK = REST_API_PATH + "/user-tasks/%s";
+  private static final String URL_USER_TASK_SEARCH = REST_API_PATH + "/user-tasks/search";
   private static final String URL_USER_TASK_ASSIGNMENT =
       REST_API_PATH + "/user-tasks/%s/assignment";
   private static final String URL_USER_TASK_COMPLETION =
@@ -271,6 +278,14 @@ public class RestGatewayPaths {
 
   public static String getResumeProcessInstanceUrl(final long processInstanceKey) {
     return String.format(URL_PROCESS_INSTANCE_RESUMPTION, processInstanceKey);
+  }
+
+  public static String getSuspendProcessDefinitionsUrl() {
+    return URL_PROCESS_DEFINITIONS_SUSPENSION;
+  }
+
+  public static String getResumeProcessDefinitionsUrl() {
+    return URL_PROCESS_DEFINITIONS_RESUMPTION;
   }
 
   public static String getBroadcastSignalUrl() {
@@ -464,6 +479,10 @@ public class RestGatewayPaths {
     return String.format(URL_USER_TASK, userTaskKey);
   }
 
+  public static String getUserTaskSearchUrl() {
+    return URL_USER_TASK_SEARCH;
+  }
+
   public static String getUserTaskLookupUrl(final long userTaskKey) {
     return String.format(URL_USER_TASK_LOOKUP, userTaskKey);
   }
@@ -596,6 +615,14 @@ public class RestGatewayPaths {
 
   public static String getAgentInstancesSearchUrl() {
     return URL_AGENT_INSTANCES_SEARCH;
+  }
+
+  public static String getCaseUrl(final long caseKey) {
+    return String.format(URL_CASE, caseKey);
+  }
+
+  public static String getCasesSearchUrl() {
+    return URL_CASES_SEARCH;
   }
 
   public static String getResourceDeletionUrl(final long resourceKey) {

@@ -45,14 +45,14 @@ There exist various variations of load tests in the wild to answer different que
 The table below gives a quick overview; each variant is described in more detail afterward, along
 with whether it is implemented as a scenario in [`load-tests/`](../../load-tests):
 
-|                Test type                |                           Question answered                            |                                                         Status                                                         |
-|-----------------------------------------|------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
-| [Average load test](#average-load-test) | How does the system behave under normal/average workload?              | Implemented (`typical`, `realistic`); weekly endurance rotation runs the `realistic` variants                          |
-| [Stress test](#stress-test)             | How does the system perform under stress, up to the maximum load?      | Implemented (`max`), run as a bounded ~45-minute test (15 min warmup, 30 min measured window) via the daily load tests |
-| [Endurance test](#endurance-test)       | Can the system sustain load reliably over a long time?                 | Implemented by the average-load scenarios (see above)                                                                  |
-| [Spike test](#spike-test)               | How does the system handle a sudden, short burst, and does it recover? | Defined below; not run as a dedicated scenario                                                                         |
-| [Smoke test](#smoke-test)               | Does the workload behave correctly at minimal, negligible load?        | Covered continuously via completion-rate SLOs/alerting on every scenario (see note below)                              |
-| [Breakpoint test](#breakpoint-test)     | Where exactly does the system's capacity limit lie?                    | Defined below; not run as a dedicated scenario                                                                         |
+|                Test type                |                           Question answered                            |                                                          Status                                                           |
+|-----------------------------------------|------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------|
+| [Average load test](#average-load-test) | How does the system behave under normal/average workload?              | Implemented (`typical`, `realistic`); weekly endurance rotation runs the `realistic` variants                             |
+| [Stress test](#stress-test)             | How does the system perform under stress, up to the maximum load?      | Implemented (`stress`), run as a bounded ~45-minute test (15 min warmup, 30 min measured window) via the daily load tests |
+| [Endurance test](#endurance-test)       | Can the system sustain load reliably over a long time?                 | Implemented by the average-load scenarios (see above)                                                                     |
+| [Spike test](#spike-test)               | How does the system handle a sudden, short burst, and does it recover? | Defined below; not run as a dedicated scenario                                                                            |
+| [Smoke test](#smoke-test)               | Does the workload behave correctly at minimal, negligible load?        | Covered continuously via completion-rate SLOs/alerting on every scenario (see note below)                                 |
+| [Breakpoint test](#breakpoint-test)     | Where exactly does the system's capacity limit lie?                    | Defined below; not run as a dedicated scenario                                                                            |
 
 #### Average load test
 
@@ -80,7 +80,7 @@ with whether it is implemented as a scenario in [`load-tests/`](../../load-tests
 * _Question: How does the system handle spikes? Can it recover? What is max etc._
 * Here we put the system also under high load up to maximum load, but only for a short period of time. We want to understand how the system behaves and recovers afterwards.
 * These tests are commonly not long-running.
-* We do not run this as a dedicated scenario; our `max` scenario applies sustained high load rather than a short burst-and-recover shape.
+* We do not run this as a dedicated scenario; our `stress` scenario applies sustained high load rather than a short burst-and-recover shape.
 * Resources:
   * [Geeks4Geeks: Load testing](https://www.geeksforgeeks.org/software-testing/software-testing-load-testing/)
   * [k6: Spike testing](https://grafana.com/docs/k6/latest/testing-guides/test-types/spike-testing/)
@@ -110,7 +110,7 @@ with whether it is implemented as a scenario in [`load-tests/`](../../load-tests
 #### Breakpoint test
 
 * _Question: Where exactly does the system's capacity limit lie?_
-* Incrementally increases load until the system fails or an SLO is breached, to discover the ceiling rather than assume one. Our `max` scenario instead targets a fixed, pre-determined load (300 PI/s).
+* Incrementally increases load until the system fails or an SLO is breached, to discover the ceiling rather than assume one. Our `stress` scenario instead targets a fixed, pre-determined load (300 PI/s).
 * We do not run this as a dedicated scenario.
 * Resources:
   * [k6: Breakpoint testing](https://grafana.com/docs/k6/latest/testing-guides/test-types/breakpoint-testing/)
@@ -127,7 +127,7 @@ with whether it is implemented as a scenario in [`load-tests/`](../../load-tests
 
 ### How do we implement these tests?
 
-Our average-load scenarios (`typical`, `realistic`) run as endurance tests: the [weekly load tests](../../load-tests/README.md#weekly-load-tests) keep them running for up to four weeks. Our stress/max scenario runs as a bounded stress test: the [daily load tests](../../load-tests/README.md#daily-load-tests) deploy it for a ~45-minute measured run (15 min warmup, 30 min measured window), profile it, and then tear it down.
+Our average-load scenarios (`typical`, `realistic`) run as endurance tests: the [weekly load tests](../../load-tests/README.md#weekly-load-tests) keep them running for up to four weeks. Our `stress` scenario runs as a bounded stress test: the [daily load tests](../../load-tests/README.md#daily-load-tests) deploy it for a ~45-minute measured run (15 min warmup, 30 min measured window), profile it, and then tear it down.
 
 ### Endurance test variants
 
@@ -168,7 +168,7 @@ The test is based on [a blueprint we provide in our Marketplace](https://marketp
 
 *Intrinsic SLO to always be able to satisfy such a load, and perform reliably.*
 
-### Max / Stress load test
+### Stress load test
 
 A load test where we run some artificial load, ensuring that the system behaves reliably under stress. It serves two purposes: a regression test at the SLO load, and a maximum test at a load above the capacity (see below).
 

@@ -69,6 +69,12 @@ public final class FileBasedSnapshotStore extends Actor
   }
 
   @Override
+  protected boolean pausesWhenCpuBudgetExhausted() {
+    // Raft's thread waits on this actor while it receives a snapshot; pausing it would stall Raft
+    return false;
+  }
+
+  @Override
   protected void onActorStarting() {
     snapshotStore.start();
   }

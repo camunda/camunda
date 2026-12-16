@@ -20,12 +20,17 @@ import io.camunda.zeebe.protocol.impl.record.value.decision.DecisionEvaluationRe
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobBatchRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
+import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
+import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRecord;
+import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskRecord;
 import io.camunda.zeebe.protocol.jackson.ZeebeProtocolModule;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableKind;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
+import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import io.camunda.zeebe.util.VersionUtil;
 import io.camunda.zeebe.util.buffer.BufferUtil;
@@ -93,6 +98,8 @@ final class BulkIndexRequestTest {
     recordAsMap.remove("agent");
     recordAsMap.remove("requestChannelType");
     recordAsMap.remove("requestToolName");
+    recordAsMap.remove("internalOperationReference");
+    recordAsMap.remove("internalOperationType");
     // storageOrdinal is stripped from record values during serialization;
     // it can appear at any nesting level (e.g. embedded job records), so remove it recursively
     removeStrippedKeys(recordAsMap);
@@ -280,6 +287,15 @@ final class BulkIndexRequestTest {
           .extracting(source -> source.get("requestToolName"))
           .describedAs("Expect that the records are NOT serialized with requestToolName")
           .containsExactly(new Object[] {null});
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .allSatisfy(
+              source ->
+                  assertThat(source)
+                      .describedAs(
+                          "Expect that the records are NOT serialized with the internal operation")
+                      .doesNotContainKeys("internalOperationReference", "internalOperationType"));
     }
 
     @Test
@@ -737,6 +753,58 @@ final class BulkIndexRequestTest {
     }
 
     @Test
+    void shouldIndexUserTaskRecordWithoutDisplayNameOnPreviousVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.USER_TASK,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getPreviousVersion())
+                      .withValue(new UserTaskRecord().setDisplayName("Review order 4711")));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> source.get("value"))
+          .describedAs(
+              "Expect that user task records are NOT serialized with displayName on previous version")
+          .allSatisfy(
+              value -> assertThat((Map<String, Object>) value).doesNotContainKey("displayName"));
+    }
+
+    @Test
+    void shouldIndexUserTaskRecordWithDisplayNameOnCurrentVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.USER_TASK,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getVersion())
+                      .withValue(new UserTaskRecord().setDisplayName("Review order 4711")));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> source.get("value"))
+          .extracting(source -> ((Map<String, Object>) source).get("displayName"))
+          .describedAs(
+              "Expect that user task records are serialized with displayName on current version")
+          .containsExactly("Review order 4711");
+    }
+
+    @Test
     void shouldIndexDecisionEvaluationRecordWithoutBusinessIdOnPreviousVersion() {
       // given
       final var record =
@@ -868,6 +936,197 @@ final class BulkIndexRequestTest {
                             "secretReference", "secret",
                             "path", "/customHeaders"));
               });
+    }
+
+    @Test
+    void shouldIndexCheckpointRecordWithoutContinuityAndPartitionCountOnPreviousVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.CHECKPOINT,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getPreviousVersion())
+                      .withValue(checkpointRecord()));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> source.get("value"))
+          .describedAs(
+              "Expect that checkpoint records are NOT serialized with contiguousWithBackupPosition"
+                  + " or numberOfPartitions on previous version")
+          .allSatisfy(
+              value ->
+                  assertThat((Map<String, Object>) value)
+                      .containsEntry("checkpointId", 5)
+                      .doesNotContainKeys("contiguousWithBackupPosition", "numberOfPartitions"));
+    }
+
+    @Test
+    void shouldIndexCheckpointRecordWithContinuityAndPartitionCountOnCurrentVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.CHECKPOINT,
+              r -> r.withBrokerVersion(VersionUtil.getVersion()).withValue(checkpointRecord()));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> source.get("value"))
+          .describedAs(
+              "Expect that checkpoint records are serialized with contiguousWithBackupPosition and"
+                  + " numberOfPartitions on current version")
+          .allSatisfy(
+              value ->
+                  assertThat((Map<String, Object>) value)
+                      .containsEntry("contiguousWithBackupPosition", 40)
+                      .containsEntry("numberOfPartitions", 3));
+    }
+
+    private static CheckpointRecord checkpointRecord() {
+      return new CheckpointRecord()
+          .setCheckpointId(5)
+          .setCheckpointPosition(50)
+          .setCheckpointType(CheckpointType.MARKER)
+          .setContiguousWithBackupPosition(40)
+          .setNumberOfPartitions(3);
+    }
+
+    @Test
+    void shouldIndexRuntimeInstructionWithoutProcessIdsOnPreviousVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.PROCESS_INSTANCE_CREATION,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getPreviousVersion())
+                      .withValue(creationRecordWithStubCallActivitiesInstruction()));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> runtimeInstructionsOf(source))
+          .describedAs(
+              "Expect that runtime instructions are NOT serialized with bpmnProcessIds on previous"
+                  + " version")
+          .allSatisfy(
+              instructions ->
+                  assertThat(instructions)
+                      .singleElement()
+                      .satisfies(
+                          instruction -> {
+                            assertThat(instruction).containsEntry("type", "STUB_CALL_ACTIVITIES");
+                            assertThat(instruction).doesNotContainKey("bpmnProcessIds");
+                          }));
+    }
+
+    @Test
+    void shouldIndexRuntimeInstructionWithProcessIdsOnCurrentVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.PROCESS_INSTANCE_CREATION,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getVersion())
+                      .withValue(creationRecordWithStubCallActivitiesInstruction()));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> runtimeInstructionsOf(source))
+          .describedAs(
+              "Expect that runtime instructions are serialized with bpmnProcessIds on current"
+                  + " version")
+          .allSatisfy(
+              instructions ->
+                  assertThat(instructions)
+                      .singleElement()
+                      .satisfies(
+                          instruction ->
+                              assertThat(instruction)
+                                  .containsEntry("bpmnProcessIds", List.of("child-a", "child-b"))));
+    }
+
+    @Test
+    void shouldIndexTerminateRuntimeInstructionWithEmptyProcessIdsOnCurrentVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.PROCESS_INSTANCE_CREATION,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getVersion())
+                      .withValue(
+                          new ProcessInstanceCreationRecord()
+                              .setBpmnProcessId("process")
+                              .addRuntimeInstruction(
+                                  new ProcessInstanceCreationRuntimeInstruction()
+                                      .setType(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
+                                      .setAfterElementId("task"))));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> runtimeInstructionsOf(source))
+          .describedAs(
+              "Expect that a terminate instruction is serialized with an empty bpmnProcessIds list on"
+                  + " current version")
+          .allSatisfy(
+              instructions ->
+                  assertThat(instructions)
+                      .singleElement()
+                      .satisfies(
+                          instruction -> {
+                            assertThat(instruction)
+                                .containsEntry("type", "TERMINATE_PROCESS_INSTANCE");
+                            assertThat(instruction).containsEntry("bpmnProcessIds", List.of());
+                          }));
+    }
+
+    private static ProcessInstanceCreationRecord creationRecordWithStubCallActivitiesInstruction() {
+      return new ProcessInstanceCreationRecord()
+          .setBpmnProcessId("process")
+          .addRuntimeInstruction(
+              new ProcessInstanceCreationRuntimeInstruction()
+                  .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                  .setBpmnProcessIds(List.of("child-a", "child-b")));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> runtimeInstructionsOf(
+        final Map<String, Object> source) {
+      final var value = (Map<String, Object>) source.get("value");
+      return (List<Map<String, Object>>) value.get("runtimeInstructions");
     }
 
     private Record<?> deserializeSource(final IndexOperation operation) {

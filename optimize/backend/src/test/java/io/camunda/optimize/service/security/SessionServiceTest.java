@@ -21,6 +21,7 @@ import io.camunda.optimize.service.util.configuration.OptimizeApiConfiguration;
 import io.camunda.optimize.service.util.configuration.security.AuthConfiguration;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
@@ -60,6 +61,9 @@ class SessionServiceTest {
 
   @BeforeEach
   void setUp() {
+    // a mock skips default methods; the real hasAuthentication() treats the exception from
+    // getCamundaAuthentication() as "no authentication", as the provider contract says
+    lenient().doCallRealMethod().when(camundaAuthenticationProvider).hasAuthentication();
     lenient().when(authConfiguration.getTokenSecret()).thenReturn(Optional.empty());
     lenient().when(configurationService.getAuthConfiguration()).thenReturn(authConfiguration);
     lenient().when(configurationService.getOptimizeApiConfiguration()).thenReturn(apiConfiguration);
@@ -167,6 +171,21 @@ class SessionServiceTest {
                       JWT.create().withSubject(OTHER_USER_SUBJECT).sign(Algorithm.none())))
             });
     return request;
+  }
+
+  @Test
+  void shouldFailWhenCslHasNoAuthenticationForAnOauth2Session() {
+    // given - CSL is active but holds no authentication; the request must not fall back to the
+    // unverified cookie subject
+    when(camundaAuthenticationProvider.getCamundaAuthentication())
+        .thenThrow(new MissingCamundaAuthenticationException("no authentication"));
+    sessionService = sessionServiceWith(singletonProvider(camundaAuthenticationProvider));
+    SecurityContextHolder.getContext().setAuthentication(oauth2Session());
+
+    // when - then
+    assertThatThrownBy(
+            () -> sessionService.getRequestUserOrFailNotAuthorized(mock(HttpServletRequest.class)))
+        .isInstanceOf(NotAuthorizedException.class);
   }
 
   @Test

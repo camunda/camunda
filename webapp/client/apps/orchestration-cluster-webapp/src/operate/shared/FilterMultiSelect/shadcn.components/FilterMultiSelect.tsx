@@ -9,15 +9,17 @@
 import {Field} from 'react-final-form';
 import {useTranslation} from 'react-i18next';
 import {Label, MultiSelect, type MultiSelectOption} from '@camunda/design-system';
+import {cn} from '#/shared/cn';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 
 type Props = {
 	name: string;
 	titleText: string;
 	items: string[];
+	isInlineWhenWide?: boolean;
 };
 
-const FilterMultiSelect: React.FC<Props> = ({name, titleText, items}) => {
+const FilterMultiSelect: React.FC<Props> = ({name, titleText, items, isInlineWhenWide}) => {
 	const {t} = useTranslation();
 	const labelId = `${name}-label`;
 
@@ -36,13 +38,13 @@ const FilterMultiSelect: React.FC<Props> = ({name, titleText, items}) => {
 						: [];
 
 				return (
-					<div>
-						<Label id={labelId} htmlFor={name}>
+					<div className={cn(isInlineWhenWide && '@xl:flex @xl:h-8 @xl:items-center @xl:gap-2')}>
+						<Label id={labelId} htmlFor={name} className={cn(isInlineWhenWide && '@xl:whitespace-nowrap')}>
 							{titleText}
 						</Label>
 						<MultiSelect
 							id={name}
-							className="mt-1.5"
+							className={cn('mt-1.5', isInlineWhenWide && '@xl:mt-0')}
 							options={options}
 							value={selectedItems}
 							placeholder={t('operate.shared.filterMultiSelect.chooseOption')}

@@ -28,8 +28,6 @@ import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
-import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
-import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
@@ -93,14 +91,14 @@ class BackupApiRequestHandlerTest {
 
   @Mock BackupManager backupManager;
   @Mock CheckpointState checkpointState;
-  @Mock DbCheckpointMetadataState checkpointMetadataState;
-  @Mock DbBackupRangeState backupRangeState;
   @Mock PersistedSnapshotStore snapshotStore;
   @Mock PersistedSnapshot freshSnapshot;
   @Mock SnapshotTrigger snapshotTrigger;
+  @Mock PostCommitTaskBarrier postCommitTaskBarrier;
   BackupApiRequestHandler handler;
   private ActorFuture<PersistedSnapshot> takenSnapshot =
       CompletableActorFuture.completedExceptionally(new IllegalStateException("not configured"));
+  private ActorFuture<Void> postCommitTasksRun = CompletableActorFuture.completed(null);
   private ResponseReader serverOutput;
   private CompletableFuture<Either<ErrorResponse, BufferReader>> responseFuture;
 
@@ -116,10 +114,9 @@ class BackupApiRequestHandlerTest {
             logStreamWriter,
             backupManager,
             checkpointState,
-            checkpointMetadataState,
-            backupRangeState,
             snapshotStore,
             snapshotTrigger,
+            postCommitTaskBarrier,
             new PartitionId(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, 1),
             true);
     scheduler.submitActor(handler);
@@ -129,6 +126,9 @@ class BackupApiRequestHandlerTest {
     responseFuture = new CompletableFuture<>();
 
     lenient().when(snapshotTrigger.forceSnapshot()).thenAnswer(invocation -> takenSnapshot);
+    lenient()
+        .when(postCommitTaskBarrier.awaitPostCommitTasks())
+        .thenAnswer(invocation -> postCommitTasksRun);
     lenient()
         .when(backupManager.getBackupRangeStatus())
         .thenReturn(CompletableActorFuture.completed(List.of()));
@@ -634,7 +634,7 @@ class BackupApiRequestHandlerTest {
     final var request =
         new BackupRequest().setType(BackupRequestType.SYNC_METADATA).setPartitionId(1);
 
-    when(backupManager.syncMetadata(any(), any()))
+    when(backupManager.syncMetadata())
         .thenReturn(CompletableActorFuture.completed(List.of(range1, range2)));
 
     // when
@@ -653,12 +653,52 @@ class BackupApiRequestHandlerTest {
   }
 
   @Test
+  void shouldSyncMetadataOnlyAfterThePostCommitTasksOfSentResponsesRan() {
+    // given - the stream processor sent a marker's response but has not recorded the marker yet
+    final var postCommitTasks = new CompletableActorFuture<Void>();
+    postCommitTasksRun = postCommitTasks;
+    when(backupManager.syncMetadata()).thenReturn(CompletableActorFuture.completed(List.of()));
+    serverOutput.setResponseObject(new BackupRangesResponse());
+
+    // when
+    handleRequest(new BackupRequest().setType(BackupRequestType.SYNC_METADATA).setPartitionId(1));
+
+    // then
+    verify(backupManager, never()).syncMetadata();
+    assertThat(responseFuture).isNotDone();
+
+    // when
+    postCommitTasks.complete(null);
+    scheduler.workUntilDone();
+
+    // then
+    verify(backupManager).syncMetadata();
+    assertThat(responseFuture).succeedsWithin(Duration.ofMillis(100)).matches(Either::isRight);
+  }
+
+  @Test
+  void shouldSyncMetadataWhenThePostCommitTaskBarrierFails() {
+    // given - a stream processor that cannot run the barrier runs no more post-commit tasks
+    postCommitTasksRun =
+        CompletableActorFuture.completedExceptionally(new IllegalStateException("closed"));
+    when(backupManager.syncMetadata()).thenReturn(CompletableActorFuture.completed(List.of()));
+    serverOutput.setResponseObject(new BackupRangesResponse());
+
+    // when
+    handleRequest(new BackupRequest().setType(BackupRequestType.SYNC_METADATA).setPartitionId(1));
+
+    // then
+    verify(backupManager).syncMetadata();
+    assertThat(responseFuture).succeedsWithin(Duration.ofMillis(100)).matches(Either::isRight);
+  }
+
+  @Test
   void shouldReturnErrorWhenSyncMetadataFails() {
     // given
     final var request =
         new BackupRequest().setType(BackupRequestType.SYNC_METADATA).setPartitionId(1);
 
-    when(backupManager.syncMetadata(any(), any()))
+    when(backupManager.syncMetadata())
         .thenReturn(
             CompletableActorFuture.completedExceptionally(new RuntimeException("sync failed")));
 

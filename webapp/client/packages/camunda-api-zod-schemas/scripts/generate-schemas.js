@@ -86,7 +86,10 @@ async function generateSchemas(version, config) {
 				barrel: {type: 'named'},
 			},
 			parsers: [parserTs({extension: {'.ts': '.js'}})],
-			plugins: [pluginTs(pluginOutput('./types')), pluginZod({...pluginOutput('./zod'), macros: [macroOpaqueBase64]})],
+			plugins: [
+				pluginTs({...pluginOutput('./types'), operations: 'export'}),
+				pluginZod({...pluginOutput('./zod'), macros: [macroOpaqueBase64]}),
+			],
 		}),
 	).build();
 

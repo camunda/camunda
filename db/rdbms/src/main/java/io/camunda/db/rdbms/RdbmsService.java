@@ -17,6 +17,7 @@ import io.camunda.db.rdbms.read.service.AuditLogDbReader;
 import io.camunda.db.rdbms.read.service.AuthorizationDbReader;
 import io.camunda.db.rdbms.read.service.BatchOperationDbReader;
 import io.camunda.db.rdbms.read.service.BatchOperationItemDbReader;
+import io.camunda.db.rdbms.read.service.CaseDbReader;
 import io.camunda.db.rdbms.read.service.ClusterVariableDbReader;
 import io.camunda.db.rdbms.read.service.CorrelatedMessageSubscriptionDbReader;
 import io.camunda.db.rdbms.read.service.DecisionDefinitionDbReader;
@@ -136,6 +137,10 @@ public class RdbmsService {
 
   public VariableDbReader getVariableReader() {
     return tenantReaders.variableReader();
+  }
+
+  public CaseDbReader getCaseReader() {
+    return tenantReaders.caseReader();
   }
 
   public ClusterVariableDbReader getClusterVariableReader() {

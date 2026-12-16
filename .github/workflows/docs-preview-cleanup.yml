@@ -38,6 +38,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
+      id-token: write # Vault JWT login
       contents: write
       pull-requests: read
 
@@ -106,7 +107,7 @@ jobs:
           echo "Summary: Purged $cleaned_count orphaned or stale preview(s)"
 
       - name: Commit cleanup changes
-        uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c # v7.2.1
+        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7.3.1
         with:
           commit_message: "docs: cleanup orphaned and stale documentation previews"
           branch: gh-pages
@@ -128,5 +129,6 @@ jobs:
         with:
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

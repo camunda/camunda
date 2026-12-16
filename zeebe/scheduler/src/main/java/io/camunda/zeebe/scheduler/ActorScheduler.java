@@ -11,7 +11,7 @@ import io.camunda.zeebe.scheduler.clock.ActorClock;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Objects;
-import java.util.concurrent.Future;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -22,11 +22,18 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
   private final AtomicReference<SchedulerState> state = new AtomicReference<>();
   private final ActorExecutor actorTaskExecutor;
   private final ActorMetrics metrics;
+  private final CpuBudgetGate cpuBudgetGate;
 
   public ActorScheduler(final ActorSchedulerBuilder builder) {
     state.set(SchedulerState.NEW);
     actorTaskExecutor = builder.getActorExecutor();
     metrics = builder.getActorMetrics();
+    cpuBudgetGate = builder.getCpuBudgetGate();
+  }
+
+  /** Returns the gate that pauses this scheduler's actors while its CPU budget is exhausted. */
+  public CpuBudgetGate cpuBudgetGate() {
+    return cpuBudgetGate;
   }
 
   /**
@@ -60,7 +67,7 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
     checkRunningState();
 
     final ActorTask task = actor.actor.task;
-    task.setActorMetrics(metrics.scoped(actor.getName()));
+    task.setActorMetrics(metrics.scoped(actor.getName(), actor.getPhysicalTenant()));
 
     return switch (schedulingHints) {
       case CPU_BOUND -> actorTaskExecutor.submitCpuBound(task);
@@ -82,9 +89,9 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
     }
   }
 
-  public Future<Void> stop() {
+  public CompletableFuture<Void> stop() {
     if (state.compareAndSet(SchedulerState.RUNNING, SchedulerState.TERMINATING)) {
-
+      cpuBudgetGate.retire();
       return actorTaskExecutor.closeAsync().thenRun(() -> state.set(SchedulerState.TERMINATED));
     } else {
       throw new IllegalStateException("Cannot stop scheduler not running");
@@ -131,12 +138,14 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
     private int ioBoundThreadsCount = 2;
     private ActorThreadGroup ioBoundActorGroup;
     private ActorThreadFactory actorThreadFactory;
+    private final CpuBudgetGate cpuBudgetGate = new CpuBudgetGate();
     private ActorExecutor actorExecutor;
     private ActorTimerQueue actorTimerQueue;
     private final boolean enableMetrics = false;
     private Supplier<IdleStrategy> idleStrategySupplier =
         ActorSchedulerBuilder::defaultIdleStrategySupplier;
-    private ActorMetrics actorMetrics = ActorMetrics.disabled();
+    private MeterRegistry meterRegistry;
+    private ActorMetrics actorMetrics;
 
     public static IdleStrategy defaultIdleStrategySupplier() {
       return new BackoffIdleStrategy(
@@ -157,6 +166,10 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
 
     public ActorClock getActorClock() {
       return actorClock;
+    }
+
+    CpuBudgetGate getCpuBudgetGate() {
+      return cpuBudgetGate;
     }
 
     public ActorSchedulerBuilder setActorClock(final ActorClock actorClock) {
@@ -224,11 +237,14 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
     }
 
     ActorMetrics getActorMetrics() {
+      if (actorMetrics == null) {
+        actorMetrics = ActorMetrics.ofNullable(meterRegistry, schedulerName);
+      }
       return actorMetrics;
     }
 
     public ActorSchedulerBuilder setMeterRegistry(final MeterRegistry meterRegistry) {
-      actorMetrics = ActorMetrics.ofNullable(meterRegistry);
+      this.meterRegistry = meterRegistry;
       return this;
     }
 
@@ -266,6 +282,28 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
   }
 
   public static final class DefaultActorThreadFactory implements ActorThreadFactory {
+    private final String threadNamePrefix;
+    private final ThreadGroup javaThreadGroup;
+
+    public DefaultActorThreadFactory() {
+      this("");
+    }
+
+    /** Creates threads whose names are the given prefix followed by the scheduler's thread name. */
+    public DefaultActorThreadFactory(final String threadNamePrefix) {
+      this(threadNamePrefix, null);
+    }
+
+    /**
+     * Creates threads in the given {@link ThreadGroup}, so that the threads they start inherit it.
+     * A {@code null} group uses the group of the creating thread.
+     */
+    public DefaultActorThreadFactory(
+        final String threadNamePrefix, final ThreadGroup javaThreadGroup) {
+      this.threadNamePrefix = threadNamePrefix;
+      this.javaThreadGroup = javaThreadGroup;
+    }
+
     @Override
     public ActorThread newThread(
         final String name,
@@ -277,7 +315,15 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
         final ActorMetrics actorMetrics,
         final IdleStrategy idleStrategy) {
       return new ActorThread(
-          name, id, threadGroup, taskScheduler, clock, timerQueue, actorMetrics, idleStrategy);
+          javaThreadGroup,
+          threadNamePrefix + name,
+          id,
+          threadGroup,
+          taskScheduler,
+          clock,
+          timerQueue,
+          actorMetrics,
+          idleStrategy);
     }
   }
 

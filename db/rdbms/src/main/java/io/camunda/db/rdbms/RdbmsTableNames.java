@@ -37,6 +37,9 @@ public final class RdbmsTableNames {
           "BATCH_OPERATION",
           "CANDIDATE_GROUP",
           "CANDIDATE_USER",
+          "CASE_STAGE_NEXT",
+          "CASE_STAGE",
+          "CASE_",
           "CLUSTER_VARIABLE",
           "CLUSTER_VARIABLE_METADATA",
           "CORRELATED_MESSAGE_SUBSCRIPTION",
@@ -74,6 +77,7 @@ public final class RdbmsTableNames {
           "USER_",
           "PROCESS_DEF_VAR_NAME_LOOKUP",
           "VARIABLE",
+          "VARIABLE_HISTORY",
           "WAIT_STATE",
           "WEB_SESSION",
           SCHEMA_VERSION);

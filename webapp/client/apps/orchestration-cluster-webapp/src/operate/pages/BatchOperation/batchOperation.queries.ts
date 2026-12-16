@@ -15,8 +15,8 @@ import {endpoints} from '#/shared/http/endpoints';
 function getBatchOperationOptions(batchOperationKey: string) {
 	return queryOptions({
 		queryKey: ['batchOperation', batchOperationKey] as const,
-		queryFn: async (): Promise<BatchOperation> => {
-			const {response, error} = await request(endpoints.getBatchOperation({batchOperationKey}));
+		queryFn: async ({signal}): Promise<BatchOperation> => {
+			const {response, error} = await request(new Request(endpoints.getBatchOperation({batchOperationKey}), {signal}));
 			if (error !== null) {
 				throw mapQueryError(error);
 			}

@@ -109,6 +109,10 @@ public record GcsBackupConfig(
       return this;
     }
 
+    /**
+     * Maximum number of concurrent file transfers (uploads and downloads). The broker creates one
+     * store per physical tenant, so this limit is shared by all partitions of the tenant.
+     */
     public Builder withMaxConcurrentTransfers(final int maxConcurrentTransfers) {
       this.maxConcurrentTransfers = maxConcurrentTransfers;
       return this;

@@ -8,6 +8,7 @@
 package io.camunda.service;
 
 import static io.camunda.search.query.SearchQueryBuilders.auditLogSearchQuery;
+import static io.camunda.search.query.SearchQueryBuilders.flownodeInstanceSearchQuery;
 import static io.camunda.search.query.SearchQueryBuilders.userTaskSearchQuery;
 import static io.camunda.search.query.SearchQueryBuilders.variableSearchQuery;
 import static io.camunda.service.authorization.Authorizations.PROCESS_DEFINITION_READ_USER_TASK_AUTHORIZATION;
@@ -40,7 +41,7 @@ import io.camunda.zeebe.gateway.impl.broker.request.BrokerUserTaskAssignmentRequ
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerUserTaskCompletionRequest;
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerUserTaskLookupRequest;
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerUserTaskUpdateRequest;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskLookupRecord;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskRecord;
 import io.camunda.zeebe.protocol.record.intent.UserTaskIntent;
@@ -56,6 +57,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 public final class UserTaskServices
     extends SearchQueryService<UserTaskServices, UserTaskQuery, UserTaskEntity> {
@@ -77,7 +79,7 @@ public final class UserTaskServices
   private final VariableServices variableServices;
   private final ProcessCache processCache;
   private final AuditLogServices auditLogServices;
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
 
   public UserTaskServices(
       final String physicalTenantId,
@@ -103,7 +105,7 @@ public final class UserTaskServices
         processCache,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+        VariableNameLimits.DEFAULT);
   }
 
   public UserTaskServices(
@@ -118,7 +120,7 @@ public final class UserTaskServices
       final ProcessCache processCache,
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final int maxVariableNameLength) {
+      final VariableNameLimits variableNameLimits) {
     super(
         physicalTenantId,
         brokerClient,
@@ -131,7 +133,7 @@ public final class UserTaskServices
     this.variableServices = variableServices;
     this.auditLogServices = auditLogServices;
     this.processCache = processCache;
-    this.maxVariableNameLength = maxVariableNameLength;
+    this.variableNameLimits = variableNameLimits;
   }
 
   @Override
@@ -148,7 +150,128 @@ public final class UserTaskServices
         executeSearchRequest(
             () -> userTaskSearchClient.withSecurityContext(securityContext).searchUserTasks(query));
 
-    return toCacheEnrichedResult(result);
+    return withEffectiveVariables(toCacheEnrichedResult(result), query.includeVariables());
+  }
+
+  /**
+   * Resolves the effective value of the requested variables for every task of the page, with a
+   * fixed number of store queries whatever the page size: the tree paths of the tasks' element
+   * instances, then the variables with the requested names on any of those scopes. Per task, the
+   * innermost scope wins, as in {@link #searchUserTaskEffectiveVariables}.
+   *
+   * <p>Only the tasks the search returned are read, so tenant and task authorizations already hold
+   * and the two extra queries run unauthenticated, like the single-task variant. Only the stored
+   * preview of each value is read, never the full value.
+   */
+  private SearchQueryResult<UserTaskEntity> withEffectiveVariables(
+      final SearchQueryResult<UserTaskEntity> result, final List<String> names) {
+    final List<UserTaskEntity> tasks = result.items();
+    if (names.isEmpty() || tasks.isEmpty()) {
+      return result;
+    }
+
+    // 1. Find each task's scopes. A task only knows its element instance; the scopes it can read
+    // variables from (process instance, sub-processes, itself) are in the tree path of that element
+    // instance. One query for all the tasks already fetched, not one per task.
+    final var scopesByTask = scopesByUserTask(tasks);
+    final var allScopes = scopesByTask.values().stream().flatMap(List::stream).distinct().toList();
+
+    // 2. Read the variables of every task at once: the requested names on any of the scopes above,
+    // preview only. The rows come back flat and do not say yet which task they belong to.
+    final var variables =
+        executeSearchRequest(
+                () ->
+                    variableServices.search(
+                        variableSearchQuery(
+                            q ->
+                                q.filter(f -> f.scopeKeys(allScopes).names(names))
+                                    .resultConfig(r -> r.includeFullValue(false))
+                                    .unlimited()),
+                        CamundaAuthentication.anonymous()))
+            .items();
+
+    // 3. Group the flat rows by scope, so a task can pick the ones on its own scopes.
+    final var variablesByScope =
+        variables.stream().collect(Collectors.groupingBy(VariableEntity::scopeKey));
+
+    // 4. Build each task's answer: the variables on its own scopes, one per name with the innermost
+    // scope winning (a task with "city" on its process instance and on itself gets its own). A name
+    // that exists on none of the task's scopes is absent from its list.
+    final var tasksWithVariables =
+        tasks.stream()
+            .map(
+                task -> {
+                  final var scopes = scopesByTask.get(task.userTaskKey());
+                  final var inScope =
+                      scopes.stream()
+                          .flatMap(
+                              scope -> variablesByScope.getOrDefault(scope, List.of()).stream())
+                          .toList();
+                  return task.withVariables(deduplicateVariablesByScope(inScope, scopes));
+                })
+            .toList();
+    return result.withItems(tasksWithVariables);
+  }
+
+  /**
+   * The scopes in which the variables of each task of the page live.
+   *
+   * <p>Each key of the map is the {@code userTaskKey} of a task of the page. Each value is the list
+   * of scope keys of that task, ordered from the outermost to the innermost: the process instance
+   * first, then any enclosing sub-process, and the task's own element instance last. For a task
+   * with the tree path {@code 1/2/3} the value is {@code [1, 2, 3]}.
+   *
+   * <p>The order matters: {@link #deduplicateVariablesByScope} reads a scope's position in the list
+   * as its depth, so the innermost scope wins when two scopes hold the same variable name.
+   *
+   * <p>Every task of the page has an entry. When its tree path is missing or unusable, the value is
+   * {@code [processInstanceKey, elementInstanceKey]}.
+   */
+  private Map<Long, List<Long>> scopesByUserTask(final List<UserTaskEntity> tasks) {
+    final var elementInstanceKeys =
+        tasks.stream().map(UserTaskEntity::elementInstanceKey).distinct().toList();
+    final var treePaths = new HashMap<Long, String>();
+    executeSearchRequest(
+            () ->
+                elementInstanceServices.search(
+                    flownodeInstanceSearchQuery(
+                        q ->
+                            q.filter(f -> f.flowNodeInstanceKeys(elementInstanceKeys)).unlimited()),
+                    CamundaAuthentication.anonymous()))
+        .items()
+        .forEach(
+            instance -> {
+              if (instance.treePath() != null) {
+                treePaths.put(instance.flowNodeInstanceKey(), instance.treePath());
+              }
+            });
+
+    final var scopes = new HashMap<Long, List<Long>>();
+    for (final var task : tasks) {
+      scopes.put(
+          task.userTaskKey(),
+          parseScopes(treePaths.get(task.elementInstanceKey()))
+              // the element instance is not exported yet, or its path is unusable: the task and
+              // its process instance are the only scopes we can be sure of
+              .orElseGet(() -> List.of(task.processInstanceKey(), task.elementInstanceKey())));
+    }
+    return scopes;
+  }
+
+  /**
+   * The keys of a tree path such as {@code 1/2/3}, or empty when there is none or it is not made of
+   * plain keys (a very deep path can be stored in the prefixed form, e.g. {@code PI_1/FNI_3}).
+   * Falling back for that task keeps one unusable path from failing the whole page.
+   */
+  private static Optional<List<Long>> parseScopes(final @Nullable String treePath) {
+    if (treePath == null) {
+      return Optional.empty();
+    }
+    try {
+      return Optional.of(Arrays.stream(treePath.split("/")).map(Long::valueOf).toList());
+    } catch (final NumberFormatException e) {
+      return Optional.empty();
+    }
   }
 
   private SearchQueryResult<UserTaskEntity> toCacheEnrichedResult(
@@ -219,7 +342,7 @@ public final class UserTaskServices
       final CamundaAuthentication authentication) {
     return sendBrokerRequest(
         new BrokerUserTaskCompletionRequest(
-            userTaskKey, getDocumentOrEmpty(variables), action, maxVariableNameLength),
+            userTaskKey, getDocumentOrEmpty(variables), action, variableNameLimits),
         authentication);
   }
 

@@ -33,22 +33,19 @@ import {ProcessInstanceHeaderSkeleton} from '#/operate/pages/ProcessInstance/sha
 import {ProcessInstanceOperations} from '#/operate/pages/ProcessInstance/ProcessInstanceOperations/shadcn.components/ProcessInstanceOperations';
 import {ProcessInstanceModificationFooter} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceModificationFooter';
 import {ModificationLeaveDialog} from '#/operate/pages/ProcessInstance/shadcn.components/ModificationLeaveDialog';
+import {ProcessInstanceHelperModal} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceHelperModal';
 import {useModificationController} from '#/operate/pages/ProcessInstance/useProcessInstanceModification';
 import {useModificationLeaveBlocker} from '#/operate/pages/ProcessInstance/useModificationLeaveBlocker';
 import {ProcessInstancePageProvider} from '#/operate/pages/ProcessInstance/ProcessInstancePageProvider';
 import {useCallHierarchy} from '#/operate/shared/Operations/Operations.queries';
 import {processInstanceQuery} from '#/operate/pages/ProcessInstance/processInstance.queries';
 import {validateProcessInstanceRouteSearch} from '#/operate/pages/ProcessInstance/processInstanceSearch';
-import {loadOperateClientConfig} from '#/operate/shared/queries/loadOperateClientConfig';
 import {getProcessDefinitionName} from '#/operate/shared/utils/processInstance';
-import {storeSessionState} from '#/shared/browser-storage/session-storage';
 
 export const Route = createFileRoute('/_shadcn/_auth/operate-preview/processes/$processInstanceId')({
 	validateSearch: validateProcessInstanceRouteSearch,
-	loader: async ({context: {queryClient}, params: {processInstanceId}}) => {
-		storeSessionState('operateClientConfig', await loadOperateClientConfig(queryClient));
-		return queryClient.ensureQueryData(processInstanceQuery(processInstanceId));
-	},
+	loader: ({context: {queryClient}, params: {processInstanceId}}) =>
+		queryClient.ensureQueryData(processInstanceQuery(processInstanceId)),
 	head: ({loaderData, params: {processInstanceId}}) => ({
 		meta: loaderData
 			? [
@@ -200,6 +197,7 @@ export const Route = createFileRoute('/_shadcn/_auth/operate-preview/processes/$
 					onStay={() => blocker.reset?.()}
 					onLeave={() => blocker.proceed?.()}
 				/>
+				<ProcessInstanceHelperModal />
 			</ProcessInstancePageProvider>
 		);
 	},

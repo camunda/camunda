@@ -7,13 +7,17 @@
  */
 package io.camunda.zeebe.engine.processing.policy;
 
+import io.camunda.fanout.client.FanoutFactory;
+import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
+import io.camunda.zeebe.engine.processing.policy.hub.HubUpdateScheduler;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.PolicyUpdateIntent;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
+import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
@@ -26,22 +30,43 @@ public final class PolicyUpdateProcessors {
       final ProcessingState processingState,
       final KeyGenerator keyGenerator,
       final Writers writers,
-      final CommandDistributionBehavior distributionBehavior) {
+      final CommandDistributionBehavior distributionBehavior,
+      final FanoutFactory hubFanoutFactory,
+      final EngineConfiguration config) {
     final var policyUpdateState = processingState.getPolicyUpdateState();
     final var commandMapper = new PolicyUpdateCommandMapper(processingState);
+    final var policyUpdateBehavior = new PolicyUpdateBehavior(policyUpdateState, writers.state());
     typedRecordProcessors
         .onCommand(
             ValueType.POLICY_UPDATE,
             PolicyUpdateIntent.APPEND_CHUNK,
-            new PolicyUpdateAppendChunkProcessor(policyUpdateState, keyGenerator, writers))
+            new PolicyUpdateAppendChunkProcessor(
+                policyUpdateState, processingState.getHubEventState(), keyGenerator, writers))
         .onCommand(
             ValueType.POLICY_UPDATE,
             PolicyUpdateIntent.APPLY_CHUNK,
             new PolicyUpdateApplyChunkProcessor(
-                policyUpdateState, commandMapper, keyGenerator, writers))
+                policyUpdateState, policyUpdateBehavior, commandMapper, keyGenerator, writers))
         .onCommand(
             ValueType.POLICY_UPDATE,
             PolicyUpdateIntent.COMMIT_VERSION,
-            new PolicyUpdateCommitVersionProcessor(keyGenerator, distributionBehavior, writers));
+            new PolicyUpdateCommitVersionProcessor(
+                policyUpdateBehavior, keyGenerator, distributionBehavior, writers))
+        .onCommand(
+            ValueType.POLICY_UPDATE,
+            PolicyUpdateIntent.CANCEL,
+            new PolicyUpdateCancelProcessor(policyUpdateBehavior, keyGenerator, writers))
+        .onCommand(
+            ValueType.POLICY_UPDATE,
+            PolicyUpdateIntent.REJECT,
+            new PolicyUpdateRejectProcessor(
+                policyUpdateState, processingState.getHubEventState(), keyGenerator, writers));
+    if (config.isHubManaged()) {
+      typedRecordProcessors.withListener(
+          new HubUpdateScheduler(
+              hubFanoutFactory,
+              Objects.requireNonNull(
+                  config.getHubTarget(), "Expected a Hub target for a hub-managed tenant")));
+    }
   }
 }

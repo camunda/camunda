@@ -7,6 +7,8 @@
  */
 package io.camunda.optimize.service.db.os.report.interpreter.view.process.agent;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -16,6 +18,9 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessRepor
 import io.camunda.optimize.service.db.report.ExecutionContext;
 import io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Supplier;
 
 final class AgentInterpreterTestSupport {
 
@@ -25,7 +30,8 @@ final class AgentInterpreterTestSupport {
    * Builds an {@link ExecutionContext} backed by a {@link ProcessReportDataDto} configured with the
    * given aggregation types. The context is a Mockito mock because the real constructor requires a
    * fully populated {@code ReportEvaluationContext}, which the agent interpreters do not use — they
-   * only read {@link ExecutionContext#getReportData()}.
+   * only read {@link ExecutionContext#getReportData()} and keep values with {@link
+   * ExecutionContext#getOrComputeAttribute}, which the mock keeps like the real context does.
    */
   static ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> contextWith(
       final AggregationType... aggregationTypes) {
@@ -37,6 +43,13 @@ final class AgentInterpreterTestSupport {
     final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> ctx =
         mock(ExecutionContext.class);
     when(ctx.getReportData()).thenReturn(reportData);
+    final Map<String, Object> attributes = new HashMap<>();
+    when(ctx.getOrComputeAttribute(anyString(), any()))
+        .thenAnswer(
+            invocation ->
+                attributes.computeIfAbsent(
+                    invocation.getArgument(0),
+                    key -> ((Supplier<?>) invocation.getArgument(1)).get()));
     return ctx;
   }
 }

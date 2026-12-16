@@ -17,6 +17,7 @@ public class ZeebeConfiguration {
   private int maxImportPageSize;
   private boolean includeObjectVariableValue;
   private boolean variableImportEnabled;
+  private boolean followSchemaLocationHints;
   private ZeebeImportConfiguration importConfig;
 
   public ZeebeConfiguration(
@@ -86,6 +87,14 @@ public class ZeebeConfiguration {
     this.variableImportEnabled = variableImportEnabled;
   }
 
+  public boolean isFollowSchemaLocationHints() {
+    return followSchemaLocationHints;
+  }
+
+  public void setFollowSchemaLocationHints(final boolean followSchemaLocationHints) {
+    this.followSchemaLocationHints = followSchemaLocationHints;
+  }
+
   public ZeebeImportConfiguration getImportConfig() {
     return importConfig;
   }
@@ -109,6 +118,7 @@ public class ZeebeConfiguration {
         && maxImportPageSize == that.maxImportPageSize
         && includeObjectVariableValue == that.includeObjectVariableValue
         && variableImportEnabled == that.variableImportEnabled
+        && followSchemaLocationHints == that.followSchemaLocationHints
         && Objects.equals(name, that.name)
         && Objects.equals(importConfig, that.importConfig);
   }
@@ -122,6 +132,7 @@ public class ZeebeConfiguration {
         maxImportPageSize,
         includeObjectVariableValue,
         variableImportEnabled,
+        followSchemaLocationHints,
         importConfig);
   }
 
@@ -139,6 +150,8 @@ public class ZeebeConfiguration {
         + isIncludeObjectVariableValue()
         + ", variableImportEnabled="
         + isVariableImportEnabled()
+        + ", followSchemaLocationHints="
+        + isFollowSchemaLocationHints()
         + ", importConfig="
         + getImportConfig()
         + ")";

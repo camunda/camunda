@@ -11,6 +11,7 @@ dependencies {
   implementation(project(":zeebe-protocol"))
   implementation(project(":camunda-cluster"))
   implementation(project(":zeebe-util"))
+  implementation(libs.org.jspecify.jspecify)
   api(libs.com.google.cloud.google.cloud.core)
   api(libs.com.google.cloud.google.cloud.storage) {
     exclude(group = "org.codehaus.mojo", module = "animal-sniffer-annotations")

@@ -87,6 +87,7 @@ public final class ClusterCfg implements ConfigurationEntry {
   private CompressionAlgorithm messageCompression = CompressionAlgorithm.NONE;
   private ConfigManagerCfg configManager = ConfigManagerCfg.defaultConfig();
   private @Nullable String zone;
+  private SystemPartitionCfg systemPartition = new SystemPartitionCfg();
 
   @Override
   public void init(final BrokerCfg globalConfig, final String brokerBase) {
@@ -124,6 +125,8 @@ public final class ClusterCfg implements ConfigurationEntry {
               "electionTimeout %s must be greater than heartbeatInterval %s",
               electionTimeout, heartbeatInterval));
     }
+
+    systemPartition.init(globalConfig, brokerBase);
   }
 
   private void validateZoneAwareConfig(final BrokerCfg globalConfig) {
@@ -252,6 +255,14 @@ public final class ClusterCfg implements ConfigurationEntry {
     this.heartbeatInterval = heartbeatInterval;
   }
 
+  public SystemPartitionCfg getSystemPartition() {
+    return systemPartition;
+  }
+
+  public void setSystemPartition(final SystemPartitionCfg systemPartition) {
+    this.systemPartition = systemPartition;
+  }
+
   public RaftCfg getRaft() {
     return raft;
   }
@@ -308,7 +319,8 @@ public final class ClusterCfg implements ConfigurationEntry {
         raft,
         messageCompression,
         configManager,
-        zone);
+        zone,
+        systemPartition);
   }
 
   @Override
@@ -333,7 +345,8 @@ public final class ClusterCfg implements ConfigurationEntry {
         && Objects.equals(raft, that.raft)
         && messageCompression == that.messageCompression
         && Objects.equals(configManager, that.configManager)
-        && Objects.equals(zone, that.zone);
+        && Objects.equals(zone, that.zone)
+        && Objects.equals(systemPartition, that.systemPartition);
   }
 
   @Override
@@ -369,6 +382,8 @@ public final class ClusterCfg implements ConfigurationEntry {
         + ", zone='"
         + zone
         + '\''
+        + ", systemPartition="
+        + systemPartition
         + '}';
   }
 

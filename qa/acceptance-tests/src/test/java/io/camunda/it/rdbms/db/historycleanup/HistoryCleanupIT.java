@@ -7,15 +7,18 @@
  */
 package io.camunda.it.rdbms.db.historycleanup;
 
+import static io.camunda.security.core.authz.ResourceAccessChecks.disabled;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.db.rdbms.write.RdbmsWriterConfig;
 import io.camunda.db.rdbms.write.RdbmsWriterConfig.HistoryConfig;
 import io.camunda.db.rdbms.write.service.HistoryCleanupService;
+import io.camunda.it.rdbms.db.fixtures.CaseFixtures;
 import io.camunda.it.rdbms.db.fixtures.ProcessInstanceFixtures;
 import io.camunda.it.rdbms.db.history.ProcessInstanceHistory;
 import io.camunda.it.rdbms.db.util.CamundaRdbmsInvocationContextProviderExtension;
 import io.camunda.it.rdbms.db.util.CamundaRdbmsTestApplication;
+import io.camunda.search.entities.CaseEntity.CaseStageState;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import org.junit.jupiter.api.Tag;
@@ -176,6 +179,44 @@ public class HistoryCleanupIT extends ProcessInstanceHistory {
     // then
     assertThat(processInstanceCount(rdbmsService, rootProcessInstanceKey)).isEqualTo(0L);
     assertThat(processInstanceCount(rdbmsService, dependentProcessInstanceIds)).isEqualTo(0L);
+  }
+
+  @TestTemplate
+  public void shouldDeleteCaseOfExpiredRootProcessInstance(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final var rdbmsService = testApplication.getRdbmsService();
+    final var writers = testApplication.getRdbmsService().createWriter(0);
+    final var historyCleanupService =
+        new HistoryCleanupService(
+            RdbmsWriterConfig.builder().build(), writers, rdbmsService.getProcessInstanceReader());
+
+    final long rootProcessInstanceKey = ProcessInstanceFixtures.nextKey();
+    ProcessInstanceFixtures.createAndSaveRandomProcessInstance(
+        writers,
+        b ->
+            b.partitionId(0)
+                .processInstanceKey(rootProcessInstanceKey)
+                .rootProcessInstanceKey(rootProcessInstanceKey)
+                .historyCleanupDate(OffsetDateTime.now().minusSeconds(1)));
+    final var caseModel =
+        CaseFixtures.createAndSaveCase(
+            writers,
+            b ->
+                b.processInstanceKey(rootProcessInstanceKey)
+                    .rootProcessInstanceKey(rootProcessInstanceKey),
+            CaseFixtures.createStage(0, "A", CaseStageState.ACTIVE, "B"),
+            CaseFixtures.createStage(0, "B", CaseStageState.NOT_STARTED));
+
+    assertThat(processInstanceCount(rdbmsService, rootProcessInstanceKey)).isEqualTo(1L);
+    assertThat(rdbmsService.getCaseReader().getByKey(caseModel.caseKey(), disabled())).isNotNull();
+
+    // when
+    historyCleanupService.cleanupHistory(0, OffsetDateTime.now());
+
+    // then
+    assertThat(processInstanceCount(rdbmsService, rootProcessInstanceKey)).isEqualTo(0L);
+    assertThat(rdbmsService.getCaseReader().getByKey(caseModel.caseKey(), disabled())).isNull();
   }
 
   @TestTemplate

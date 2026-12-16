@@ -14,6 +14,7 @@ import {
   assertStatusCode,
   buildUrl,
   jsonHeaders,
+  encode,
 } from '../http';
 import {expect} from '@playwright/test';
 import {
@@ -21,6 +22,7 @@ import {
   authorizedComponentRequiredFields,
 } from '../beans/requestBeans';
 import {validateResponse} from 'json-body-assertions';
+import {createUser} from './user-requestHelpers';
 import {defaultAssertionOptions} from 'utils/constants';
 
 export interface Authorization {
@@ -212,4 +214,68 @@ export async function expectAuthorizationCanNotBeFound(
     intervals: [5_000, 10_000, 15_000, 25_000, 35_000],
     timeout: 120_000,
   });
+}
+
+/**
+ * Grants a user permissions on user tasks, either for one task key
+ * (`resourceId`) or for tasks whose `assignee`, `candidateUsers` or
+ * `candidateGroups` match the user (`resourcePropertyName`). Returns the
+ * authorization key for cleanup.
+ */
+export async function grantUserTaskAuthorization(
+  request: APIRequestContext,
+  username: string,
+  target: {resourceId: string} | {resourcePropertyName: string},
+  permissionTypes: string[] = ['READ'],
+): Promise<string> {
+  return createComponentAuthorization(request, {
+    ownerId: username,
+    ownerType: 'USER',
+    resourceType: 'USER_TASK',
+    permissionTypes,
+    ...target,
+  });
+}
+
+/**
+ * Creates a user holding `permissionTypes` on one process definition id, or no
+ * grant at all when the list is empty, and returns it with its basic-auth token.
+ */
+export async function createUserWithProcessDefinitionGrant(
+  request: APIRequestContext,
+  resourceId: string,
+  permissionTypes: string[],
+): Promise<
+  [{username: string; name: string; email: string; password: string}, string]
+> {
+  const user = await createUser(request);
+  if (permissionTypes.length > 0) {
+    await createComponentAuthorization(request, {
+      ownerId: user.username,
+      ownerType: 'USER',
+      resourceId,
+      resourceType: 'PROCESS_DEFINITION',
+      permissionTypes,
+    });
+  }
+  return [user, encode(`${user.username}:${user.password}`)];
+}
+
+/**
+ * Waits until a new user can sign in with the given component access. A user
+ * and its grants take effect asynchronously, so a UI login right after
+ * creating them can be refused or land on the no-access page.
+ */
+export async function waitUntilUserHasComponentAccess(
+  request: APIRequestContext,
+  user: {username: string; password: string},
+  component = '*',
+): Promise<void> {
+  await expect(async () => {
+    const res = await request.get(buildUrl('/authentication/me'), {
+      headers: jsonHeaders(encode(`${user.username}:${user.password}`)),
+    });
+    await assertStatusCode(res, 200);
+    expect((await res.json()).authorizedComponents).toContain(component);
+  }).toPass(defaultAssertionOptions);
 }

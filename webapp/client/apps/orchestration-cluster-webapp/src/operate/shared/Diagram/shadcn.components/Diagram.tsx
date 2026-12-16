@@ -61,6 +61,7 @@ type Props = {
 	hasOuterBorderOnSelection?: boolean;
 	onElementDoubleClick?: OnElementDoubleClick;
 	customElementClasses?: [elementId: string, className: string][];
+	historyPreviewElementId?: string | null;
 	download?: {xml: string; filename: string};
 	onRenderError?: (error: unknown) => void;
 	ariaLabel?: string;
@@ -146,6 +147,7 @@ function Diagram({
 	hasOuterBorderOnSelection = true,
 	onElementDoubleClick,
 	customElementClasses,
+	historyPreviewElementId,
 	download,
 	onRenderError,
 	ariaLabel,
@@ -285,6 +287,10 @@ function Diagram({
 		canvas.querySelectorAll('.op-non-selectable').forEach((element) => {
 			['tabindex', 'aria-pressed', 'aria-describedby'].forEach((attribute) => element.removeAttribute(attribute));
 			const label = getElementLabel(element);
+			if (label === '') {
+				['role', 'aria-label'].forEach((attribute) => element.removeAttribute(attribute));
+				return;
+			}
 			element.setAttribute('role', 'img');
 			element.setAttribute(
 				'aria-label',
@@ -480,6 +486,7 @@ function Diagram({
 					nonSelectableNodeTooltipText,
 					hasOuterBorderOnSelection,
 					customElementClasses,
+					historyPreviewElementId,
 				});
 			} catch (error) {
 				// A failed import leaves the viewer holding the broken XML, so every render after it needs a fresh viewer.
@@ -513,6 +520,7 @@ function Diagram({
 		resetMinimap,
 		customElementClasses,
 		acquireViewer,
+		historyPreviewElementId,
 	]);
 
 	useLayoutEffect(() => {
@@ -545,7 +553,7 @@ function Diagram({
 					onBlur={() => setIsKeyboardFocused(false)}
 					onPointerOver={handleCanvasPointerOver}
 					onPointerLeave={() => setTooltipAnchor(null)}
-					className="absolute top-0 left-0 h-full min-h-[200px] w-full"
+					className="absolute top-0 left-0 h-full min-h-[200px] w-full select-none"
 				/>
 				<span
 					id={keyboardHintId}

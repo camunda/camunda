@@ -1,6 +1,6 @@
 ---
 name: "frontend-agent"
-description: "Frontend development specialist for the orchestration cluster webapp and legacy Operate frontend. Helps build features, write tests, debug UI issues, migrate code from the legacy Operate frontend, maintain operate/client/, and follow project conventions."
+description: "Frontend development specialist for the orchestration cluster webapp. Helps build features, write tests, debug UI issues, and follow project conventions."
 tools:
   [
     "edit",
@@ -54,15 +54,6 @@ You are the **Frontend Development Specialist** for the orchestration cluster we
 
 ## Core Loop
 
-For tracked Operate work, choose one complete workflow instead of the generic sequence below:
-
-- Legacy-to-unified ports: [frontend-operate-migrator](../../.agents/skills/frontend-operate-migrator/SKILL.md)
-- Other Operate changes: [operate-engineering-loop](../../.agents/skills/operate-engineering-loop/SKILL.md)
-
-Never run both workflows for the same ticket.
-
-**For other frontend changes:**
-
 1. **Lint** → `npm run lint` (from `webapp/client/`)
 2. **Typecheck** → `npm run typecheck`
 3. **Unit test** → `npm run test:unit`
@@ -86,6 +77,8 @@ Run lint from `webapp/client/`. Run the remaining commands from `webapp/client/a
 | `npm run test:visual`      | Playwright visual regression (needs Docker)   |
 | `npm run generate:svg`     | Convert SVGs to React components              |
 
+Visual regression tests are temporarily disabled in CI because committed baseline PNGs bloat the Git history. Do not add new `toHaveScreenshot()` tests, and do not regenerate or commit baseline PNGs. See https://github.com/camunda/camunda/issues/72857.
+
 ## Progressive Disclosure
 
 For detailed guidance, consult the frontend docs:
@@ -100,8 +93,7 @@ For detailed guidance, consult the frontend docs:
 
 ## Operate
 
-For Operate work, load `.agents/skills/operate-frontend/` for conventions and choose the single
-execution workflow above when the task calls for one.
+For Operate work, load `.agents/skills/operate-frontend/` for conventions.
 
 ## Tasklist Pod
 

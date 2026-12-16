@@ -10,6 +10,7 @@ For background on goals and test variants, see the [reliability testing document
 |----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `setup/`       | Makefiles, shell scripts, and Helm values for deploying load tests ([README](setup/README.md))                                                                                              |
 | `load-tester/` | Java load test applications (starters and workers) ([README](load-tester/README.md))                                                                                                        |
+| `loadtestctl/` | CLI to verify tests, access deployments, and generate reports ([README](loadtestctl/README.md))                                                                                             |
 | `docs/`        | Additional documentation: [metrics](docs/metrics.md), [scripts](docs/scripts/README.md), [past failures](docs/failures/README.md), [new stable branch checklist](docs/new-stable-branch.md) |
 
 ## Quick Start
@@ -33,7 +34,12 @@ See the [setup README](setup/README.md) for full details.
 
 ## Workflow Overview
 
-All automated load tests flow through `camunda-load-test.yml`, which builds images and deploys via the same Makefiles used for manual deployments.
+All automated load tests flow through `camunda-load-test.yml`, which:
+
+1. Builds the images with the reusable [`camunda-load-test-build.yml`](../.github/workflows/camunda-load-test-build.yml) ;
+2. Then deploys with the reusable [`camunda-load-test-deploy.yml`](../.github/workflows/camunda-load-test-deploy.yml).
+
+It uses the same Makefiles and scripts as manual deployments.
 
 ```mermaid
 graph TD
@@ -54,6 +60,8 @@ graph TD
     subgraph "Reusable Workflows"
         RELEASE["camunda-release-load-test.yaml<br/><i>workflow_call</i>"]
         CORE["camunda-load-test.yml<br/><i>workflow_call + workflow_dispatch</i>"]
+        BUILD["camunda-load-test-build.yml<br/><i>workflow_call + workflow_dispatch</i>"]
+        DEPLOY["camunda-load-test-deploy.yml<br/><i>workflow_call</i>"]
         ECS["camunda-ecs-weekly-load-test.yaml<br/><i>workflow_call + workflow_dispatch</i>"]
         VERIFY["camunda-verify-and-cleanup-<br/>load-test.yml<br/><i>workflow_call</i>"]
         VARIANT["stress-load-test.yml<br/><i>workflow_call + workflow_dispatch</i>"]
@@ -77,7 +85,7 @@ graph TD
     DAILY -- "aggregate metrics, GCS,<br/>Slack summary" --> PUBLISH
     STABLE_STRESS -- "one call per stable<br/>branch and storage" --> VARIANT
     STABLE_STRESS -- "aggregate metrics, GCS,<br/>Slack summary" --> PUBLISH
-    VARIANT -- "scenario: max" --> CORE
+    VARIANT -- "scenario: stress" --> CORE
     VARIANT -- "profiles each variant<br/>after the soak" --> PROFILE
     VARIANT -- "45 min soak, then<br/>snapshot metrics" --> METRICS
     VARIANT -- "delete namespace<br/>after metrics and profiling" --> DELETE
@@ -86,13 +94,15 @@ graph TD
     WEEKLY -- "stable: 1 job per branch<br/>(cross-branch ref)" --> CORE
     ROLLING -- "latest release tag<br/>custom helm values" --> CORE
     RELEASE -- "scenario: realistic<br/>orchestration-tag" --> CORE
-    PR -- "scenario: max" --> CORE
+    PR -- "scenario: stress" --> CORE
     PR -- "profile path:<br/>after 45min wait" --> PROFILE
     PR -- "metrics path:<br/>15min warmup + 30min window,<br/>compare vs daily-on-main" --> METRICS
     ADHOC --> CORE
     ADHOC --> RELEASE
 
-    CORE -- "newLoadTest.sh + make install" --> MAKEFILE
+    CORE -- "build images<br/>(skipped with reuse-tag)" --> BUILD
+    CORE -- "deploy the cluster under test<br/>(stable branches: @main with<br/>their own target-version)" --> DEPLOY
+    DEPLOY -- "newLoadTest.sh + make install" --> MAKEFILE
     MAKEFILE -- "Helm install" --> GKE
     PROFILE -- "async-profiler" --> GKE
     VERIFY -- "kubectl wait" --> GKE
@@ -101,6 +111,50 @@ graph TD
     PR -- "cleanup on label removal / PR close" --> DELETE
     DELETE -- "kubectl delete ns" --> GKE
     CLEANUP -- "kubectl delete expired ns" --> GKE
+```
+
+### Stable branches
+
+The workflows on `main` call the load test workflows of each stable branch (`@stable/8.x`).
+From `stable/8.8`, the branch builds its images itself and calls the deployment workflow of `main`,
+with the setup folder of its own version.
+
+```mermaid
+graph
+    subgraph "Callers on main"
+        SCHEDULED["camunda-scheduled-release-load-tests.yml"]
+        WEEKLY["camunda-weekly-load-tests.yml"]
+        STABLE_STRESS["camunda-stable-stress-tests.yml"]
+        STRESS["stress-load-test.yml"]
+    end
+
+    subgraph "stable/8.x"
+        RELEASE["camunda-release-load-test.yaml"]
+        CORE["camunda-load-test.yml"]
+        BUILD["camunda-load-test-build.yml"]
+    end
+
+    subgraph "main"
+        DEPLOY["camunda-load-test-deploy.yml"]
+        SETUP["load-tests/setup/stable-8x/"]
+        NOTE_SETUP["setup folder of each supported version"]:::note
+    end
+
+
+    SCHEDULED -- "Weekdays 00:00 UTC" --> RELEASE
+    WEEKLY -- "Monday 01:00 UTC" --> CORE
+    STABLE_STRESS -- "Monday 07:00 UTC" --> STRESS
+    STRESS -- "scenario: stress" --> CORE
+
+    RELEASE -- "scenario: realistic" --> CORE
+    CORE -- "build images" --> BUILD
+    BUILD -- "version-specific<br/>images" --> CORE
+    CORE -- "@main<br/>target-version: stable-8x + version-specific images" --> DEPLOY
+    DEPLOY -- "newLoadTest.sh --target-version" --> SETUP
+
+    NOTE_SETUP -.- SETUP
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#333,font-style:italic
 ```
 
 ### Schedule
@@ -147,6 +201,7 @@ The [`load-test-setup`](setup/charts/load-test-setup) chart exposes its own [val
 
 1. **Editing the generated files:** `./newLoadTest.sh` creates a `load-test-setup-values.yaml` file at the root of the namespace folder. Edit it, then reapply with `make install-load-test-setup`. This is the preferred place for local changes and those you want to keep across reinstalls (e.g. after a TTL cleanup).
    See [setup README](setup/README.md#local-modifications).
+
 2. **Running an ad-hoc load test manually:** pass overrides at install time via
    `additional_load_test_setup_configuration`, without editing any file:
 
@@ -214,6 +269,7 @@ manual port-forward required.
 **Prerequisites:**
 
 1. Active Teleport session with kubectl access to the benchmark cluster.
+
 2. A Grafana service account token. Generate one in the Grafana UI under
    *Administration → Service Accounts*, with the `Viewer` role. Store it locally:
 
@@ -332,7 +388,6 @@ The release load tests are created as part of the [release process](https://gith
 The REST-Connector calls the GitHub API (`https://api.github.com/repos/camunda/camunda/actions/workflows/camunda-release-load-test.yaml/dispatches`) to trigger the [Camunda release load test workflow](https://github.com/camunda/camunda/blob/main/.github/workflows/camunda-release-load-test.yaml) on a specific git reference.
 
 > [!Important]
->
 > This event will only trigger a workflow run if the workflow file exists on the default branch.
 > https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch
 
@@ -360,7 +415,6 @@ Example values from a past release:
 | `benchmark_name`    | `release-8-7-x` | The name of the load test           |
 
 > [!NOTE]
->
 > The scheduled release load test workflow pins a release tag per branch in its `versions` job. Renovate bumps the patch version. Update `.github/workflows/camunda-scheduled-release-load-tests.yml` manually for a new minor version.
 
 #### Daily smoke tests
@@ -376,7 +430,6 @@ After deployment, each load test is verified by the [verify-and-cleanup workflow
 Results are posted to the `#reliability-testing-alerts` Slack channel.
 
 > [!Note]
->
 > The scheduled workflow uses hardcoded release tags per stable branch, and are updated by renovate.
 
 ### Weekly load tests (endurance test)
@@ -395,7 +448,6 @@ Example running tests (naming pattern: `medic-y-<year>-<week>-<sha>-<variant>-re
 - `medic-y-2025-22-a60d64da-rdbms-realistic`
 
 > [!IMPORTANT]
->
 > **Expectations:** If an issue prevents a test from working properly and no workaround is available, the test can be deleted to save resources.
 
 ### Daily load tests (stress test)
@@ -429,7 +481,6 @@ On top of the previous automated occasions, when load tests run, we support runn
 **Requirement:** Please make sure that load test namespaces are always prefixed with your initials, to allow us to identify who created the tests and reach out if necessary. Note that the `c8-` namespace prefix is added implicitly by the tooling (due to cluster access policies). For example, a name like `pp-stable-vms-october` will result in the Kubernetes namespace `c8-pp-stable-vms-october`.
 
 > [!NOTE]
->
 > Ad-hoc load tests get by default a TTL of one day - if you need to run load tests for a longer time, you will need to adjust the TTL accordingly.
 
 #### Labeling a PR
@@ -439,7 +490,6 @@ It is as easy as it sounds; we can label an existing PR with a benchmark label, 
 The label selects the secondary storage and the client protocol: `benchmark-<storage>-<protocol>`, for example `benchmark-elasticsearch-rest` or `benchmark-none-grpc`. All storages have a REST label. Only Elasticsearch and `none` have a gRPC label, because only these setups have a daily gRPC run to compare with. See the [benchmark labels](https://github.com/camunda/camunda/labels?q=benchmark-).
 
 > [!NOTE]
->
 > This method allows no specific configuration or adjustment. If this is needed, triggering the [Camunda load test GitHub workflow](https://github.com/camunda/camunda/actions/workflows/camunda-load-test.yml) is recommended.
 
 Load tests started by labeling a PR will always run a stress test (no endurance test). Running Camunda applications will be profiled after a warm up period, and metrics will be collected during the subsequent steady-state period. Afterwards the results will be shared via a comment on the PR.
@@ -462,7 +512,7 @@ In practice, most ad-hoc runs only need a test `name`, a Git `ref`, a built-in `
 
 * Specification of the Camunda/Zeebe version to test against (by selecting the workflow revision) — will make sure to use the right Camunda Platform Helm Chart version and values file.
 * Specification of the branch to test against (default: main) — will build a Docker image based on the specified branch and be used for the cluster under test and load test applications.
-* Specification of a workload scenario (`max`, `realistic`, `typical`, `latency`, or `archiver`) — making it easy to start from a known workload profile before applying targeted overrides.
+* Specification of a workload scenario (`stress`, `realistic`, `typical`, `latency`, or `archiver`) — making it easy to start from a known workload profile before applying targeted overrides.
 * Specification of the time to live (TTL) for the load test — making sure that the load test is automatically cleaned up after the specified time.
 * Specification of an existing Docker image to use — making it possible to reuse existing images.
 * Specification of platform chart overrides via `platform-helm-values` — for example orchestration sizing, env vars, and image-related settings.
@@ -470,6 +520,8 @@ In practice, most ad-hoc runs only need a test `name`, a Git `ref`, a built-in `
 * Specification of load-test-setup chart overrides via `load-test-setup-helm-values` — for example secondary storage disk size.
 
 ![load-test-gha](docs/assets/load-test-gha.png)
+
+To run several tests from one build, trigger [`camunda-load-test-build.yml`](https://github.com/camunda/camunda/actions/workflows/camunda-load-test-build.yml) once with an `image-tag` of your choice and pass that tag as `reuse-tag` to each load test.
 
 ##### Workflow inputs, Helm values, and common pitfalls
 
@@ -483,7 +535,6 @@ Use the workflow inputs as follows:
 If you need custom tuning, start with the closest `scenario` and then add targeted overrides in the Helm inputs.
 
 > [!Important]
->
 > Follow Helm's guidance on [`--set-string`](https://helm.sh/docs/helm/helm_install/) and [values best practices](https://helm.sh/docs/chart_best_practices/values/): quote each copied `key=value` argument for shell safety, and use `--set-string` whenever the target chart value must remain a string.
 >
 > [!Warning]
@@ -491,13 +542,13 @@ If you need custom tuning, start with the closest `scenario` and then add target
 > Recent team learnings showed two easy-to-miss schema validation failures:
 >
 > - `orchestration.env[0].value=false` can fail with `got boolean, want string` when passed as a boolean-looking value.
-> - `orchestration.cpuThreadCount` is currently defined as a string in our default values (`"3"` in [`camunda-platform-values.yaml`](camunda-platform-values.yaml)), so `--set orchestration.cpuThreadCount=4` may fail while `--set-string 'orchestration.cpuThreadCount=4'` keeps the expected type.
+> - `orchestration.cpuThreadCount` is defined as a string in the Helm chart (default `"3"`), so `--set orchestration.cpuThreadCount=4` may fail while `--set-string 'orchestration.cpuThreadCount=4'` keeps the expected type.
 
 ##### Supported workload scenarios
 
 Select the `scenario` input in the workflow dispatch form:
 
-- `max`: artificial stress workload (currently `300` PI/s, or `650` PI/s with secondary storage `none`; an explicit `load-test-load` such as `--set load-tester.starter.rate=...` takes precedence) for stress and quick regression validation; this is the default ad-hoc option. The rate is below the capacity on purpose, see [regression test vs maximum test](../docs/testing/reliability-testing.md#regression-test-vs-maximum-test). To find the limit, run with a higher rate (for example `--set load-tester.starter.rate=900`). Keep the rate in `setup/common.mk` and `docs/scripts/optimal.json` together.
+- `stress`: artificial stress workload (currently `300` PI/s, or `650` PI/s with secondary storage `none`; an explicit `load-test-load` such as `--set load-tester.starter.rate=...` takes precedence) for stress and quick regression validation; this is the default ad-hoc option. The rate is below the capacity on purpose, see [regression test vs maximum test](../docs/testing/reliability-testing.md#regression-test-vs-maximum-test). To find the limit, run with a higher rate (for example `--set load-tester.starter.rate=900`). Keep the rate in `setup/common.mk` and `docs/scripts/optimal.json` together.
 - `realistic` — complex, customer-like workload with multi-instance activities, call activities, and DMN; use this for release-like validation and broader functional realism. See [realistic load](../docs/testing/reliability-testing.md#realistic-load).
 - `typical` — straight-through baseline with a representative BPMN model and `50` PI/s target load; use it for sustained baseline comparisons. See [typical load](../docs/testing/reliability-testing.md#typical-load).
 - `latency` — low-throughput artificial workload (`1` PI/s, `1` worker) to isolate latency and reduce blast radius while debugging. See [latency load test](../docs/testing/reliability-testing.md#latency-load-test).
@@ -595,7 +646,6 @@ For further details on this topic, follow the [README](setup/README.md#load-test
 ## Extending Load Tests
 
 > [!Note]
->
 > Builds on the endurance/stress variants and release/weekly/daily schedule described in [When Load Tests Run](#when-load-tests-run) above; read that first if these terms are unfamiliar. See the [Reliability coverage Miro board](https://miro.com/app/board/uXjVJRlgaXU=/) for a visual overview of what's already covered before deciding whether something new is needed.
 
 When a new feature lands, work through these questions:

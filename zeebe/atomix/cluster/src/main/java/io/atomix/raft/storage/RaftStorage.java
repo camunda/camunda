@@ -20,12 +20,20 @@ import static com.google.common.base.MoreObjects.toStringHelper;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 
+import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogFlusher;
+import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
+import io.atomix.raft.storage.system.Configuration;
 import io.atomix.raft.storage.system.MetaStore;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.atomix.utils.concurrent.ThreadContextFactory;
+import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.file.SegmentAllocator;
+import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.util.FileUtil;
@@ -37,6 +45,10 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -58,6 +70,10 @@ import java.util.Objects;
  */
 public final class RaftStorage {
 
+  // Every member must store the same configuration, so the current time is not possible. Raft uses
+  // the time only as information, but it must be positive.
+  private static final long STORED_CONFIGURATION_TIME = 1L;
+
   private final String prefix;
   private final int partitionId;
   private final File directory;
@@ -66,6 +82,7 @@ public final class RaftStorage {
   private final ReceivableSnapshotStore persistedSnapshotStore;
   private final int journalIndexDensity;
   private final SegmentAllocator segmentAllocator;
+  private final Duration slowFlushThreshold;
   private final MeterRegistry meterRegistry;
   private final RaftLogFlusher.Factory flusherFactory;
 
@@ -79,6 +96,7 @@ public final class RaftStorage {
       final ReceivableSnapshotStore persistedSnapshotStore,
       final int journalIndexDensity,
       final SegmentAllocator segmentAllocator,
+      final Duration slowFlushThreshold,
       final MeterRegistry meterRegistry) {
     this.prefix = prefix;
     this.partitionId = partitionId;
@@ -89,6 +107,7 @@ public final class RaftStorage {
     this.persistedSnapshotStore = persistedSnapshotStore;
     this.journalIndexDensity = journalIndexDensity;
     this.segmentAllocator = segmentAllocator;
+    this.slowFlushThreshold = slowFlushThreshold;
     this.meterRegistry = meterRegistry;
 
     try {
@@ -198,9 +217,41 @@ public final class RaftStorage {
         .withFreeDiskSpace(freeDiskSpace)
         .withJournalIndexDensity(journalIndexDensity)
         .withSegmentAllocator(segmentAllocator)
+        .withSlowFlushThreshold(slowFlushThreshold)
         .withMetaStore(metaStore)
         .withFlusher(flusherFactory.createFlusher(threadFactory))
         .build();
+  }
+
+  /**
+   * A restore needs this when the members in the restored log differ from the members that hold the
+   * data. Raft then ignores the configuration entries up to this record. See
+   * https://github.com/camunda/camunda/issues/60088.
+   *
+   * <p>The restore passes the record that it copied last. If Raft opens the log again, it can drop
+   * a damaged tail, and the configuration index then differs between the replicas.
+   */
+  public void storeConfigurationAt(
+      final JournalRecord lastRecord, final Collection<MemberId> members) {
+    final var term = new RaftEntrySBESerializer().readRaftLogEntry(lastRecord.data()).term();
+    storeConfigurationAt(lastRecord.index(), term, members);
+  }
+
+  /**
+   * No configuration entry at this index is necessary. Every restored entry is committed, and every
+   * member stores the same configuration before it starts.
+   */
+  public void storeConfigurationAt(
+      final long index, final long term, final Collection<MemberId> members) {
+    final var updated = Instant.ofEpochMilli(STORED_CONFIGURATION_TIME);
+    final List<RaftMember> raftMembers =
+        members.stream()
+            .<RaftMember>map(member -> new DefaultRaftMember(member, Type.ACTIVE, updated))
+            .toList();
+    try (final var metaStore = openMetaStore()) {
+      metaStore.storeConfiguration(
+          new Configuration(index, term, STORED_CONFIGURATION_TIME, raftMembers));
+    }
   }
 
   @Override
@@ -266,6 +317,7 @@ public final class RaftStorage {
     private ReceivableSnapshotStore persistedSnapshotStore;
     private int journalIndexDensity = DEFAULT_JOURNAL_INDEX_DENSITY;
     private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
+    private Duration slowFlushThreshold = SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD;
     private int partitionId = DEFAULT_PARTITION_ID;
     private final MeterRegistry meterRegistry;
 
@@ -374,6 +426,17 @@ public final class RaftStorage {
     }
 
     /**
+     * Journal flushes taking longer than this threshold are logged as slow.
+     *
+     * @param slowFlushThreshold the duration above which a flush is logged
+     * @return this builder for chaining
+     */
+    public Builder withSlowFlushThreshold(final Duration slowFlushThreshold) {
+      this.slowFlushThreshold = checkNotNull(slowFlushThreshold, "slowFlushThreshold");
+      return this;
+    }
+
+    /**
      * The ID of the partition on which this storage resides.
      *
      * @param partitionId the storage's partition ID
@@ -401,6 +464,7 @@ public final class RaftStorage {
           persistedSnapshotStore,
           journalIndexDensity,
           segmentAllocator,
+          slowFlushThreshold,
           meterRegistry);
     }
   }

@@ -23,24 +23,32 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import io.atomix.cluster.BrokerMemberId;
 import io.atomix.cluster.MemberId;
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard;
+import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
 import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
+import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.common.InProgressCompletion;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupDeletionIncomplete;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupInInvalidStateException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReadException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.ConfigurationException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.ManifestParseException;
+import io.camunda.zeebe.backup.s3.manifest.CompletedBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.FileSet;
+import io.camunda.zeebe.backup.s3.manifest.InProgressBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.Manifest;
 import io.camunda.zeebe.backup.s3.manifest.NoBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.ValidBackupManifest;
@@ -53,14 +61,17 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -87,6 +98,7 @@ import software.amazon.awssdk.services.s3.model.HeadBucketResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import software.amazon.awssdk.services.s3.model.ReplicationStatus;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 /**
@@ -120,11 +132,15 @@ public final class S3BackupStore implements BackupStore {
   private static final int SCAN_PARALLELISM = 16;
   private static final int LIST_PAGE_SIZE = 1000;
   private static final int MAX_DELETE_BATCH_SIZE = 1000;
-  private final Pattern backupIdentifierPattern;
-  private final Pattern legacyCheckpointPrefixPattern;
+  private final Pattern legacyMemberPrefixPattern;
   private final S3BackupConfig config;
   private final S3AsyncClient client;
   private final FileSetManager fileSetManager;
+  private final ReplicationAwaiter replicationAwaiter;
+  private final Semaphore transferPermits;
+  private final S3ObjectStore rawObjectStore;
+  private final ObjectStore objectStore;
+  private final AtomicBoolean streamingCompressionNoticeLogged = new AtomicBoolean();
   private final String basePath;
 
   S3BackupStore(final S3BackupConfig config) {
@@ -132,71 +148,86 @@ public final class S3BackupStore implements BackupStore {
   }
 
   S3BackupStore(final S3BackupConfig config, final S3AsyncClient client) {
+    this(config, client, BackupReadRateLimiter.unlimited());
+  }
+
+  S3BackupStore(
+      final S3BackupConfig config,
+      final S3AsyncClient client,
+      final BackupReadRateLimiter readRateLimiter) {
     this.config = config;
     this.client = client;
-    fileSetManager = new FileSetManager(client, config);
+    // the object store and the file set manager transfer through the same client and connection
+    // pool, so they share one bound on concurrent transfers
+    transferPermits = FileSetManager.uploadPermits(config);
+    fileSetManager = new FileSetManager(client, config, readRateLimiter, transferPermits);
+    replicationAwaiter = ReplicationAwaiter.of(client, config);
     basePath = formatBasePath(config.basePath());
-    final var quotedBasePath = Pattern.quote(basePath);
-    final var identifierSuffix =
-        "(?:manifests/)?(?<partitionId>\\d+)/(?<checkpointId>\\d+)/(?<memberId>(%s)).*"
-            .formatted(MemberId.regexPattern());
-    backupIdentifierPattern = Pattern.compile("^" + quotedBasePath + identifierSuffix);
-    legacyCheckpointPrefixPattern =
-        Pattern.compile("^" + quotedBasePath + "(?<partitionId>\\d+)/(?<checkpointId>\\d+)/$");
+    rawObjectStore =
+        new S3ObjectStore(
+            client,
+            config.bucketName(),
+            basePath + STREAMING_DIRECTORY_NAME + "/",
+            replicationAwaiter,
+            readRateLimiter,
+            config.apiCallTimeout());
+    objectStore = ConcurrencyLimitingObjectStore.layer(transferPermits).wrap(rawObjectStore);
+    legacyMemberPrefixPattern =
+        Pattern.compile(
+            Pattern.quote(basePath)
+                + "(?<partitionId>\\d+)/(?<checkpointId>\\d+)/(?<memberId>%s)/"
+                    .formatted(MemberId.regexPattern()));
   }
 
   public static BackupStore of(final S3BackupConfig config) {
     return new S3BackupStore(config);
   }
 
-  private Optional<BackupIdentifier> tryParseKeyAsId(final String key) {
-    final var matcher = backupIdentifierPattern.matcher(key);
-    if (matcher.matches()) {
-      try {
-        final var memberId = BrokerMemberId.from(matcher.group("memberId"));
-        final var partitionId = Integer.parseInt(matcher.group("partitionId"));
-        final var checkpointId = Long.parseLong(matcher.group("checkpointId"));
-        return Optional.of(
-            new BackupIdentifierImpl(
-                memberId.nodeIdx(), memberId.zone(), partitionId, checkpointId));
-      } catch (final IllegalArgumentException e) {
-        LOG.warn("Tried interpreting key {} as a BackupIdentifier but failed", key, e);
-      }
+  /**
+   * @param readRateLimiter limits how fast the store reads the files of a backup from the local
+   *     disk; pass the same limiter to all stores that read from the same disk
+   */
+  public static BackupStore of(
+      final S3BackupConfig config, final BackupReadRateLimiter readRateLimiter) {
+    return new S3BackupStore(config, buildClient(config), readRateLimiter);
+  }
+
+  /**
+   * Returns the {@link ObjectStore} of the streaming backup log.
+   *
+   * <p>It shares its transfer permits with {@link FileSetManager}, each allowing at most one HTTP
+   * connection. {@code openStream} and {@code openRange} hold a permit until the returned stream is
+   * closed, so callers must close streams promptly and before issuing nested store operations;
+   * otherwise permits run out and regular backups block.
+   */
+  @Override
+  public ObjectStore objectStore() {
+    logStreamingCompressionNoticeOnce();
+    return objectStore;
+  }
+
+  /**
+   * Like {@link #objectStore()}, with {@code innerLayer} applied between the transfer limiter and
+   * the S3 store. The same permit rules apply: the transfer permits are shared with {@link
+   * FileSetManager}, and streams opened by {@code openStream} and {@code openRange} hold one until
+   * closed, so callers must close them promptly and before issuing nested store operations.
+   */
+  @Override
+  public ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
+    Objects.requireNonNull(innerLayer, "innerLayer");
+    logStreamingCompressionNoticeOnce();
+    return ConcurrencyLimitingObjectStore.layer(transferPermits)
+        .wrap(innerLayer.wrap(rawObjectStore));
+  }
+
+  private void logStreamingCompressionNoticeOnce() {
+    if (config.compressionAlgorithm().isPresent()
+        && streamingCompressionNoticeLogged.compareAndSet(false, true)) {
+      LOG.info(
+          "S3 backup compression '{}' does not apply to streaming backup objects; they are stored"
+              + " verbatim so that ranged reads see exact byte offsets",
+          config.compressionAlgorithm().get());
     }
-    return Optional.empty();
-  }
-
-  /**
-   * Tries to build the longest possible prefix based on the given wildcard for the legacy backup
-   * structure. The legacy backup structure stores manifests and backup contents in the same path.
-   * Backups created prior to 8.9 use this structure so this is purely for maintaining backwards
-   * compatibility.
-   *
-   * <p>If the first component of prefix is not present in the wildcard, the prefix will be empty.
-   * If the second component of the prefix is empty, the prefix will only contain the first prefix
-   * component and so forth.
-   *
-   * <p>Using the resulting prefix to list objects does not guarantee that returned objects actually
-   * match the wildcard, use {@link S3BackupStore#tryParseKeyAsId(String objectKey)} and {@link
-   * BackupIdentifierWildcard#matches(BackupIdentifier id)} to ensure that the listed object
-   * matches.
-   */
-  private String legacyWildcardPrefix(final BackupIdentifierWildcard wildcard) {
-    return basePath + BackupIdentifierWildcard.asPrefix(wildcard);
-  }
-
-  /**
-   * Tries to build the longest possible prefix based on the given wildcard. If the first component
-   * of prefix is not present in the wildcard, the prefix will be empty. If the second component of
-   * the prefix is empty, the prefix will only contain the first prefix component and so forth.
-   *
-   * <p>Using the resulting prefix to list objects does not guarantee that returned objects actually
-   * match the wildcard, use {@link S3BackupStore#tryParseKeyAsId(String objectKey)} and {@link
-   * BackupIdentifierWildcard#matches(BackupIdentifier id)} to ensure that the listed object
-   * matches.
-   */
-  private String wildcardPrefix(final BackupIdentifierWildcard wildcard) {
-    return manifestsPrefix(basePath, wildcard);
   }
 
   /** Backwards compatible object path for backups generated prior to 8.9 */
@@ -242,37 +273,196 @@ public final class S3BackupStore implements BackupStore {
     buildClient(config).close();
   }
 
+  /**
+   * Saves the backup and marks it as completed. When {@link S3BackupConfig#waitForReplication()} is
+   * enabled, the returned future only completes once all objects of the backup were replicated by
+   * the bucket's replication: the contents are replicated before the manifest is marked as
+   * completed, so that the replica site never sees a completed manifest without its contents. Then
+   * the completed manifest itself must be replicated. If replication fails or times out, the backup
+   * is marked as failed like any other failed save.
+   */
   @Override
   public CompletableFuture<Void> save(final Backup backup) {
     return updateManifestObject(
             backup.id(), Manifest::expectNoBackup, manifest -> manifest.asInProgress(backup))
         .thenComposeAsync(
-            status -> {
-              final var snapshot = saveSnapshotFiles(backup);
-              final var segments = saveSegmentFiles(backup);
-
-              return CompletableFuture.allOf(snapshot, segments)
-                  .thenComposeAsync(
-                      ignored ->
-                          updateManifestObject(
-                              backup.id(),
-                              Manifest::expectInProgress,
-                              inProgress ->
-                                  inProgress.asCompleted(snapshot.join(), segments.join())))
-                  .exceptionallyComposeAsync(
-                      throwable ->
-                          updateManifestObject(
-                                  backup.id(), manifest -> manifest.asFailed(throwable))
-                              // Mark the returned future as failed.
-                              .thenCompose(ignore -> CompletableFuture.failedStage(throwable)));
-            })
+            status ->
+                saveContents(backup)
+                    .exceptionallyComposeAsync(
+                        throwable ->
+                            updateManifestObject(
+                                    backup.id(), manifest -> manifest.asFailed(throwable))
+                                // Mark the returned future as failed.
+                                .thenCompose(ignore -> CompletableFuture.failedStage(throwable))))
         // Discard status, it's either COMPLETED or the future is completed exceptionally
         .thenApply(ignored -> null);
   }
 
   @Override
+  public CompletableFuture<Void> saveInProgress(final Backup backup) {
+    return updateManifestObject(
+            backup.id(), Manifest::expectNoBackup, manifest -> manifest.asInProgress(backup))
+        .<Void>thenApply(ignored -> null)
+        .exceptionallyCompose(
+            error -> {
+              final var cause = error instanceof CompletionException ? error.getCause() : error;
+              // creating the manifest fails with this exception only if a manifest already exists
+              return CompletableFuture.failedFuture(
+                  cause instanceof BackupInInvalidStateException
+                      ? new ManifestAlreadyExistsException(backup.id(), cause)
+                      : error);
+            });
+  }
+
+  /**
+   * Completes the {@code IN_PROGRESS} manifest. If the completed manifest then fails to replicate,
+   * it is marked as failed unless it was deleted in the meantime. If it replicates, the completion
+   * only succeeds if the manifest is still completed, see {@link #expectStillCompleted}.
+   */
+  @Override
+  public CompletableFuture<Void> completeInProgress(final Backup backup) {
+    return InProgressCompletion.withoutFiles(backup, () -> completeInProgressManifest(backup));
+  }
+
+  private CompletableFuture<Void> completeInProgressManifest(final Backup backup) {
+    final var deadline = replicationAwaiter.deadline();
+    return updateManifestObject(
+            backup.id(),
+            Manifest::expectInProgress,
+            inProgress ->
+                inProgress.asCompleted(
+                    io.camunda.zeebe.backup.common.BackupDescriptorImpl.from(backup.descriptor()),
+                    FileSet.withoutMetadata(backup.snapshot().names()),
+                    FileSet.withoutMetadata(backup.segments().names())))
+        .thenComposeAsync(
+            completed ->
+                replicationAwaiter
+                    .awaitReplication(List.of(manifestKey(completed)), deadline)
+                    .exceptionallyComposeAsync(
+                        throwable ->
+                            failUnlessDeleted(completed.id(), throwable)
+                                .thenCompose(ignore -> CompletableFuture.failedStage(throwable)))
+                    .thenComposeAsync(ignored -> expectStillCompleted(completed.id())))
+        .thenApply(ignored -> null);
+  }
+
+  /**
+   * When {@link S3BackupConfig#waitForReplication()} is enabled, awaits the replication of the
+   * backup's manifest, which must be {@code COMPLETED}, and fails like a completion would if it
+   * does not replicate in time or is replaced while its replication is awaited, see {@link
+   * #expectStillCompleted}. Unlike a completion, never marks the backup as failed.
+   */
+  @Override
+  public CompletableFuture<Void> awaitManifestReplication(final BackupIdentifier id) {
+    if (!config.waitForReplication()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    final var deadline = replicationAwaiter.deadline();
+    return readManifestObject(id)
+        .thenApply(manifest -> expectCompletedToAwaitReplication(id, manifest))
+        .thenComposeAsync(
+            completed ->
+                replicationAwaiter
+                    .awaitReplication(List.of(manifestKey(completed)), deadline)
+                    .thenComposeAsync(ignored -> expectStillCompleted(id)));
+  }
+
+  private static CompletedBackupManifest expectCompletedToAwaitReplication(
+      final BackupIdentifier id, final Manifest manifest) {
+    if (!(manifest instanceof final CompletedBackupManifest completed)) {
+      throw new BackupInInvalidStateException(
+          "Expected manifest of backup %s to be COMPLETED to await its replication, but it is %s"
+              .formatted(id, manifest.statusCode()));
+    }
+    return completed;
+  }
+
+  /**
+   * Fails unless the manifest of the backup is still {@code COMPLETED}. The bucket reports the
+   * replication status of whichever manifest is current, so a manifest that replaced the completed
+   * one while its replication was awaited, for example one marked as failed or deleted, may have
+   * been the one that replicated.
+   */
+  private CompletableFuture<Void> expectStillCompleted(final BackupIdentifier id) {
+    if (!config.waitForReplication()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    return readManifestObject(id)
+        .thenAccept(
+            current -> {
+              if (current.statusCode() != BackupStatusCode.COMPLETED) {
+                throw new BackupInInvalidStateException(
+                    "Manifest of backup %s changed to %s while awaiting its replication"
+                        .formatted(id, current.statusCode()));
+              }
+            });
+  }
+
+  /**
+   * Marks the manifest as failed if it is still {@code COMPLETED} or {@code IN_PROGRESS}. Never
+   * fails: the caller reports {@code failure}, and a manifest that was deleted in the meantime must
+   * not be turned into a failed one.
+   */
+  private CompletableFuture<Void> failUnlessDeleted(
+      final BackupIdentifier id, final Throwable failure) {
+    return readManifestObject(id)
+        .thenComposeAsync(
+            manifest ->
+                switch (manifest.statusCode()) {
+                  case COMPLETED, IN_PROGRESS ->
+                      writeManifestObject(manifest.asFailed(failure)).thenApply(ignored -> null);
+                  default -> CompletableFuture.<Void>completedFuture(null);
+                })
+        .exceptionally(
+            error -> {
+              LOG.atWarn()
+                  .addKeyValue("backup", id)
+                  .setCause(error)
+                  .setMessage("Failed to mark backup as failed after its replication failed")
+                  .log();
+              return null;
+            });
+  }
+
+  private CompletableFuture<ValidBackupManifest> saveContents(final Backup backup) {
+    return uploadContents(backup)
+        .thenComposeAsync(
+            contents -> {
+              final var deadline = replicationAwaiter.deadline();
+              return replicationAwaiter
+                  .awaitReplication(contents.objectKeys(), deadline)
+                  .thenComposeAsync(ignored -> markCompleted(contents))
+                  .thenComposeAsync(
+                      completed ->
+                          replicationAwaiter
+                              .awaitReplication(List.of(manifestKey(completed)), deadline)
+                              .thenApply(ignored -> completed));
+            });
+  }
+
+  private CompletableFuture<UploadedContents> uploadContents(final Backup backup) {
+    final var snapshot = saveSnapshotFiles(backup);
+    final var segments = saveSegmentFiles(backup);
+    return snapshot.thenCombine(
+        segments,
+        (snapshotFiles, segmentFiles) ->
+            new UploadedContents(
+                backup.id(),
+                derivePath(backup.descriptor(), backup.id(), Directory.CONTENTS),
+                snapshotFiles,
+                segmentFiles));
+  }
+
+  private CompletableFuture<ValidBackupManifest> markCompleted(final UploadedContents contents) {
+    return updateManifestObject(
+        contents.id(),
+        Manifest::expectInProgress,
+        inProgress -> inProgress.asCompleted(contents.snapshotFiles(), contents.segmentFiles()));
+  }
+
+  @Override
   public CompletableFuture<BackupStatus> getStatus(final BackupIdentifier id) {
-    return readManifestObject(id).thenApply(Manifest::toStatus);
+    return readStatus(id);
   }
 
   /**
@@ -355,6 +545,23 @@ public final class S3BackupStore implements BackupStore {
         .thenApply(Manifest::statusCode);
   }
 
+  /**
+   * Reads the stored manifest rather than the status reported to readers, which reports a completed
+   * manifest that is still replicating as {@code IN_PROGRESS}, and marks it as failed only if it is
+   * stored as {@code IN_PROGRESS}, so a completed, failed, or deleted manifest is left as it is.
+   */
+  @Override
+  public CompletableFuture<Void> markFailedIfInProgress(
+      final BackupIdentifier id, final String failureReason) {
+    return readManifestObject(id)
+        .thenComposeAsync(
+            manifest ->
+                manifest instanceof final InProgressBackupManifest inProgress
+                    ? writeManifestObject(inProgress.asFailed(failureReason))
+                        .<Void>thenApply(ignored -> null)
+                    : CompletableFuture.<Void>completedFuture(null));
+  }
+
   @Override
   public CompletableFuture<BackupStatusCode> markDeleted(final BackupIdentifier id) {
     return readManifestObject(id)
@@ -398,6 +605,7 @@ public final class S3BackupStore implements BackupStore {
     return CompletableFuture.runAsync(
         () -> {
           fileSetManager.close();
+          rawObjectStore.close();
           client.close();
         });
   }
@@ -504,72 +712,93 @@ public final class S3BackupStore implements BackupStore {
   /**
    * Enumerates the manifest keys matching the wildcard without reading any manifest. Keys of the
    * current layout parse to complete identifiers. Legacy backups store their contents next to the
-   * manifest, so listing them by key would walk every content object of every legacy backup; when
-   * the wildcard names a partition they are enumerated by checkpoint id with a delimiter listing
-   * instead, and the member copies of a checkpoint are resolved only once it is selected.
+   * manifest, so enumerate them by partition and checkpoint using delimiter listings, resolving
+   * member copies only for the selected checkpoints.
    */
   private CompletableFuture<ManifestKeys> listManifestKeys(
       final BackupIdentifierWildcard wildcard) {
-    final Set<BackupIdentifier> identifiers = ConcurrentHashMap.newKeySet();
-    final Set<Long> legacyCheckpointIds = ConcurrentHashMap.newKeySet();
+    final var identifiers = new HashMap<Long, List<BackupIdentifier>>();
     final var manifestPathPattern = manifestPathPattern(basePath, wildcard);
     final var current =
         forEachPage(
-            wildcardPrefix(wildcard),
+            manifestsPrefix(basePath, wildcard),
             Optional.empty(),
             page ->
-                collectManifestIdentifiers(
-                    page,
-                    wildcard,
-                    key -> parseManifestKey(manifestPathPattern, key),
-                    identifiers));
-    final CompletableFuture<Void> legacy;
-    if (wildcard.partitionId().isPresent()) {
-      legacy =
-          forEachPage(
-              legacyCheckpointPrefix(wildcard),
-              Optional.of("/"),
-              page ->
-                  page.commonPrefixes().stream()
-                      .map(CommonPrefix::prefix)
-                      .map(this::tryParseLegacyCheckpointId)
-                      .flatMap(Optional::stream)
-                      .filter(wildcard.checkpointPattern()::matches)
-                      .forEach(legacyCheckpointIds::add));
-    } else {
-      // Without a partition the legacy prefix spans the whole bucket, there is no cheaper walk
-      legacy =
-          forEachPage(
-              legacyWildcardPrefix(wildcard),
-              Optional.empty(),
-              page ->
-                  collectManifestIdentifiers(page, wildcard, this::tryParseKeyAsId, identifiers));
-    }
+                page.contents().stream()
+                    .map(S3Object::key)
+                    .map(key -> parseIdentifier(manifestPathPattern, key))
+                    .flatMap(Optional::stream)
+                    .filter(wildcard::matches)
+                    .forEach(
+                        id ->
+                            identifiers
+                                .computeIfAbsent(id.checkpointId(), ignored -> new ArrayList<>())
+                                .add(id)));
+    final var legacy =
+        listLegacyPartitions(wildcard)
+            .thenCompose(
+                partitions -> listLegacyCheckpoints(partitions, wildcard.checkpointPattern()));
     return current.thenCombine(
-        legacy,
-        (ignoredCurrent, ignoredLegacy) ->
-            new ManifestKeys(
-                identifiers.stream()
+        legacy, (ignored, prefixes) -> new ManifestKeys(identifiers, prefixes));
+  }
+
+  private CompletableFuture<List<String>> listLegacyPartitions(
+      final BackupIdentifierWildcard wildcard) {
+    if (wildcard.partitionId().isPresent()) {
+      return CompletableFuture.completedFuture(
+          List.of(basePath + wildcard.partitionId().get() + "/"));
+    }
+    // A flat listing here would also walk every streaming segment and archived snapshot.
+    final var partitions = new ArrayList<String>();
+    return forEachCommonPrefix(
+            basePath,
+            prefix ->
+                tryParseLegacyId(basePath, prefix)
+                    .filter(id -> id <= Integer.MAX_VALUE)
+                    .ifPresent(id -> partitions.add(prefix)))
+        .thenApply(ignored -> partitions);
+  }
+
+  private CompletableFuture<Map<Long, List<String>>> listLegacyCheckpoints(
+      final List<String> partitions, final CheckpointPattern pattern) {
+    if (partitions.isEmpty()) {
+      return CompletableFuture.completedFuture(Map.of());
+    }
+    if (pattern instanceof CheckpointPattern.Exact exact) {
+      final var prefixes =
+          partitions.stream().map(prefix -> prefix + exact.checkpointId() + "/").toList();
+      return CompletableFuture.completedFuture(Map.of(exact.checkpointId(), prefixes));
+    }
+    final var checkpoints =
+        new AsyncAggregatingSubscriber<List<LegacyCheckpoint>>(SCAN_PARALLELISM);
+    SdkPublisher.fromIterable(partitions)
+        .map(prefix -> listLegacyCheckpoints(prefix, pattern))
+        .subscribe(checkpoints);
+    return checkpoints
+        .result()
+        .thenApply(
+            results ->
+                results.stream()
+                    .flatMap(List::stream)
                     .collect(
-                        Collectors.groupingBy(BackupIdentifier::checkpointId, Collectors.toSet())),
-                legacyCheckpointIds));
+                        Collectors.groupingBy(
+                            LegacyCheckpoint::id,
+                            Collectors.mapping(LegacyCheckpoint::prefix, Collectors.toList()))));
   }
 
-  private void collectManifestIdentifiers(
-      final ListObjectsV2Response page,
-      final BackupIdentifierWildcard wildcard,
-      final Function<String, Optional<BackupIdentifier>> parseKey,
-      final Set<BackupIdentifier> identifiers) {
-    page.contents().stream()
-        .map(S3Object::key)
-        .filter(key -> key.endsWith(MANIFEST_OBJECT_NAME))
-        .map(parseKey)
-        .flatMap(Optional::stream)
-        .filter(wildcard::matches)
-        .forEach(identifiers::add);
+  private CompletableFuture<List<LegacyCheckpoint>> listLegacyCheckpoints(
+      final String partitionPrefix, final CheckpointPattern pattern) {
+    final var checkpoints = new ArrayList<LegacyCheckpoint>();
+    return forEachCommonPrefix(
+            partitionPrefix + pattern.prefix(),
+            prefix ->
+                tryParseLegacyId(partitionPrefix, prefix)
+                    .filter(pattern::matches)
+                    .ifPresent(id -> checkpoints.add(new LegacyCheckpoint(id, prefix))))
+        .thenApply(ignored -> checkpoints);
   }
 
-  private Optional<BackupIdentifier> parseManifestKey(final Pattern pattern, final String key) {
+  private Optional<BackupIdentifier> parseIdentifier(final Pattern pattern, final String key) {
     final var matcher = pattern.matcher(key);
     if (!matcher.matches()) {
       return Optional.empty();
@@ -592,13 +821,12 @@ public final class S3BackupStore implements BackupStore {
     }
     final var selected = candidates.subList(0, Math.min(remaining, candidates.size()));
     return resolveIdentifiers(wildcard, keys, selected)
-        .thenCompose(this::readManifestObjects)
+        .thenCompose(this::readStatuses)
         .thenCompose(
-            manifests -> {
+            read -> {
               final var existing =
-                  manifests.stream()
-                      .filter(manifest -> manifest.statusCode() != BackupStatusCode.DOES_NOT_EXIST)
-                      .map(Manifest::toStatus)
+                  read.stream()
+                      .filter(status -> status.statusCode() != BackupStatusCode.DOES_NOT_EXIST)
                       .toList();
               statuses.addAll(existing);
               // Legacy prefixes may have no matching broker or only content left after deletion.
@@ -621,59 +849,55 @@ public final class S3BackupStore implements BackupStore {
   private CompletableFuture<List<BackupIdentifier>> resolveIdentifiers(
       final BackupIdentifierWildcard wildcard, final ManifestKeys keys, final List<Long> selected) {
     final var selectedLegacy =
-        selected.stream().filter(keys.legacyCheckpointIds()::contains).toList();
+        selected.stream()
+            .map(keys.legacyPrefixesByCheckpointId()::get)
+            .filter(Objects::nonNull)
+            .flatMap(List::stream)
+            .toList();
     final var legacyMembers =
-        new AsyncAggregatingSubscriber<Set<BackupIdentifier>>(SCAN_PARALLELISM);
+        new AsyncAggregatingSubscriber<List<BackupIdentifier>>(SCAN_PARALLELISM);
     SdkPublisher.fromIterable(selectedLegacy)
-        .map(checkpointId -> listLegacyMembers(wildcard, checkpointId))
+        .map(prefix -> listLegacyMembers(wildcard, prefix))
         .subscribe(legacyMembers);
     return legacyMembers
         .result()
         .thenApply(
             members -> {
-              final var byCheckpointId = new HashMap<Long, Set<BackupIdentifier>>();
-              Stream.concat(
-                      selected.stream()
-                          .flatMap(
-                              checkpointId ->
-                                  keys
-                                      .identifiersByCheckpointId()
-                                      .getOrDefault(checkpointId, Set.of())
-                                      .stream()),
-                      members.stream().flatMap(Set::stream))
-                  .forEach(
-                      id ->
-                          byCheckpointId
-                              .computeIfAbsent(id.checkpointId(), ignored -> new LinkedHashSet<>())
-                              .add(id));
-              return selected.stream()
-                  .flatMap(
-                      checkpointId -> byCheckpointId.getOrDefault(checkpointId, Set.of()).stream())
+              final var current =
+                  selected.stream()
+                      .map(keys.identifiersByCheckpointId()::get)
+                      .filter(Objects::nonNull);
+              return Stream.concat(current, members.stream())
+                  .flatMap(List::stream)
+                  .distinct()
                   .toList();
             });
   }
 
-  private CompletableFuture<Set<BackupIdentifier>> listLegacyMembers(
-      final BackupIdentifierWildcard wildcard, final long checkpointId) {
-    final var prefix = basePath + wildcard.partitionId().orElseThrow() + "/" + checkpointId + "/";
-    final Set<BackupIdentifier> members = ConcurrentHashMap.newKeySet();
-    return forEachPage(
+  private CompletableFuture<List<BackupIdentifier>> listLegacyMembers(
+      final BackupIdentifierWildcard wildcard, final String prefix) {
+    final var members = new ArrayList<BackupIdentifier>();
+    return forEachCommonPrefix(
             prefix,
-            Optional.of("/"),
-            page ->
-                page.commonPrefixes().stream()
-                    .map(CommonPrefix::prefix)
-                    .map(this::tryParseKeyAsId)
-                    .flatMap(Optional::stream)
+            member ->
+                parseIdentifier(legacyMemberPrefixPattern, member)
                     .filter(wildcard::matches)
-                    .forEach(members::add))
+                    .ifPresent(members::add))
         .thenApply(ignored -> members);
   }
 
-  private CompletableFuture<List<Manifest>> readManifestObjects(final List<BackupIdentifier> ids) {
-    final var manifests = new AsyncAggregatingSubscriber<Manifest>(SCAN_PARALLELISM);
-    SdkPublisher.fromIterable(ids).map(this::readManifestObject).subscribe(manifests);
-    return manifests.result().thenApply(List::copyOf);
+  private CompletableFuture<List<BackupStatus>> readStatuses(final List<BackupIdentifier> ids) {
+    final var statuses = new AsyncAggregatingSubscriber<BackupStatus>(SCAN_PARALLELISM);
+    SdkPublisher.fromIterable(ids).map(this::readStatus).subscribe(statuses);
+    return statuses.result().thenApply(List::copyOf);
+  }
+
+  private CompletableFuture<Void> forEachCommonPrefix(
+      final String prefix, final Consumer<String> onPrefix) {
+    return forEachPage(
+        prefix,
+        Optional.of("/"),
+        page -> page.commonPrefixes().stream().map(CommonPrefix::prefix).forEach(onPrefix));
   }
 
   /** Requests the pages of a listing one after another and hands each page to the consumer. */
@@ -707,26 +931,20 @@ public final class S3BackupStore implements BackupStore {
             });
   }
 
-  /**
-   * Prefix under which a delimiter listing yields one common prefix per legacy checkpoint of the
-   * wildcard's partition, narrowed by the checkpoint pattern where it has a prefix.
-   */
-  private String legacyCheckpointPrefix(final BackupIdentifierWildcard wildcard) {
-    return basePath
-        + wildcard.partitionId().orElseThrow()
-        + "/"
-        + wildcard.checkpointPattern().prefix();
-  }
-
-  private Optional<Long> tryParseLegacyCheckpointId(final String commonPrefix) {
-    final var matcher = legacyCheckpointPrefixPattern.matcher(commonPrefix);
-    if (!matcher.matches()) {
+  private static Optional<Long> tryParseLegacyId(final String parent, final String commonPrefix) {
+    if (!commonPrefix.startsWith(parent)
+        || !commonPrefix.endsWith("/")
+        || commonPrefix.length() <= parent.length() + 1) {
+      return Optional.empty();
+    }
+    final var digits = commonPrefix.substring(parent.length(), commonPrefix.length() - 1);
+    if (!digits.chars().allMatch(c -> c >= '0' && c <= '9')) {
       return Optional.empty();
     }
     try {
-      return Optional.of(Long.parseLong(matcher.group("checkpointId")));
+      return Optional.of(Long.parseLong(digits));
     } catch (final NumberFormatException e) {
-      LOG.warn("Tried interpreting prefix {} as a legacy checkpoint but failed", commonPrefix, e);
+      LOG.warn("Tried interpreting prefix {} as a legacy id but failed", commonPrefix, e);
       return Optional.empty();
     }
   }
@@ -755,13 +973,35 @@ public final class S3BackupStore implements BackupStore {
   }
 
   CompletableFuture<Manifest> readManifestObject(final BackupIdentifier id) {
+    return readManifest(id, (manifest, replicationStatus) -> manifest);
+  }
+
+  /**
+   * Reads the status of a backup as reported to readers. The bucket returns the manifest's
+   * replication status on the same request, so taking replication into account costs nothing extra.
+   */
+  CompletableFuture<BackupStatus> readStatus(final BackupIdentifier id) {
+    return readManifest(
+        id,
+        (manifest, replicationStatus) ->
+            replicationAwaiter.reportedStatus(manifest.toStatus(), replicationStatus));
+  }
+
+  private <T> CompletableFuture<T> readManifest(
+      final BackupIdentifier id,
+      final BiFunction<Manifest, Optional<ReplicationStatus>, T> mapper) {
     return findManifestForBackup(id)
         .thenApply(
             response -> {
               try {
                 LOG.atTrace().addKeyValue("backup", id).setMessage("Reading manifest").log();
-                return (Manifest)
-                    MAPPER.readValue(response.asInputStream(), ValidBackupManifest.class);
+                final var manifest =
+                    (Manifest)
+                        MAPPER.readValue(response.asInputStream(), ValidBackupManifest.class);
+                final var getResponse = response.response();
+                return mapper.apply(
+                    manifest,
+                    Optional.ofNullable(getResponse).map(GetObjectResponse::replicationStatus));
               } catch (final IOException e) {
                 LOG.atError()
                     .addKeyValue("backup", id)
@@ -777,7 +1017,8 @@ public final class S3BackupStore implements BackupStore {
               // throwable is a `CompletionException`, `getCause` to handle the underlying exception
               if (throwable.getCause() instanceof NoSuchKeyException) {
                 LOG.atTrace().addKeyValue("backup", id).setMessage("Found no manifest").log();
-                return new NoBackupManifest(BackupIdentifierImpl.from(id));
+                return mapper.apply(
+                    new NoBackupManifest(BackupIdentifierImpl.from(id)), Optional.empty());
               } else if (throwable.getCause() instanceof final S3BackupStoreException e) {
                 LOG.atError()
                     .addKeyValue("backup", id)
@@ -825,20 +1066,16 @@ public final class S3BackupStore implements BackupStore {
 
     return client
         .putObject(
-            request ->
-                request
-                    .bucket(config.bucketName())
-                    .key(
-                        manifest
-                                .backupDescriptor()
-                                .map(
-                                    descriptor ->
-                                        derivePath(descriptor, manifest.id(), Directory.MANIFESTS))
-                                .orElseGet(() -> objectPrefix(manifest.id(), Directory.MANIFESTS))
-                            + MANIFEST_OBJECT_NAME)
-                    .build(),
-            body)
+            request -> request.bucket(config.bucketName()).key(manifestKey(manifest)).build(), body)
         .thenApply(resp -> manifest);
+  }
+
+  private String manifestKey(final ValidBackupManifest manifest) {
+    return manifest
+            .backupDescriptor()
+            .map(descriptor -> derivePath(descriptor, manifest.id(), Directory.MANIFESTS))
+            .orElseGet(() -> objectPrefix(manifest.id(), Directory.MANIFESTS))
+        + MANIFEST_OBJECT_NAME;
   }
 
   private CompletableFuture<FileSet> saveSnapshotFiles(final Backup backup) {
@@ -915,16 +1152,31 @@ public final class S3BackupStore implements BackupStore {
     return builder.build();
   }
 
+  private record LegacyCheckpoint(long id, String prefix) {}
+
   /**
    * Manifest keys matching a wildcard: complete identifiers from the current layout, and legacy
-   * backups by checkpoint id only, whose member copies are resolved once they are selected.
+   * prefixes grouped by checkpoint id across partitions. Only selected prefixes need member
+   * listings.
    */
   private record ManifestKeys(
-      Map<Long, Set<BackupIdentifier>> identifiersByCheckpointId, Set<Long> legacyCheckpointIds) {
+      Map<Long, List<BackupIdentifier>> identifiersByCheckpointId,
+      Map<Long, List<String>> legacyPrefixesByCheckpointId) {
     Set<Long> checkpointIds() {
-      final var checkpointIds = new HashSet<>(legacyCheckpointIds);
+      final var checkpointIds = new HashSet<>(legacyPrefixesByCheckpointId.keySet());
       checkpointIds.addAll(identifiersByCheckpointId.keySet());
       return checkpointIds;
+    }
+  }
+
+  /** The uploaded contents of a backup, before its manifest is marked as completed. */
+  private record UploadedContents(
+      BackupIdentifier id, String contentsPrefix, FileSet snapshotFiles, FileSet segmentFiles) {
+    List<String> objectKeys() {
+      return Stream.concat(
+              FileSetManager.objectKeys(contentsPrefix + SNAPSHOT_PREFIX, snapshotFiles),
+              FileSetManager.objectKeys(contentsPrefix + SEGMENTS_PREFIX, segmentFiles))
+          .toList();
     }
   }
 

@@ -10,13 +10,13 @@ package io.camunda.exporter.tasks.archiver;
 import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.archiver.ArchiveBatch.ProcessInstanceArchiveBatch;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.zeebe.util.FunctionUtil;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -103,7 +103,10 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
     // from operate-list-view index
     // 2. Then archive all docs except `joinRelation=processInstance` from operate-list-view index;
     // we use this as a catch-all clause to move all related documents.
-    // 3. Then archive all `joinRelation=processInstance` docs from operate-list-view index
+    // 3. Then archive the descendant `joinRelation=processInstance` docs of the batch's root
+    // process instances (if any)
+    // 4. Then archive the remaining `joinRelation=processInstance` docs (root process instances and
+    // legacy process instances)
     return archiveProcessDependants(batch)
         .thenComposeAsync(
             v ->
@@ -115,6 +118,7 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
                         ListViewTemplate.JOIN_RELATION,
                         ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION)),
             getExecutor())
+        .thenComposeAsync(ignored -> archiveDescendantProcessInstances(batch), getExecutor())
         .thenComposeAsync(
             ignored ->
                 archive(
@@ -139,33 +143,7 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
   @Override
   protected Map<String, List<String>> createIdsByFieldMap(
       final IndexTemplateDescriptor templateDescriptor, final ProcessInstanceArchiveBatch batch) {
-    final Map<String, List<String>> idsMap = new HashMap<>();
-    final String processInstanceKeyField;
-    final String rootProcessInstanceKeyField;
-    switch (templateDescriptor) {
-      case final ListViewTemplate ignored -> {
-        processInstanceKeyField = ListViewTemplate.PROCESS_INSTANCE_KEY;
-        rootProcessInstanceKeyField = ListViewTemplate.ROOT_PROCESS_INSTANCE_KEY;
-      }
-      case final ProcessInstanceDependant pid -> {
-        processInstanceKeyField = pid.getProcessInstanceDependantField();
-        rootProcessInstanceKeyField = pid.getRootProcessInstanceKeyField();
-      }
-      default ->
-          throw new IllegalArgumentException(
-              "Unsupported template descriptor: " + templateDescriptor.getClass().getName());
-    }
-    if (!batch.processInstanceKeys().isEmpty()) {
-      idsMap.put(
-          processInstanceKeyField,
-          batch.processInstanceKeys().stream().map(String::valueOf).toList());
-    }
-    if (!batch.rootProcessInstanceKeys().isEmpty()) {
-      idsMap.put(
-          rootProcessInstanceKeyField,
-          batch.rootProcessInstanceKeys().stream().map(String::valueOf).toList());
-    }
-    return idsMap;
+    return batch.createIdsByFieldMap(templateDescriptor);
   }
 
   protected CompletableFuture<Void> archiveProcessDependants(
@@ -198,6 +176,34 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
     return CompletableFuture.allOf(dependentFutures.toArray(CompletableFuture[]::new));
   }
 
+  /**
+   * Moves the descendant process instances of the batch's root process instances, but not the root
+   * process instances themselves. We need to ensure that the root process instances are moved last,
+   * otherwise if we have a partial failure during a move we could end up with dangling descendant
+   * process instances that cannot be moved as we no longer see the root process instance in the
+   * main index.
+   */
+  private CompletableFuture<Void> archiveDescendantProcessInstances(
+      final ProcessInstanceArchiveBatch batch) {
+    // no actually root process instances in this batch, so nothing to do
+    // this should only happen if we have legacy processes that do not have root process instance
+    // keys
+    if (batch.rootProcessInstanceKeys().isEmpty()) {
+      return CompletableFuture.completedFuture(null);
+    }
+
+    final var rootKeys = batch.rootProcessInstanceKeys().stream().map(String::valueOf).toList();
+    final var filter =
+        FilterByKeysQuery.of(ListViewTemplate.ROOT_PROCESS_INSTANCE_KEY, rootKeys)
+            .inclusion(
+                ListViewTemplate.JOIN_RELATION, ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION)
+            .excludingKeys(ListViewTemplate.PROCESS_INSTANCE_KEY, rootKeys);
+    final var sourceIdxName = getTemplateDescriptor().getFullQualifiedName();
+    return getArchiverRepository()
+        .moveDocumentsById(
+            sourceIdxName, sourceIdxName + batch.finishDate(), filter, getExecutor());
+  }
+
   protected CompletableFuture<Integer> archive(
       final IndexTemplateDescriptor templateDescriptor,
       final ProcessInstanceArchiveBatch batch,
@@ -205,15 +211,11 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
       final Map<String, String> exclusionFilters) {
     final var sourceIdxName = templateDescriptor.getFullQualifiedName();
     final var idsMap = createIdsByFieldMap(templateDescriptor, batch);
+    final var filter =
+        FilterByKeysQuery.of(idsMap).inclusions(inclusionFilters).exclusions(exclusionFilters);
     final var finishDate = batch.finishDate();
     return getArchiverRepository()
-        .moveDocumentsById(
-            sourceIdxName,
-            sourceIdxName + finishDate,
-            idsMap,
-            inclusionFilters,
-            exclusionFilters,
-            getExecutor())
+        .moveDocumentsById(sourceIdxName, sourceIdxName + finishDate, filter, getExecutor())
         .thenApplyAsync(ok -> batch.size(), getExecutor());
   }
 

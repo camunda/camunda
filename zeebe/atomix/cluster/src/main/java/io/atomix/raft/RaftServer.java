@@ -260,6 +260,15 @@ public interface RaftServer {
   CompletableFuture<RaftServer> bootstrap(Collection<MemberId> cluster);
 
   /**
+   * Bootstraps the cluster with typed members, see {@link
+   * io.atomix.raft.cluster.RaftCluster#bootstrap(Map)}.
+   *
+   * @param members the members of the initial configuration with their types
+   * @return A completable future to be completed once the cluster has been bootstrapped.
+   */
+  CompletableFuture<RaftServer> bootstrap(Map<MemberId, Type> members);
+
+  /**
    * Bootstraps the cluster using the provided cluster configuration.
    *
    * <p>Bootstrapping the cluster results in a new cluster being formed with the provided
@@ -435,6 +444,16 @@ public interface RaftServer {
    * Steps down from the current leadership, which means tries to transition directly to follower.
    */
   CompletableFuture<Void> stepDown();
+
+  /**
+   * Permanently prevents this server from starting elections: it neither polls nor campaigns, nor
+   * accepts a TimeoutNow or anoint request, but it still grants votes and polls of other members.
+   * The setting lives in memory as long as the server and is not undone. It does not step down a
+   * current leader, use {@link #stepDown()} for that.
+   *
+   * @return a future that completes once the setting is in effect
+   */
+  CompletableFuture<Void> disallowCampaigning();
 
   /**
    * Builds a single-use Raft server.

@@ -21,7 +21,6 @@ dependencies {
   implementation(project(":camunda-client-java"))
   implementation(libs.com.fasterxml.jackson.core.jackson.core)
   implementation(libs.com.fasterxml.jackson.core.jackson.databind)
-  implementation(project(":operate-common"))
   implementation(project(":webapp-server"))
   implementation(project(":webapps-schema"))
   implementation(project(":webapps-backup"))

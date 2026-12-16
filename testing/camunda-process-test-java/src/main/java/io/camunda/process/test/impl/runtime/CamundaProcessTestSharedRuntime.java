@@ -17,6 +17,7 @@ package io.camunda.process.test.impl.runtime;
 
 import io.camunda.client.api.response.Topology;
 import io.camunda.process.test.api.CamundaClientBuilderFactory;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import java.net.URI;
 import java.time.Duration;
 import java.util.function.Supplier;

@@ -1,11 +1,12 @@
+import buildlogic.junitPlatformOptions
 import buildlogic.projectArtifact
 import buildlogic.ArtifactKind
 import java.time.Duration
 import org.gradle.api.tasks.testing.Test
-import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.docker-image-test-conventions")
   id("buildlogic.integration-test-module-conventions")
   id("buildlogic.test-jar-conventions")
 }
@@ -33,7 +34,6 @@ dependencies {
   testImplementation(project(":zeebe-util"))
   testImplementation(project(":dynamic-node-id-provider"))
   testImplementation(project(":zeebe-qa-util"))
-  testImplementation(project(":operate-webapp"))
   testImplementation(project(":camunda-qa-util"))
   testImplementation(project(":zeebe-test-util"))
   testImplementation(project(":zeebe-scheduler"))
@@ -56,6 +56,8 @@ dependencies {
   testImplementation(libs.org.slf4j.slf4j.api)
   testImplementation(libs.org.mockito.mockito.core)
   testImplementation(libs.org.wiremock.wiremock.standalone)
+  testImplementation(libs.io.camunda.fanout.fanout.client.test)
+  testImplementation(libs.io.camunda.fanout.fanout.protocol)
   testImplementation(libs.org.springframework.spring.beans)
   testImplementation(libs.org.springframework.spring.jdbc)
   testImplementation(libs.org.springframework.boot.spring.boot.starter.data.jdbc) {
@@ -69,6 +71,9 @@ dependencies {
   testImplementation(libs.com.fasterxml.jackson.core.jackson.annotations)
   testImplementation(libs.io.modelcontextprotocol.sdk.mcp.core)
   testImplementation(libs.io.micrometer.micrometer.core)
+  testImplementation(libs.io.opentelemetry.opentelemetry.api)
+  testImplementation(libs.io.opentelemetry.opentelemetry.sdk.testing)
+  testImplementation("io.opentelemetry:opentelemetry-sdk-trace")
   testImplementation(project(":camunda-search-domain"))
   testImplementation(project(":camunda-search-client"))
   testImplementation(project(":camunda-search-client-query-transformer"))
@@ -94,6 +99,7 @@ dependencies {
   testImplementation(libs.org.testcontainers.testcontainers.elasticsearch)
   testImplementation(libs.co.elastic.clients.elasticsearch.rest5.client)
   testImplementation(libs.org.apache.httpcomponents.httpcore)
+  testImplementation(libs.org.apache.httpcomponents.client5.httpclient5)
   testImplementation(libs.org.apache.httpcomponents.core5.httpcore5)
   testImplementation(libs.org.testcontainers.testcontainers.jdbc)
   testImplementation(libs.com.zaxxer.hikaricp)
@@ -141,22 +147,35 @@ configurations.named("testRuntimeClasspath") {
 }
 
 tasks.withType<Test>().configureEach {
-  maxHeapSize = "3g"
   timeout.set(Duration.ofSeconds(10_800))
 }
 
+testJvmHeap.set("3g")
+
 // Mirrors the Maven failsafe base <excludedGroups> in qa/acceptance-tests/pom.xml: these tag
 // groups are owned by dedicated CI shards (rdbms, multi-db, compatibility, nightly, and
-// async-repl) and must not run in the root acceptance suite. Mutating the existing
-// JUnitPlatformOptions (rather than calling useJUnitPlatform again) preserves the
-// performance/strace exclusions set by server-conventions.
-tasks.named<Test>("it") {
-  timeout.set(
-    providers.systemProperty("failsafe.timeout")
-      .map(String::toLong)
-      .orElse(960L)
-      .map { Duration.ofSeconds(it) }
+// async-repl) and must not run in the root acceptance suite. Mutating the shared options keeps
+// the performance/strace/container exclusions set by server-conventions and
+// docker-image-test-conventions.
+val rootExcludedTags =
+  arrayOf(
+    "rdbms",
+    "rdbms-aurora",
+    "rdbms-aurora-mysql",
+    "multi-db-test",
+    "compatibility-test",
+    "dl-nightly",
+    "async-repl",
   )
+
+val failsafeTimeout =
+  providers.systemProperty("failsafe.timeout")
+    .map(String::toLong)
+    .orElse(960L)
+    .map { Duration.ofSeconds(it) }
+
+tasks.named<Test>("it") {
+  timeout.set(failsafeTimeout)
 
   // Match the Maven QA parent's Failsafe include patterns exactly.
   setIncludes(
@@ -170,15 +189,13 @@ tasks.named<Test>("it") {
       "**/*TestCase.class",
     )
   )
-  (options as JUnitPlatformOptions).excludeTags(
-    "rdbms",
-    "rdbms-aurora",
-    "rdbms-aurora-mysql",
-    "multi-db-test",
-    "compatibility-test",
-    "dl-nightly",
-    "async-repl",
-  )
+  junitPlatformOptions.excludeTags(*rootExcludedTags)
+}
+
+tasks.named<Test>("dockerIt") {
+  timeout.set(failsafeTimeout)
+  // Keep nightly container tests (e.g. SecondaryStorageRollingUpdateIT) out of the root dockerIt.
+  junitPlatformOptions.excludeTags(*rootExcludedTags)
 }
 
 val allItPatterns =
@@ -214,9 +231,8 @@ fun Test.configureAcceptanceProfile(
   classpath = sourceSets["test"].runtimeClasspath
   include(*includePatterns)
   exclude(*exclusions)
-  val junitOptions = options as JUnitPlatformOptions
-  junitOptions.includeTags(*includeTags)
-  junitOptions.excludeTags(*excludeTags)
+  junitPlatformOptions.includeTags(*includeTags)
+  junitPlatformOptions.excludeTags(*excludeTags)
   preferredExtension?.let { systemProperty("camunda.test.preferred.extension", it) }
   systemProperties.forEach { (name, value) -> systemProperty(name, value) }
 }

@@ -14,12 +14,22 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.azure.core.credential.TokenCredential;
 import com.azure.core.credential.TokenRequestContext;
 import com.azure.core.exception.ClientAuthenticationException;
+import com.azure.core.http.HttpMethod;
+import com.azure.core.http.HttpPipelineBuilder;
+import com.azure.core.http.HttpRequest;
+import com.azure.core.http.policy.BearerTokenAuthenticationPolicy;
 import com.azure.core.util.Configuration;
+import com.azure.core.util.Context;
+import io.camunda.secretstore.SecretStoreMetricsDoc;
 import io.camunda.secretstore.azure.StubAzureHttpClient.Request;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.apache.logging.log4j.Level;
@@ -30,12 +40,19 @@ import org.junit.jupiter.api.io.TempDir;
 
 final class AzureCredentialChainTest {
 
+  private static final String PHYSICAL_TENANT = "pt1";
   private static final String VAULT_URL = "https://my-vault.vault.azure.net";
   private static final String US_GOVERNMENT_AUTHORITY = "https://login.microsoftonline.us/";
-  private static final TokenRequestContext VAULT_SCOPE =
-      new TokenRequestContext().addScopes("https://vault.azure.net/.default");
+
+  // MSAL caches managed-identity tokens process-wide (ManagedIdentityApplication.sharedTokenCache),
+  // keyed by identity and scope, so a token another test (or test class) got for the same scope
+  // would answer without an IMDS request
+  private final TokenRequestContext vaultScope =
+      new TokenRequestContext()
+          .addScopes("https://" + UUID.randomUUID() + ".vault.azure.net/.default");
 
   private final ExecutorService executor = Executors.newCachedThreadPool();
+  private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
   @TempDir private Path tempDir;
 
@@ -56,7 +73,7 @@ final class AzureCredentialChainTest {
             environment(Map.of()),
             StubAzureHttpClient.offline(),
             executor,
-            new SignInMonitor(VAULT_URL));
+            new SignInMonitor(PHYSICAL_TENANT, "default", VAULT_URL, new SimpleMeterRegistry()));
 
     // then — no developer login (Azure CLI, IDEs, PowerShell, Azure Developer CLI) is ever tried
     assertThat(credentials)
@@ -78,7 +95,7 @@ final class AzureCredentialChainTest {
             http);
 
     // when
-    final var token = credential.getTokenSync(VAULT_SCOPE);
+    final var token = credential.getTokenSync(vaultScope);
 
     // then
     assertThat(token.getToken()).isEqualTo(StubAzureHttpClient.TOKEN);
@@ -106,7 +123,7 @@ final class AzureCredentialChainTest {
     final var credential = chain(AzureKeyVaultStoreConfig.of(VAULT_URL), environment, http);
 
     // when
-    final var token = credential.getTokenSync(VAULT_SCOPE);
+    final var token = credential.getTokenSync(vaultScope);
 
     // then — signed in with an assertion signed by the certificate, not a secret
     assertThat(token.getToken()).isEqualTo(StubAzureHttpClient.TOKEN);
@@ -130,7 +147,7 @@ final class AzureCredentialChainTest {
             http);
 
     // when
-    final var token = credential.getTokenSync(VAULT_SCOPE);
+    final var token = credential.getTokenSync(vaultScope);
 
     // then
     assertThat(token.getToken()).isEqualTo(StubAzureHttpClient.TOKEN);
@@ -151,7 +168,7 @@ final class AzureCredentialChainTest {
     final var credential = chain(config("vm-identity", null), environment(Map.of()), http);
 
     // when
-    final var token = credential.getTokenSync(VAULT_SCOPE);
+    final var token = credential.getTokenSync(vaultScope);
 
     // then
     assertThat(token.getToken()).isEqualTo(StubAzureHttpClient.TOKEN);
@@ -172,7 +189,7 @@ final class AzureCredentialChainTest {
         chain(AzureKeyVaultStoreConfig.of(VAULT_URL), environment(Map.of()), http);
 
     // when
-    credential.getTokenSync(VAULT_SCOPE);
+    credential.getTokenSync(vaultScope);
 
     // then
     assertThat(http.tokenRequests())
@@ -190,12 +207,9 @@ final class AzureCredentialChainTest {
     final var http = StubAzureHttpClient.signingIn(3600);
     final var environment = environment(Map.of("AZURE_CLIENT_ID", "unrelated-client-id"));
     final var credential = chain(AzureKeyVaultStoreConfig.of(VAULT_URL), environment, http);
-    // MSAL caches managed-identity tokens process-wide; a scope of its own keeps this test from
-    // serving the system-assigned token another test expects to request
-    final var scope = new TokenRequestContext().addScopes("https://other.vault.azure.net/.default");
 
     // when
-    credential.getTokenSync(scope);
+    credential.getTokenSync(vaultScope);
 
     // then
     assertThat(http.tokenRequests())
@@ -231,8 +245,8 @@ final class AzureCredentialChainTest {
     final var credentialB = chain(config("identity-b", null), environment(Map.of()), tenantB);
 
     // when
-    credentialA.getTokenSync(VAULT_SCOPE);
-    credentialB.getTokenSync(VAULT_SCOPE);
+    credentialA.getTokenSync(vaultScope);
+    credentialB.getTokenSync(vaultScope);
 
     // then
     assertThat(tenantA.tokenRequests())
@@ -258,7 +272,7 @@ final class AzureCredentialChainTest {
             http);
 
     // when
-    credential.getTokenSync(VAULT_SCOPE);
+    credential.getTokenSync(vaultScope);
 
     // then
     assertThat(http.requests())
@@ -277,7 +291,7 @@ final class AzureCredentialChainTest {
             http);
 
     // when
-    credential.getTokenSync(VAULT_SCOPE);
+    credential.getTokenSync(vaultScope);
 
     // then
     assertThat(http.requests())
@@ -294,11 +308,13 @@ final class AzureCredentialChainTest {
         chain(AzureKeyVaultStoreConfig.of(VAULT_URL), environment(Map.of()), http);
 
     // when/then
-    assertThatThrownBy(() -> credential.getTokenSync(VAULT_SCOPE))
+    assertThatThrownBy(() -> credential.getTokenSync(vaultScope))
         .isInstanceOf(ClientAuthenticationException.class);
     assertThat(http.requests())
         .isNotEmpty()
         .allSatisfy(request -> assertThat(request.isImdsRequest()).isTrue());
+    // counted once by the chain, not once per unavailable method
+    assertThat(signInFailures()).isEqualTo(1);
   }
 
   @Test
@@ -315,7 +331,7 @@ final class AzureCredentialChainTest {
     final var credential = chain(config("fallback-identity", null), environment, http);
 
     // when
-    credential.getTokenSync(VAULT_SCOPE);
+    credential.getTokenSync(vaultScope);
 
     // then — the chain moves past the environment to the managed identity
     assertThat(http.requests())
@@ -334,9 +350,11 @@ final class AzureCredentialChainTest {
             http);
 
     // when/then
-    assertThatThrownBy(() -> credential.getTokenSync(VAULT_SCOPE))
+    assertThatThrownBy(() -> credential.getTokenSync(vaultScope))
         .isInstanceOf(ClientAuthenticationException.class);
     assertThat(http.requests()).noneMatch(Request::isImdsRequest);
+    // counted once by the rejected credential, not again by the chain it ended
+    assertThat(signInFailures()).isEqualTo(1);
   }
 
   @Test
@@ -356,6 +374,47 @@ final class AzureCredentialChainTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("tenant ID");
     assertThat(http.requests()).isEmpty();
+  }
+
+  @Test
+  void shouldNotLetTheVaultClientLogTheTokenOfASignInResponseItCannotParse() {
+    // given Entra ID answering with a token response cut off inside the token, which the SDK's
+    // JSON parser quotes in its error, and the vault client's bearer-token policy, whose token
+    // cache logs every failed sign-in at ERROR whatever the identity loggers are set to
+    final var http =
+        StubAzureHttpClient.answeringSignIn(
+            200,
+            "{\"token_type\":\"Bearer\",\"expires_in\":3600,\"access_token\":\""
+                + StubAzureHttpClient.TOKEN);
+    final var credential =
+        chain(
+            AzureKeyVaultStoreConfig.of(VAULT_URL),
+            servicePrincipalEnvironment("sp-client-id", "sp-secret"),
+            http);
+    final var vault =
+        new HttpPipelineBuilder()
+            .httpClient(http)
+            .policies(
+                new BearerTokenAuthenticationPolicy(credential, vaultScope.getScopes().getFirst()))
+            .build();
+
+    try (final var log = LogCapturer.capturing("com.azure.core", Level.DEBUG)) {
+      // when
+      assertThatThrownBy(() -> vault.sendSync(secretRequest(), Context.NONE))
+          .isInstanceOf(ClientAuthenticationException.class)
+          .satisfies(
+              failure ->
+                  assertThat(causes(failure)).noneMatch(AzureCredentialChainTest::quotesTheToken));
+      assertThatThrownBy(() -> vault.send(secretRequest()).block())
+          .isInstanceOf(ClientAuthenticationException.class)
+          .satisfies(
+              failure ->
+                  assertThat(causes(failure)).noneMatch(AzureCredentialChainTest::quotesTheToken));
+
+      // then
+      assertThat(log.messages()).isNotEmpty();
+      assertThat(log.containsInMessagesOrThrowables(StubAzureHttpClient.TOKEN)).isFalse();
+    }
   }
 
   @Test
@@ -401,7 +460,7 @@ final class AzureCredentialChainTest {
             servicePrincipalEnvironment("sp-client-id", "sp-secret"),
             StubAzureHttpClient.offline(),
             executor,
-            new SignInMonitor(VAULT_URL));
+            new SignInMonitor(PHYSICAL_TENANT, "default", VAULT_URL, meterRegistry));
 
     // then — the description is what the sign-in log line names
     assertThat(credentials.getFirst().description())
@@ -417,7 +476,7 @@ final class AzureCredentialChainTest {
             environment,
             StubAzureHttpClient.offline(),
             executor,
-            new SignInMonitor(VAULT_URL))
+            new SignInMonitor(PHYSICAL_TENANT, "default", VAULT_URL, meterRegistry))
         .getLast()
         .description();
   }
@@ -427,7 +486,31 @@ final class AzureCredentialChainTest {
       final Configuration environment,
       final StubAzureHttpClient http) {
     return AzureCredentialChain.build(
-        config, environment, http, executor, new SignInMonitor(config.vaultUrl()));
+        config,
+        environment,
+        http,
+        executor,
+        new SignInMonitor(PHYSICAL_TENANT, "default", config.vaultUrl(), meterRegistry));
+  }
+
+  private double signInFailures() {
+    return meterRegistry.get(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName()).counter().count();
+  }
+
+  private static boolean quotesTheToken(final Throwable failure) {
+    return failure.getMessage() != null && failure.getMessage().contains(StubAzureHttpClient.TOKEN);
+  }
+
+  private static List<Throwable> causes(final Throwable failure) {
+    final var causes = new ArrayList<Throwable>();
+    for (Throwable t = failure; t != null && !causes.contains(t); t = t.getCause()) {
+      causes.add(t);
+    }
+    return causes;
+  }
+
+  private static HttpRequest secretRequest() {
+    return new HttpRequest(HttpMethod.GET, VAULT_URL + "/secrets/db-password?api-version=7.6");
   }
 
   private static AzureKeyVaultStoreConfig config(

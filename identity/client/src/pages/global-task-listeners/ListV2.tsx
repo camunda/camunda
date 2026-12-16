@@ -9,7 +9,7 @@
 import { FC } from "react";
 import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { useQuery } from "@tanstack/react-query";
 import { globalTaskListenerQueries } from "src/utility/api/global-task-listeners/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
@@ -20,6 +20,7 @@ import AddModal from "src/pages/global-task-listeners/modalsV2/AddModal";
 import EditModal from "src/pages/global-task-listeners/modalsV2/EditModal";
 import DeleteModal from "src/pages/global-task-listeners/modalsV2/DeleteModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 import { getEventTypeLabels } from "src/pages/global-task-listeners/utility";
 
 const List: FC = () => {
@@ -32,21 +33,36 @@ const List: FC = () => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery(globalTaskListenerQueries.search(pageParams));
+
+  const { startPolling } = useListPollingReload(
+    reload,
+    globalTaskListeners?.items ?? [],
+    "id",
+    globalTaskListeners?.page?.totalItems,
+  );
 
   const [addGlobalTaskListener, addGlobalTaskListenerModal] = useModal(
     AddModal,
-    noop,
+    () => startPolling(1),
   );
   const [editGlobalTaskListener, editGlobalTaskListenerModal] = useEntityModal(
     EditModal,
     noop,
   );
   const [deleteGlobalTaskListener, deleteGlobalTaskListenerModal] =
-    useEntityModal(DeleteModal, noop);
+    useEntityModal(DeleteModal, () => startPolling(-1));
+
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    globalTaskListeners?.page?.totalItems,
+    isFetching,
+  );
 
   const shouldShowEmptyState =
-    success && !search && globalTaskListeners.items.length === 0;
+    success && !search && !globalTaskListeners?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader

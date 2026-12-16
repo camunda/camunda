@@ -29,9 +29,14 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
+import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.common.InProgressCompletion;
 import io.camunda.zeebe.backup.common.Manifest;
 import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.backup.common.SemaphoreLeasedScheduler;
@@ -41,6 +46,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -72,6 +78,9 @@ public final class GcsBackupStore implements BackupStore {
   private final Semaphore deleteConcurrencyLimit = new Semaphore(DELETE_PARALLELISM);
   private final ManifestManager manifestManager;
   private final FileSetManager fileSetManager;
+  private final Semaphore transferConcurrencyLimit;
+  private final ObjectStore rawObjectStore;
+  private final ObjectStore objectStore;
   private final Storage client;
   private final BucketInfo bucketInfo;
   private final String basePath;
@@ -90,18 +99,49 @@ public final class GcsBackupStore implements BackupStore {
         Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("zeebe-backup-gcs-", 0).factory());
     manifestManager = new ManifestManager(client, bucketInfo, basePath, executor);
+    transferConcurrencyLimit = new Semaphore(config.maxConcurrentTransfers(), true);
     fileSetManager =
         new FileSetManager(
+            client, bucketInfo, basePath, executor, transferConcurrencyLimit, config.bufferSize());
+    rawObjectStore =
+        new GcsObjectStore(
             client,
-            bucketInfo,
-            basePath,
-            executor,
-            config.maxConcurrentTransfers(),
-            config.bufferSize());
+            config.bucketName(),
+            basePath + STREAMING_DIRECTORY_NAME + "/",
+            config.bufferSize(),
+            config.retry());
+    objectStore =
+        ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit).wrap(rawObjectStore);
   }
 
   public static BackupStore of(final GcsBackupConfig config) {
     return new GcsBackupStore(config);
+  }
+
+  /**
+   * Returns the {@link ObjectStore} of the streaming backup log.
+   *
+   * <p>It shares {@code maxConcurrentTransfers} permits with regular backups. {@code openStream}
+   * and {@code openRange} hold a permit until the returned stream is closed, so callers must close
+   * streams promptly and before issuing nested store operations; otherwise permits run out and
+   * regular backups block.
+   */
+  @Override
+  public ObjectStore objectStore() {
+    return objectStore;
+  }
+
+  /**
+   * Like {@link #objectStore()}, with {@code innerLayer} applied between the transfer limiter and
+   * the GCS store. The same permit rules apply: the transfer permits are shared with regular
+   * backups, and streams opened by {@code openStream} and {@code openRange} hold one until closed,
+   * so callers must close them promptly and before issuing nested store operations.
+   */
+  @Override
+  public ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
+    Objects.requireNonNull(innerLayer, "innerLayer");
+    return ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit)
+        .wrap(innerLayer.wrap(rawObjectStore));
   }
 
   @Override
@@ -147,6 +187,29 @@ public final class GcsBackupStore implements BackupStore {
               }
             },
             executor);
+  }
+
+  @Override
+  public CompletableFuture<Void> saveInProgress(final Backup backup) {
+    return CompletableFuture.runAsync(
+        () -> {
+          try {
+            manifestManager.createInitialManifest(backup);
+          } catch (final UnexpectedManifestState e) {
+            // the create-only write fails with this exception only if a manifest already exists
+            throw new ManifestAlreadyExistsException(backup.id(), e);
+          }
+        },
+        executor);
+  }
+
+  @Override
+  public CompletableFuture<Void> completeInProgress(final Backup backup) {
+    return InProgressCompletion.withoutFiles(
+        backup,
+        () ->
+            CompletableFuture.runAsync(
+                () -> manifestManager.completeInProgressManifest(backup), executor));
   }
 
   @Override
@@ -240,6 +303,13 @@ public final class GcsBackupStore implements BackupStore {
           return BackupStatusCode.FAILED;
         },
         executor);
+  }
+
+  @Override
+  public CompletableFuture<Void> markFailedIfInProgress(
+      final BackupIdentifier id, final String failureReason) {
+    return CompletableFuture.runAsync(
+        () -> manifestManager.markAsFailedIfInProgress(id, failureReason), executor);
   }
 
   @Override

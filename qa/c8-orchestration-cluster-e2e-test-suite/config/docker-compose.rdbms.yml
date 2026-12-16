@@ -64,5 +64,5 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-broker,consolidated-auth,admin,operate,tasklist}
       ZEEBE_CLOCK_CONTROLLED: 'true'
       # The nightly's audit-log excludes, which differ from the ES stack's.
-      CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES_1: BATCH
+      CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES_0: BATCH
       CAMUNDA_DATA_AUDITLOG_CLIENT_EXCLUDES_0: PROCESS_INSTANCE

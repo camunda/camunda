@@ -14,6 +14,7 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.broker.bootstrap.BrokerStartupContext;
 import io.camunda.zeebe.broker.partitioning.topology.TopologyManagerImpl;
 import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
+import io.camunda.zeebe.broker.system.partitions.impl.steps.TenantBackupStore;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -85,7 +86,7 @@ public interface PartitionManager {
     return new PartitionManagerImpl(
         physicalTenantId,
         brokerStartupContext.getConcurrencyControl(),
-        brokerStartupContext.getActorSchedulingService(),
+        brokerStartupContext.getPhysicalTenantActorSchedulers(),
         // Use the physicalTenantConfig which contains both the shared broker-wide properties and
         // the properties overridden for the physical tenant.
         physicalTenantContext.config(),
@@ -100,13 +101,21 @@ public interface PartitionManager {
         jobStreamService.jobStreamer(),
         brokerStartupContext.getClusterConfigurationService(),
         brokerStartupContext.getMeterRegistry(),
+        brokerStartupContext.getOpenTelemetry(),
         brokerStartupContext.getBrokerClient(),
         brokerStartupContext.getRocksDbResources(),
+        new TenantBackupStore(brokerStartupContext.getBackupReadRateLimiter()),
+        brokerStartupContext.getBackupCompressionBudget(),
+        brokerStartupContext.getBackupReadRateLimiter(),
+        PartitionManagerImpl.DEFAULT_BACKUP_CLEANUP_TIMEOUT,
         physicalTenantContext.securityConfig(),
         brokerStartupContext.getSearchClientsProxy(),
         physicalTenantContext.authorizationConverter(),
         physicalTenantContext.featureFlags(),
         physicalTenantContext.secretStoreRegistry(),
+        brokerStartupContext.getClusterBehaviorTracker(),
+        physicalTenantContext.engineFactory(),
+        physicalTenantContext.hubFanoutFactory(),
         topologyManager);
   }
 

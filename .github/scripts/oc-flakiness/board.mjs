@@ -9,7 +9,7 @@
 // hours apart.
 //
 //   node board.mjs --init targets.json --date 2026-11-12 --run-url <url>
-//                  [--postmerge postmerge.json]
+//                  [--postmerge postmerge.json] [--owner <slack-user-id>]
 //     -> board JSON on stdout, every row "dispatched", plus the standing
 //        verdicts on the fixes that already merged
 //
@@ -18,7 +18,7 @@
 //     -> the same board with that row replaced
 //
 //   node board.mjs --merge board.json --targets targets.json
-//                  [--postmerge postmerge.json]
+//                  [--postmerge postmerge.json] [--owner <slack-user-id>]
 //     -> the board with any target it does not yet carry appended
 //
 // Every change bumps `rev`. Writers overlap, so the one that publishes to
@@ -28,7 +28,11 @@
 // "still running".
 //
 //   node board.mjs --render board.json [--now 2026-11-12T09:21:00Z]
-//     -> the Slack mrkdwn text
+//     -> the Slack mrkdwn text of the board message
+//
+//   node board.mjs --render-postmerge board.json
+//     -> the Slack mrkdwn text of the "Merged fixes" thread reply, or nothing
+//        when no merged fix is under watch
 //
 // A --set for a fingerprint the board does not carry is a no-op rather than an
 // error: a manually dispatched run names a board it was never listed on, and
@@ -57,6 +61,11 @@ const STATUS = {
   skipped: {
     icon: ':no_entry_sign:',
     label: 'skipped — a fix branch already covers this test',
+    resolved: true,
+  },
+  superseded: {
+    icon: ':no_entry_sign:',
+    label: 'superseded — the same change landed on the target branch first',
     resolved: true,
   },
   infra: {icon: ':wrench:', label: 'the run failed before any verdict', resolved: true},
@@ -98,6 +107,7 @@ export function initBoard({
   runUrl = '',
   channel = CHANNEL,
   postMerge = [],
+  owner = '',
 }) {
   return {
     date,
@@ -105,6 +115,10 @@ export function initBoard({
     ts: '',
     rev: 1,
     run_url: runUrl,
+    // Stored on the board, not passed to --render: every dispatched run
+    // re-renders this message from the stored board, so an owner that lived
+    // only in the pick job's environment would drop off the first rewrite.
+    owner,
     rows: targets.map(asRow),
     post_merge: postMerge,
   };
@@ -117,7 +131,7 @@ export function initBoard({
 // can merge the board it would have posted into the one already in the channel.
 // `postMerge` is a fresh measurement of the same merged fixes, so the later
 // one replaces the board's rather than being appended to it.
-export function mergeTargets(board, targets, postMerge) {
+export function mergeTargets(board, targets, postMerge, owner) {
   const known = new Set((board.rows ?? []).map((r) => r.fp));
   const added = targets
     .filter((t) => !known.has(t.fp))
@@ -127,6 +141,9 @@ export function mergeTargets(board, targets, postMerge) {
     rev: (board.rev ?? 0) + 1,
     rows: [...(board.rows ?? []), ...added],
     post_merge: postMerge ?? board.post_merge ?? [],
+    // Only when the board has none: the owner the channel was already told
+    // about owns the day, even if the roster has rolled over since.
+    owner: board.owner || owner || '',
   };
 }
 
@@ -192,7 +209,10 @@ function outcomeText(row) {
 }
 
 // The only part of the board measured outside the agent's own runs: for each
-// fix that merged, how the nightlies have treated the test since.
+// fix that merged, how the nightlies have treated the test since. It is a
+// thread reply rather than part of the board message: it grows with every fix
+// that merges and would otherwise push the day's own runs -- what the channel
+// opens the message for -- below the fold.
 //
 // A bare count answers nothing the channel asks -- "11 holding" reads the same
 // whether those fixes have survived six nights or one. So every fix that is
@@ -215,7 +235,6 @@ function postMergeLines(board) {
   if (early.length > 0) parts.push(`:hourglass: ${early.length} too early to tell`);
 
   const lines = [
-    '',
     `:shield: *Merged fixes — ${items.length} under watch*` +
       (parts.length > 0 ? ` — ${parts.join('  |  ')}` : ''),
   ];
@@ -249,6 +268,11 @@ function postMergeLines(board) {
   return lines;
 }
 
+// Empty when nothing has merged yet, which the caller reads as "post no reply".
+export function renderPostMerge(board) {
+  return postMergeLines(board).join('\n');
+}
+
 export function render(board, {now = new Date()} = {}) {
   const rows = board.rows ?? [];
   const stamp = new Date(now).toISOString().slice(11, 16);
@@ -256,12 +280,15 @@ export function render(board, {now = new Date()} = {}) {
     `:robot_face: *OC Flakiness Fix Agent — ${escape(board.date)}* _(updated ${stamp} UTC)_`,
     SCOPE,
   ];
+  // The same line the nightly triage board carries, for the same reason: the
+  // fix PRs are assigned to whoever holds OC triage that day, so the channel
+  // can see who they landed on without opening one.
+  if (board.owner) lines.push(`:bust_in_silhouette: Owner: <@${escape(board.owner)}>`);
 
   if (rows.length === 0) {
     lines.push(
       ':seedling: *No test met the bar today* — every candidate was already covered by a fix branch or is still cooling down.',
     );
-    lines.push(...postMergeLines(board));
     if (board.run_url) {
       lines.push('', `<${board.run_url}|Pick run> :arrow_right:`);
     }
@@ -282,7 +309,9 @@ export function render(board, {now = new Date()} = {}) {
   if (closed > 0) parts.push(`:x: ${closed} closed (no improvement)`);
   const green = count((r) => r.status === 'not_reproduced');
   if (green > 0) parts.push(`:seedling: ${green} did not reproduce`);
-  const skipped = count((r) => r.status === 'skipped');
+  const skipped = count(
+    (r) => r.status === 'skipped' || r.status === 'superseded',
+  );
   if (skipped > 0) parts.push(`:no_entry_sign: ${skipped} skipped`);
   const stuck = count((r) => NEEDS_A_PERSON.includes(r.status));
   if (stuck > 0) parts.push(`:wrench: ${stuck} never reached a verdict`);
@@ -316,8 +345,6 @@ export function render(board, {now = new Date()} = {}) {
     );
   }
 
-  lines.push(...postMergeLines(board));
-
   if (board.run_url) {
     lines.push('', `<${board.run_url}|Pick run> :arrow_right:`);
   }
@@ -336,6 +363,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           runUrl: args['run-url'] ?? '',
           channel: args.channel || CHANNEL,
           postMerge: args.postmerge ? readJson(args.postmerge, []) : [],
+          owner: args.owner ?? '',
         }),
       )}\n`,
     );
@@ -369,9 +397,17 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           board,
           readJson(args.targets, []),
           args.postmerge ? readJson(args.postmerge, []) : undefined,
+          args.owner ?? '',
         ),
       )}\n`,
     );
+  } else if (args['render-postmerge'] !== undefined) {
+    const board = readJson(args['render-postmerge'], null);
+    if (!board) {
+      console.error(`board.mjs: cannot read ${args['render-postmerge']}`);
+      process.exit(2);
+    }
+    process.stdout.write(renderPostMerge(board));
   } else if (args.render !== undefined) {
     const board = readJson(args.render, null);
     if (!board) {
@@ -380,7 +416,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     }
     process.stdout.write(render(board, {now: args.now ? new Date(args.now) : new Date()}));
   } else {
-    console.error('board.mjs: one of --init, --set, --merge or --render is required');
+    console.error(
+      'board.mjs: one of --init, --set, --merge, --render or --render-postmerge is required',
+    );
     process.exit(2);
   }
 }

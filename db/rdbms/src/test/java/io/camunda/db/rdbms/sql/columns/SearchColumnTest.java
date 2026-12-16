@@ -21,6 +21,7 @@ import io.camunda.search.entities.AuditLogEntity.AuditLogTenantScope;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemState;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.search.entities.BatchOperationType;
+import io.camunda.search.entities.CaseEntity.CaseState;
 import io.camunda.search.entities.ClusterVariableKind;
 import io.camunda.search.entities.ClusterVariableScope;
 import io.camunda.search.entities.DecisionInstanceEntity.DecisionDefinitionType;
@@ -206,7 +207,12 @@ public class SearchColumnTest {
               AgentType.class,
               List.of(
                   Tuple.of(AgentType.AI_AGENT_TASK, AgentType.AI_AGENT_TASK),
-                  Tuple.of(AgentType.AI_AGENT_TASK, "AI_AGENT_TASK"))));
+                  Tuple.of(AgentType.AI_AGENT_TASK, "AI_AGENT_TASK"))),
+          Map.entry(
+              CaseState.class,
+              List.of(
+                  Tuple.of(CaseState.ACTIVE, CaseState.ACTIVE),
+                  Tuple.of(CaseState.ACTIVE, "ACTIVE"))));
 
   private static List<Object[]> provideSearchColumns() {
     return SearchColumnUtils.findAll().stream()

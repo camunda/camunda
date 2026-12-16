@@ -46,9 +46,7 @@ spec:
 
       # Node scheduling
       nodeSelector:
-        {{- if .Values.topologyZone }}
         topology.kubernetes.io/zone: "{{ .Values.topologyZone }}"
-        {{- end }}
       tolerations:
       - effect: NoSchedule
         key: nodepool

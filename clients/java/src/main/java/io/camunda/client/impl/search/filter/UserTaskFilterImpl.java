@@ -132,6 +132,19 @@ public class UserTaskFilterImpl
   }
 
   @Override
+  public UserTaskFilter displayName(final String displayName) {
+    return displayName(b -> b.eq(displayName));
+  }
+
+  @Override
+  public UserTaskFilter displayName(final Consumer<StringProperty> fn) {
+    final StringProperty property = new StringPropertyImpl();
+    fn.accept(property);
+    filter.setDisplayName(provideSearchRequestProperty(property));
+    return this;
+  }
+
+  @Override
   public UserTaskFilter tags(final Set<String> tags) {
     TagUtil.ensureValidTags("tags", tags);
     filter.setTags(tags);
@@ -196,6 +209,20 @@ public class UserTaskFilterImpl
     final BasicLongProperty property = new BasicLongPropertyImpl();
     fn.accept(property);
     filter.setProcessInstanceKey(provideSearchRequestProperty(property));
+    return this;
+  }
+
+  @Override
+  public UserTaskFilter rootProcessInstanceKey(final Long rootProcessInstanceKey) {
+    rootProcessInstanceKey(b -> b.eq(rootProcessInstanceKey));
+    return this;
+  }
+
+  @Override
+  public UserTaskFilter rootProcessInstanceKey(final Consumer<BasicLongProperty> fn) {
+    final BasicLongProperty property = new BasicLongPropertyImpl();
+    fn.accept(property);
+    filter.setRootProcessInstanceKey(provideSearchRequestProperty(property));
     return this;
   }
 

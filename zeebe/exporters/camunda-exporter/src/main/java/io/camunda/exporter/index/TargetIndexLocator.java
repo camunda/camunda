@@ -7,20 +7,47 @@
  */
 package io.camunda.exporter.index;
 
+import io.camunda.webapps.schema.entities.HistoryDeletionEntity;
+import io.camunda.zeebe.protocol.record.value.HistoryDeletionRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public class TargetIndexLocator {
 
   public TargetIndex locateOrdinalIndex(
       final String indexName, final StorageOrdinalRelated ordinalRelated) {
     final var ordinal = ordinalRelated.getStorageOrdinal();
-    if (ordinal <= OrdinalIndex.DEFAULT_ORDINAL) {
+    return targetIndexForOrdinal(indexName, ordinal);
+  }
+
+  public TargetIndex locateHistoryDeletionOrdinalIndex(
+      final String indexName, final HistoryDeletionRecordValue historyDeletionRecordValue) {
+    final var ordinal = historyDeletionRecordValue.getResourceStorageOrdinal();
+    return targetIndexForOrdinal(indexName, ordinal);
+  }
+
+  /**
+   * Locates the index holding the resource of the given history deletion entity. Entities written
+   * before the resource storage ordinal was introduced have none, and live in the main index.
+   */
+  public TargetIndex locateHistoryDeletionOrdinalIndex(
+      final String indexName, final HistoryDeletionEntity historyDeletionEntity) {
+    final var ordinal = historyDeletionEntity.getResourceStorageOrdinal();
+    if (ordinal == null) {
       return TargetIndex.mainIndex(indexName);
     }
-    return TargetIndex.ordinalIndex(indexName, ordinal);
+    return targetIndexForOrdinal(indexName, ordinal);
   }
 
   public TargetIndex locateMainIndex(final String indexName) {
     return TargetIndex.mainIndex(indexName);
+  }
+
+  private TargetIndex targetIndexForOrdinal(final String indexName, final int ordinal) {
+    if (ordinal <= OrdinalIndex.DEFAULT_ORDINAL) {
+      return TargetIndex.mainIndex(indexName);
+    }
+    return TargetIndex.ordinalIndex(indexName, ordinal);
   }
 }

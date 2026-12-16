@@ -17,10 +17,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import io.camunda.application.commons.broker.client.BrokerClientConfiguration.BrokerClientCfg;
 import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.application.commons.security.AuthorizationCheckerProvider;
 import io.camunda.cluster.SecondaryStorageReadiness;
 import io.camunda.configuration.Camunda;
+import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretResolutionResult;
@@ -44,9 +46,11 @@ import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequestSender;
 import io.camunda.zeebe.dynamic.config.api.ExportingStateController;
 import io.camunda.zeebe.gateway.impl.job.ActivateJobsHandler;
+import io.camunda.zeebe.gateway.impl.probe.LongPollingActivateProbesHandler;
 import io.camunda.zeebe.gateway.rest.config.GatewayRestConfiguration;
 import io.camunda.zeebe.rebalance.RebalanceRequestSender;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -414,6 +418,8 @@ class CamundaServicesConfigurationTest {
         new SecurityContextProvider(),
         mock(PasswordEncoder.class),
         mock(ActivateJobsHandler.class),
+        mock(LongPollingActivateProbesHandler.class),
+        new BrokerClientCfg(Duration.ofSeconds(15)),
         SearchClientsProxy.noop(),
         authorizationCheckerProvider,
         new GatewayRestConfiguration(),
@@ -428,7 +434,8 @@ class CamundaServicesConfigurationTest {
         mock(ObjectProvider.class),
         new ApiServicesExecutorProvider(Executors.newSingleThreadExecutor()),
         secretStoreRegistries,
-        new MigrationStatusAggregator(List.of()));
+        new MigrationStatusAggregator(List.of()),
+        new Camunda());
   }
 
   /**
@@ -441,6 +448,47 @@ class CamundaServicesConfigurationTest {
     final ObjectProvider<SecondaryStorageReadiness> provider = mock(ObjectProvider.class);
     when(provider.getObject()).thenReturn(SecondaryStorageReadiness.ALWAYS_READY);
     return provider;
+  }
+
+  @Test
+  void shouldKeepCallerChosenBackupIdsForDocumentStoresWithContinuousBackups() {
+    // given — ES/OS with continuous=true expects caller-chosen IDs; RDBMS with continuous=true
+    // generates IDs itself
+    final var esTenant = tenantWithAuthorizations(false);
+    esTenant.getData().getSecondaryStorage().setType(SecondaryStorageType.elasticsearch);
+    esTenant.getData().getPrimaryStorage().getBackup().setContinuous(true);
+
+    final var osTenant = tenantWithAuthorizations(false);
+    osTenant.getData().getSecondaryStorage().setType(SecondaryStorageType.opensearch);
+    osTenant.getData().getPrimaryStorage().getBackup().setContinuous(true);
+
+    final var rdbmsTenant = tenantWithAuthorizations(false);
+    rdbmsTenant.getData().getSecondaryStorage().setType(SecondaryStorageType.rdbms);
+    rdbmsTenant.getData().getPrimaryStorage().getBackup().setContinuous(true);
+
+    final var tenants = new LinkedHashMap<String, Camunda>();
+    tenants.put("es", esTenant);
+    tenants.put("os", osTenant);
+    tenants.put("rdbms", rdbmsTenant);
+
+    final var registry =
+        buildRegistry(
+            tenants, new AuthorizationCheckerProvider(sharedAuthorizationChecker, Map.of()));
+
+    // when / then — ES and OS reject missing backupId (require caller-chosen ID)
+    assertThat(registry.backupServices("es").takeBackup(null, authentication))
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableThat()
+        .withMessageContaining("A backupId must be provided");
+    assertThat(registry.backupServices("os").takeBackup(null, authentication))
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableThat()
+        .withMessageContaining("A backupId must be provided");
+    // RDBMS rejects explicit backupId (generates IDs itself)
+    assertThat(registry.backupServices("rdbms").takeBackup(42L, authentication))
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableThat()
+        .withMessageContaining("Cannot take backup with an explicit backupId");
   }
 
   /** A physical tenant config with {@code security.authorizations.enabled} set as given. */

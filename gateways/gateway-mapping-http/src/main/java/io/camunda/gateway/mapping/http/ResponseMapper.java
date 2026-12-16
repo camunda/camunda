@@ -980,6 +980,7 @@ public final class ResponseMapper {
         .priority(userTask.getPriority())
         .tags(userTask.getTags())
         .businessId(emptyToNull(userTask.getBusinessId()))
+        .displayName(emptyToNull(userTask.getDisplayName()))
         .creationDate(
             formatDate(
                 OffsetDateTime.ofInstant(

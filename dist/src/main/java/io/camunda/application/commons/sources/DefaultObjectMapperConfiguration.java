@@ -23,7 +23,6 @@ import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
  *
  * <ul>
  *   <li>{@code StandardJackson2ObjectMapperBuilderCustomizer}
- *   <li>{@code operateObjectMapperCustomizer}
  *   <li>{@code gatewayRestObjectMapperCustomizer}
  * </ul>
  *
@@ -43,8 +42,6 @@ public class DefaultObjectMapperConfiguration {
   @Bean
   @Primary
   public ObjectMapper defaultObjectMapper(
-      @Qualifier("operateObjectMapperCustomizer")
-          final Optional<Consumer<Jackson2ObjectMapperBuilder>> operateCustomizer,
       @Qualifier("gatewayRestObjectMapperCustomizer")
           final Optional<Consumer<Jackson2ObjectMapperBuilder>> gatewayRestCustomizer) {
 
@@ -52,7 +49,6 @@ public class DefaultObjectMapperConfiguration {
     // Configure proper date/time serialization for date types
     builder.featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     // Apply optional customizers
-    operateCustomizer.ifPresent(c -> c.accept(builder));
     gatewayRestCustomizer.ifPresent(c -> c.accept(builder));
     return builder.build();
   }

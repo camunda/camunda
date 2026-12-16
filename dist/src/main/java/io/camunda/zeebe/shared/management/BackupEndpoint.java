@@ -35,6 +35,7 @@ import io.camunda.zeebe.backup.schedule.Schedule.NoneSchedule;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.client.api.BrokerErrorException;
 import io.camunda.zeebe.broker.client.api.BrokerRejectionException;
+import io.camunda.zeebe.broker.client.api.PartitionInRecoveryException;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
 import io.camunda.zeebe.gateway.admin.IncompleteTopologyException;
 import io.camunda.zeebe.protocol.impl.encoding.BackupRangesResponse;
@@ -125,7 +126,8 @@ public final class BackupEndpoint {
   /**
    * Takes a backup of every physical tenant, or of {@code physicalTenant} alone. {@code backupId}
    * comes from the request body; omitting it asks every targeted tenant to generate one, which is
-   * only allowed where continuous backups or a backup or checkpoint schedule is configured.
+   * only allowed where continuous backups or a backup or checkpoint schedule is configured and the
+   * secondary storage is not Elasticsearch or OpenSearch (those always require a caller-chosen id).
    */
   @WriteOperation
   public WebEndpointResponse<?> take(
@@ -717,6 +719,9 @@ public final class BackupEndpoint {
       if (error instanceof BackupAlreadyExistException) {
         errorCode = 409;
         message = error.getMessage();
+      } else if (error instanceof PartitionInRecoveryException) {
+        errorCode = WebEndpointResponse.STATUS_SERVICE_UNAVAILABLE;
+        message = error.getMessage();
       } else if (error instanceof IncompleteTopologyException) {
         errorCode = 502;
         message = error.getMessage();
@@ -790,13 +795,26 @@ public final class BackupEndpoint {
     return backups;
   }
 
+  /**
+   * Whether the cluster generates backup IDs itself (callers must omit them). Document-based
+   * secondary storages (Elasticsearch and OpenSearch) keep caller-chosen IDs, even with continuous
+   * backups enabled, because index snapshots are coordinated with the same ID by the operator.
+   */
+  public static boolean generatesBackupIds(final Camunda physicalTenantConfig) {
+    final var secondaryStorageType = physicalTenantConfig.getData().getSecondaryStorage().getType();
+    if (secondaryStorageType.isElasticSearch() || secondaryStorageType.isOpenSearch()) {
+      return false;
+    }
+    final var backup = physicalTenantConfig.getData().getPrimaryStorage().getBackup();
+    return backup.isContinuous()
+        || !(Schedule.parseSchedule(backup.getSchedule()) instanceof NoneSchedule)
+        || (backup.getCheckpointInterval() != null && !backup.getCheckpointInterval().isZero());
+  }
+
   private static PhysicalTenantBackup physicalTenantBackup(
       final BrokerClient client, final Camunda physicalTenantConfig) {
     final var backup = physicalTenantConfig.getData().getPrimaryStorage().getBackup();
-    final var generatesIds =
-        backup.isContinuous()
-            || !(Schedule.parseSchedule(backup.getSchedule()) instanceof NoneSchedule)
-            || (backup.getCheckpointInterval() != null && !backup.getCheckpointInterval().isZero());
+    final var generatesIds = generatesBackupIds(physicalTenantConfig);
     return new PhysicalTenantBackup(
         new BackupRequestHandler(client, new CheckpointIdGenerator(backup.getOffset())),
         generatesIds);

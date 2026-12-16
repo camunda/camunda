@@ -87,7 +87,8 @@ public class TestApiController {
   private void resolveAuthenticationAndExposeLastRefresh(
       final HttpServletRequest request, final HttpServletResponse response) {
     if (testAuthenticationProvider != null) {
-      testAuthenticationProvider.getCamundaAuthentication();
+      // resolving the authentication drives the refresh bookkeeping; there may be none
+      testAuthenticationProvider.hasAuthentication();
     }
     final var session = request.getSession(false);
     final Object lastRefresh =
@@ -118,8 +119,7 @@ public class TestApiController {
   public @ResponseBody String dummyV2ApiAuthEndpoint(
       final HttpServletRequest request, final HttpServletResponse response) {
     resolveAuthenticationAndExposeLastRefresh(request, response);
-    return testAuthenticationProvider != null
-            && testAuthenticationProvider.getCamundaAuthentication() != null
+    return testAuthenticationProvider != null && testAuthenticationProvider.hasAuthentication()
         ? testAuthenticationProvider.getCamundaAuthentication().authenticatedUsername()
         : "None";
   }

@@ -13,6 +13,7 @@ import io.camunda.zeebe.gateway.impl.broker.HashBasedDispatchStrategy;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ProcessInstanceCreationStartInstruction;
 import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceResultRecord;
@@ -27,18 +28,18 @@ import org.agrona.DirectBuffer;
 public final class BrokerCreateProcessInstanceWithResultRequest
     extends BrokerExecuteCommand<ProcessInstanceResultRecord> {
   private final ProcessInstanceCreationRecord requestDto = new ProcessInstanceCreationRecord();
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
   private String businessId;
 
   public BrokerCreateProcessInstanceWithResultRequest() {
-    this(VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+    this(VariableNameLimits.DEFAULT);
   }
 
-  public BrokerCreateProcessInstanceWithResultRequest(final int maxVariableNameLength) {
+  public BrokerCreateProcessInstanceWithResultRequest(final VariableNameLimits variableNameLimits) {
     super(
         ValueType.PROCESS_INSTANCE_CREATION,
         ProcessInstanceCreationIntent.CREATE_WITH_AWAITING_RESULT);
-    this.maxVariableNameLength = maxVariableNameLength;
+    this.variableNameLimits = variableNameLimits;
   }
 
   public BrokerCreateProcessInstanceWithResultRequest setBpmnProcessId(final String bpmnProcessId) {
@@ -78,7 +79,7 @@ public final class BrokerCreateProcessInstanceWithResultRequest
   }
 
   public BrokerCreateProcessInstanceWithResultRequest setVariables(final DirectBuffer variables) {
-    VariableNameLengthValidator.validateVariableNameLength(variables, maxVariableNameLength);
+    VariableNameLengthValidator.validateVariableNameLength(variables, variableNameLimits);
     requestDto.setVariables(variables);
     return this;
   }

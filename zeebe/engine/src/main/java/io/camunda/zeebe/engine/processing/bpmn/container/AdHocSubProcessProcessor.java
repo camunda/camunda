@@ -23,14 +23,16 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnVariableMappingBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.ExpressionLabel;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableAdHocSubProcess;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAdHocImplementationType;
-import io.camunda.zeebe.msgpack.spec.MsgPackHelper;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Collections;
@@ -48,6 +50,9 @@ public class AdHocSubProcessProcessor
   private static final DirectBuffer AD_HOC_SUB_PROCESS_ELEMENTS_VARIABLE_NAME =
       BufferUtil.wrapString(AD_HOC_SUB_PROCESS_ELEMENTS);
 
+  private final VariableSourceRecord metadataSource =
+      new VariableSourceRecord().setType(VariableOperationType.AD_HOC_SUB_PROCESS_METADATA);
+
   private final BpmnStateBehavior stateBehavior;
   private final BpmnStateTransitionBehavior stateTransitionBehavior;
   private final BpmnVariableMappingBehavior variableMappingBehavior;
@@ -57,6 +62,7 @@ public class AdHocSubProcessProcessor
   private final ExpressionProcessor expressionProcessor;
   private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
   private final BpmnAdHocSubProcessBehavior adHocSubProcessBehavior;
+  private final CaseBehavior caseBehavior;
 
   private final EnumMap<ZeebeAdHocImplementationType, AdHocSubProcessBehavior>
       adHocSubProcessBehaviors =
@@ -64,8 +70,7 @@ public class AdHocSubProcessProcessor
               Map.ofEntries(
                   Map.entry(ZeebeAdHocImplementationType.BPMN, new BpmnBehavior()),
                   Map.entry(ZeebeAdHocImplementationType.JOB_WORKER, new JobWorkerBehavior())));
-  private final AdHocSubProcessOutputCollectionBehavior adHocSubProcessOutputCollectionBehavior =
-      new AdHocSubProcessOutputCollectionBehavior();
+  private final AdHocSubProcessOutputCollectionBehavior adHocSubProcessOutputCollectionBehavior;
 
   public AdHocSubProcessProcessor(
       final BpmnBehaviors bpmnBehaviors,
@@ -79,6 +84,9 @@ public class AdHocSubProcessProcessor
     compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
     this.stateTransitionBehavior = stateTransitionBehavior;
     adHocSubProcessBehavior = bpmnBehaviors.adHocSubProcessBehavior();
+    caseBehavior = bpmnBehaviors.caseBehavior();
+    adHocSubProcessOutputCollectionBehavior =
+        new AdHocSubProcessOutputCollectionBehavior(stateBehavior);
   }
 
   @Override
@@ -90,17 +98,29 @@ public class AdHocSubProcessProcessor
   public Either<Failure, ?> onActivate(
       final ExecutableAdHocSubProcess element, final BpmnElementContext context) {
     stateBehavior.setLocalVariable(
-        context, AD_HOC_SUB_PROCESS_ELEMENTS_VARIABLE_NAME, element.getAdHocActivitiesMetadata());
+        context,
+        AD_HOC_SUB_PROCESS_ELEMENTS_VARIABLE_NAME,
+        element.getAdHocActivitiesMetadata(),
+        metadataSource(element, context));
 
     element
         .getOutputCollection()
         .ifPresent(
             outputCollectionVariableName ->
-                stateBehavior.setLocalVariable(
-                    context,
-                    outputCollectionVariableName,
-                    BufferUtil.wrapArray(MsgPackHelper.EMPTY_ARRAY)));
+                adHocSubProcessOutputCollectionBehavior.initializeOutputCollection(
+                    context, outputCollectionVariableName));
     return variableMappingBehavior.applyInputMappings(context, element);
+  }
+
+  /**
+   * The causing element of the metadata is the ad-hoc sub-process instance. The returned record is
+   * reused by the next call, so write the variable before you call again.
+   */
+  private VariableSourceRecord metadataSource(
+      final ExecutableAdHocSubProcess element, final BpmnElementContext context) {
+    return metadataSource
+        .setElementInstanceKey(context.getElementInstanceKey())
+        .setElementId(element.getId());
   }
 
   @Override
@@ -114,7 +134,10 @@ public class AdHocSubProcessProcessor
       final ExecutableAdHocSubProcess element, final BpmnElementContext context) {
     element
         .getOutputCollection()
-        .ifPresent(variableName -> stateBehavior.propagateVariable(context, variableName));
+        .ifPresent(
+            variableName ->
+                adHocSubProcessOutputCollectionBehavior.propagateOutputCollection(
+                    context, variableName));
 
     return variableMappingBehavior
         .applyOutputMappings(context, element)
@@ -129,6 +152,7 @@ public class AdHocSubProcessProcessor
         .transitionToCompleted(element, context)
         .thenDo(
             completed -> {
+              caseBehavior.completeStageIfMarked(element, completed.getRecordValue());
               compensationSubscriptionBehaviour.completeCompensationHandler(completed);
               stateTransitionBehavior
                   .executeRuntimeInstructions(element, completed)
@@ -181,6 +205,7 @@ public class AdHocSubProcessProcessor
             eventTrigger -> {
               final var terminated =
                   stateTransitionBehavior.transitionToTerminated(context, element.getEventType());
+              caseBehavior.terminateStageIfMarked(element, terminated.getRecordValue());
 
               eventSubscriptionBehavior.activateTriggeredEvent(
                   terminated.getElementInstanceKey(),
@@ -191,6 +216,7 @@ public class AdHocSubProcessProcessor
             () -> {
               final var terminated =
                   stateTransitionBehavior.transitionToTerminated(context, element.getEventType());
+              caseBehavior.terminateStageIfMarked(element, terminated.getRecordValue());
 
               stateTransitionBehavior.onElementTerminated(element, terminated);
             });
@@ -306,18 +332,9 @@ public class AdHocSubProcessProcessor
             childContext.getTenantId(),
             ExpressionLabel.adHocOutputElementExpression(adHocSubProcess.getId()))
         .flatMap(
-            outputElementValue -> {
-              final DirectBuffer outputCollectionValue =
-                  stateBehavior.getLocalVariable(
-                      adHocSubProcessContext, outputCollectionVariableName);
-
-              return adHocSubProcessOutputCollectionBehavior.appendToOutputCollection(
-                  outputCollectionValue, outputElementValue);
-            })
-        .thenDo(
-            updatedCollection ->
-                stateBehavior.setLocalVariable(
-                    adHocSubProcessContext, outputCollectionVariableName, updatedCollection));
+            outputElementValue ->
+                adHocSubProcessOutputCollectionBehavior.appendToOutputCollection(
+                    adHocSubProcessContext, outputCollectionVariableName, outputElementValue));
   }
 
   private interface AdHocSubProcessBehavior {
@@ -352,6 +369,7 @@ public class AdHocSubProcessProcessor
               elementsToActivate -> {
                 final var activated =
                     stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+                caseBehavior.activateStageIfMarked(element, activated.getRecordValue());
 
                 activateElements(element, activated, elementsToActivate);
               });
@@ -413,7 +431,9 @@ public class AdHocSubProcessProcessor
           .thenDo(
               jobProperties -> {
                 jobBehavior.createNewAdHocSubProcessJob(context, element, jobProperties);
-                stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+                final var activated =
+                    stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+                caseBehavior.activateStageIfMarked(element, activated.getRecordValue());
               });
     }
 

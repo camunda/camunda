@@ -100,7 +100,6 @@ class SecurityPathAdapterTest {
             "/post-logout",
             "/default-ui.css",
             "/operate/assets/**",
-            "/operate/client-config.js",
             "/operate/custom.css",
             "/operate/favicon.ico",
             "/admin/assets/**",

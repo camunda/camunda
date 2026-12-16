@@ -25,6 +25,7 @@ import java.security.cert.CertificateException;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemWriter;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.utility.MountableFile;
 
@@ -36,6 +37,7 @@ import org.testcontainers.utility.MountableFile;
  *
  * <p>So we use containers to test the actual production classpath as well.
  */
+@Tag("container")
 final class Pkcs1SupportTest {
   @RegressionTest("https://github.com/camunda/camunda/issues/15977")
   void shouldSupportPkcs1Key(final @TempDir Path tmpDir) throws IOException, CertificateException {

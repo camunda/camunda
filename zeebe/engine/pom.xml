@@ -18,6 +18,11 @@
   <dependencies>
     <dependency>
       <groupId>io.camunda</groupId>
+      <artifactId>zeebe-workflow-engine-api</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
       <artifactId>zeebe-util</artifactId>
     </dependency>
 
@@ -61,6 +66,28 @@
       <artifactId>camunda-security-library-validation</artifactId>
     </dependency>
 
+    <!-- the engine only uses the generated models, not the JSON reader and writer; joni stays, so
+      tests that validate events get it at the version fanout-protocol pins -->
+    <dependency>
+      <groupId>io.camunda.fanout</groupId>
+      <artifactId>fanout-protocol</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>tools.jackson.core</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>com.networknt</groupId>
+          <artifactId>json-schema-validator</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda.fanout</groupId>
+      <artifactId>fanout-client</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>camunda-secret-store-api</artifactId>
@@ -94,6 +121,11 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-protocol-impl</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-cluster-behavior-encoding</artifactId>
     </dependency>
     <dependency>
       <groupId>io.camunda</groupId>
@@ -183,8 +215,40 @@
 
     <!-- TEST DEPENDENCIES -->
     <dependency>
+      <groupId>io.camunda.fanout</groupId>
+      <artifactId>fanout-client-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- the in-memory feed of fanout-client-test writes and validates the events with the JSON
+      writer of fanout-protocol, whose dependencies are excluded from the main classpath -->
+    <dependency>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-cluster-behavior-api</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-scheduler</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-log-format</artifactId>
       <scope>test</scope>
     </dependency>
 
@@ -339,6 +403,10 @@
       <artifactId>jackson-databind</artifactId>
     </dependency>
     <dependency>
+      <groupId>com.fasterxml.jackson.dataformat</groupId>
+      <artifactId>jackson-dataformat-toml</artifactId>
+    </dependency>
+    <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>camunda-search-client</artifactId>
     </dependency>
@@ -370,6 +438,11 @@
               requires it at runtime, so it must stay on the compile scope -->
             <dependency>org.msgpack:msgpack-core</dependency>
           </ignoredNonTestScopedDependencies>
+          <usedDependencies>
+            <!-- needed at test runtime by the in-memory feed of fanout-client-test -->
+            <dependency>tools.jackson.core:jackson-databind</dependency>
+            <dependency>com.networknt:json-schema-validator</dependency>
+          </usedDependencies>
         </configuration>
       </plugin>
     </plugins>

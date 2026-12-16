@@ -20,17 +20,6 @@ describe('Editors (design system)', () => {
 		notificationsStore.reset();
 	});
 	afterEach(async () => {
-		const monaco = await import('monaco-editor');
-		const models = monaco.editor.getModels().filter((model) => model.getLanguageId() === 'json');
-		if (models.length > 0) {
-			const getWorker = await monaco.json.getWorker();
-			await Promise.all(
-				models.map(async (model) => {
-					const worker = await getWorker(model.uri);
-					await worker.parseJSONDocument(model.uri.toString());
-				}),
-			);
-		}
 		await cleanup();
 		notificationsStore.reset();
 		themeStore.reset();
@@ -93,12 +82,13 @@ describe('Editors (design system)', () => {
 			await userEvent.click(screen.getByRole('button', {name: 'Edit', exact: true}));
 			await expect.element(screen.getByRole('heading', {name: 'Edit value'})).toBeVisible();
 			await userEvent.click(screen.getByText('true', {exact: true}));
-			await userEvent.keyboard('{End}x');
+			await userEvent.keyboard('{End}{Backspace}');
+			await expect.element(screen.getByText('tru', {exact: true})).toBeVisible();
 
 			await userEvent.click(screen.getByRole('button', {name: 'View', exact: true}));
 
 			await expect.element(screen.getByText('true', {exact: true})).toBeVisible();
-			await expect.element(screen.getByText('truex')).not.toBeInTheDocument();
+			await expect.element(screen.getByText('tru', {exact: true})).not.toBeInTheDocument();
 		});
 
 		it('should copy the variable key with its value', async () => {

@@ -10,6 +10,7 @@ package io.camunda.search.connect.es;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -18,6 +19,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static io.camunda.search.connect.plugin.util.TestDatabaseCustomHeaderSupplierImpl.KEY_CUSTOM_HEADER;
 import static io.camunda.search.connect.plugin.util.TestDatabaseCustomHeaderSupplierImpl.VALUE_CUSTOM_HEADER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -232,6 +234,116 @@ class ElasticsearchConnectorTest {
   }
 
   @Test
+  void shouldRequireAConfigurationToBuild() {
+    // when / then
+    assertThatThrownBy(() -> ElasticsearchConnector.builder().build())
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("configuration");
+  }
+
+  @Test
+  void shouldSetTheIoThreadCountOfTheBuilder() {
+    // given
+    final var configuration = new ConnectConfiguration();
+    final var connector =
+        ElasticsearchConnector.builder().configuration(configuration).ioThreadCount(1).build();
+    final var builder = Mockito.mock(HttpAsyncClientBuilder.class);
+
+    // when
+    connector.configureHttpClient(builder, configuration);
+
+    // then
+    final var captor = ArgumentCaptor.forClass(IOReactorConfig.class);
+    Mockito.verify(builder).setIOReactorConfig(captor.capture());
+    assertThat(captor.getValue().getIoThreadCount()).isEqualTo(1);
+    assertThat(captor.getValue().isSoKeepAlive()).isTrue();
+  }
+
+  @Test
+  void shouldLeaveTheIoThreadCountToTheHttpClientByDefault() {
+    // given
+    final var configuration = new ConnectConfiguration();
+    final var connector = ElasticsearchConnector.builder().configuration(configuration).build();
+    final var builder = Mockito.mock(HttpAsyncClientBuilder.class);
+
+    // when
+    connector.configureHttpClient(builder, configuration);
+
+    // then
+    final var captor = ArgumentCaptor.forClass(IOReactorConfig.class);
+    Mockito.verify(builder).setIOReactorConfig(captor.capture());
+    assertThat(captor.getValue().getIoThreadCount())
+        .isEqualTo(IOReactorConfig.custom().build().getIoThreadCount());
+  }
+
+  @Test
+  void shouldKeepTheDefaultConnectionRequestTimeoutWhenTheBuilderLeavesItUnset() {
+    // given
+    final var configuration = new ConnectConfiguration();
+    final var connector = ElasticsearchConnector.builder().configuration(configuration).build();
+    final var requestConfigBuilder = Mockito.mock(RequestConfig.Builder.class);
+
+    // when
+    connector.setRequestTimeouts(requestConfigBuilder);
+
+    // then
+    Mockito.verify(requestConfigBuilder)
+        .setConnectionRequestTimeout(Timeout.ofMilliseconds(180_000));
+  }
+
+  @Test
+  void shouldLeaveTheConnectionRequestTimeoutToTheHttpClientWhenTheBuilderSetsNull() {
+    // given
+    final var configuration = new ConnectConfiguration();
+    final var connector =
+        ElasticsearchConnector.builder()
+            .configuration(configuration)
+            .connectionRequestTimeoutMillis(null)
+            .build();
+    final var requestConfigBuilder = Mockito.mock(RequestConfig.Builder.class);
+
+    // when
+    connector.setRequestTimeouts(requestConfigBuilder);
+
+    // then
+    Mockito.verifyNoInteractions(requestConfigBuilder);
+  }
+
+  @Test
+  void shouldApplyTheBuilderInterceptorsAfterThePluginInterceptor() throws IOException {
+    // given - the plugin sets foo=bar, the builder interceptor then overrides it
+    final var context = HttpClientContext.create();
+    final var configuration = new ConnectConfiguration();
+    configuration.setInterceptorPlugins(
+        List.of(
+            new PluginConfiguration(
+                "my-plg", TestDatabaseCustomHeaderSupplierImpl.class.getName(), null)));
+    final var connector =
+        ElasticsearchConnector.builder()
+            .configuration(configuration)
+            .requestInterceptors((request, entity, ctx) -> request.setHeader("foo", "baz"))
+            .build();
+
+    // when
+    try (final var client = connector.createClient()) {
+      final var asyncResp =
+          getHttpClient(client)
+              .execute(
+                  SimpleHttpRequest.create("GET", esServer.getRuntimeInfo().getHttpBaseUrl()),
+                  context,
+                  NoopCallback.INSTANCE);
+      try {
+        asyncResp.get();
+      } catch (final Exception e) {
+        // ignore as we don't really care about the outcome
+      }
+
+      // then
+      assertThat(context.getRequest().getFirstHeader("foo").getValue()).isEqualTo("baz");
+    }
+  }
+
+  @Test
   void shouldEnableTcpKeepAlive() {
     // given
     final var configuration = new ConnectConfiguration();
@@ -276,6 +388,63 @@ class ElasticsearchConnectorTest {
     esServer.verify(
         postRequestedFor(urlEqualTo("/some-index/_delete_by_query"))
             .withHeader("Authorization", equalTo(expected)));
+  }
+
+  @Test
+  void shouldRequestTheElasticsearch8ApiWhenCreatedForElasticsearch8() throws IOException {
+    // given
+    final var configuration = new ConnectConfiguration();
+    configuration.setUrl(esServer.getRuntimeInfo().getHttpBaseUrl());
+    final var connector = ElasticsearchConnector.forElasticsearch8(configuration);
+    esServer.stubFor(
+        post(urlEqualTo("/compat-version"))
+            .willReturn(ok().withHeader("X-Elastic-Product", "Elasticsearch")));
+    esServer.stubFor(
+        get(urlEqualTo("/_ilm/status"))
+            .willReturn(
+                ok().withHeader("X-Elastic-Product", "Elasticsearch")
+                    .withHeader("Content-Type", "application/json")
+                    .withBody("{\"operation_mode\":\"RUNNING\"}")));
+    final var request = new Request("POST", "/compat-version");
+    request.setEntity(new StringEntity("{}", ContentType.APPLICATION_JSON));
+    final var expected = "application/vnd.elasticsearch+json;compatible-with=8";
+
+    // when
+    try (final var client = connector.createClient()) {
+      restClient(client).performRequest(request);
+      client.ilm().getStatus();
+    }
+
+    // then
+    esServer.verify(
+        postRequestedFor(urlEqualTo("/compat-version"))
+            .withHeader("Accept", equalTo(expected))
+            .withHeader("Content-Type", equalTo(expected)));
+    esServer.verify(
+        getRequestedFor(urlEqualTo("/_ilm/status")).withHeader("Accept", equalTo(expected)));
+  }
+
+  @Test
+  void shouldKeepTheClientsOwnApiVersionByDefault() throws IOException {
+    // given
+    final var configuration = new ConnectConfiguration();
+    configuration.setUrl(esServer.getRuntimeInfo().getHttpBaseUrl());
+    final var connector =
+        new ElasticsearchConnector(configuration, new ObjectMapper(), new PluginRepository());
+    esServer.stubFor(
+        get(urlEqualTo("/default-version"))
+            .willReturn(ok().withHeader("X-Elastic-Product", "Elasticsearch")));
+
+    // when
+    try (final var client = connector.createClient()) {
+      restClient(client).performRequest(new Request("GET", "/default-version"));
+    }
+
+    // then
+    esServer.verify(
+        getRequestedFor(urlEqualTo("/default-version"))
+            .withoutHeader("Content-Type")
+            .withHeader("Accept", notContaining("compatible-with=8")));
   }
 
   @Test

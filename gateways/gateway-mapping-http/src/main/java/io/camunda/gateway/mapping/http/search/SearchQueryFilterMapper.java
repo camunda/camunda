@@ -7,13 +7,17 @@
  */
 package io.camunda.gateway.mapping.http.search;
 
+import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.findInvalidFilterValue;
+import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.findPropertyViolations;
 import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.mapToIntegerOperations;
 import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.mapToKeyOperations;
 import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.mapToOffsetDateTimeOperations;
 import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.mapToStringOperations;
+import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.violationMessage;
 import static io.camunda.gateway.mapping.http.util.KeyUtil.mapKeyToLong;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_AT_LEAST_ONE_FIELD;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_EMPTY_ATTRIBUTE;
+import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_NULL_VARIABLE_NAME;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_NULL_VARIABLE_VALUE;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_ONLY_ONE_FIELD;
@@ -29,6 +33,9 @@ import io.camunda.gateway.mapping.http.converters.AuditLogResultConverter;
 import io.camunda.gateway.mapping.http.converters.BatchOperationTypeConverter;
 import io.camunda.gateway.mapping.http.converters.DecisionInstanceStateConverter;
 import io.camunda.gateway.mapping.http.converters.ProcessInstanceStateConverter;
+import io.camunda.gateway.mapping.http.converters.VariableHistoryItemActorTypeConverter;
+import io.camunda.gateway.mapping.http.converters.VariableHistoryItemOperationTypeConverter;
+import io.camunda.gateway.mapping.http.converters.VariableHistoryItemVariableOperationTypeConverter;
 import io.camunda.gateway.mapping.http.mapper.ClusterVariableMapper;
 import io.camunda.gateway.mapping.http.validator.TagsValidator;
 import io.camunda.gateway.protocol.model.BaseProcessInstanceFilterFields;
@@ -38,6 +45,7 @@ import io.camunda.gateway.protocol.model.GlobalTaskListenerSearchQueryFilterRequ
 import io.camunda.gateway.protocol.model.GroupFilterFields;
 import io.camunda.gateway.protocol.model.IncidentProcessInstanceStatisticsByDefinitionFilter;
 import io.camunda.gateway.protocol.model.MappingRuleFilterFields;
+import io.camunda.gateway.protocol.model.ProcessDefinitionFilterFields;
 import io.camunda.gateway.protocol.model.ProcessDefinitionVariableNameFilter;
 import io.camunda.gateway.protocol.model.ProcessInstanceFilterFields;
 import io.camunda.gateway.protocol.model.ResourceFilter;
@@ -60,6 +68,8 @@ import io.camunda.search.filter.AgentInstanceHistoryFilter;
 import io.camunda.search.filter.AuditLogFilter;
 import io.camunda.search.filter.AuthorizationFilter;
 import io.camunda.search.filter.BatchOperationFilter;
+import io.camunda.search.filter.CaseFilter;
+import io.camunda.search.filter.CaseStageFilter;
 import io.camunda.search.filter.ClusterVariableFilter;
 import io.camunda.search.filter.CorrelatedMessageSubscriptionFilter;
 import io.camunda.search.filter.DecisionDefinitionFilter;
@@ -92,6 +102,7 @@ import io.camunda.search.filter.TenantFilter;
 import io.camunda.search.filter.UserFilter;
 import io.camunda.search.filter.UserTaskFilter;
 import io.camunda.search.filter.VariableFilter;
+import io.camunda.search.filter.VariableHistoryItemFilter;
 import io.camunda.search.filter.VariableValueFilter;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.zeebe.util.Either;
@@ -106,6 +117,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.util.CollectionUtils;
 
 public class SearchQueryFilterMapper {
+
+  /** Max {@code CaseFilter.stages} entries; each becomes an {@code EXISTS} subquery on RDBMS. */
+  public static final int MAX_CASE_STAGE_FILTERS = 10;
 
   public static Either<List<String>, ProcessDefinitionStatisticsFilter>
       toProcessDefinitionStatisticsFilter(
@@ -615,25 +629,44 @@ public class SearchQueryFilterMapper {
     final List<String> validationErrors = new ArrayList<>();
     if (filter != null) {
       ofNullable(filter.getIsLatestVersion()).ifPresent(builder::isLatestVersion);
-      ofNullable(filter.getProcessDefinitionKey())
-          .map(mapKeyToLong("processDefinitionKey", validationErrors))
-          .ifPresent(builder::processDefinitionKeys);
-      ofNullable(filter.getName()).map(mapToStringOperations()).ifPresent(builder::nameOperations);
-      ofNullable(filter.getResourceName()).ifPresent(builder::resourceNames);
-      ofNullable(filter.getVersion()).ifPresent(builder::versions);
-      ofNullable(filter.getVersionTag()).ifPresent(builder::versionTags);
-      ofNullable(filter.getProcessDefinitionId())
-          .map(mapToStringOperations())
-          .ifPresent(builder::processDefinitionIdOperations);
-      ofNullable(filter.getTenantId()).ifPresent(builder::tenantIds);
-      ofNullable(filter.getHasStartForm()).ifPresent(builder::hasStartForm);
-      ofNullable(filter.getState())
-          .map(state -> ProcessDefinitionState.valueOf(state.name()))
-          .ifPresent(builder::state);
+      applyProcessDefinitionFilterFields(builder, filter, validationErrors);
+      if (filter.get$Or() != null) {
+        for (final ProcessDefinitionFilterFields or : filter.get$Or()) {
+          final var orBuilder = FilterBuilders.processDefinition();
+          applyProcessDefinitionFilterFields(orBuilder, or, validationErrors);
+          final var orFilter = orBuilder.build();
+          if (orFilter.equals(FilterBuilders.processDefinition().build())) {
+            validationErrors.add(ERROR_MESSAGE_AT_LEAST_ONE_FIELD.formatted("$or entry fields"));
+          } else {
+            builder.addOrOperation(orFilter);
+          }
+        }
+      }
     }
     return validationErrors.isEmpty()
         ? Either.right(builder.build())
         : Either.left(validationErrors);
+  }
+
+  private static void applyProcessDefinitionFilterFields(
+      final ProcessDefinitionFilter.Builder builder,
+      final ProcessDefinitionFilterFields filter,
+      final List<String> validationErrors) {
+    ofNullable(filter.getProcessDefinitionKey())
+        .map(mapKeyToLong("processDefinitionKey", validationErrors))
+        .ifPresent(builder::processDefinitionKeys);
+    ofNullable(filter.getName()).map(mapToStringOperations()).ifPresent(builder::nameOperations);
+    ofNullable(filter.getResourceName()).ifPresent(builder::resourceNames);
+    ofNullable(filter.getVersion()).ifPresent(builder::versions);
+    ofNullable(filter.getVersionTag()).ifPresent(builder::versionTags);
+    ofNullable(filter.getProcessDefinitionId())
+        .map(mapToStringOperations())
+        .ifPresent(builder::processDefinitionIdOperations);
+    ofNullable(filter.getTenantId()).ifPresent(builder::tenantIds);
+    ofNullable(filter.getHasStartForm()).ifPresent(builder::hasStartForm);
+    ofNullable(filter.getState())
+        .map(state -> ProcessDefinitionState.valueOf(state.name()))
+        .ifPresent(builder::state);
   }
 
   static @Nullable OffsetDateTime toOffsetDateTime(final @Nullable String text) {
@@ -648,7 +681,15 @@ public class SearchQueryFilterMapper {
     if (filter.equals(SearchQueryRequestMapper.EMPTY_PROCESS_INSTANCE_FILTER)) {
       return Either.left(List.of(ERROR_MESSAGE_AT_LEAST_ONE_FIELD.formatted("filter criteria")));
     }
-    return toProcessInstanceFilter(filter);
+    final var propertyViolations = processInstanceFilterViolations(filter);
+    if (!propertyViolations.isEmpty()) {
+      return Either.left(propertyViolations);
+    }
+    final var mapped = toProcessInstanceFilter(filter);
+    if (hasNoCriterion(mapped)) {
+      return Either.left(List.of(ERROR_MESSAGE_AT_LEAST_ONE_FIELD.formatted("filter criteria")));
+    }
+    return mapped;
   }
 
   public static Either<List<String>, DecisionInstanceFilter> toRequiredDecisionInstanceFilter(
@@ -658,6 +699,10 @@ public class SearchQueryFilterMapper {
     }
     if (filter.equals(SearchQueryRequestMapper.EMPTY_DECISION_INSTANCE_FILTER)) {
       return Either.left(List.of(ERROR_MESSAGE_AT_LEAST_ONE_FIELD.formatted("filter criteria")));
+    }
+    final var propertyViolations = findPropertyViolations(filter);
+    if (!propertyViolations.isEmpty()) {
+      return Either.left(propertyViolations);
     }
     return toDecisionInstanceFilter(filter);
   }
@@ -670,7 +715,73 @@ public class SearchQueryFilterMapper {
     if (filter.equals(SearchQueryRequestMapper.EMPTY_JOB_FILTER)) {
       return Either.left(List.of(ERROR_MESSAGE_AT_LEAST_ONE_FIELD.formatted("filter criteria")));
     }
+    final var propertyViolations = findPropertyViolations(filter);
+    if (!propertyViolations.isEmpty()) {
+      return Either.left(propertyViolations);
+    }
     return toJobFilter(filter);
+  }
+
+  /**
+   * Like {@link #findPropertyViolations}, also covering the {@code $or} branches and the {@code
+   * value} of each variable filter.
+   */
+  private static List<String> processInstanceFilterViolations(
+      final io.camunda.gateway.protocol.model.ProcessInstanceFilter filter) {
+    final var violations = new ArrayList<>(processInstanceFieldsViolations(filter));
+    if (filter.get$Or() != null) {
+      for (final var or : filter.get$Or()) {
+        if (or != null) {
+          violations.addAll(processInstanceFieldsViolations(or));
+        }
+      }
+    }
+    return violations.stream().distinct().toList();
+  }
+
+  private static List<String> processInstanceFieldsViolations(
+      final ProcessInstanceFilterFields fields) {
+    final var violations = new ArrayList<>(findPropertyViolations(fields));
+    if (fields.getVariables() != null) {
+      for (int i = 0; i < fields.getVariables().size(); i++) {
+        variableValueViolation(fields.getVariables().get(i), i).ifPresent(violations::add);
+      }
+    }
+    return violations;
+  }
+
+  /**
+   * A variable value without a usable condition, such as {@code {"$in": [null]}}, is dropped by the
+   * mapping, so the variable would not narrow the batch operation. A value equal to the empty
+   * filter, or a missing one, is reported by {@link #toVariableValueFilters(List)}.
+   */
+  private static Optional<String> variableValueViolation(
+      final @Nullable VariableValueFilterProperty variable, final int index) {
+    if (variable == null
+        || variable.getValue() == null
+        || variable.getValue().equals(SearchQueryRequestMapper.EMPTY_ADVANCED_STRING_FILTER)
+        || variable.getValue().equals(SearchQueryRequestMapper.EMPTY_BASIC_STRING_FILTER)) {
+      return Optional.empty();
+    }
+    return findInvalidFilterValue(variable.getValue())
+        .map(issue -> violationMessage(issue, "variables[%d].value".formatted(index)));
+  }
+
+  /**
+   * True when the mapping succeeded but neither the filter's own fields nor any {@code $or} branch
+   * carries a criterion, so it matches every instance. Mapping errors do not count as empty, the
+   * caller reports them.
+   */
+  private static boolean hasNoCriterion(final Either<List<String>, ProcessInstanceFilter> mapped) {
+    if (mapped.isLeft()) {
+      return false;
+    }
+    final var emptyFilter = FilterBuilders.processInstance().build();
+    final var filter = mapped.get();
+    final var orFilters =
+        filter.orFilters() == null ? List.<ProcessInstanceFilter>of() : filter.orFilters();
+    return filter.toBuilder().orFilters(null).build().equals(emptyFilter)
+        && orFilters.stream().allMatch(emptyFilter::equals);
   }
 
   public static Either<List<String>, ProcessInstanceFilter> toProcessInstanceFilter(
@@ -1091,6 +1202,9 @@ public class SearchQueryFilterMapper {
       Optional.ofNullable(filter.getBusinessId())
           .map(mapToStringOperations())
           .ifPresent(builder::businessIdOperations);
+      Optional.ofNullable(filter.getDisplayName())
+          .map(mapToStringOperations())
+          .ifPresent(builder::displayNameOperations);
       Optional.ofNullable(filter.getPriority())
           .map(mapToIntegerOperations("priority", validationErrors))
           .ifPresent(builder::priorityOperations);
@@ -1106,6 +1220,9 @@ public class SearchQueryFilterMapper {
       Optional.ofNullable(filter.getProcessInstanceKey())
           .map(mapToKeyOperations("processInstanceKey", validationErrors))
           .ifPresent(builder::processInstanceKeyOperations);
+      Optional.ofNullable(filter.getRootProcessInstanceKey())
+          .map(mapToKeyOperations("rootProcessInstanceKey", validationErrors))
+          .ifPresent(builder::rootProcessInstanceKeyOperations);
       Optional.ofNullable(filter.getTenantId())
           .map(mapToStringOperations())
           .ifPresent(builder::tenantIdOperations);
@@ -1462,6 +1579,73 @@ public class SearchQueryFilterMapper {
         : Either.left(validationErrors);
   }
 
+  static Either<List<String>, VariableHistoryItemFilter> toVariableHistoryItemFilter(
+      final io.camunda.gateway.protocol.model.@Nullable VariableHistoryItemFilter filter) {
+    if (filter == null) {
+      return Either.right(FilterBuilders.variableHistoryItem().build());
+    }
+
+    final var builder = FilterBuilders.variableHistoryItem();
+    final List<String> validationErrors = new ArrayList<>();
+    ofNullable(filter.getVariableKey())
+        .map(mapToKeyOperations("variableKey", validationErrors))
+        .ifPresent(builder::variableKeyOperations);
+    ofNullable(filter.getProcessInstanceKey())
+        .map(mapToKeyOperations("processInstanceKey", validationErrors))
+        .ifPresent(builder::processInstanceKeyOperations);
+    ofNullable(filter.getName()).map(mapToStringOperations()).ifPresent(builder::nameOperations);
+    ofNullable(filter.getScopeKey())
+        .map(mapToKeyOperations("scopeKey", validationErrors))
+        .ifPresent(builder::scopeKeyOperations);
+    ofNullable(filter.getElementId())
+        .map(mapToStringOperations())
+        .ifPresent(builder::elementIdOperations);
+    ofNullable(filter.getElementInstanceKey())
+        .map(mapToKeyOperations("elementInstanceKey", validationErrors))
+        .ifPresent(builder::elementInstanceKeyOperations);
+    ofNullable(filter.getVariableHistoryItemKey())
+        .map(mapToKeyOperations("variableHistoryItemKey", validationErrors))
+        .ifPresent(builder::variableHistoryItemKeyOperations);
+    ofNullable(filter.getProcessDefinitionKey())
+        .map(mapToKeyOperations("processDefinitionKey", validationErrors))
+        .ifPresent(builder::processDefinitionKeyOperations);
+    ofNullable(filter.getProcessDefinitionId())
+        .map(mapToStringOperations())
+        .ifPresent(builder::processDefinitionIdOperations);
+    ofNullable(filter.getTenantId())
+        .map(mapToStringOperations())
+        .ifPresent(builder::tenantIdOperations);
+    ofNullable(filter.getTimestamp())
+        .map(mapToOffsetDateTimeOperations("timestamp", validationErrors))
+        .ifPresent(builder::timestampOperations);
+    ofNullable(filter.getOperationType())
+        .map(
+            mapToStringOperations(
+                "operationType", validationErrors, new VariableHistoryItemOperationTypeConverter()))
+        .ifPresent(builder::operationTypeOperations);
+    ofNullable(filter.getVariableOperationType())
+        .map(
+            mapToStringOperations(
+                "variableOperationType",
+                validationErrors,
+                new VariableHistoryItemVariableOperationTypeConverter()))
+        .ifPresent(builder::variableOperationTypeOperations);
+    ofNullable(filter.getActorType())
+        .map(
+            mapToStringOperations(
+                "actorType", validationErrors, new VariableHistoryItemActorTypeConverter()))
+        .ifPresent(builder::actorTypeOperations);
+    ofNullable(filter.getActorId())
+        .map(mapToStringOperations())
+        .ifPresent(builder::actorIdOperations);
+    ofNullable(filter.getAgentElementId())
+        .map(mapToStringOperations())
+        .ifPresent(builder::agentElementIdOperations);
+    return validationErrors.isEmpty()
+        ? Either.right(builder.build())
+        : Either.left(validationErrors);
+  }
+
   static Either<List<String>, ProcessDefinitionInstanceVersionStatisticsFilter>
       toProcessDefinitionInstanceVersionStatisticsFilter(
           final io.camunda.gateway.protocol.model.ProcessDefinitionInstanceVersionStatisticsFilter
@@ -1756,6 +1940,63 @@ public class SearchQueryFilterMapper {
     return validationErrors.isEmpty()
         ? Either.right(builder.build())
         : Either.left(validationErrors);
+  }
+
+  static Either<List<String>, CaseFilter> toCaseFilter(
+      final io.camunda.gateway.protocol.model.@Nullable CaseFilter filter) {
+    final var builder = FilterBuilders.caseFilter();
+    final List<String> validationErrors = new ArrayList<>();
+    if (filter != null) {
+      ofNullable(filter.getCaseKey())
+          .map(mapToKeyOperations("caseKey", validationErrors))
+          .ifPresent(builder::caseKeyOperations);
+      ofNullable(filter.getProcessInstanceKey())
+          .map(mapToKeyOperations("processInstanceKey", validationErrors))
+          .ifPresent(builder::processInstanceKeyOperations);
+      ofNullable(filter.getProcessDefinitionId())
+          .map(mapToStringOperations())
+          .ifPresent(builder::processDefinitionIdOperations);
+      ofNullable(filter.getTenantId())
+          .map(mapToStringOperations())
+          .ifPresent(builder::tenantIdOperations);
+      ofNullable(filter.getBusinessId())
+          .map(mapToStringOperations())
+          .ifPresent(builder::businessIdOperations);
+      ofNullable(filter.getTitle())
+          .map(mapToStringOperations())
+          .ifPresent(builder::titleOperations);
+      ofNullable(filter.getState())
+          .map(mapToStringOperations())
+          .ifPresent(builder::stateOperations);
+      final var stages = filter.getStages();
+      if (!CollectionUtils.isEmpty(stages)) {
+        if (stages.size() > MAX_CASE_STAGE_FILTERS) {
+          validationErrors.add(
+              ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE.formatted(
+                  "filter.stages",
+                  "%d entries".formatted(stages.size()),
+                  "at most %d entries".formatted(MAX_CASE_STAGE_FILTERS)));
+        } else if (stages.contains(null)) {
+          validationErrors.add("The filter.stages list must not contain null entries.");
+        } else {
+          builder.stages(stages.stream().map(SearchQueryFilterMapper::toCaseStageFilter).toList());
+        }
+      }
+    }
+
+    return validationErrors.isEmpty()
+        ? Either.right(builder.build())
+        : Either.left(validationErrors);
+  }
+
+  private static CaseStageFilter toCaseStageFilter(
+      final io.camunda.gateway.protocol.model.CaseStageFilter stage) {
+    final var builder = FilterBuilders.caseStage();
+    ofNullable(stage.getElementId())
+        .map(mapToStringOperations())
+        .ifPresent(builder::elementIdOperations);
+    ofNullable(stage.getState()).map(mapToStringOperations()).ifPresent(builder::stateOperations);
+    return builder.build();
   }
 
   static Either<List<String>, AgentInstanceHistoryFilter> toAgentInstanceHistoryFilter(

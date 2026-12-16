@@ -49,7 +49,11 @@ import org.immutables.value.Value.Style.ValidationMethod;
     // do not generate code which relies on Guava or other libraries
     jdkOnly = true,
     // do not pre-compute the hash, instead compute it once the first time it's required and memoize
-    // it
+    // it. Collections nested in variables stay mutable, so mutating one leaves the memoized hash
+    // stale; that is an anti-pattern, not a supported use - if you hit a stale hash, remove the
+    // mutation. Freezing those collections could badly break callers relying on today's behaviour,
+    // and these types are not expected to be used as hash keys, so the cache is not stressed in
+    // practice.
     defaults = @Value.Immutable(lazyhash = true),
     // allow null values to be passed; this allows for partial deserialization
     validationMethod = ValidationMethod.NONE,

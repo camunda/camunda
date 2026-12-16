@@ -10,11 +10,15 @@ package io.camunda.zeebe.util.micrometer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
+import io.micrometer.core.instrument.Meter.Type;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.composite.CompositeMeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.temporal.ChronoUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -117,6 +121,95 @@ final class MicrometerUtilTest {
       assertThat(registry.getMeters()).as("has no meters registered").isEmpty();
       assertThat(wrapped.getMeters()).as("has some meters registered").isNotEmpty();
       assertThat(wrapped.get(counter.getId().getName()).counter()).isSameAs(counter);
+    }
+  }
+
+  @Nested
+  final class BuilderTest {
+    private final MeterRegistry registry = new SimpleMeterRegistry();
+
+    @Test
+    void shouldBuildFunctionCounterFromDocumentationAndTags() {
+      // given
+      final var doc = testDoc("test.counter", "counter desc", Type.COUNTER, "seconds");
+      final var state = new AtomicLong(42);
+
+      // when
+      final var counter =
+          MicrometerUtil.buildFunctionCounter(
+                  doc, state, AtomicLong::doubleValue, Tag.of("tenant", "a"), Tag.of("role", "x"))
+              .register(registry);
+
+      // then
+      assertThat(counter.getId().getName()).isEqualTo("test.counter");
+      assertThat(counter.getId().getDescription()).isEqualTo("counter desc");
+      assertThat(counter.getId().getBaseUnit()).isEqualTo("seconds");
+      assertThat(counter.getId().getTags())
+          .containsExactlyInAnyOrder(Tag.of("tenant", "a"), Tag.of("role", "x"));
+      assertThat(counter.count()).isEqualTo(42.0);
+    }
+
+    @Test
+    void shouldBuildGaugeFromStateDocumentationAndTags() {
+      // given
+      final var doc = testDoc("test.gauge", "gauge desc", Type.GAUGE, "cpus");
+      final var state = new AtomicLong(3);
+
+      // when
+      final var gauge =
+          MicrometerUtil.buildGauge(doc, state, AtomicLong::doubleValue, Tag.of("tenant", "a"))
+              .register(registry);
+
+      // then
+      assertThat(gauge.getId().getName()).isEqualTo("test.gauge");
+      assertThat(gauge.getId().getDescription()).isEqualTo("gauge desc");
+      assertThat(gauge.getId().getBaseUnit()).isEqualTo("cpus");
+      assertThat(gauge.getId().getTags()).containsExactly(Tag.of("tenant", "a"));
+      assertThat(gauge.value()).isEqualTo(3.0);
+    }
+
+    @Test
+    void shouldBuildGaugeFromSupplierWithOptionalBaseUnit() {
+      // given
+      final var doc = testDoc("test.unitless.gauge", "unitless desc", Type.GAUGE, null);
+
+      // when
+      final var gauge = MicrometerUtil.buildGauge(doc, () -> 7).register(registry);
+
+      // then
+      assertThat(gauge.getId().getName()).isEqualTo("test.unitless.gauge");
+      assertThat(gauge.getId().getDescription()).isEqualTo("unitless desc");
+      assertThat(gauge.getId().getBaseUnit()).isNull();
+      assertThat(gauge.getId().getTags()).isEmpty();
+      assertThat(gauge.value()).isEqualTo(7.0);
+    }
+
+    private static ExtendedMeterDocumentation testDoc(
+        final String name,
+        final String description,
+        final Type type,
+        final @Nullable String baseUnit) {
+      return new ExtendedMeterDocumentation() {
+        @Override
+        public String getName() {
+          return name;
+        }
+
+        @Override
+        public Type getType() {
+          return type;
+        }
+
+        @Override
+        public @Nullable String getBaseUnit() {
+          return baseUnit;
+        }
+
+        @Override
+        public String getDescription() {
+          return description;
+        }
+      };
     }
   }
 }

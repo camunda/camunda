@@ -56,6 +56,7 @@ public class RestoreManager implements CloseableSilently {
   private final BackupStore backupStore;
   private final MeterRegistry meterRegistry;
   private final ExecutorService executor;
+  private final RaftMembersSource raftMembersSource;
 
   public RestoreManager(
       final BrokerCfg configuration,
@@ -63,13 +64,15 @@ public class RestoreManager implements CloseableSilently {
       final BrokerCfg physicalTenantConfiguration,
       final Set<PartitionMetadata> partitions,
       final BackupStore backupStore,
-      final MeterRegistry meterRegistry) {
+      final MeterRegistry meterRegistry,
+      final RaftMembersSource raftMembersSource) {
     this.configuration = configuration;
     this.physicalTenantId = physicalTenantId;
     this.physicalTenantConfiguration = physicalTenantConfiguration;
     this.partitions = Set.copyOf(partitions);
     this.backupStore = backupStore;
     this.meterRegistry = meterRegistry;
+    this.raftMembersSource = raftMembersSource;
     executor =
         Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("zeebe-restore-", 0).factory());
   }
@@ -135,7 +138,8 @@ public class RestoreManager implements CloseableSilently {
             partition.partition(),
             configuration.getCluster().getNodeId(),
             new RocksDBSnapshotFileInfoProvider(),
-            partition.registry());
+            partition.registry(),
+            raftMembersSource);
     try {
       restoreService.restore(restore, validator);
       LOG.info("Successfully restored partition {} from {}.", raftPartition.id().number(), restore);

@@ -234,14 +234,16 @@ class SecondaryStorageIsolationValidationTest {
     // given two Oracle tenants on the same jdbc url, same prefix, and the same DB user (schema)
     final Map<String, Camunda> resolved =
         tenants(
-            "tenanta", oracle("jdbc:oracle:thin:@db:1521/ORCL", null, "shared"),
-            "tenantb", oracle("jdbc:oracle:thin:@db:1521/ORCL", null, "shared"));
+            "tenanta", oracle("jdbc:oracle:thin:@db:1521/ORCL", null, "camunda_owner"),
+            "tenantb", oracle("jdbc:oracle:thin:@db:1521/ORCL", null, "camunda_owner"));
 
     // when / then the same user (schema) means the same location — rejected
     assertThatExceptionOfType(UnifiedConfigurationException.class)
         .isThrownBy(() -> validation.validate(resolved))
         .withMessageContaining("tenanta")
-        .withMessageContaining("tenantb");
+        .withMessageContaining("tenantb")
+        .withMessageContaining("connecting as the same user")
+        .withMessageNotContaining("CAMUNDA_OWNER");
   }
 
   @Test

@@ -19,6 +19,7 @@ import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.snapshots.SnapshotException.SnapshotNotFoundException;
@@ -349,6 +350,18 @@ final class InProgressBackupImpl implements InProgressBackup {
   }
 
   @Override
+  public ActorFuture<Optional<SnapshotReservation>> reserveSnapshotFiles() {
+    if (!hasSnapshot) {
+      return CompletableActorFuture.completed(Optional.empty());
+    }
+    final var snapshot =
+        requireNonNull(reservedSnapshot, "reservedSnapshot must be set by reserveSnapshot");
+    // not the actor: if it closes while reserve() is pending, the reservation must still be mapped
+    // and handed to the caller, which releases it
+    return snapshot.reserve().thenApply(Optional::of, Runnable::run);
+  }
+
+  @Override
   public void close() {
     // the reservation was made for this checkpoint before it was written, so it must be released
     // even if this backup never got to use it
@@ -384,7 +397,7 @@ final class InProgressBackupImpl implements InProgressBackup {
       final var errorMessage =
           "No valid snapshots found for backup:\n"
               + snapshotValidationErrorMessage(validationResults);
-      LOG.atError().addKeyValue("backup", backupId).log(errorMessage);
+      LOG.atWarn().addKeyValue("backup", backupId).log(errorMessage);
       return Either.left(errorMessage);
     } else {
       final var validSnapshotCount = validSnapshots.size();

@@ -89,4 +89,14 @@ public interface CheckpointState {
    * during state reset when switching backup stores.
    */
   void clearLatestCheckpointInfo();
+
+  /**
+   * Returns the position of the latest applied {@code CLEAR_STATE} command, or {@link
+   * #NO_CHECKPOINT} if state was never cleared. Never reset by a clear, so it travels inside
+   * snapshots as a monotonic watermark for local upload progress.
+   */
+  long getLastClearedPosition();
+
+  /** Raises the last cleared position to {@code clearPosition} if it is higher. */
+  void updateLastClearedPosition(long clearPosition);
 }

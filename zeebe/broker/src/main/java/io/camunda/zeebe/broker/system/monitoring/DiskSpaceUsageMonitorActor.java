@@ -11,6 +11,7 @@ import static io.camunda.zeebe.broker.Broker.LOG;
 
 import io.camunda.zeebe.broker.system.configuration.DataCfg;
 import io.camunda.zeebe.scheduler.Actor;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -26,8 +27,10 @@ public class DiskSpaceUsageMonitorActor extends Actor implements DiskSpaceUsageM
   private LongSupplier freeDiskSpaceSupplier;
   private final Duration monitoringDelay;
   private final long minFreeDiskSpaceRequired;
+  private final Duration healthProbeInterval;
+  private final DiskHealthProbe healthProbe;
 
-  public DiskSpaceUsageMonitorActor(final DataCfg dataCfg) {
+  public DiskSpaceUsageMonitorActor(final DataCfg dataCfg, final MeterRegistry meterRegistry) {
     final var diskCfg = dataCfg.getDisk();
     monitoringDelay = diskCfg.getMonitoringInterval();
     final var directory = new File(dataCfg.getDirectory());
@@ -36,12 +39,25 @@ public class DiskSpaceUsageMonitorActor extends Actor implements DiskSpaceUsageM
     }
     minFreeDiskSpaceRequired = diskCfg.getFreeSpace().getProcessing().toBytes();
     freeDiskSpaceSupplier = directory::getUsableSpace;
+
+    healthProbeInterval = diskCfg.getHealthProbe().getInterval();
+    healthProbe =
+        new DiskHealthProbe(
+            dataCfg.getRuntimeRootDirectory(), diskCfg.getSlowFlushThreshold(), meterRegistry);
   }
 
   @Override
   protected void onActorStarted() {
     checkDiskUsageAndNotifyListeners();
     actor.runAtFixedRate(monitoringDelay, this::checkDiskUsageAndNotifyListeners);
+
+    healthProbe.tick();
+    actor.runAtFixedRate(healthProbeInterval, healthProbe::tick);
+  }
+
+  @Override
+  protected void onActorClosing() {
+    healthProbe.close();
   }
 
   private void checkDiskUsageAndNotifyListeners() {

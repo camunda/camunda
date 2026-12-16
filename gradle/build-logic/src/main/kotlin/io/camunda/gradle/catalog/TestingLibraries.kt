@@ -43,6 +43,8 @@ internal fun VersionCatalogBuilder.catalogTestingLibraries() {
     )
     .withoutVersion()
   library("io-rest-assured-rest-assured", "io.rest-assured", "rest-assured").withoutVersion()
+  // GPath JSON path engine, split out of rest-assured in 7.0.0.
+  library("io-rest-assured-json-path-gpath", "io.rest-assured", "json-path-gpath").withoutVersion()
   library("io-rest-assured-rest-assured-bom", "io.rest-assured", "rest-assured-bom")
     .versionRef("rest-assured")
   library("io-zeebe-zeebe-test-container", "io.zeebe", "zeebe-test-container")
@@ -74,6 +76,8 @@ internal fun VersionCatalogBuilder.catalogTestingLibraries() {
   library("org-javassist-javassist", "org.javassist", "javassist").versionRef("javassist")
   library("org-jeasy-easy-random-core", "org.jeasy", "easy-random-core")
     .versionRef("org-jeasy-easy-random-core")
+  library("org-jetbrains-lincheck-lincheck", "org.jetbrains.lincheck", "lincheck")
+    .versionRef("lincheck")
   library("org-jmock-jmock", "org.jmock", "jmock").versionRef("jmock")
   library("org-junit-jupiter-junit-jupiter-api", "org.junit.jupiter", "junit-jupiter-api")
     .withoutVersion()

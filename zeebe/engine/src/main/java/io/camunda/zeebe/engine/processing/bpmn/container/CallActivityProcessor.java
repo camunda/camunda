@@ -24,6 +24,7 @@ import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
 import io.camunda.zeebe.engine.processing.processinstance.BusinessIdValidator;
+import io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceCreationHelper;
 import io.camunda.zeebe.engine.state.deployment.DeployedProcess;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
@@ -88,7 +89,7 @@ public final class CallActivityProcessor
       final ExecutableCallActivity element, final BpmnElementContext context) {
     return variableMappingBehavior
         .applyInputMappings(context, element)
-        .flatMap(ok -> validateProcessDepth(context));
+        .flatMap(ok -> hasStubList(context) ? Either.right(null) : validateProcessDepth(context));
   }
 
   @Override
@@ -96,10 +97,56 @@ public final class CallActivityProcessor
       final ExecutableCallActivity element, final BpmnElementContext context) {
     return evaluateProcessId(context, element)
         .flatMap(
-            processId ->
+            processId -> {
+              final var calledBpmnProcessId = BufferUtil.bufferAsString(processId);
+              final var stubbedBpmnProcessIds =
+                  stateBehavior.getStubbedCallActivityBpmnProcessIds(
+                      context.getRootProcessInstanceKey());
+              if (stubbedBpmnProcessIds.contains(calledBpmnProcessId)) {
+                return activateWithStubJob(element, context, calledBpmnProcessId);
+              }
+              return activateWithChildInstance(
+                  element, context, processId, !stubbedBpmnProcessIds.isEmpty());
+            });
+  }
+
+  /**
+   * Instances without a stub list check the process depth at activation, before the start execution
+   * listeners. Instances with one check it only on the real-child path, because a stub creates no
+   * child instance.
+   */
+  private boolean hasStubList(final BpmnElementContext context) {
+    return !stateBehavior
+        .getStubbedCallActivityBpmnProcessIds(context.getRootProcessInstanceKey())
+        .isEmpty();
+  }
+
+  private Either<Failure, Void> activateWithStubJob(
+      final ExecutableCallActivity element,
+      final BpmnElementContext context,
+      final String calledBpmnProcessId) {
+    return jobBehavior
+        .validateCallActivityStubJobType(calledBpmnProcessId)
+        .flatMap(ok -> eventSubscriptionBehavior.subscribeToEvents(element, context))
+        .thenDo(
+            ok -> {
+              final var activated =
+                  stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+              jobBehavior.createNewCallActivityStubJob(activated, element, calledBpmnProcessId);
+            });
+  }
+
+  private Either<Failure, Void> activateWithChildInstance(
+      final ExecutableCallActivity element,
+      final BpmnElementContext context,
+      final DirectBuffer processId,
+      final boolean hasStubList) {
+    return (hasStubList ? validateProcessDepth(context) : Either.<Failure, Void>right(null))
+        .flatMap(
+            ok ->
                 getCalledProcess(
                     processId, element.getBindingType(), element.getVersionTag(), context))
-        .flatMap(this::rejectIfDraining)
+        .flatMap(this::rejectIfCannotCreateNewInstances)
         .flatMap(this::checkProcessHasNoneStartEvent)
         .flatMap(p -> eventSubscriptionBehavior.subscribeToEvents(element, context).map(ok -> p))
         .flatMap(
@@ -126,6 +173,7 @@ public final class CallActivityProcessor
               if (propagateAllParentVariablesEnabled) {
                 stateBehavior.copyAllVariablesToProcessInstance(
                     callActivityInstanceKey,
+                    element,
                     childProcessInstanceKey,
                     rootProcessInstanceKey,
                     storageOrdinal,
@@ -137,12 +185,14 @@ public final class CallActivityProcessor
                 // process instance.
                 stateBehavior.copyLocalVariablesToProcessInstance(
                     callActivityInstanceKey,
+                    element,
                     childProcessInstanceKey,
                     rootProcessInstanceKey,
                     storageOrdinal,
                     process);
               }
-            });
+            })
+        .map(calledProcess -> null);
   }
 
   @Override
@@ -174,10 +224,7 @@ public final class CallActivityProcessor
   public TransitionOutcome onTerminate(
       final ExecutableCallActivity element, final BpmnElementContext context) {
 
-    if (element.hasExecutionListeners()) {
-      jobBehavior.cancelJob(context);
-    }
-
+    jobBehavior.cancelJob(context);
     eventSubscriptionBehavior.unsubscribeFromEvents(context);
     incidentBehavior.resolveIncidents(context);
     stateTransitionBehavior.terminateChildProcessInstance(this, element, context);
@@ -444,7 +491,12 @@ public final class CallActivityProcessor
 
   private Either<Failure, DeployedProcess> getLatestProcessVersion(
       final DirectBuffer processId, final String tenantId) {
-    final var process = stateBehavior.getLatestProcessVersion(processId, tenantId);
+    // Without an active version, fall back to the latest one so a draining version still raises
+    // the "being deleted" incident instead of "not found"
+    final var process =
+        stateBehavior
+            .getLatestActiveProcessVersion(processId, tenantId)
+            .or(() -> stateBehavior.getLatestProcessVersion(processId, tenantId));
     return process
         .<Either<Failure, DeployedProcess>>map(Either::right)
         .orElseGet(
@@ -476,18 +528,17 @@ public final class CallActivityProcessor
                         ErrorType.CALLED_ELEMENT_ERROR)));
   }
 
-  private Either<Failure, DeployedProcess> rejectIfDraining(final DeployedProcess process) {
-    if (process.isDraining()) {
-      return Either.left(
-          new Failure(
-              String.format(
-                  "Expected to call process with BPMN process id '%s' and version %d (key %d), but it is being deleted.",
-                  BufferUtil.bufferAsString(process.getBpmnProcessId()),
-                  process.getVersion(),
-                  process.getKey()),
-              ErrorType.CALLED_ELEMENT_ERROR));
-    }
-    return Either.right(process);
+  /**
+   * Draining and suspended versions keep running their instances but take no new ones. Resolving
+   * the incident retries this check, so the call goes through once the version is resumed.
+   */
+  private Either<Failure, DeployedProcess> rejectIfCannotCreateNewInstances(
+      final DeployedProcess process) {
+    return ProcessInstanceCreationHelper.cannotCreateNewInstancesReason(
+            process, stateBehavior.isSuspended(process.getKey()))
+        .<Either<Failure, DeployedProcess>>map(
+            reason -> Either.left(new Failure(reason, ErrorType.CALLED_ELEMENT_ERROR)))
+        .orElseGet(() -> Either.right(process));
   }
 
   private Either<Failure, DeployedProcess> checkProcessHasNoneStartEvent(

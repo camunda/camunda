@@ -15,6 +15,7 @@ import { getApiBaseUrl } from "src/configuration/urlConfig";
 import { unwrap } from "../request";
 import { queryKeys } from "../queryKeys";
 import {
+  type ClusterVariableWithMetadata,
   createClusterVariable,
   deleteClusterVariable,
   updateClusterVariable,
@@ -33,7 +34,7 @@ export const clusterVariableMutations = {
     }),
   update: (qc: QueryClient) =>
     mutationOptions({
-      mutationFn: (body: ClusterVariable) =>
+      mutationFn: (body: ClusterVariableWithMetadata) =>
         unwrap(updateClusterVariable(body)(getApiBaseUrl())),
       meta: { skipErrorNotification: true },
       onSuccess: () =>

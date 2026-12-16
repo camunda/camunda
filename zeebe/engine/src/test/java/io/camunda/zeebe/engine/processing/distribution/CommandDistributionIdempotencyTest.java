@@ -51,6 +51,8 @@ import io.camunda.zeebe.engine.processing.identity.RoleRemoveEntityProcessor;
 import io.camunda.zeebe.engine.processing.identity.RoleUpdateProcessor;
 import io.camunda.zeebe.engine.processing.message.MessageSubscriptionMigrateProcessor;
 import io.camunda.zeebe.engine.processing.policy.PolicyUpdateCommitVersionProcessor;
+import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionResumeProcessor;
+import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionSuspendProcessor;
 import io.camunda.zeebe.engine.processing.resource.ProcessDeleteCompleteProcessor;
 import io.camunda.zeebe.engine.processing.resource.ResourceDeletionDeleteProcessor;
 import io.camunda.zeebe.engine.processing.scaling.ScaleMarkPartitionBootstrappedProcessor;
@@ -74,6 +76,7 @@ import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.globallistener.GlobalListenerRecord;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
 import io.camunda.zeebe.protocol.record.Record;
@@ -91,6 +94,7 @@ import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.MappingRuleIntent;
 import io.camunda.zeebe.protocol.record.intent.MessageSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.PolicyUpdateIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.protocol.record.intent.ResourceDeletionIntent;
 import io.camunda.zeebe.protocol.record.intent.RoleIntent;
@@ -118,6 +122,7 @@ import io.camunda.zeebe.protocol.record.value.UserRecordValue;
 import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.lang.reflect.Modifier;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -158,10 +163,13 @@ public class CommandDistributionIdempotencyTest {
       new HashSet<>(
           ReflectionSupport.findAllClassesInPackage(
               "io.camunda.zeebe.engine.processing",
-              c -> {
-                final var interfaces = c.getInterfaces();
-                return Arrays.asList(interfaces).contains(DistributedTypedRecordProcessor.class);
-              },
+              // also the processors that extend an abstract distributed processor, like the
+              // identity processors; anonymous classes are test doubles, not engine processors
+              c ->
+                  DistributedTypedRecordProcessor.class.isAssignableFrom(c)
+                      && !c.isInterface()
+                      && !c.isAnonymousClass()
+                      && !Modifier.isAbstract(c.getModifiers()),
               ignored -> true));
 
   @Rule
@@ -394,6 +402,17 @@ public class CommandDistributionIdempotencyTest {
             ClockResetProcessor.class
           },
           {
+            "CommandDistribution.COMPLETE_PARTITION is idempotent",
+            new Scenario(
+                ValueType.COMMAND_DISTRIBUTION,
+                CommandDistributionIntent.COMPLETE_PARTITION,
+                CommandDistributionIdempotencyTest::writeComplete,
+                true,
+                2,
+                1),
+            CommandDistributionCompletePartitionProcessor.class
+          },
+          {
             "Deployment.CREATE is idempotent",
             new Scenario(
                 ValueType.DEPLOYMENT,
@@ -535,6 +554,36 @@ public class CommandDistributionIdempotencyTest {
             PolicyUpdateCommitVersionProcessor.class
           },
           {
+            "ProcessDefinitionSuspension.SUSPEND is idempotent",
+            new Scenario(
+                ValueType.PROCESS_DEFINITION_SUSPENSION,
+                ProcessDefinitionSuspensionIntent.SUSPEND,
+                () ->
+                    ENGINE
+                        .processDefinitionSuspension()
+                        .withProcessDefinitionKey(deployProcessWithUniqueId())
+                        .suspend()),
+            ProcessDefinitionSuspensionSuspendProcessor.class
+          },
+          {
+            "ProcessDefinitionSuspension.RESUME is idempotent",
+            new Scenario(
+                ValueType.PROCESS_DEFINITION_SUSPENSION,
+                ProcessDefinitionSuspensionIntent.RESUME,
+                () -> {
+                  final long processDefinitionKey = deployProcessWithUniqueId();
+                  ENGINE
+                      .processDefinitionSuspension()
+                      .withProcessDefinitionKey(processDefinitionKey)
+                      .suspend();
+                  return ENGINE
+                      .processDefinitionSuspension()
+                      .withProcessDefinitionKey(processDefinitionKey)
+                      .resume();
+                }),
+            ProcessDefinitionSuspensionResumeProcessor.class
+          },
+          {
             "ResourceDeletion.DELETE is idempotent",
             new Scenario(
                 ValueType.RESOURCE_DELETION,
@@ -579,10 +628,12 @@ public class CommandDistributionIdempotencyTest {
                 ProcessIntent.DELETE_COMPLETE,
                 () -> {
                   // A follower partition (2) reports it has finished draining a definition by
-                  // distributing DELETE_COMPLETE to the deployment partition (1). Write the report
+                  // distributing DELETE_COMPLETE to the deployment partition (1). Write the
+                  // COMPLETE_PARTITION
                   // command directly onto partition 2 so ProcessDeleteCompleteProcessor distributes
                   // it. The drain set is empty (seeding is out of this change's scope), so the
-                  // receiver only acknowledges - a no-op report is still distributed idempotently.
+                  // receiver only acknowledges - a no-op COMPLETE_PARTITION is still distributed
+                  // idempotently.
                   final long reportKey = Protocol.encodePartitionId(2, 1L);
                   final var process =
                       new ProcessRecord()
@@ -1064,8 +1115,9 @@ public class CommandDistributionIdempotencyTest {
   }
 
   /**
-   * Writes the commit like the apply processor does, as a new command without request metadata on
-   * partition 1, because a policy update cannot be sent through the command API.
+   * Appends a policy update of one chunk, as the broker does, because a policy update cannot be
+   * sent through the command API. Applying the chunk writes the commit, which only commits an open
+   * update.
    */
   private static Record<PolicyUpdateRecordValue> commitPolicyVersion() {
     final var update =
@@ -1076,12 +1128,28 @@ public class CommandDistributionIdempotencyTest {
             .setChunkIndex(0)
             .setChunkCount(1);
     ENGINE.writeRecords(
-        RecordToWrite.commandWithoutClaims()
-            .key(-1L)
-            .policyUpdate(PolicyUpdateIntent.COMMIT_VERSION, update));
+        RecordToWrite.commandWithoutClaims().policyUpdate(PolicyUpdateIntent.APPEND_CHUNK, update));
     return RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.VERSION_COMMITTED)
         .withPartitionId(1)
         .filter(record -> record.getValue().getUpdateId().equals(update.getUpdateId()))
+        .getFirst();
+  }
+
+  /**
+   * Writes a COMPLETE_PARTITION that partition 2 completed a distribution of partition 1, as a new
+   * command on partition 2, which distributes it to partition 1.
+   */
+  private static Record<CommandDistributionRecordValue> writeComplete() {
+    final var complete =
+        new CommandDistributionRecord()
+            .setPartitionId(2)
+            .setValueType(ValueType.DEPLOYMENT)
+            .setIntent(DeploymentIntent.CREATE)
+            .setDistributionKey(Protocol.encodePartitionId(1, 1L));
+    ENGINE.writeCommandOnPartition(2, -1L, CommandDistributionIntent.COMPLETE_PARTITION, complete);
+    return RecordingExporter.commandDistributionRecords(CommandDistributionIntent.STARTED)
+        .withPartitionId(2)
+        .filter(record -> record.getValue().getValueType() == ValueType.COMMAND_DISTRIBUTION)
         .getFirst();
   }
 
@@ -1092,6 +1160,25 @@ public class CommandDistributionIdempotencyTest {
             "process.bpmn", Bpmn.createExecutableProcess().startEvent().endEvent().done())
         .expectCreated()
         .deploy();
+  }
+
+  /**
+   * Suspend and resume are only distributed when a version changes, so each scenario needs a
+   * version that no earlier scenario suspended on the shared engine.
+   */
+  private static long deployProcessWithUniqueId() {
+    return ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(Strings.newRandomValidBpmnId())
+                .startEvent()
+                .endEvent()
+                .done())
+        .deploy()
+        .getValue()
+        .getProcessesMetadata()
+        .getFirst()
+        .getProcessDefinitionKey();
   }
 
   private static Record<DeploymentRecordValue> deployProcessWithAgentDefinition() {

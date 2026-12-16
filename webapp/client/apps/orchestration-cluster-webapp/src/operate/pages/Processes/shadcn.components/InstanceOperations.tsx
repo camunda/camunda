@@ -9,7 +9,7 @@
 import {useMemo} from 'react';
 import type {BatchOperationType, ProcessInstance} from '@camunda/camunda-api-zod-schemas/8.11';
 import {Operations} from '#/operate/shared/Operations/shadcn.components/Operations';
-import type {OperationConfig, OperationSlot} from '#/operate/shared/Operations/types';
+import type {OperationSlot} from '#/operate/shared/Operations/types';
 import {useProcessInstanceOperations, type OperationType} from '../useProcessInstanceOperations';
 
 type Props = {
@@ -29,7 +29,7 @@ const InstanceOperations: React.FC<Props> = ({processInstance, activeOperations}
 	// operation running against this instance from elsewhere (a batch operation, another tab).
 	const isLoading = pendingOperations.size > 0 || activeOperations.length > 0;
 
-	const operations = useMemo<OperationConfig[]>(() => {
+	const operations = useMemo<OperationSlot[]>(() => {
 		const isBusyWith = (operationType: OperationType) =>
 			pendingOperations.has(operationType) || activeOperations.includes(operationType);
 
@@ -37,7 +37,7 @@ const InstanceOperations: React.FC<Props> = ({processInstance, activeOperations}
 			isActive && hasIncident
 				? {
 						type: 'RESOLVE_INCIDENT',
-						onExecute: () => void resolveIncidents(),
+						onExecute: () => resolveIncidents(),
 						disabled: isBusyWith('RESOLVE_INCIDENT'),
 					}
 				: null;
@@ -45,13 +45,13 @@ const InstanceOperations: React.FC<Props> = ({processInstance, activeOperations}
 		const stateChangeOperation: OperationSlot = isActive
 			? {
 					type: 'SUSPEND_PROCESS_INSTANCE',
-					onExecute: () => void suspend(),
+					onExecute: () => suspend(),
 					disabled: isBusyWith('SUSPEND_PROCESS_INSTANCE'),
 				}
 			: isSuspended
 				? {
 						type: 'RESUME_PROCESS_INSTANCE',
-						onExecute: () => void resume(),
+						onExecute: () => resume(),
 						disabled: isBusyWith('RESUME_PROCESS_INSTANCE'),
 					}
 				: null;
@@ -60,20 +60,18 @@ const InstanceOperations: React.FC<Props> = ({processInstance, activeOperations}
 			isActive || isSuspended
 				? {
 						type: 'CANCEL_PROCESS_INSTANCE',
-						onExecute: () => void cancel(),
+						onExecute: () => cancel(),
 						disabled: isBusyWith('CANCEL_PROCESS_INSTANCE'),
 					}
 				: isFinished
 					? {
 							type: 'DELETE_PROCESS_INSTANCE',
-							onExecute: () => void remove(),
+							onExecute: () => remove(),
 							disabled: isBusyWith('DELETE_PROCESS_INSTANCE'),
 						}
 					: null;
 
-		return [incidentOperation, stateChangeOperation, destructiveOperation].filter(
-			(operation): operation is OperationConfig => operation !== null,
-		);
+		return [incidentOperation, stateChangeOperation, destructiveOperation];
 	}, [
 		activeOperations,
 		cancel,

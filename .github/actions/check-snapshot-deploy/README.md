@@ -110,11 +110,11 @@ jobs:
         with:
           github-token: ${{ github.token }}
           artifacts: |
-            fe-operate-${{ github.run_id }}
+            fe-webapp-${{ github.run_id }}
       - uses: actions/download-artifact@v8
         if: steps.deploy-check.outputs.deploy == 'true'
         with:
-          name: fe-operate-${{ github.run_id }}
+          name: fe-webapp-${{ github.run_id }}
       # ... every further deploy step gated the same way ...
       - name: Observe build status
         if: always()

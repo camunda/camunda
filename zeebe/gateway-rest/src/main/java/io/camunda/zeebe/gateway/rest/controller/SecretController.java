@@ -11,14 +11,18 @@ import io.camunda.gateway.mapping.http.ResponseMapper;
 import io.camunda.gateway.mapping.http.validator.SecretRequestValidator;
 import io.camunda.gateway.protocol.model.SecretListRequest;
 import io.camunda.gateway.protocol.model.SecretResolveRequest;
+import io.camunda.secretstore.SecretStatus;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.service.registry.ServiceRegistry;
 import io.camunda.zeebe.gateway.rest.annotation.CamundaPostMapping;
 import io.camunda.zeebe.gateway.rest.annotation.PhysicalTenantId;
 import io.camunda.zeebe.gateway.rest.mapper.RequestExecutor;
 import io.camunda.zeebe.gateway.rest.mapper.RestErrorMapper;
+import io.camunda.zeebe.gateway.rest.mapper.SecretStatusFilterMapper;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -61,18 +65,20 @@ public class SecretController {
   @CamundaPostMapping(path = "/list")
   public CompletableFuture<ResponseEntity<Object>> listSecrets(
       @PhysicalTenantId final String physicalTenantId,
-      @RequestBody(required = false) final SecretListRequest request) {
+      @RequestBody(required = false) final @Nullable SecretListRequest request) {
     return SecretRequestValidator.validateSecretListRequest(request)
         .<CompletableFuture<ResponseEntity<Object>>>map(
             RestErrorMapper::mapProblemToCompletedResponse)
-        .orElseGet(() -> list(physicalTenantId));
+        .orElseGet(
+            () -> list(physicalTenantId, SecretStatusFilterMapper.toSecretStatuses(request)));
   }
 
-  private CompletableFuture<ResponseEntity<Object>> list(final String physicalTenantId) {
+  private CompletableFuture<ResponseEntity<Object>> list(
+      final String physicalTenantId, final @Nullable Set<SecretStatus> statuses) {
     final var secretServices = serviceRegistry.secretServices(physicalTenantId);
     final var authentication = authenticationProvider.getCamundaAuthentication();
     return RequestExecutor.executeServiceMethod(
-        () -> secretServices.list(authentication),
+        () -> secretServices.list(authentication, statuses),
         ResponseMapper::toSecretListResult,
         HttpStatus.OK);
   }

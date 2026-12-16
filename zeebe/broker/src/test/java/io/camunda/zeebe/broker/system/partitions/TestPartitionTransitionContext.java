@@ -16,8 +16,14 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
+import io.camunda.zeebe.broker.backup.upload.LogUploadService;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
@@ -30,6 +36,7 @@ import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.system.monitoring.HealthTreeMetrics;
 import io.camunda.zeebe.broker.system.partitions.impl.AsyncSnapshotDirector;
+import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.broker.transport.backupapi.BackupApiRequestHandler;
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiService;
@@ -39,7 +46,8 @@ import io.camunda.zeebe.broker.transport.snapshotapi.SnapshotApiRequestHandler;
 import io.camunda.zeebe.db.SnapshotCopy;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
-import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessorFactory;
+import io.camunda.zeebe.engine.api.EngineDependencies;
+import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.state.QueryService;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -67,7 +75,8 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   private Role currentRole;
   private long currentTerm;
   private HealthMonitor healthMonitor;
-  private TypedRecordProcessorFactory typedRecordProcessorFactory;
+  private EngineDependencies engineDependencies;
+  private final EngineFactory engineFactory = TestEngineFactory.create();
   private ExporterDirector exporterDirector;
   private LogStream logStream;
   private StreamProcessor streamProcessor;
@@ -89,6 +98,14 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   private BackupManager backupManager;
   private CheckpointRecordsProcessor checkpointRecordsProcessor;
   private BackupStore backupStore;
+  private BackupCompressor backupCompressor;
+  private PartitionMessagingService messagingService;
+  private UploadProgress uploadProgress = UploadProgress.empty();
+  private UploadProgressDistributionService uploadProgressDistributionService;
+  private LogUploadService logUploadService;
+  private SnapshotUploader snapshotUploader;
+  private BackupFormatGate backupFormatGate = BackupFormatGate.alwaysLegacy();
+  private PersistedSnapshotStore persistedSnapshotStore;
   private DynamicPartitionConfig partitionConfig;
   private ControllableStreamClock clock;
   private EngineSecurityConfig securityConfig;
@@ -261,7 +278,11 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
 
   @Override
   public PartitionMessagingService getMessagingService() {
-    return null;
+    return messagingService;
+  }
+
+  public void setMessagingService(final PartitionMessagingService messagingService) {
+    this.messagingService = messagingService;
   }
 
   @Override
@@ -375,6 +396,66 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   @Override
   public void setBackupStore(final BackupStore backupStore) {
     this.backupStore = backupStore;
+  }
+
+  @Override
+  public BackupCompressor getBackupCompressor() {
+    return backupCompressor;
+  }
+
+  @Override
+  public void setBackupCompressor(final BackupCompressor backupCompressor) {
+    this.backupCompressor = backupCompressor;
+  }
+
+  @Override
+  public UploadProgress getUploadProgress() {
+    return uploadProgress;
+  }
+
+  public void setUploadProgress(final UploadProgress uploadProgress) {
+    this.uploadProgress = uploadProgress;
+  }
+
+  @Override
+  public UploadProgressDistributionService getUploadProgressDistributionService() {
+    return uploadProgressDistributionService;
+  }
+
+  @Override
+  public void setUploadProgressDistributionService(
+      final UploadProgressDistributionService uploadProgressDistributionService) {
+    this.uploadProgressDistributionService = uploadProgressDistributionService;
+  }
+
+  @Override
+  public LogUploadService getLogUploadService() {
+    return logUploadService;
+  }
+
+  @Override
+  public void setLogUploadService(final LogUploadService logUploadService) {
+    this.logUploadService = logUploadService;
+  }
+
+  @Override
+  public SnapshotUploader getSnapshotUploader() {
+    return snapshotUploader;
+  }
+
+  @Override
+  public void setSnapshotUploader(final SnapshotUploader snapshotUploader) {
+    this.snapshotUploader = snapshotUploader;
+  }
+
+  @Override
+  public BackupFormatGate getBackupFormatGate() {
+    return backupFormatGate;
+  }
+
+  @Override
+  public void setBackupFormatGate(final BackupFormatGate backupFormatGate) {
+    this.backupFormatGate = backupFormatGate;
   }
 
   @Override
@@ -493,8 +574,13 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   }
 
   @Override
-  public TypedRecordProcessorFactory getTypedRecordProcessorFactory() {
-    return typedRecordProcessorFactory;
+  public EngineDependencies getEngineDependencies() {
+    return engineDependencies;
+  }
+
+  @Override
+  public EngineFactory getEngineFactory() {
+    return engineFactory;
   }
 
   @Override
@@ -507,9 +593,8 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
     this.concurrencyControl = concurrencyControl;
   }
 
-  public void setTypedRecordProcessorFactory(
-      final TypedRecordProcessorFactory typedRecordProcessorFactory) {
-    this.typedRecordProcessorFactory = typedRecordProcessorFactory;
+  public void setEngineDependencies(final EngineDependencies engineDependencies) {
+    this.engineDependencies = engineDependencies;
   }
 
   public void setRaftPartition(final RaftPartition raftPartition) {
@@ -557,7 +642,11 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
 
   @Override
   public PersistedSnapshotStore getPersistedSnapshotStore() {
-    return null;
+    return persistedSnapshotStore;
+  }
+
+  public void setPersistedSnapshotStore(final PersistedSnapshotStore persistedSnapshotStore) {
+    this.persistedSnapshotStore = persistedSnapshotStore;
   }
 
   @Override

@@ -9,8 +9,8 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link as RouterLink} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
-import type {TFunction} from 'i18next';
-import {Alert, Heading, Link, linkVariants, Skeleton} from '@camunda/design-system';
+import {Alert, EmptyState, Heading, Link, linkVariants, Skeleton} from '@camunda/design-system';
+import {MousePointerClick} from '@camunda/design-system/icons';
 import type {
 	ProcessInstance,
 	QueryDecisionInstancesResponseBody,
@@ -18,12 +18,9 @@ import type {
 } from '@camunda/camunda-api-zod-schemas/8.11';
 import {getBootConfig} from '#/shared/config/getBootConfig';
 import {getClientConfig} from '#/shared/config/getClientConfig';
-import {getOperateClientConfig} from '#/shared/config/getOperateClientConfig';
 import {mergePathname} from '#/shared/http/mergePathname';
 import {OPERATE_BASE} from '#/shared/operateBase';
 import {CenteredContent} from '#/operate/shared/CenteredContent/shadcn.components/CenteredContent';
-import {EmptyMessage} from '#/operate/shared/EmptyMessage/shadcn.components/EmptyMessage';
-import {ErrorMessage} from '#/operate/shared/ErrorMessage/shadcn.components/ErrorMessage';
 import {StructuredList} from '#/operate/shared/StructuredList/shadcn.components/StructuredList';
 import {useDiagramXml} from '#/operate/pages/Processes/useDiagramXml';
 import {isCamundaUserTask, isMessageEventElement} from '#/operate/shared/utils/elements';
@@ -32,22 +29,22 @@ import {
 	calledDecisionInstanceQuery,
 	calledProcessInstancesQuery,
 	elementJobQuery,
+	elementAgentInstancesQuery,
 	elementMessageSubscriptionQuery,
 	elementUserTaskQuery,
+	POLLING_INTERVAL_MS,
 	waitStatesQuery,
 } from '../details.queries';
 import {getExecutionDuration} from '../getExecutionDuration';
 import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSelection';
 import {useProcessInstancePage} from '../useProcessInstancePage';
+import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
 import {ProcessInstanceWaitingStatus} from './ProcessInstanceWaitingStatus';
+import {AgentDetails} from '../AgentDetails/shadcn.components/AgentDetails';
 
 type Row = {key: string; label: string; value: React.ReactNode};
 
 const SKELETON_ROW_COUNT = 5;
-
-function getMultipleInstancesMessage(t: TFunction, hasMultipleInstances: boolean, fallbackKey: string) {
-	return hasMultipleInstances ? t('operate.processInstance.details.multiInstance') : t(fallbackKey);
-}
 
 const CalledProcessInstanceValue: React.FC<{
 	calledProcessInstances: QueryProcessInstancesResponseBody | undefined;
@@ -143,10 +140,13 @@ const ProcessInstanceDetails: React.FC = () => {
 		hasSelection,
 		resolvedElementInstance,
 		selectedElementId,
+		selectedElementInstanceKey,
 		selectedElementInstanceCount,
+		isSelectedInstanceMultiInstanceBody,
 		anchorElementId,
 		isFetchingElement,
 		isFetchingElementError,
+		refetchElement,
 	} = useProcessInstanceElementSelection();
 	const {data: diagram} = useDiagramXml(processInstance.processDefinitionKey);
 
@@ -159,7 +159,7 @@ const ProcessInstanceDetails: React.FC = () => {
 
 	const waitStatesKey = isProcessScope ? processInstanceId : elementInstanceKey;
 	const isWaitStatesEnabled =
-		getOperateClientConfig().waitStatesEnabled &&
+		getClientConfig().deployment.isWaitStatesEnabled &&
 		waitStatesKey !== undefined &&
 		isRunning &&
 		(isProcessScope || resolvedElementInstance?.state === 'ACTIVE');
@@ -177,6 +177,7 @@ const ProcessInstanceDetails: React.FC = () => {
 	const isMultiTenancyEnabled = deployment.isMultiTenancyEnabled;
 	const isMessageElement = isMessageEventElement(businessObject);
 	const key = elementInstanceKey ?? '';
+	const agentElementId = effectiveElementId ?? resolvedElementInstance?.elementId;
 
 	const {data: calledProcessInstances} = useQuery({
 		...calledProcessInstancesQuery(key),
@@ -192,6 +193,26 @@ const ProcessInstanceDetails: React.FC = () => {
 		...elementMessageSubscriptionQuery(key),
 		enabled: key !== '' && isMessageElement,
 	});
+	const agentElementInstanceKey =
+		isSelectedInstanceMultiInstanceBody || resolvedElementType === 'MULTI_INSTANCE_BODY'
+			? null
+			: selectedElementInstanceKey;
+	const {
+		data: agentInstances,
+		isLoading: isAgentInstancesLoading,
+		isError: isAgentInstancesError,
+	} = useQuery({
+		...elementAgentInstancesQuery({
+			processInstanceKey: processInstance.processInstanceKey,
+			elementId: agentElementId ?? '',
+			elementInstanceKey: agentElementInstanceKey,
+		}),
+		enabled: Boolean(agentElementId),
+		refetchInterval: isRunning ? POLLING_INTERVAL_MS : false,
+	});
+	const showAgentError = isAgentInstancesError && agentInstances === undefined;
+	const showAgentInstance = (agentInstances !== undefined && agentInstances.items.length > 0) || showAgentError;
+	const showWaitingStatus = !showAgentInstance || showAgentError;
 
 	if (isProcessScope) {
 		return (
@@ -210,19 +231,29 @@ const ProcessInstanceDetails: React.FC = () => {
 	if (isFetchingElementError) {
 		return (
 			<div role="region" aria-label={t('operate.processInstance.details.title')} className="flex h-full min-h-0">
-				<CenteredContent className="flex-1">
-					<ErrorMessage />
-				</CenteredContent>
+				<DataLoadErrorAlert onRetry={() => void refetchElement()} />
 			</div>
 		);
 	}
 
-	if (resolvedElementInstance === null && !isFetchingElement) {
+	if (resolvedElementInstance === null && !isFetchingElement && !isAgentInstancesLoading && !showAgentInstance) {
 		return (
 			<div role="region" aria-label={t('operate.processInstance.details.title')} className="flex h-full min-h-0">
 				<CenteredContent className="flex-1">
-					<EmptyMessage
-						message={getMultipleInstancesMessage(t, hasMultipleInstances, 'operate.processInstance.details.noElement')}
+					<EmptyState
+						size="sm"
+						headingLevel={3}
+						icon={<MousePointerClick aria-hidden />}
+						heading={t(
+							hasMultipleInstances
+								? 'operate.processInstance.ds.operationsLog.multiInstanceHeading'
+								: 'operate.processInstance.ds.details.noElementHeading',
+						)}
+						description={t(
+							hasMultipleInstances
+								? 'operate.processInstance.ds.details.multiInstanceDescription'
+								: 'operate.processInstance.ds.details.noElementDescription',
+						)}
 					/>
 				</CenteredContent>
 			</div>
@@ -270,7 +301,7 @@ const ProcessInstanceDetails: React.FC = () => {
 							{
 								key: 'retries-left',
 								label: t('operate.processInstance.details.retriesLeft'),
-								value: <span data-testid="retries-left-count">{job.retries}</span>,
+								value: job.retries,
 							},
 						]),
 				...(job?.priority === undefined
@@ -279,7 +310,7 @@ const ProcessInstanceDetails: React.FC = () => {
 							{
 								key: 'job-priority',
 								label: t('operate.processInstance.details.jobPriority'),
-								value: <span data-testid="job-priority">{job.priority}</span>,
+								value: job.priority,
 							},
 						]),
 				...(job?.type === undefined
@@ -361,14 +392,39 @@ const ProcessInstanceDetails: React.FC = () => {
 			]
 		: [];
 
+	const noElementHeading = t(
+		hasMultipleInstances
+			? 'operate.processInstance.ds.operationsLog.multiInstanceHeading'
+			: 'operate.processInstance.ds.details.noElementHeading',
+	);
+	const noElementDescription = t(
+		hasMultipleInstances
+			? 'operate.processInstance.ds.details.multiInstanceDescription'
+			: 'operate.processInstance.ds.details.noElementDescription',
+	);
+
 	const renderElementInstance = () => {
 		if (isFetchingElement) {
 			return <ElementInstanceSkeleton />;
+		}
+		if (resolvedElementInstance === null) {
+			return (
+				<CenteredContent className="min-h-40 flex-1">
+					<EmptyState
+						size="sm"
+						headingLevel={3}
+						icon={<MousePointerClick aria-hidden />}
+						heading={noElementHeading}
+						description={noElementDescription}
+					/>
+				</CenteredContent>
+			);
 		}
 		return (
 			<StructuredList
 				label={t('operate.processInstance.details.listLabel')}
 				headerSize="sm"
+				cellClassName="align-middle"
 				headerColumns={[
 					{cellContent: t('operate.processInstance.details.property'), width: '30%'},
 					{cellContent: t('operate.processInstance.details.value'), width: '70%'},
@@ -391,9 +447,18 @@ const ProcessInstanceDetails: React.FC = () => {
 					description={t('operate.processInstance.details.deprecatedUserTaskHint')}
 				/>
 			)}
-			<ProcessInstanceWaitingStatus waitStates={waitStates} />
-			<section className="flex flex-col gap-2" aria-busy={isFetchingElement}>
-				<Heading as="h2" variant="heading-sm" className="m-0">
+			{showAgentInstance && (
+				<AgentDetails
+					selectedElementInstanceKey={agentElementInstanceKey}
+					agentInstances={agentInstances?.items ?? []}
+					totalAgentsCount={agentInstances?.page.totalItems ?? 0}
+					hasMoreTotalItems={agentInstances?.page.hasMoreTotalItems ?? false}
+					isError={showAgentError}
+				/>
+			)}
+			{showWaitingStatus && <ProcessInstanceWaitingStatus waitStates={waitStates} />}
+			<section className="flex flex-col" aria-busy={isFetchingElement}>
+				<Heading as="h2" variant="heading-sm" className="m-0 flex h-12 items-center">
 					{t('operate.processInstance.details.elementInstance')}
 				</Heading>
 				{renderElementInstance()}

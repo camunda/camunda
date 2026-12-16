@@ -142,12 +142,30 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
             - name: load-test-config
               mountPath: /usr/local/camunda/config/load-test-config.yaml
               subPath: load-test-config.yaml
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
@@ -155,3 +173,7 @@ spec:
           configMap:
             name: load-test-config
             defaultMode: 0754
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload

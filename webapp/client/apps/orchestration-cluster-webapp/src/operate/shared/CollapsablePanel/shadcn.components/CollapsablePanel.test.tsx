@@ -29,37 +29,13 @@ describe('<CollapsablePanel />', () => {
 		expect(onToggle).toHaveBeenCalledTimes(1);
 	});
 
-	it('should keep the vertical label inside the collapsed rail', async () => {
+	it('should not repeat the label on the collapsed rail', async () => {
 		const screen = await render(
-			<CollapsablePanel label="Filters" panelPosition="LEFT" isCollapsed onToggle={vi.fn()} maxWidth={320}>
-				<div>Content</div>
-			</CollapsablePanel>,
-		);
-
-		const label = screen.getByText('Filters', {exact: true}).last().element().getBoundingClientRect();
-		const rail = screen.getByTestId('collapsed-panel').element().getBoundingClientRect();
-
-		expect(label.right).toBeLessThanOrEqual(rail.right);
-	});
-
-	it('should render the visible vertical label only when it is not hidden', async () => {
-		const withLabel = await render(
 			<CollapsablePanel label="Filters" panelPosition="LEFT" isCollapsed onToggle={vi.fn()} maxWidth={320} />,
 		);
-		await expect.poll(() => withLabel.getByText('Filters', {exact: true}).elements()).toHaveLength(2);
-		await withLabel.unmount();
 
-		const withoutLabel = await render(
-			<CollapsablePanel
-				label="Filters"
-				panelPosition="LEFT"
-				isCollapsed
-				onToggle={vi.fn()}
-				maxWidth={320}
-				hideCollapsedLabel
-			/>,
-		);
-		await expect.element(withoutLabel.getByText('Filters', {exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Expand Filters'})).toBeVisible();
+		await expect.element(screen.getByText('Filters', {exact: true})).toHaveLength(1);
 	});
 
 	it('should expand when clicking anywhere on the collapsed rail', async () => {

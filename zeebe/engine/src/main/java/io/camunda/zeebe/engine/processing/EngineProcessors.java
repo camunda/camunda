@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing;
 
 import static io.camunda.zeebe.protocol.record.intent.DeploymentIntent.CREATE;
 
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.api.context.MembershipResolutionContextPropagator;
@@ -43,16 +44,19 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviorsImpl;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobActivationBehavior;
 import io.camunda.zeebe.engine.processing.clock.ClockProcessors;
+import io.camunda.zeebe.engine.processing.clusterbehavior.ClusterBehaviorProcessors;
 import io.camunda.zeebe.engine.processing.clustervariable.ClusterVariableProcessors;
 import io.camunda.zeebe.engine.processing.common.DecisionBehavior;
 import io.camunda.zeebe.engine.processing.conditional.ConditionalEvaluationEvaluateProcessor;
 import io.camunda.zeebe.engine.processing.deployment.DeploymentCreateProcessor;
+import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.deployment.distribute.DeploymentDistributeProcessor;
 import io.camunda.zeebe.engine.processing.deployment.distribute.DeploymentDistributionCommandSender;
 import io.camunda.zeebe.engine.processing.deployment.distribute.DeploymentDistributionCompleteProcessor;
 import io.camunda.zeebe.engine.processing.deployment.distribute.DeploymentRedistributionScheduler;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionAcknowledgeProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
+import io.camunda.zeebe.engine.processing.distribution.CommandDistributionCompletePartitionProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionContinueProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionFinishProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandRedistributionScheduler;
@@ -80,6 +84,8 @@ import io.camunda.zeebe.engine.processing.metrics.usage.UsageMetricsProcessors;
 import io.camunda.zeebe.engine.processing.policy.PolicyUpdateProcessors;
 import io.camunda.zeebe.engine.processing.probe.ProbeBehavior;
 import io.camunda.zeebe.engine.processing.probe.ProbeProcessors;
+import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionResumeProcessor;
+import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionSuspendProcessor;
 import io.camunda.zeebe.engine.processing.resource.ProcessDefinitionRestoreContinueProcessor;
 import io.camunda.zeebe.engine.processing.resource.ProcessDefinitionRestoreStartProcessor;
 import io.camunda.zeebe.engine.processing.resource.ProcessDefinitionRestoreTrigger;
@@ -120,6 +126,7 @@ import io.camunda.zeebe.protocol.record.intent.DecisionEvaluationIntent;
 import io.camunda.zeebe.protocol.record.intent.DeploymentDistributionIntent;
 import io.camunda.zeebe.protocol.record.intent.DeploymentIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionRestoreIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.protocol.record.intent.ResourceDeletionIntent;
 import io.camunda.zeebe.protocol.record.intent.ResourceIntent;
@@ -148,7 +155,8 @@ public final class EngineProcessors {
       final ProbeNotifier probeNotifier,
       final SearchClientsProxy searchClientsProxy,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final SecretStoreRegistry secretStoreRegistry) {
+      final SecretStoreRegistry secretStoreRegistry,
+      final FanoutFactory hubFanoutFactory) {
 
     final var processingState = typedRecordProcessorContext.getProcessingState();
     final var keyGenerator = processingState.getKeyGenerator();
@@ -433,6 +441,14 @@ public final class EngineProcessors {
         cslCheck,
         tenantCheck,
         incidentMetrics);
+    final var startEventHandover =
+        new StartEventHandover(
+            partitionId,
+            processingState,
+            processingState.getKeyGenerator(),
+            writers.state(),
+            bpmnBehaviors.expressionProcessor(),
+            bpmnBehaviors.catchEventBehavior());
     addResourceDeletionProcessors(
         partitionId,
         typedRecordProcessors,
@@ -443,7 +459,17 @@ public final class EngineProcessors {
         permissionsBehavior,
         tenantCheck,
         processDefinitionMetrics,
-        routingInfo);
+        routingInfo,
+        startEventHandover);
+    addProcessDefinitionSuspensionProcessors(
+        typedRecordProcessors,
+        writers,
+        processingState,
+        cslCheck,
+        tenantCheck,
+        commandDistributionBehavior,
+        startEventHandover,
+        suspensionMetrics);
     addSignalBroadcastProcessors(
         typedRecordProcessors,
         bpmnBehaviors,
@@ -460,6 +486,8 @@ public final class EngineProcessors {
         typedRecordProcessors,
         writers,
         processingState,
+        keyGenerator,
+        partitionId,
         partitionsCount,
         config);
 
@@ -480,6 +508,9 @@ public final class EngineProcessors {
         commandDistributionBehavior,
         cslCheck);
 
+    ClusterBehaviorProcessors.addClusterBehaviorProcessors(
+        typedRecordProcessors, writers, keyGenerator);
+
     addIdentityProcessors(
         keyGenerator,
         typedRecordProcessors,
@@ -497,7 +528,8 @@ public final class EngineProcessors {
         typedRecordProcessors,
         writers,
         keyGenerator,
-        processingState);
+        processingState,
+        startEventHandover);
 
     TenantProcessors.addTenantProcessors(
         typedRecordProcessors,
@@ -514,7 +546,13 @@ public final class EngineProcessors {
         keyGenerator, typedRecordProcessors, writers, securityConfig, config);
 
     PolicyUpdateProcessors.addPolicyUpdateProcessors(
-        typedRecordProcessors, processingState, keyGenerator, writers, commandDistributionBehavior);
+        typedRecordProcessors,
+        processingState,
+        keyGenerator,
+        writers,
+        commandDistributionBehavior,
+        hubFanoutFactory,
+        config);
 
     addResourceFetchProcessors(
         typedRecordProcessors, writers, processingState, permissionsBehavior, tenantCheck, config);
@@ -940,7 +978,8 @@ public final class EngineProcessors {
       final PermissionsBehavior permissionsBehavior,
       final CslTenantCheck tenantCheck,
       final ProcessDefinitionMetrics processDefinitionMetrics,
-      final RoutingInfo routingInfo) {
+      final RoutingInfo routingInfo,
+      final StartEventHandover startEventHandover) {
     final var resourceDeletionProcessor =
         new ResourceDeletionDeleteProcessor(
             writers,
@@ -951,7 +990,8 @@ public final class EngineProcessors {
             permissionsBehavior,
             tenantCheck,
             processDefinitionMetrics,
-            routingInfo);
+            routingInfo,
+            startEventHandover);
     typedRecordProcessors.onCommand(
         ValueType.RESOURCE_DELETION, ResourceDeletionIntent.DELETE, resourceDeletionProcessor);
 
@@ -960,6 +1000,42 @@ public final class EngineProcessors {
             partitionId, writers, processingState, commandDistributionBehavior);
     typedRecordProcessors.onCommand(
         ValueType.PROCESS, ProcessIntent.DELETE_COMPLETE, deleteCompleteProcessor);
+  }
+
+  private static void addProcessDefinitionSuspensionProcessors(
+      final TypedRecordProcessors typedRecordProcessors,
+      final Writers writers,
+      final MutableProcessingState processingState,
+      final CslAuthorizationCheck cslCheck,
+      final CslTenantCheck tenantCheck,
+      final CommandDistributionBehavior commandDistributionBehavior,
+      final StartEventHandover startEventHandover,
+      final SuspensionMetrics suspensionMetrics) {
+    final var keyGenerator = processingState.getKeyGenerator();
+    typedRecordProcessors.onCommand(
+        ValueType.PROCESS_DEFINITION_SUSPENSION,
+        ProcessDefinitionSuspensionIntent.SUSPEND,
+        new ProcessDefinitionSuspensionSuspendProcessor(
+            processingState,
+            keyGenerator,
+            writers,
+            cslCheck,
+            tenantCheck,
+            commandDistributionBehavior,
+            startEventHandover,
+            suspensionMetrics));
+    typedRecordProcessors.onCommand(
+        ValueType.PROCESS_DEFINITION_SUSPENSION,
+        ProcessDefinitionSuspensionIntent.RESUME,
+        new ProcessDefinitionSuspensionResumeProcessor(
+            processingState,
+            keyGenerator,
+            writers,
+            cslCheck,
+            tenantCheck,
+            commandDistributionBehavior,
+            startEventHandover,
+            suspensionMetrics));
   }
 
   private static void addResourceFetchProcessors(
@@ -1019,7 +1095,8 @@ public final class EngineProcessors {
             cslCheck,
             tenantCheck,
             bpmnBehaviors.variableBehavior(),
-            bpmnBehaviors.storageOrdinalProvider());
+            bpmnBehaviors.storageOrdinalProvider(),
+            bpmnBehaviors.caseBehavior());
     typedRecordProcessors.onCommand(
         ValueType.SIGNAL, SignalIntent.BROADCAST, signalBroadcastProcessor);
   }
@@ -1041,7 +1118,8 @@ public final class EngineProcessors {
             cslCheck,
             tenantCheck,
             bpmnBehaviors.expressionProcessor(),
-            bpmnBehaviors.storageOrdinalProvider());
+            bpmnBehaviors.storageOrdinalProvider(),
+            bpmnBehaviors.caseBehavior());
     typedRecordProcessors.onCommand(
         ValueType.CONDITIONAL_EVALUATION,
         ConditionalEvaluationIntent.EVALUATE,
@@ -1064,6 +1142,8 @@ public final class EngineProcessors {
       final TypedRecordProcessors typedRecordProcessors,
       final Writers writers,
       final ProcessingState processingState,
+      final KeyGenerator keyGenerator,
+      final int partitionId,
       final int staticPartitionsCount,
       final EngineConfiguration config) {
 
@@ -1098,6 +1178,11 @@ public final class EngineProcessors {
         ValueType.COMMAND_DISTRIBUTION,
         CommandDistributionIntent.CONTINUE,
         new CommandDistributionContinueProcessor(distributionState, writers));
+    typedRecordProcessors.onCommand(
+        ValueType.COMMAND_DISTRIBUTION,
+        CommandDistributionIntent.COMPLETE_PARTITION,
+        new CommandDistributionCompletePartitionProcessor(
+            commandDistributionBehavior, keyGenerator, writers, partitionId));
 
     typedRecordProcessors.withListener(commandDistributionBehavior);
   }

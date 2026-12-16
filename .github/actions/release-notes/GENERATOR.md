@@ -44,13 +44,15 @@ The PR-gate (`lint` entrypoint) is a different thing living in the same package;
 
 Inputs and outputs are declared in [`generate/action.yml`](generate/action.yml). The action is
 **read-only**: it writes files and one step output, and never labels an issue, comments on one, or
-touches the release. Publishing is the separate cutover work unit (#57714).
+touches the release. The release workflow publishes what it writes and applies the labels in separate
+jobs (see [How it runs in the release workflow](#how-it-runs-in-the-release-workflow)).
 
 | Written to `output-dir`  |                                                                                                                                                                                                                         Contents                                                                                                                                                                                                                         |
 |--------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `CHANGELOG-<version>.md` | The full asset. Every shipped pull request, including the internal-only `Maintenance` section and the unattributed bucket. This is the file attached to the GitHub release.                                                                                                                                                                                                                                                                              |
+| `release-body.md`        | The release description, the same text as the `customer-body` step output. Written as a file too because the output can be too large to pass through an environment variable.                                                                                                                                                                                                                                                                            |
 | `changelog.json`         | One record per pull request: number, title, section, visibility, component, breaking, `issueNumbers`, `closesIssueNumbers`, `attributionSource`. The machine-readable form of the same run.                                                                                                                                                                                                                                                              |
-| `labels.json`            | Flat lists of every issue number and pull request number in the release — what the cutover work unit will label.                                                                                                                                                                                                                                                                                                                                         |
+| `labels.json`            | Flat lists of every issue number and pull request number in the release — what the `apply` action labels.                                                                                                                                                                                                                                                                                                                                                |
 | `audit.json`             | Two lists. `overrides`: the `allow-unattributed` exceptions actually applied, one row per pull request with its reason — empty when nothing was overridden, and empty when the guard FAILED, since a failed run overrode nothing. `warnings`: every audit line the run produced, in walk order — range anomalies, ruleset bypasses, truncated fields, attribution and categorization reasons, post-gate anomalies. Always present, empty on a clean run. |
 | `comments.json`          | **One entry per issue**, naming every pull request that delivered it, with the comment text and a stable marker so a re-run updates rather than duplicates.                                                                                                                                                                                                                                                                                              |
 
@@ -71,8 +73,118 @@ comments on 8.9.0, 123 on 8.10.0-alpha5.
 
 ## How it runs in the release workflow
 
-Today it runs in **shadow mode**: beside the legacy `zcl` changelog, never instead of it. The job is
-`release-notes-shadow` in `.github/workflows/camunda-platform-release.yml`.
+The jobs are in `.github/workflows/camunda-platform-release.yml`. The `release-notes-mode` job
+decides once per run which path a release takes.
+
+### 8.10 patch releases: live
+
+For a real 8.10 patch release (`8.10.N` with N ≥ 1, neither `dryRun` nor `releaseProcessDryRun`)
+whose release branch carries the cutover backport, the generator replaces zcl (#57714). zcl does
+not run at all, and there is no zcl fallback within the run. `release-notes-mode` checks the backport
+with a sparse checkout of the release branch: the label writer (`src/apply/writer.ts`) must exist,
+and the committed generate bundle (`generate/dist/index.js`, the code the action runs) must write
+`release-body.md`. Its job summary states the path taken and why, for example "zcl (release branch
+lacks the cutover backport (no label writer))".
+
+- **`release-notes`** runs the generator with a read-only token, beside the Docker jobs, and uploads
+  its output directory as the `release-notes-<version>` artifact. It passes
+  `allow-unattributed: 'true'` with the reason `cutover: 8.10 patch releases (#57714)`.
+- **`github`** creates the release as before, but takes `release-body.md` as the body and attaches
+  `CHANGELOG-<version>.md` as the asset, instead of running zcl.
+- **`release-labels`** adds `version:<version>` to the release's issues and delivering pull
+  requests with the [real apply](#real-label-writes). It writes with `GITHUB_TOKEN`, as zcl did,
+  which the job scopes to issue and pull request writes only. Label events made with
+  `GITHUB_TOKEN` start no other workflows; with an App token every label would start
+  `assign-urgency-to-issue.yml`, which runs on any `labeled` event, and the release App token
+  carries far broader scopes than labelling needs. The App token comes back with the comments
+  (slice 2), which must start downstream automation. "Released in" comments are not posted here;
+  the weekly `add-release-comments-to-issues.yml` workflow keeps posting them. It needs only the
+  generated notes: the version exists once `release` succeeded (Maven artifacts are published), so
+  the labels are applied as soon as the notes exist, even if a later job (docker, `github`) fails.
+  This is deliberate, so labelling is never lost to an unrelated failure; zcl, by contrast, ran
+  inside `github`, after the docker jobs.
+
+**Rollout.** These jobs run the `generate` and `apply` actions from the release branch checkout, so
+the backport order does not matter for correctness: a `release-8.10.N` branch cut before the
+backport to `stable/8.10` lacks both pieces and simply stays on zcl, changelog, labels and shadow
+run included. The first 8.10 patch branch cut after the backport takes the generator path.
+
+**Neither job can fail the release.** Both carry `continue-on-error`.
+
+- When the generator fails, `github` still creates the release, with a "changelog pending" body and
+  no `CHANGELOG-<version>.md` asset, and `release-labels` is skipped, so the `version:<version>`
+  labels are **not** applied either. A warning and the job summary say so, and the Slack success
+  message carries the manual follow-up, the same alert a failed body update raises. To recover,
+  generate the notes [locally](#running-it-locally), set the body from `release-body.md`, attach
+  `CHANGELOG-<version>.md`, and run the [Release notes labels](#re-applying-the-labels) workflow for
+  the version to apply the labels.
+- When the notes were generated but `github` could not download the `release-notes-<version>`
+  artifact, the release is pending the same way, but the messages say so: attach `release-body.md`
+  and `CHANGELOG-<version>.md` from that artifact by hand. `release-labels` downloads the artifact
+  on its own and still runs.
+- When the download succeeded but `CHANGELOG-<version>.md` is missing or empty, or
+  `release-body.md` is missing, the generator gave nothing usable, and the messages say so. The
+  notes were uploaded, so `release-labels` ran on them, and only its own outcome decides whether a
+  label line is added.
+- When the body update fails although the notes were downloaded, the follow-up and the `github`
+  job summary say to set the body from `release-body.md` in the `release-notes-<version>`
+  artifact, not from `CHANGELOG-<version>.md`, which is the full asset with the internal sections.
+- When labelling fails, in part or in full, a warning says so and the job summary lists every item
+  not labelled (the first 100, linked, with the error; `apply-result.json` has all of them). Both
+  Slack messages, success and failure, get a line saying the labels were not (fully) applied, with
+  the count and a link to the [Release notes labels](#re-applying-the-labels) workflow. Once the notes
+  exist, the labels count as missing unless `release-labels` reported success: crashed, timed out
+  and failed all get the line. When the changelog line already says the labels are missing, there
+  is no second line.
+- Both Slack messages carry these follow-ups, from one script
+  (`.github/scripts/release-notes-follow-up.sh`): the success message, and the generic failure
+  message when another job such as `snyk` or `fossa-release` failed, or `github` itself. The
+  generator case is based on the `release-notes` job (it ran and produced no notes), since `github`
+  may not have run to the end. Only a successful `github` job counts as "the release exists": the
+  re-run advice and the "pending body" wording appear only then; otherwise the line says what to do
+  once the release exists. The `github` job's own warning and "Changelog missing" summary follow the
+  same rule: they come from its last step, "Report pending changelog", which checks whether "Create
+  Github release" succeeded. When `release` itself failed, no release-notes line is added
+  at all: the generic failure alert covers it, and the release is redone. Neither job's firing
+  depends on the release-notes jobs; on 8.10 patches they now also wait for `release-notes` and
+  `release-labels` to finish. If the compose step itself fails, the success message falls back to
+  the pre-cutover rule and text (the body-update line on a failed body update), and the failure
+  message adds no line.
+- **Re-run only an unrelated failed job, with "Re-run job" on that job** (for example FOSSA or
+  snyk). "Re-run all jobs" would re-run `release-notes` and `github`, whose "Create Github release"
+  step then fails on the existing release and sends a false release-failure alert. Fix the changelog
+  and labels as above instead.
+
+The shadow run below is skipped for these releases. Widening the cutover to more versions means
+relaxing the version test in `release-notes-mode`.
+
+### Re-applying the labels
+
+Support finds what shipped in a release by its `version:<version>` label, so a release whose
+labelling failed, or never ran, must be fixable without re-running the release. The
+`release-notes-labels.yml` workflow ("Release notes labels", `workflow_dispatch`) does that: give it
+the released version, and optionally the release branch the release workflow used (default
+`release-<version>`, the release workflow's own default; the generator uses it only to name the
+line branches, `stable/X.Y` and `main`).
+
+- It checks out the release **tag**, which exists for every release, survives the deletion of the
+  `release-*` branch, and carries the action code the release ran.
+- A read-only job regenerates the notes from the tag, with the same inputs as the release workflow,
+  and uploads them as the `release-notes-<version>` artifact.
+- A second job, with `GITHUB_TOKEN` scoped to issue and pull request writes, runs the
+  [real apply](#real-label-writes) on that `labels.json` and uploads `apply-result.json`. It is not
+  `continue-on-error`: an item left unlabelled turns the run red, and the job summary lists it.
+- It is idempotent: items that already carry the label are skipped, so it is safe to run any number
+  of times. It never edits the release, posts comments or notifies Slack.
+- It accepts 8.10 patch versions only (`8.10.N`, N ≥ 1). Other release lines are still labelled by
+  zcl, with different semantics, so it refuses them. An 8.10 tag without the cutover backport is
+  refused too, by the same test `release-notes-mode` applies (label writer present, generate bundle
+  writes `release-body.md`): that release ran on zcl, which labelled it.
+
+### Every other release: shadow mode
+
+Every other version runs the generator in **shadow mode**: beside the legacy `zcl` changelog, never
+instead of it. The job is `release-notes-shadow`.
 
 **It cannot break a release.** Four independent reasons, so that no single one has to hold:
 
@@ -287,7 +399,12 @@ Parsing rules that catch people out:
   before any local issue lookup, including references to private repositories. A foreign issue
   number never becomes a same-numbered local issue. Without a valid local reference, the normal
   opt-out, bot-exemption, or unattributed handling applies.
-- **A `Backport of #N` marker is a delivery-hop signal, not an attribution reference.**
+- **A `Backport of #N` marker is a delivery-hop signal, not an attribution reference.** It counts
+  however it is phrased (`⤵️ Backport of #N`, `Manual backport of <url>`, `This is a manual
+  backport of #N`), except in prose about a backport: right after `the` (`the backport of #N`,
+  `the 8.8 backport of #N`) or a negation (`not a`, `isn't a`). That prose is a bare `#N`. The
+  accepted cost: a manual backport whose only marker reads `This PR is the 8.10 backport of #N`
+  loses its hop and fails the gate as unlinked; write `Backport of #N` instead.
 - At most **20** references per pull request are resolved (`MAX_REFS`), prioritised so closing
   references survive the cap ahead of merely informational ones, and at most **5** in flight
   (`CONCURRENCY`). This is a defence against a body engineered to fan out into hundreds of API calls.
@@ -306,11 +423,25 @@ the hop on failure once let a 2018 issue title describe a 2026 fix. An explicit 
 backport is the one thing that outranks the original: unlike a copied reference, it is a deliberate
 statement about this pull request.
 
+The backport's own **closing** references (`closes`/`fixes`/`resolves`/`completes`) are added on top
+of the original's issues: a human adds one to a backport for a branch-specific issue, and
+`backport-action` never writes one. Its `relates to`, bare `#N` and cross-repo references stay
+ignored — that is where the copied references land. As for a direct pull request, a backport with a
+`## Related issues` section counts only the closing references inside it; without one, its whole
+body is read. If the original yields no issue but the backport closes one, the backport's own
+references decide, read as `section` when they sit in its `## Related issues` section and
+`legacyBodyScan` otherwise. Either way the delivery path stays `backportHop`. A dead closing
+reference on the backport is never used, and is reported exactly as for a direct pull request. A
+backport that links an issue only through `relates to` is not attributed to it. The PR-gate does not
+read the backport's own body: when the original links no issue, a backport passes the gate only if
+its `closes #N` sits under its own `## Related issues`.
+
 **The post-gate anomaly.** When `gate-required-at` is set, a pull request merged after that watermark
 should have terminated at the section step by construction. Reaching `closingIssuesReferences` or
 `legacyBodyScan` instead means the section contract was not observed, and the run warns
 `post_gate_fallback_attribution`. For a backport hop the timestamp compared is **the original's** — a
-post-gate backport of a pre-gate original is not a gate violation. This affects the warning only,
+post-gate backport of a pre-gate original is not a gate violation — unless the backport's own
+closing references decided, in which case it is the backport's. This affects the warning only,
 never the attribution.
 
 ### 4. Categorization — which section does it go in?
@@ -395,7 +526,8 @@ Three rules, in order:
 1. **A backport hop is trusted wholesale.** The backport bot writes no closing keyword, and a merge
    into a stable branch fires no close event at all — GitHub only auto-closes from the **default**
    branch. Both signals are structurally blank for every backport, so trusting the hop is what keeps a
-   patch release from reporting its entire contents as partial.
+   patch release from reporting its entire contents as partial. This covers the issues a backport
+   closes itself too: its merge into a stable branch fires no close event either.
 2. **Where GitHub recorded a closer, it decides — both ways.** Naming another pull request is a
    positive statement that this one did *not* close the issue, even if this one's body says it did.
 3. **Where it recorded none** — the issue is open, a human clicked Close, or a bare commit closed it —
@@ -545,7 +677,7 @@ A quick index of everything handled specially, and where.
 | PR template boilerplate in an untouched body              | HTML comments stripped before parsing                                      | `parser/index.ts`                      |
 | Cross-repo reference                                      | recorded, never attributes                                                 | `attribution/index.ts`                 |
 | Dead / deleted issue reference                            | `resolutionFailed`, named in the failure message                           | `attribution/index.ts`                 |
-| Backport pull request                                     | attributed from the **original's** body                                    | `pipeline/index.ts`                    |
+| Backport pull request                                     | the **original's** issues, plus the backport's own closing references      | `pipeline/index.ts`                    |
 | Opt-out ticked on a backport                              | outranks the original                                                      | `pipeline/index.ts`                    |
 | `renovate[bot]` with no link                              | `botExempt`, does not fail the guard                                       | `pipeline/index.ts`, `title/index.ts`  |
 | Post-gate fallback attribution                            | warning only, never changes attribution                                    | `attribution/index.ts`                 |
@@ -634,13 +766,13 @@ Consequences, measured against the shipped assets for four releases:
 
 ## The apply dry run
 
-Nothing consumes `labels.json` and `comments.json` yet: zcl still applies `version:<tag>` and a
-weekly script still comments on closed issues. The `apply` action (`apply/action.yml`) rehearses
-the replacement. It plans the writes a real apply would make, compares that plan with what zcl
-labelled, and reports the difference. It **never writes to GitHub**, and `dry-run=false` fails
-closed until a real executor exists (#57714).
+The `apply` action (`apply/action.yml`) has two modes. The default, `dry-run=true`, rehearses the
+replacement for zcl's labels and the weekly script's comments: it plans the writes a real apply
+would make, compares that plan with what zcl labelled, and reports the difference. A dry run
+**never writes to GitHub**. `dry-run=false` writes the labels; see
+[Real label writes](#real-label-writes) below.
 
-It runs in the shadow job right after the generate step, with the same read-only token.
+The dry run runs in the shadow job right after the generate step, with the same read-only token.
 Its `compared` output is `false` when the comparison was skipped or no issue carried the label, and
 the shadow job's closing summary line and a warning annotation say so, so a skipped run does not
 read as a clean one. The report artifact is named `apply-divergence-<version>-<run attempt>`, so a
@@ -682,6 +814,46 @@ count is usually zero; compare again after its next run.
 | No issue carries the label                                              | Warning, generator's plan shown, no comparison                         |
 | Some issue states unreadable, or comments truncated                     | Warning names them; the report marks the comment comparison incomplete |
 | API failure (permission, retries exhausted)                             | The step fails; the job summary and a warning name the apply outcome   |
+
+### Real label writes
+
+With `dry-run=false` the action adds `version:<version>` to every issue and pull request in
+`labels.json` that does not carry it yet. It reads who already has the label with the same listing
+the dry run uses, so a re-run adds nothing. If that listing cannot be read, a warning in the summary
+says so and every item is labelled, which is safe because adding a label an item carries is a no-op.
+The summary and `apply-result.json` (`existingLabelsRead: false`) then say that the added count may
+include items that already carried it. An empty `labels.json` is reported as a warning, not as
+"nothing to add", since a release with no delivered work points at the generate step. Issues and pull requests both go through
+`POST /repos/{owner}/{repo}/issues/{number}/labels`. When there is something to add, the label is
+created first if the repository lacks it (colour `8e8e8e`, like the labels zcl created); an
+"already exists" answer counts as existing, and a failed check is only a warning, because adding a
+missing label creates it anyway.
+
+Writes are made one at a time, a second apart, as GitHub asks for content-creating requests. A
+secondary rate limit (403 or 429 naming it, or carrying `retry-after`) is waited out and retried by
+the shared `fetchWithRetry`. On writes, a named `retry-after` is honoured in full and an unnamed one
+waits at least a minute; reads cap a named wait at 60 s and otherwise keep the shorter exponential
+backoff. All the waiting of one apply run, on rate limits and transient errors alike, is capped at
+**8 minutes in total**: a wait that would pass it is not taken, and that item and every later write
+fail as "Not attempted", without sending anything early while GitHub still limits the token. They
+are listed like any failed item, so a re-run picks them up, and the summary gives the number of
+retries and the total wait. With the 1 s pacing, a patch's tens of items finish well inside a
+20-minute job timeout. A bare 403 is a permission failure and is not retried. Writes do not follow redirects: a transferred issue answers with a 3xx,
+and a followed redirect would turn the POST into a GET that writes nothing, so a 3xx is a failed item. A failed item is recorded and the rest go on. The job summary gives
+the counts (added, already carried it, failed) and lists the first 100 failed items, each linked to
+its issue or pull request with its error, then "+N more"; `apply-result.json` (`schemaVersion`
+`1.0.0`) records all of them in `input-dir`. The step
+fails when any item failed, and its `applied` and `failed` outputs carry the counts.
+
+Unlike the dry run, missing or malformed input files and a generate outcome other than `success`
+fail the step: a write that quietly did nothing would read as done.
+
+The release workflow runs it in the `release-labels` job for 8.10 patch releases only, with a
+`GITHUB_TOKEN` scoped to issue and pull request writes, and never lets a failure fail the release
+(see [8.10 patch releases: live](#810-patch-releases-live)).
+
+**Labels only.** `comments.json` is not acted on in this mode. The weekly
+`add-release-comments-to-issues.yml` workflow still posts the "released in" comments.
 
 ---
 
@@ -744,6 +916,26 @@ npm run build         # rebuilds lint/dist, generate/dist and apply/dist — com
 The bundles under `lint/dist/`, `generate/dist/` and `apply/dist/` are committed and CI fails if they drift from a
 fresh build.
 
+### Applying the labels locally
+
+Use the [Release notes labels](#re-applying-the-labels) workflow first. As a fallback, when it cannot
+run, apply the labels from a local checkout: run the apply action on the
+`labels.json` of a local generate run, with `dry-run=false` and a token that may write issue and
+pull request labels. A re-run is safe: items that already carry the label are skipped.
+
+```bash
+env \
+  GITHUB_REPOSITORY=camunda/camunda \
+  "INPUT_TOKEN=$(gh auth token)" \
+  "INPUT_INPUT-DIR=/tmp/out" \
+  INPUT_DRY-RUN=false \
+  "GITHUB_OUTPUT=/tmp/out/gha-output.txt" \
+  "GITHUB_STEP_SUMMARY=/tmp/out/apply-summary.md" \
+  node .github/actions/release-notes/apply/dist/index.js
+```
+
+What was added and what failed is in `/tmp/out/apply-summary.md` and `/tmp/out/apply-result.json`.
+
 ---
 
 ## File map
@@ -751,8 +943,9 @@ fresh build.
 ```
 src/
   generate.ts        entrypoint: wires every stage, owns the worker pool and batching
-  apply-main.ts      entrypoint of the apply dry run (apply/index.ts is its pure planner)
-  apply/             planner + report (index.ts), zcl-label reader (reader.ts), orchestration (run.ts)
+  apply-main.ts      entrypoint of apply, dry run or real (apply/index.ts is its pure planner)
+  apply/             planner + reports (index.ts), label reader (reader.ts), label writer
+                     (writer.ts), orchestration (run.ts)
   range/index.ts     baseline strategy, commit→PR dedupe, merge-back and range-membership rules
   range/walk.ts      the only git calls: merge-base and the first-parent log
   resolve/index.ts   batched GraphQL: commit→PR, PR metadata, ref classification, issue close events
@@ -773,7 +966,7 @@ src/
 test/                one file per module; the pure modules need no network at all
 generate/action.yml  the generator's inputs and outputs
 generate/dist/       committed ncc bundle — rebuild with `npm run build`
-apply/action.yml     the apply dry run's inputs
+apply/action.yml     the apply action's inputs and outputs
 apply/dist/          committed ncc bundle — rebuild with `npm run build`
 ```
 

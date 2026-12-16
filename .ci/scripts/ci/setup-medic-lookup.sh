@@ -7,6 +7,8 @@ lookupTeamMedic["team-core-features"]=$coreFeaturesMedic
 lookupTeamMedic["Core Features"]=$coreFeaturesMedic
 lookupTeamMedic["CoreFeatures"]=$coreFeaturesMedic
 lookupTeamMedic["@camunda/core-features"]=$coreFeaturesMedic
+# Camunda Process Test (CPT/ZPT) incidents are owned by Core Features
+lookupTeamMedic["@camunda/c8-testing"]=$coreFeaturesMedic
 
 # @data-layer-medic
 dataLayerMedic="<!subteam^S08P2CSC06S|data-layer-medic>"
@@ -28,10 +30,6 @@ lookupTeamMedic["team-distributed-systems"]=$distributedSystemsMedic
 lookupTeamMedic["Distributed Systems"]=$distributedSystemsMedic
 lookupTeamMedic["DistributedSystems"]=$distributedSystemsMedic
 lookupTeamMedic["@camunda/zeebe-distributed-platform"]=$distributedSystemsMedic
-
-# @cpt-medic
-cptMedic="<!subteam^S0BGRACEPPS|cpt-medic>"
-lookupTeamMedic["@camunda/c8-testing"]=$cptMedic
 
 # @pod-operate-admin-medic
 operateAdminMedic="<!subteam^S0BNSQUL9RV|pod-operate-admin-medic>"

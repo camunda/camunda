@@ -13,15 +13,20 @@ import {Delete} from './Delete';
 import {ResolveIncident} from './ResolveIncident';
 import {Resume} from './Resume';
 import {Suspend} from './Suspend';
-import type {OperationConfig} from '#/operate/shared/Operations/types';
+import type {OperationSlot} from '#/operate/shared/Operations/types';
 
 type Props = {
-	operation: OperationConfig;
+	operation: OperationSlot;
 	processInstanceKey: string;
 };
 
 const OperationRenderer: React.FC<Props> = ({operation, processInstanceKey}) => {
 	const {t} = useTranslation();
+
+	if (operation === null) {
+		return <li aria-hidden className="size-8 shrink-0" />;
+	}
+
 	const baseProps = {
 		processInstanceKey,
 		onExecute: operation.onExecute,
@@ -44,7 +49,7 @@ const OperationRenderer: React.FC<Props> = ({operation, processInstanceKey}) => 
 				<OperationItem
 					type="ENTER_MODIFICATION_MODE"
 					onClick={operation.onExecute}
-					title={operation.label || t('operate.shared.operations.modifyTitle', {processInstanceKey})}
+					title={operation.label || t('operate.shared.ds.operations.modifyTitle', {processInstanceKey})}
 					disabled={operation.disabled}
 					size="sm"
 				/>

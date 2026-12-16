@@ -86,6 +86,9 @@ jobs:
   # - When both flags are active, dryRun takes precedence over releaseProcessDryRun
   release:
     name: Maven Release
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     runs-on: gcp-core-32-release
     outputs:
       releaseTagRevision: ${{ steps.maven-perform-release.outputs.tagRevision }}
@@ -113,15 +116,16 @@ jobs:
       # the known GitHub issue described in https://github.com/camunda/camunda/issues/28522
       - name: Generate GitHub token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@6644ac7ceab8e1b32359cc25a5161c46156fc319 # generate-github-app-token-from-vault-secrets-1.3.0
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
         with:
           github-app-id-vault-key: MONOREPO_RELEASE_APP_ID
           github-app-id-vault-path: secret/data/products/camunda/ci/camunda
           github-app-private-key-vault-key: MONOREPO_RELEASE_APP_PRIVATE_KEY
           github-app-private-key-vault-path: secret/data/products/camunda/ci/camunda
-          vault-auth-method: approle
-          vault-auth-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-auth-secret-id: ${{ secrets.VAULT_SECRET_ID}}
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-url: ${{ secrets.VAULT_ADDR }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Credentials stay: maven release:prepare/perform push commits and tags.
@@ -139,9 +143,10 @@ jobs:
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
             secret/data/github.com/organizations/camunda MAVEN_CENTRAL_GPG_SIGNING_KEY_PASSPHRASE;
             secret/data/github.com/organizations/camunda MAVEN_CENTRAL_GPG_SIGNING_KEY_SEC;
@@ -166,6 +171,7 @@ jobs:
       - name: Setup Build Tooling
         uses: ./.github/actions/setup-build
         with:
+          artifactory-publish: true
           maven-servers: |
             [{
                 "id": "central",
@@ -173,8 +179,43 @@ jobs:
                 "password": "${{ steps.secrets.outputs.MAVEN_CENTRAL_DEPLOYMENT_PSW }}"
             }]
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      - name: Pin Connectors Version for Process Test
+        run: |
+          # The Connectors version of Camunda Process Test follows the project version. On a stable
+          # branch, Renovate replaces it with a published Connectors version. A patch release must not
+          # ship the placeholder: Connectors X.Y.Z is published well after Camunda X.Y.Z, so the image
+          # wouldn't exist for a long time. If Renovate hasn't replaced it before the release, pin the
+          # latest published patch version of the minor line instead. A minor release keeps the
+          # placeholder, as Connectors X.Y.0 follows shortly after the release.
+          if [[ "$IS_STABLE_VERSION" != "true" || "$RELEASE_PATCH" == "0" ]]; then
+            echo "Skipping: ${RELEASE_VERSION} is not a patch release"
+            exit 0
+          fi
+
+          POM=testing/camunda-process-test-java/pom.xml
+          if ! grep -qF "<io.camunda.process.test.connectorsDockerImageVersion>\${project.version}<" "$POM"; then
+            echo "Skipping: the Connectors version is already pinned"
+            exit 0
+          fi
+
+          LINE="${RELEASE_MAJOR}.${RELEASE_MINOR}"
+          TAGS=$(curl -fsS --retry 5 --retry-all-errors "https://hub.docker.com/v2/repositories/camunda/connectors-bundle/tags?name=${LINE}.&page_size=100")
+          CONNECTORS_VERSION=$(jq -r '.results[].name' <<< "$TAGS" | { grep -E "^${LINE//./\\.}\.[0-9]+$" || true; } | sort -V | tail -n 1)
+          if [[ -z "$CONNECTORS_VERSION" ]]; then
+            # No image of this minor line is published yet, e.g. an urgent X.Y.1 right after X.Y.0. Don't
+            # block the release: pin X.Y.0, which Connectors publishes soon, and restore the placeholder
+            # after the release so the branch and the merge-back PR don't depend on a missing image.
+            CONNECTORS_VERSION="${LINE}.0"
+            echo "CPT_CONNECTORS_PIN_UNPUBLISHED=true" >> "$GITHUB_ENV"
+            echo "::warning::No published camunda/connectors-bundle ${LINE}.x image found, pinning ${CONNECTORS_VERSION} until it is published"
+          fi
+          echo "Pinning the Connectors version to ${CONNECTORS_VERSION}"
+
+          ./mvnw -B versions:set-property -pl testing/camunda-process-test-java -DgenerateBackupPoms=false -Dproperty=io.camunda.process.test.connectorsDockerImageVersion -DnewVersion="${CONNECTORS_VERSION}" -P\!include-optimize
+          git commit -m "build: pin the CPT Connectors version to ${CONNECTORS_VERSION}" "$POM"
       - name: Maven Prepare Release
         id: maven-prepare-release
         run: |
@@ -430,6 +471,22 @@ jobs:
               rm -f "${file}"
             fi
           done
+      - name: Restore Connectors Version Placeholder for Process Test
+        if: ${{ env.CPT_CONNECTORS_PIN_UNPUBLISHED == 'true' }}
+        run: |
+          # The Connectors image pinned for this release isn't published yet (see the step "Pin
+          # Connectors Version for Process Test"). The tag keeps the pinned version. Restore the
+          # placeholder on the branch so that CI and the merge-back PR don't depend on the missing
+          # image; Renovate replaces the placeholder once the image is published. This needs a text
+          # replacement, as versions:set-property would resolve ${project.version} to the current
+          # SNAPSHOT version.
+          POM=testing/camunda-process-test-java/pom.xml
+          sed -i "s|\(<io\.camunda\.process\.test\.connectorsDockerImageVersion>\)[^<]*|\1\${project.version}|" "$POM"
+          if ! grep -qF "<io.camunda.process.test.connectorsDockerImageVersion>\${project.version}<" "$POM"; then
+            echo "::error::Could not restore the Connectors version placeholder in ${POM}"
+            exit 1
+          fi
+          git commit -m "build: restore the CPT Connectors version placeholder" "$POM"
       # The GitHub App token generated at the start of this job expires after 1 hour.
       # Maven prepare + perform can take longer than that, so we generate a fresh token
       # before pushing. See: https://github.com/camunda/camunda/issues/47369
@@ -437,8 +494,9 @@ jobs:
         uses: ./.github/actions/renew-github-token
         with:
           vault-url: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           github-app-id-vault-key: MONOREPO_RELEASE_APP_ID
           github-app-id-vault-path: secret/data/products/camunda/ci/camunda
           github-app-private-key-vault-key: MONOREPO_RELEASE_APP_PRIVATE_KEY
@@ -462,9 +520,10 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   # Docker image release jobs build and publish multi-platform Docker images for each Camunda component.
   # All Docker jobs follow the same pattern: build locally, verify, then sync to DockerHub.
@@ -503,9 +562,10 @@ jobs:
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
             secret/data/products/optimize/ci/camunda-optimize REGISTRY_HUB_DOCKER_COM_USR;
             secret/data/products/optimize/ci/camunda-optimize REGISTRY_HUB_DOCKER_COM_PSW;
@@ -607,16 +667,18 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   camunda-docker:
     needs: release
     name: Camunda Docker Image Release
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions: {}  # GITHUB_TOKEN unused in this job
+    permissions:
+      id-token: write # Vault JWT login
     services:
       # Local registry is used as multi arch images cannot be loaded locally but only pushed to a
       # registry. As we want to verify the images first before pushing them to dockerhub though,
@@ -638,9 +700,10 @@ jobs:
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
             secret/data/products/camunda/ci/github-actions REGISTRY_HUB_DOCKER_COM_USR;
             secret/data/products/camunda/ci/github-actions REGISTRY_HUB_DOCKER_COM_PSW;
@@ -716,9 +779,10 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   # Snyk security monitoring job performs vulnerability scanning on Docker images and source code.
   # Only runs for stable releases (not alpha, rc, SNAPSHOT).
@@ -736,6 +800,9 @@ jobs:
       group: release-snyk-${{ inputs.releaseVersion }}
       cancel-in-progress: false
       queue: max
+    permissions:
+      id-token: write # Vault JWT login
+      security-events: write
     uses: ./.github/workflows/zeebe-snyk.yml
     with:
       # Can't reference env.RELEASE_BRANCH directly due to https://github.com/actions/runner/issues/2372
@@ -749,16 +816,124 @@ jobs:
       dockerImage: ${{ (inputs.dryRun || inputs.releaseProcessDryRun) && '' || format('camunda/camunda:{0}', inputs.releaseVersion) }}
     secrets: inherit
 
+  # Decides once whether this run publishes its release notes from the in-repo
+  # generator instead of zcl (#57714): only for real 8.10 patch releases
+  # (8.10.N, N >= 1, neither dry-run flag) whose release branch carries the
+  # cutover backport. Every other release, including an 8.10 patch whose
+  # branch lacks it, keeps the zcl path in the `github` job and the shadow run
+  # below. Widening the cutover means relaxing this test. Rationale:
+  # GENERATOR.md.
+  release-notes-mode:
+    name: Release Notes mode
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # sparse checkout of the release branch
+    timeout-minutes: 5
+    outputs:
+      generator: ${{ steps.mode.outputs.generator }}
+    steps:
+      # Only the release-notes action folder, to see what the release branch can do.
+      # A failed checkout means zcl, the path that works on every branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-release-notes
+        continue-on-error: true
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          sparse-checkout: .github/actions/release-notes
+          persist-credentials: false
+      - name: Choose generator or zcl
+        id: mode
+        env:
+          DRY_RUN: ${{ inputs.dryRun }}
+          RELEASE_PROCESS_DRY_RUN: ${{ inputs.releaseProcessDryRun }}
+          CHECKOUT_OUTCOME: ${{ steps.checkout-release-notes.outcome }}
+        run: |
+          action=.github/actions/release-notes
+          generator=false
+          if ! [[ "${RELEASE_VERSION}" =~ ^8\.10\.[1-9][0-9]*$ ]]; then
+            reason="not an 8.10 patch release"
+          elif [ "${DRY_RUN}" != "false" ] || [ "${RELEASE_PROCESS_DRY_RUN}" != "false" ]; then
+            reason="dry run"
+          elif [ "${CHECKOUT_OUTCOME}" != "success" ]; then
+            reason="could not check out ${RELEASE_BRANCH} to inspect it"
+          elif [ ! -f "${action}/src/apply/writer.ts" ]; then
+            reason="release branch lacks the cutover backport (no label writer)"
+          # The committed bundle is what the generate action runs, so it, not the
+          # source, shows whether the generator writes release-body.md.
+          elif ! grep -qF 'release-body.md' "${action}/generate/dist/index.js"; then
+            reason="release branch lacks the cutover backport (generator writes no release-body.md)"
+          else
+            generator=true
+            reason="release branch carries the cutover backport"
+          fi
+          echo "generator=${generator}" >> "$GITHUB_OUTPUT"
+          if [ "${generator}" = "true" ]; then
+            echo "Release notes for ${RELEASE_VERSION}: release-notes generator, zcl off (${reason})" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Release notes for ${RELEASE_VERSION}: zcl (${reason})" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Generates the release notes for an 8.10 patch release (#57714): the body
+  # and CHANGELOG-<version>.md the `github` job publishes, and the labels.json
+  # the `release-labels` job applies. Read-only token. Non-blocking: when it
+  # fails, `github` still creates the release, with a "changelog pending" body
+  # and no changelog asset, `release-labels` is skipped, and the warnings and
+  # Slack say that the notes and the labels must be added by hand.
+  release-notes:
+    needs: [release, release-notes-mode]
+    name: Release Notes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    continue-on-error: true
+    timeout-minutes: 30
+    if: ${{ always() && !cancelled() &&
+      needs.release.result == 'success' && needs.release-notes-mode.outputs.generator == 'true' }}
+    outputs:
+      generated: ${{ steps.generated.outputs.generated }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0 # Tags and full history — the range walk needs both.
+          persist-credentials: false
+      - name: Generate Changelog (release-notes generator)
+        id: gen-changelog
+        uses: ./.github/actions/release-notes/generate
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          target-version: ${{ inputs.releaseVersion }}
+          release-branch: ${{ env.RELEASE_BRANCH }}
+          allow-unattributed: 'true'
+          unattributed-reason: 'cutover: 8.10 patch releases (#57714)'
+          output-dir: release-notes
+      - name: Upload generated release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # No run-attempt suffix: a re-run of `github` alone must still find it.
+          # overwrite lets a re-run of this job replace it instead of failing.
+          name: release-notes-${{ inputs.releaseVersion }}
+          path: release-notes/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+      - name: Mark release notes as generated
+        id: generated
+        run: echo "generated=true" >> "$GITHUB_OUTPUT"
+
   # Shadow run of the new release-notes generator (#57713), beside the legacy
   # zcl changelog the `github` job builds. Read-only, non-blocking, its own
   # job so the token stays read-only unlike `github`'s. Runs after `github`
   # (shared GITHUB_TOKEN, avoids tripping the secondary rate limit) and is
   # skipped for patches/alphas only where the walked tag can't yet resolve
-  # (dry runs) or the comparison isn't useful (minors, candidates). Kill
+  # (dry runs) or the comparison isn't useful (minors, candidates), and for
+  # 8.10 patches, whose notes the generator already publishes. Kill
   # switch: repo variable RELEASE_NOTES_SHADOW_DISABLED=true. Full rationale
   # and the version-shape rules: GENERATOR.md.
   release-notes-shadow:
-    needs: [release, github]
+    needs: [release, release-notes-mode, github]
     name: Release Notes (shadow run)
     runs-on: ubuntu-latest
     permissions:
@@ -770,6 +945,7 @@ jobs:
     if: ${{ always() && !cancelled() &&
       needs.release.result == 'success' && needs.github.result == 'success' &&
       vars.RELEASE_NOTES_SHADOW_DISABLED != 'true' &&
+      needs.release-notes-mode.outputs.generator != 'true' &&
       !inputs.dryRun && !inputs.releaseProcessDryRun && !contains(inputs.releaseVersion, 'dryrun') &&
       !contains(inputs.releaseVersion, '-rc') && !endsWith(inputs.releaseVersion, '.0') }}
     steps:
@@ -836,12 +1012,28 @@ jobs:
   # - With releaseProcessDryRun=true: Creates a draft GitHub release for E2E testing and manual inspection
   # - Uses RELEASE_TAG for versioning (prefixed with 'dryrun-' when releaseProcessDryRun=true)
   # The job generates changelog, checksums artifacts, and determines pre-release status
+  # For 8.10 patch releases (release-notes-mode) zcl is off: the body and
+  # CHANGELOG-<version>.md come from the `release-notes` job, and a failure
+  # there leaves a "changelog pending" body and no changelog asset.
   github:
-    needs: [release, optimize-docker, camunda-docker]
+    needs: [release, optimize-docker, camunda-docker, release-notes-mode, release-notes]
     name: Github Release
+    permissions:
+      # zcl add-labels writes the version:<tag> labels, on issues and on PRs
+      # referenced in merge commits. Unused on 8.10 patches, where the
+      # `release-labels` job writes them instead.
+      issues: write
+      pull-requests: write
+      contents: write
+      id-token: write # Vault JWT login
     runs-on: ubuntu-latest
     outputs:
-      releaseBodyUpdateOutcome: ${{ steps.update-github-release-body.outcome }}
+      # 'failure' also when the generated notes are pending, so the Slack
+      # notification asks for the manual follow-up.
+      releaseBodyUpdateOutcome: ${{ steps.generated-notes.outputs.pending == 'true' && 'failure' || steps.update-github-release-body.outcome }}
+      # Why the changelog is pending: 'generator' (no usable notes) or 'download'
+      # (notes in the run artifact); empty otherwise.
+      changelogPendingReason: ${{ steps.generated-notes.outputs.pending-reason }}
     # Minor releases take more time since a lot of issues are included in the changelog
     timeout-minutes: 30
     if: ${{ always() && !cancelled() &&
@@ -855,6 +1047,7 @@ jobs:
           fetch-depth: 0 # To fetch tags as well - necessary for the changelog generation
           persist-credentials: false
       - name: Install Zeebe changelog tool
+        if: ${{ needs.release-notes-mode.outputs.generator != 'true' }}
         # retry to tolerate transient GitHub API failures (e.g. TLS handshake timeouts)
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
@@ -869,14 +1062,14 @@ jobs:
             chmod +x zcl
       - name: Identify previous release version
         id: prev_version
-        if: ${{ !inputs.dryRun }}
-        uses: camunda/infra-global-github-actions/previous-version@f7e888c5b7d9220bb4a549306c1cbaf798670d0e # previous-version-1.0.0
+        if: ${{ !inputs.dryRun && needs.release-notes-mode.outputs.generator != 'true' }}
+        uses: camunda/infra-global-github-actions/previous-version@9547751e1748d096c559639f012fd6c20315e8ab # previous-version-1.0.1
         with:
           version: "${{ inputs.releaseVersion }}"
           verbose: 'false'
       - name: Generate Changelog
         id: gen-changelog
-        if: ${{ !inputs.dryRun }}
+        if: ${{ !inputs.dryRun && needs.release-notes-mode.outputs.generator != 'true' }}
         run: |
           # We set some bash properties to better fail/debug this script
           #
@@ -923,9 +1116,49 @@ jobs:
           name: release-artifacts-${{ inputs.releaseVersion }}
           path: release-artifacts
       - name: Add Full Changelog to Release Artifacts
-        if: ${{ !inputs.dryRun }}
+        if: ${{ !inputs.dryRun && needs.release-notes-mode.outputs.generator != 'true' }}
         run: |
           cp changelog.md "release-artifacts/CHANGELOG-${RELEASE_VERSION}.md"
+      - name: Download generated release notes
+        id: download-generated-notes
+        if: ${{ needs.release-notes-mode.outputs.generator == 'true' && needs.release-notes.outputs.generated == 'true' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes-${{ inputs.releaseVersion }}
+          path: release-notes
+      # The generated CHANGELOG-<version>.md is the release asset and
+      # release-body.md the body. Without them the release still ships, with
+      # a pending body; the changelog is then added by hand (no zcl fallback).
+      - name: Use generated release notes
+        id: generated-notes
+        if: ${{ needs.release-notes-mode.outputs.generator == 'true' }}
+        env:
+          GENERATED: ${{ needs.release-notes.outputs.generated }}
+          DOWNLOAD_OUTCOME: ${{ steps.download-generated-notes.outcome }}
+        run: |
+          asset="release-notes/CHANGELOG-${RELEASE_VERSION}.md"
+          if [ "${DOWNLOAD_OUTCOME}" = "success" ] && [ -s "${asset}" ] && [ -f release-notes/release-body.md ]; then
+            cp "${asset}" release-artifacts/
+            if [ -s release-notes/release-body.md ]; then
+              cp release-notes/release-body.md changelog.md
+            else
+              echo "Release ${RELEASE_VERSION}" > changelog.md
+            fi
+            cat changelog.md >> "$GITHUB_STEP_SUMMARY"
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The warning and summary come from "Report pending changelog", after the release is created.
+          if [ "${GENERATED}" != "true" ] || [ "${DOWNLOAD_OUTCOME}" = "success" ]; then
+            # No notes, or downloaded notes without a usable changelog: the generator gave nothing to publish.
+            reason=generator
+          else
+            # Generated, but this job could not get the files; release-labels downloads them on its own.
+            reason=download
+          fi
+          echo "pending=true" >> "$GITHUB_OUTPUT"
+          echo "pending-reason=${reason}" >> "$GITHUB_OUTPUT"
       - name: Create Artifact Checksums
         id: checksum
         working-directory: ./release-artifacts
@@ -950,6 +1183,7 @@ jobs:
           shopt -u nocasematch # reset it
           echo "result=${PRE_RELEASE}" >> "$GITHUB_OUTPUT"
       - name: Create Github release
+        id: create-github-release
         uses: ncipollo/release-action@e8998be2b17923c3291d578fe182ba04c16fc023
         if: ${{ !inputs.dryRun }}
         with:
@@ -958,14 +1192,16 @@ jobs:
           artifactErrorsFailBuild: true
           draft: ${{ inputs.releaseProcessDryRun }}
           makeLatest: ${{ inputs.isLatest }}
-          body: Release ${{ env.RELEASE_TAG }} - changelog will be added shortly. Full changelog is available as CHANGELOG-${{ env.RELEASE_VERSION }}.md in the release assets.
+          body: ${{ steps.generated-notes.outputs.pending == 'true' &&
+            format('Release {0} - changelog pending, it will be added shortly.', env.RELEASE_TAG) ||
+            format('Release {0} - changelog will be added shortly. Full changelog is available as CHANGELOG-{1}.md in the release assets.', env.RELEASE_TAG, env.RELEASE_VERSION) }}
           token: ${{ secrets.GITHUB_TOKEN }}
           prerelease: ${{ steps.pre-release.outputs.result }}
           tag: ${{ env.RELEASE_TAG }}
       - name: Update Github release body from changelog file
         id: update-github-release-body
         uses: ncipollo/release-action@e8998be2b17923c3291d578fe182ba04c16fc023
-        if: ${{ !inputs.dryRun }}
+        if: ${{ !inputs.dryRun && steps.generated-notes.outputs.pending != 'true' }}
         continue-on-error: true
         with:
           allowUpdates: true
@@ -980,12 +1216,60 @@ jobs:
           tag: ${{ env.RELEASE_TAG }}
       - name: Warn if Github release body update failed
         if: ${{ !inputs.dryRun && steps.update-github-release-body.outcome == 'failure' }}
+        env:
+          GENERATOR_MODE: ${{ needs.release-notes-mode.outputs.generator }}
         run: |
           {
             echo "## Github release body update failed"
             echo
             echo "Release assets were published successfully."
-            echo "The inline release body was not updated; use release asset CHANGELOG-${RELEASE_VERSION}.md as the source changelog."
+            if [ "${GENERATOR_MODE}" = "true" ]; then
+              # CHANGELOG-<v>.md is the full asset, with the internal sections; the body is release-body.md.
+              echo "The inline release body was not updated; set it from release-body.md in this run's release-notes-${RELEASE_VERSION} artifact."
+            else
+              echo "The inline release body was not updated; use release asset CHANGELOG-${RELEASE_VERSION}.md as the source changelog."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      # Runs last, so it knows whether the release was created and words the
+      # follow-up like the Slack messages (.github/scripts/release-notes-follow-up.sh).
+      - name: Report pending changelog
+        if: ${{ always() && needs.release-notes-mode.outputs.generator == 'true' && steps.generated-notes.outputs.pending == 'true' }}
+        env:
+          REASON: ${{ steps.generated-notes.outputs.pending-reason }}
+          GENERATED: ${{ needs.release-notes.outputs.generated }}
+          CREATE_OUTCOME: ${{ steps.create-github-release.outcome }}
+        run: |
+          v="${RELEASE_VERSION}"
+          labels_workflow="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/release-notes-labels.yml"
+          if [ "${CREATE_OUTCOME}" = "success" ]; then
+            pending=", so the release has a pending body and no CHANGELOG-${v}.md asset"
+            state=""
+            when="Then"
+            rerun=' If an unrelated job failed (e.g. FOSSA or snyk), re-run only that job with "Re-run job"; "Re-run all jobs" would re-run the Release Notes and Github Release jobs and fail on the existing release.'
+          else
+            pending=""
+            state="The Github Release job did not create the release, so it may not exist yet. "
+            when="Once the release exists,"
+            rerun=""
+          fi
+          case "${REASON}" in
+            download)
+              message="The release notes for ${v} were generated, but this job could not download them${pending}. ${state}${when/Then/Please} attach release-body.md as the body and CHANGELOG-${v}.md as the asset by hand, from this run's release-notes-${v} artifact.${rerun}"
+              ;;
+            *)
+              if [ "${GENERATED}" = "true" ]; then
+                # Notes were uploaded, so release-labels ran on them; it reports the labels itself.
+                message="The release-notes generator produced no usable changelog for ${v} (CHANGELOG-${v}.md or release-body.md missing or empty; see the Release Notes job)${pending}. ${state}${when/Then/Please} add the body and asset by hand (generate them locally, see GENERATOR.md, Running it locally).${rerun}"
+              else
+                message="The release-notes generator produced no changelog for ${v} (see the Release Notes job)${pending}, and the version:${v} labels were not applied. ${state}Run the Release notes labels workflow for ${v} to apply the labels: ${labels_workflow}. ${when} add the body and asset by hand (generate them locally, see GENERATOR.md, Running it locally).${rerun}"
+              fi
+              ;;
+          esac
+          echo "::warning::${message}"
+          {
+            echo "## Changelog missing"
+            echo
+            echo "${message}"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Observe build status
         if: always()
@@ -993,9 +1277,97 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  # Adds version:<tag> to the issues and delivering PRs of an 8.10 patch
+  # release, from the generator's labels.json (#57714) — the job zcl
+  # add-labels did. Uses GITHUB_TOKEN, as zcl did, scoped by this job to
+  # issue and PR writes only; label events made with it start no other
+  # workflows (assign-urgency-to-issue.yml runs on every `labeled`).
+  # Non-blocking: a failure warns, the job summary lists what was not
+  # labelled, and labelsFailed puts a line in the Slack messages. The
+  # release-notes-labels.yml workflow re-applies the labels on demand.
+  # "Released in" comments stay with add-release-comments-to-issues.yml.
+  #
+  # It needs only the generated notes: the version exists once `release`
+  # succeeded (Maven artifacts are published), so the labels are applied as
+  # soon as the notes exist, even if a later job (docker, github) fails.
+  # Deliberately, so labelling is never lost to an unrelated failure. zcl,
+  # by contrast, ran inside `github`, after the docker jobs. It runs beside
+  # `github`, sharing GITHUB_TOKEN's secondary rate limit, which is harmless
+  # here: on this path `github` makes only a few release API calls.
+  release-labels:
+    needs: [release-notes-mode, release-notes]
+    name: Release Notes labels
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write # delivering PRs get the label too
+    continue-on-error: true
+    timeout-minutes: 20
+    outputs:
+      labelsFailed: ${{ steps.label-outcome.outputs.failed }}
+      # How many items were not labelled; empty when the apply step never reported.
+      labelsNotApplied: ${{ steps.label-outcome.outputs.not-labelled }}
+    if: ${{ always() && !cancelled() &&
+      needs.release-notes-mode.outputs.generator == 'true' &&
+      needs.release-notes.outputs.generated == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          sparse-checkout: .github/actions/release-notes
+          persist-credentials: false
+      - name: Download generated release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes-${{ inputs.releaseVersion }}
+          path: release-notes
+      - name: Apply version labels
+        id: apply-labels
+        continue-on-error: true
+        uses: ./.github/actions/release-notes/apply
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          input-dir: release-notes
+          dry-run: 'false'
+      - name: Upload apply result
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apply-result-${{ inputs.releaseVersion }}-${{ github.run_attempt }}
+          path: release-notes/apply-result.json
+          if-no-files-found: ignore
+          retention-days: 30
+      # continue-on-error above hides a failure from the job's own status;
+      # surface it here so labels left unapplied still show up.
+      - name: Report label outcome
+        id: label-outcome
+        if: always()
+        env:
+          APPLY_OUTCOME: ${{ steps.apply-labels.outcome }}
+          APPLIED: ${{ steps.apply-labels.outputs.applied }}
+          FAILED: ${{ steps.apply-labels.outputs.failed }}
+        run: |
+          if [ "${APPLY_OUTCOME}" = "success" ]; then
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+            echo "### Release Notes labels: ${APPLIED} added" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            echo "not-labelled=${FAILED}" >> "$GITHUB_OUTPUT"
+            labels_workflow="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/release-notes-labels.yml"
+            {
+              echo "### Release Notes labels: ${APPLY_OUTCOME:-not run} (${APPLIED:-0} added, ${FAILED:-unknown} failed)"
+              echo
+              echo "Run the [Release notes labels](${labels_workflow}) workflow for ${RELEASE_VERSION}; it labels only what is still missing. The items not labelled are listed above when the apply step got that far."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::The version:${RELEASE_VERSION} labels were not all applied (${APPLY_OUTCOME:-not run}). Run the Release notes labels workflow for ${RELEASE_VERSION} (${labels_workflow}); it labels only what is still missing."
+          fi
 
   # This job waits for the existing FOSSA scan (triggered by check-licenses.yml on tag push)
   # then creates releases and generates attribution/SBOM reports for single-app only
@@ -1003,6 +1375,10 @@ jobs:
   # - With dryRun=true or releaseProcessDryRun=true: Runs in dry-run mode (no actual release creation)
   fossa-release:
     name: Create FOSSA releases and generate attribution/SBOM reports
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
+      actions: read
     runs-on: ubuntu-latest
     needs: [release, github, optimize-docker, camunda-docker]
     if: ${{ always() && !cancelled() &&
@@ -1026,17 +1402,19 @@ jobs:
           revision-id: ${{ needs.release.outputs.releaseTagCommitSha }}
           dry-run: ${{ inputs.dryRun || inputs.releaseProcessDryRun }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - name: Observe build status
         if: always()
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   # Same as fossa-release, for the Optimize FOSSA project (separate scan from single-app).
   # Flags impact:
@@ -1044,6 +1422,10 @@ jobs:
   # - With dryRun=true or releaseProcessDryRun=true: Runs in dry-run mode (no actual release creation)
   fossa-release-optimize:
     name: Create FOSSA releases and generate attribution/SBOM reports for Optimize
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
+      actions: read
     runs-on: ubuntu-latest
     needs: [release, github, optimize-docker, camunda-docker]
     if: ${{ always() && !cancelled() &&
@@ -1069,17 +1451,19 @@ jobs:
           revision-id: ${{ needs.release.outputs.releaseTagCommitSha }}
           dry-run: ${{ inputs.dryRun || inputs.releaseProcessDryRun }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - name: Observe build status
         if: always()
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   # Slack notification jobs send release status updates to the team's Slack channel.
   # Both jobs are conditional and only run for actual releases (not dry runs or E2E testing).
@@ -1091,7 +1475,9 @@ jobs:
   notify-on-success:
     name: Send Slack notification on success
     runs-on: ubuntu-latest
-    needs: [release, github, optimize-docker, camunda-docker, snyk, fossa-release, fossa-release-optimize]
+    # The release-notes jobs are only read for the follow-up text; the if:
+    # below does not look at them, so they never change whether it fires.
+    needs: [release, github, optimize-docker, camunda-docker, snyk, fossa-release, fossa-release-optimize, release-notes-mode, release-notes, release-labels]
     # Report release result to C8 always (including dry-runs)
     # Slack notifications are skipped for dry-runs to reduce noise
     if: ${{ always() && (
@@ -1105,6 +1491,7 @@ jobs:
       ) }}
     timeout-minutes: 5
     permissions:
+      id-token: write # Vault JWT login
       actions: read  # needed to fetch the release job's logs to extract the Maven Central deployment ID
       contents: read  # needed to check out the extraction script
     steps:
@@ -1113,9 +1500,10 @@ jobs:
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false # we rely on step outputs, no need for environment variables
           secrets: |
             secret/data/products/camunda/ci/github-actions SLACK_TOPMONOREPORELEASE_WEBHOOK_URL;
@@ -1125,6 +1513,7 @@ jobs:
           sparse-checkout: |
             .github/actions/mask-camunda-client-config
             .github/scripts/extract-maven-central-deployment-id.sh
+            .github/scripts/release-notes-follow-up.sh
       - name: Mask Camunda client credentials
         id: mask-camunda-credentials
         continue-on-error: true
@@ -1159,9 +1548,32 @@ jobs:
       - name: Clear Camunda client secret
         if: always()
         run: echo "ZEEBE_CLIENT_SECRET=" >> "$GITHUB_ENV"
+      # The manual follow-ups for this release, one Slack line each; none
+      # when there is nothing to do. Non-generator releases get only the
+      # legacy body-update line, as before.
+      - name: Compose release follow-up
+        id: follow-up
+        # A broken script must not cost the notification: it then goes out without follow-ups.
+        continue-on-error: true
+        env:
+          MODE: success
+          RELEASE_RESULT: ${{ needs.release.result }}
+          RELEASE_NOTES_RESULT: ${{ needs.release-notes.result }}
+          GITHUB_RESULT: ${{ needs.github.result }}
+          GENERATOR_MODE: ${{ needs.release-notes-mode.outputs.generator }}
+          GENERATED: ${{ needs.release-notes.outputs.generated }}
+          PENDING_REASON: ${{ needs.github.outputs.changelogPendingReason }}
+          BODY_UPDATE_OUTCOME: ${{ needs.github.outputs.releaseBodyUpdateOutcome }}
+          LABELS_FAILED: ${{ needs.release-labels.outputs.labelsFailed }}
+          LABELS_NOT_APPLIED: ${{ needs.release-labels.outputs.labelsNotApplied }}
+        run: .github/scripts/release-notes-follow-up.sh
+      # If the compose step broke, fall back to the pre-cutover rule and text, so a
+      # zcl release with a failed body update still gets its follow-up.
       - name: Send success Slack notification
-        if: ${{ !inputs.dryRun && !inputs.releaseProcessDryRun && needs.github.outputs.releaseBodyUpdateOutcome != 'failure' }}
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
+        if: ${{ !inputs.dryRun && !inputs.releaseProcessDryRun && (
+          (steps.follow-up.outcome == 'success' && steps.follow-up.outputs.needed != 'true') ||
+          (steps.follow-up.outcome != 'success' && needs.github.outputs.releaseBodyUpdateOutcome != 'failure')) }}
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ steps.secrets.outputs.SLACK_TOPMONOREPORELEASE_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -1180,8 +1592,10 @@ jobs:
             }
 
       - name: Send success Slack notification with manual follow-up
-        if: ${{ !inputs.dryRun && !inputs.releaseProcessDryRun && needs.github.outputs.releaseBodyUpdateOutcome == 'failure' }}
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
+        if: ${{ !inputs.dryRun && !inputs.releaseProcessDryRun && (
+          (steps.follow-up.outcome == 'success' && steps.follow-up.outputs.needed == 'true') ||
+          (steps.follow-up.outcome != 'success' && needs.github.outputs.releaseBodyUpdateOutcome == 'failure')) }}
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ steps.secrets.outputs.SLACK_TOPMONOREPORELEASE_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -1200,7 +1614,7 @@ jobs:
                   "type": "section",
                   "text": {
                     "type": "mrkdwn",
-                    "text": ":warning: GitHub release body update failed due to size/API constraints. This is non-blocking; release artifacts were published. Please update release notes manually using `CHANGELOG-${{ inputs.releaseVersion }}.md` from release assets."
+                    "text": "${{ steps.follow-up.outcome == 'success' && steps.follow-up.outputs.text || format(':warning: GitHub release body update failed due to size/API constraints. This is non-blocking; release artifacts were published. Please update release notes manually using `CHANGELOG-{0}.md` from release assets.', inputs.releaseVersion) }}"
                   }
                 }
               ]
@@ -1209,7 +1623,11 @@ jobs:
   notify-if-failed:
     name: Send Slack notification on failure
     runs-on: ubuntu-latest
-    needs: [release, github, optimize-docker, camunda-docker, snyk, fossa-release, fossa-release-optimize]
+    # The release-notes jobs are only read for the follow-up lines; the if:
+    # below does not look at them, so it fires under the same conditions as
+    # before. On 8.10 patches it now also waits for release-notes and
+    # release-labels to finish; on other versions those jobs are skipped.
+    needs: [release, github, optimize-docker, camunda-docker, snyk, fossa-release, fossa-release-optimize, release-notes-mode, release-notes, release-labels]
     # Report release result to C8 always (including dry-runs)
     # Slack notifications are skipped for dry-runs to reduce noise
     if: ${{ always() && (
@@ -1223,6 +1641,7 @@ jobs:
         ) }}
     timeout-minutes: 5
     permissions:
+      id-token: write # Vault JWT login
       actions: read  # needed to fetch the release job's logs to extract the Maven Central deployment ID
       contents: read  # needed to check out the extraction script
     steps:
@@ -1231,9 +1650,10 @@ jobs:
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false # we rely on step outputs, no need for environment variables
           secrets: |
             secret/data/products/camunda/ci/github-actions SLACK_TOPMONOREPORELEASE_WEBHOOK_URL;
@@ -1244,6 +1664,7 @@ jobs:
           sparse-checkout: |
             .github/actions/mask-camunda-client-config
             .github/scripts/extract-maven-central-deployment-id.sh
+            .github/scripts/release-notes-follow-up.sh
 
       - name: Mask Camunda client credentials
         id: mask-camunda-credentials
@@ -1280,9 +1701,26 @@ jobs:
       - name: Clear Camunda client secret
         if: always()
         run: echo "ZEEBE_CLIENT_SECRET=" >> "$GITHUB_ENV"
+      # Release-notes follow-ups (missing changelog or labels) for the failure
+      # message, each behind a literal \n; empty for non-generator releases.
+      - name: Compose release follow-up
+        id: label-follow-up
+        # A broken script must not cost the notification: it then goes out without follow-ups.
+        continue-on-error: true
+        env:
+          MODE: failure
+          RELEASE_RESULT: ${{ needs.release.result }}
+          RELEASE_NOTES_RESULT: ${{ needs.release-notes.result }}
+          GITHUB_RESULT: ${{ needs.github.result }}
+          GENERATOR_MODE: ${{ needs.release-notes-mode.outputs.generator }}
+          GENERATED: ${{ needs.release-notes.outputs.generated }}
+          PENDING_REASON: ${{ needs.github.outputs.changelogPendingReason }}
+          LABELS_FAILED: ${{ needs.release-labels.outputs.labelsFailed }}
+          LABELS_NOT_APPLIED: ${{ needs.release-labels.outputs.labelsNotApplied }}
+        run: .github/scripts/release-notes-follow-up.sh
       - name: Send failure Slack notification
         if: ${{ !inputs.dryRun && !inputs.releaseProcessDryRun }}
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ steps.secrets.outputs.SLACK_TOPMONOREPORELEASE_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -1301,7 +1739,7 @@ jobs:
                   "type": "section",
                   "text": {
                     "type": "mrkdwn",
-                    "text": "Please check this <https://github.com/camunda/camunda/actions/runs/${{ github.run_id }}|GHA workflow run>."
+                    "text": "Please check this <https://github.com/camunda/camunda/actions/runs/${{ github.run_id }}|GHA workflow run>.${{ steps.label-follow-up.outputs.line }}"
                   }
                 }
               ]

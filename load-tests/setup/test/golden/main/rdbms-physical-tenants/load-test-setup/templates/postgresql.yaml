@@ -18,6 +18,7 @@ spec:
       camunda.io/created-by: "golden-test"
 
   instances: 1
+  enablePDB: false # disable PDB since we only have a single instance
   imageName: europe-west1-docker.pkg.dev/camunda-benchmark/dockerhub/postgres:18.4
 
   resources:

@@ -7,7 +7,11 @@
  */
 
 import { useMemo } from "react";
-import { useQuery, type QueryObserverBaseResult } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  type QueryObserverBaseResult,
+} from "@tanstack/react-query";
 import type {
   User,
   QueryUsersResponseBody,
@@ -25,6 +29,7 @@ type UseEnrichedUsersResult = {
   users: UserWithId[];
   loading: boolean;
   success: boolean;
+  isFetching: boolean;
   reload: QueryObserverBaseResult<
     QueryUsersResponseBody | QueryUsersByGroupResponseBody
   >["refetch"];
@@ -60,6 +65,7 @@ export function useEnrichedUsers<P>(
 
   const membersQuery = useQuery({
     queryKey: ["enrichedMembers", parentType, mergedParams],
+    placeholderData: keepPreviousData,
     queryFn: () => unwrap(apiDefinition(mergedParams)(getApiBaseUrl())),
   });
 
@@ -107,6 +113,7 @@ export function useEnrichedUsers<P>(
     users,
     loading,
     success,
+    isFetching: membersQuery.isFetching,
     reload: membersQuery.refetch,
     paginationProps: {
       page: { ...page, ...membersQuery.data?.page },

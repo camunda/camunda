@@ -7,9 +7,9 @@
  */
 package io.camunda.authentication.clusteradmin;
 
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
@@ -26,40 +26,61 @@ public final class ClusterAdminBasicAuthProperties {
 
   private static final String USERS_PROPERTY = "camunda.security.cluster-admin.basic.users";
 
-  private ClusterAdminBasicAuthProperties() {}
+  // Written reflectively when its secret references are resolved.
+  private List<ClusterAdminUser> users;
+
+  private ClusterAdminBasicAuthProperties(final List<ClusterAdminUser> users) {
+    this.users = users;
+  }
 
   /**
    * Binds the configured cluster-admin Basic Auth users and validates them.
    *
    * @param environment the Spring {@link Environment} to bind from
-   * @return the validated list of configured users
+   * @return the validated configured users
    * @throws IllegalStateException if any entry has a blank/missing {@code name} or {@code
    *     password}, or if two entries share the same {@code name}
    */
-  public static List<ClusterAdminUser> loadAndValidate(final Environment environment) {
+  public static ClusterAdminBasicAuthProperties loadAndValidate(final Environment environment) {
     final List<ClusterAdminUser> users =
         Binder.get(environment)
             .bind(USERS_PROPERTY, Bindable.listOf(ClusterAdminUser.class))
             .orElse(List.of());
     validate(users);
+    return new ClusterAdminBasicAuthProperties(users);
+  }
+
+  public List<ClusterAdminUser> getUsers() {
     return users;
   }
 
+  /**
+   * Validates the users again, after their secret references are resolved.
+   *
+   * @throws IllegalStateException as {@link #loadAndValidate}
+   */
+  public void validate() {
+    validate(users);
+  }
+
+  // names and passwords may come from secret references, so the messages name entries by index
   private static void validate(final List<ClusterAdminUser> users) {
-    final Set<String> seenNames = new HashSet<>();
-    for (final ClusterAdminUser user : users) {
+    final Map<String, Integer> indexByName = new HashMap<>();
+    for (int i = 0; i < users.size(); i++) {
+      final ClusterAdminUser user = users.get(i);
       if (user.name() == null || user.name().isBlank()) {
         throw new IllegalStateException(
-            "%s contains an entry with a blank or missing 'name'".formatted(USERS_PROPERTY));
+            "%s[%d] has a blank or missing 'name'".formatted(USERS_PROPERTY, i));
       }
       if (user.password() == null || user.password().isBlank()) {
         throw new IllegalStateException(
-            "%s entry '%s' has a blank or missing 'password'"
-                .formatted(USERS_PROPERTY, user.name()));
+            "%s[%d] has a blank or missing 'password'".formatted(USERS_PROPERTY, i));
       }
-      if (!seenNames.add(user.name())) {
+      final Integer duplicate = indexByName.putIfAbsent(user.name(), i);
+      if (duplicate != null) {
         throw new IllegalStateException(
-            "%s contains a duplicate name: '%s'".formatted(USERS_PROPERTY, user.name()));
+            "%s[%d] has the same name as %s[%d]"
+                .formatted(USERS_PROPERTY, i, USERS_PROPERTY, duplicate));
       }
     }
   }

@@ -21,6 +21,7 @@ For the rules, the pods, and the changelog template, refer to [reference.md](ref
 - Keep the public names that `lib/<version>/index.ts` exports.
 - A change in one version tree does not go into the other trees.
 - If a spec change causes type errors in the webapp, correct the webapp in the same PR. Ask the pod that owns the changed code to review the PR.
+- Do not write tests in the package, and do not add a test runner (for example vitest) to it. The schemas come from the spec, and the typecheck of the consumers examines them. Test the behavior in the webapp that uses the schemas.
 
 ## Procedure 1: Change the spec
 
@@ -106,6 +107,6 @@ npm run test:unit -w @camunda/orchestration-cluster-webapp -- --run src/<changed
 CAUTION: A publish to npm is permanent. Do not start the workflow yourself.
 
 1. After the merge, tell the user to start the workflow "Publish Zod Schemas to npm" from `main` with `dry_run` set to false.
-2. Offer PRs that set the new version in `operate/client` and `identity/client`. In each folder, do `npm i` and `npm run lint`.
+2. Offer a PR that sets the new version in `identity/client`. In that folder, do `npm i` and `npm run lint`.
 
 NOTE: `min-release-age=1` in `.npmrc` can stop `npm i` for one day.

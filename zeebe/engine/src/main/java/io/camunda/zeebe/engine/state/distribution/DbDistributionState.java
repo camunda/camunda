@@ -11,6 +11,7 @@ import io.camunda.zeebe.db.ColumnFamily;
 import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.db.impl.DbCompositeKey;
+import io.camunda.zeebe.db.impl.DbEnumValue;
 import io.camunda.zeebe.db.impl.DbForeignKey;
 import io.camunda.zeebe.db.impl.DbInt;
 import io.camunda.zeebe.db.impl.DbLong;
@@ -19,7 +20,11 @@ import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.engine.Loggers;
 import io.camunda.zeebe.engine.state.mutable.MutableDistributionState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.agrona.collections.MutableBoolean;
 import org.agrona.collections.MutableLong;
@@ -44,6 +49,35 @@ public class DbDistributionState implements MutableDistributionState {
   /** [distribution key] => [persisted command distribution] */
   private final ColumnFamily<DbLong, PersistedCommandDistribution>
       commandDistributionRecordColumnFamily;
+
+  /** [distribution key | trigger] => [hook of the distribution for the trigger] */
+  private final ColumnFamily<
+          DbCompositeKey<DbForeignKey<DbLong>, DbEnumValue<Trigger>>, PersistedDistributionHook>
+      hooksColumnFamily;
+
+  private final DbEnumValue<Trigger> triggerKey;
+  private final DbCompositeKey<DbForeignKey<DbLong>, DbEnumValue<Trigger>> distributionHookKey;
+
+  /** [distribution key | partition id] => [DbNil] */
+  private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbInt>, DbNil>
+      pendingCompletionColumnFamily;
+
+  /**
+   * [reference id | distribution key] => [DbNil]: findDistributionByReference and completeDeferral
+   * know only the reference, so they find its distributions by that prefix.
+   */
+  private final ColumnFamily<DbCompositeKey<DbString, DbLong>, DbNil>
+      distributionsByReferenceIdColumnFamily;
+
+  private final DbString referenceId;
+  private final DbCompositeKey<DbString, DbLong> referenceIdDistributionKey;
+
+  /**
+   * [distribution key] => [reference id]: acknowledging, the mismatch check, completing the
+   * deferral and COMPLETED know only the distribution, which the column family above can't find
+   * without a scan.
+   */
+  private final ColumnFamily<DbLong, DbString> referenceByDistributionKeyColumnFamily;
 
   /** [distribution key | partition id] => [DistributionMetadata] */
   private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbInt>, DistributionMetadata>
@@ -94,6 +128,37 @@ public class DbDistributionState implements MutableDistributionState {
             distributionPartitionKey,
             DbNil.INSTANCE);
 
+    triggerKey = new DbEnumValue<>(Trigger.class);
+    distributionHookKey = new DbCompositeKey<>(fkDistribution, triggerKey);
+    hooksColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_HOOKS,
+            transactionContext,
+            distributionHookKey,
+            new PersistedDistributionHook());
+
+    pendingCompletionColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_PENDING_COMPLETION,
+            transactionContext,
+            distributionPartitionKey,
+            DbNil.INSTANCE);
+
+    referenceId = new DbString();
+    referenceIdDistributionKey = new DbCompositeKey<>(referenceId, distributionKey);
+    distributionsByReferenceIdColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_BY_REFERENCE_ID,
+            transactionContext,
+            referenceIdDistributionKey,
+            DbNil.INSTANCE);
+    referenceByDistributionKeyColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY,
+            transactionContext,
+            distributionKey,
+            new DbString());
+
     distributionMetadataColumnFamily =
         zeebeDb.createColumnFamily(
             ZbColumnFamilies.COMMAND_DISTRIBUTION_METADATA,
@@ -128,6 +193,23 @@ public class DbDistributionState implements MutableDistributionState {
     this.distributionKey.wrapLong(distributionKey);
     commandDistributionRecordColumnFamily.insert(
         this.distributionKey, new PersistedCommandDistribution().wrap(commandDistributionRecord));
+  }
+
+  @Override
+  public void addHook(final long distributionKey, final CommandDistributionHook hook) {
+    this.distributionKey.wrapLong(distributionKey);
+    triggerKey.setValue(hook.getTrigger());
+    hooksColumnFamily.insert(distributionHookKey, new PersistedDistributionHook().setHook(hook));
+  }
+
+  @Override
+  public void removeHook(final long distributionKey, final Trigger trigger) {
+    this.distributionKey.wrapLong(distributionKey);
+    triggerKey.setValue(trigger);
+    // most distributions have no hooks: a delete would still write a tombstone, so check first
+    if (hooksColumnFamily.exists(distributionHookKey)) {
+      hooksColumnFamily.deleteExisting(distributionHookKey);
+    }
   }
 
   @Override
@@ -265,6 +347,12 @@ public class DbDistributionState implements MutableDistributionState {
   }
 
   @Override
+  public boolean isFinished(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    return !commandDistributionRecordColumnFamily.exists(this.distributionKey);
+  }
+
+  @Override
   public CommandDistributionRecord getCommandDistributionRecord(
       final long distributionKey, final int partition) {
     this.distributionKey.wrapLong(distributionKey);
@@ -380,11 +468,115 @@ public class DbDistributionState implements MutableDistributionState {
   }
 
   @Override
+  public void addPendingCompletion(final long distributionKey, final int partition) {
+    this.distributionKey.wrapLong(distributionKey);
+    partitionKey.wrapInt(partition);
+    pendingCompletionColumnFamily.insert(distributionPartitionKey, DbNil.INSTANCE);
+  }
+
+  @Override
+  public void removePendingCompletion(final long distributionKey, final int partition) {
+    this.distributionKey.wrapLong(distributionKey);
+    partitionKey.wrapInt(partition);
+    pendingCompletionColumnFamily.deleteExisting(distributionPartitionKey);
+  }
+
+  @Override
+  public void addReference(final long distributionKey, final DistributionReference reference) {
+    referenceId.wrapString(reference.toId());
+    this.distributionKey.wrapLong(distributionKey);
+    distributionsByReferenceIdColumnFamily.insert(referenceIdDistributionKey, DbNil.INSTANCE);
+    referenceByDistributionKeyColumnFamily.insert(this.distributionKey, referenceId);
+  }
+
+  @Override
+  public void removeReference(final long distributionKey) {
+    // most distributions have no reference: a delete would still write a tombstone, so check first
+    if (!wrapStoredReference(distributionKey)) {
+      return;
+    }
+    distributionsByReferenceIdColumnFamily.deleteExisting(referenceIdDistributionKey);
+    referenceByDistributionKeyColumnFamily.deleteExisting(this.distributionKey);
+  }
+
+  /**
+   * Wraps the distribution key and its stored reference id into the keys of the reference column
+   * families.
+   *
+   * @return whether the distribution has a reference on this partition
+   */
+  private boolean wrapStoredReference(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    final var storedReferenceId = referenceByDistributionKeyColumnFamily.get(this.distributionKey);
+    if (storedReferenceId == null) {
+      return false;
+    }
+    referenceId.wrapBuffer(storedReferenceId.getBuffer());
+    return true;
+  }
+
+  @Override
+  public boolean hasPendingCompletion(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    final var hasPending = new MutableBoolean();
+    pendingCompletionColumnFamily.whileEqualPrefix(
+        this.distributionKey,
+        ignored -> {
+          hasPending.set(true);
+          return false;
+        });
+    return hasPending.get();
+  }
+
+  @Override
+  public boolean hasPendingCompletion(final long distributionKey, final int partition) {
+    this.distributionKey.wrapLong(distributionKey);
+    partitionKey.wrapInt(partition);
+    return pendingCompletionColumnFamily.exists(distributionPartitionKey);
+  }
+
+  @Override
+  public boolean hasPendingPartition(final long distributionKey, final int partition) {
+    return hasPendingDistribution(distributionKey, partition)
+        || hasPendingCompletion(distributionKey, partition);
+  }
+
+  @Override
+  public Optional<String> getReferenceId(final long distributionKey) {
+    if (!wrapStoredReference(distributionKey)) {
+      return Optional.empty();
+    }
+    return Optional.of(referenceId.toString());
+  }
+
+  @Override
+  public List<Long> getDistributionKeys(final DistributionReference reference) {
+    referenceId.wrapString(reference.toId());
+    final var distributionKeys = new ArrayList<Long>();
+    distributionsByReferenceIdColumnFamily.whileEqualPrefix(
+        referenceId,
+        (key, ignored) -> {
+          distributionKeys.add(key.second().getValue());
+        });
+    return distributionKeys;
+  }
+
+  @Override
   public Optional<String> getQueueIdForDistribution(final long distributionKey) {
     this.distributionKey.wrapLong(distributionKey);
 
     return Optional.ofNullable(commandDistributionRecordColumnFamily.get(this.distributionKey))
         .flatMap(PersistedCommandDistribution::getQueueId);
+  }
+
+  @Override
+  public Optional<CommandDistributionHook> getHook(
+      final long distributionKey, final Trigger trigger) {
+    this.distributionKey.wrapLong(distributionKey);
+    triggerKey.setValue(trigger);
+    return Optional.ofNullable(
+            hooksColumnFamily.get(distributionHookKey, PersistedDistributionHook::new))
+        .map(PersistedDistributionHook::getHook);
   }
 
   @Override

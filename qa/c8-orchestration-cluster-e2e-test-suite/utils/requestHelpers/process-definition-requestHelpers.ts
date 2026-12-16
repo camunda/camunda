@@ -26,10 +26,12 @@ import {
 } from '../constants';
 import {validateResponse} from 'json-body-assertions';
 import {deleteResource} from './resource-requestHelpers';
+import {expectProcessInstanceCount} from './process-instance-requestHelpers';
 
 const PROCESS_DEFINITION_SEARCH_ENDPOINT = '/process-definitions/search';
 
-export type ProcessDefinitionState = 'ACTIVE' | 'DRAINING' | 'DELETED';
+export type ProcessDefinitionState =
+  'ACTIVE' | 'DRAINING' | 'DELETED' | 'SUSPENDED';
 
 export type ProcessDefinitionItem = {
   processDefinitionKey: string;
@@ -209,10 +211,13 @@ export async function deployCallActivityPair(prefix: string) {
   const childId = `${prefix}-child`;
   const parentId = `${prefix}-parent`;
   const childJobType = `${prefix}-child-job`;
-  await deployWithSubstitutions('./resources/childProcess_v_1.bpmn', {
-    'id="childProcess"': `id="${childId}"`,
-    'type="Task"': `type="${childJobType}"`,
-  });
+  const child = await deployWithSubstitutions(
+    './resources/childProcess_v_1.bpmn',
+    {
+      'id="childProcess"': `id="${childId}"`,
+      'type="Task"': `type="${childJobType}"`,
+    },
+  );
   const parent = await deployWithSubstitutions(
     './resources/callActivityParentProcess.bpmn',
     {
@@ -220,7 +225,13 @@ export async function deployCallActivityPair(prefix: string) {
       'processId="childProcess"': `processId="${childId}"`,
     },
   );
-  return {parentId, childId, childJobType, parent: parent.processes[0]};
+  return {
+    parentId,
+    childId,
+    childJobType,
+    parent: parent.processes[0],
+    child: child.processes[0],
+  };
 }
 
 /** The correlation key is rewritten to read a `corrId` start variable. */
@@ -264,6 +275,37 @@ export async function deployUserTaskProcess(
   return deployment.processes[0];
 }
 
+/** Deploys `count` versions of the user-task model under one process id. */
+export async function deployUserTaskProcessVersions(
+  processDefinitionId: string,
+  count: number,
+) {
+  const versions = [];
+  for (let version = 1; version <= count; version++) {
+    versions.push(
+      await deployUserTaskProcess(
+        processDefinitionId,
+        version === 1 ? '' : `-v${version}`,
+      ),
+    );
+  }
+  return versions;
+}
+
+/** Polls until the search `filter` returns exactly `expectedKeys`, in any order. */
+export async function expectProcessDefinitionKeys(
+  request: APIRequestContext,
+  filter: Record<string, unknown>,
+  expectedKeys: string[],
+): Promise<void> {
+  await expect(async () => {
+    const items = await searchProcessDefinitionItems(request, {filter});
+    expect(items.map((item) => item.processDefinitionKey).sort()).toEqual(
+      [...expectedKeys].sort(),
+    );
+  }).toPass(defaultAssertionOptions);
+}
+
 /**
  * Deploys a single-service-task definition under a unique id and starts one
  * instance of it. Process id and job type are unique per call, so a worker in
@@ -302,7 +344,8 @@ export function partitionOf(key: string): number {
 
 /**
  * Starts instances of `processDefinitionId` until one lands on `partition`,
- * returning all of them.
+ * returning all of them. `onCreated` receives every instance key as soon as it
+ * exists, so a later failure still leaves the earlier ones for teardown.
  *
  * Placement is round-robin and the gateway's offset is shared with the specs
  * running in parallel, so a fixed instance count cannot guarantee a given
@@ -312,16 +355,551 @@ export async function createInstancesUntilOn(
   processDefinitionId: string,
   partition: number,
   maxAttempts: number,
+  onCreated?: (processInstanceKey: string) => void,
 ) {
   const instances = [];
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const instance = await createInstanceOnceDeployed(processDefinitionId, 1);
+    onCreated?.(instance.processInstanceKey);
     instances.push(instance);
     if (partitionOf(instance.processInstanceKey) === partition) {
       break;
     }
   }
   return instances;
+}
+
+const SUSPENSION_ENDPOINT = '/process-definitions/suspension';
+const RESUMPTION_ENDPOINT = '/process-definitions/resumption';
+
+export type ProcessDefinitionSelector =
+  | {processDefinitionKey: string}
+  | {
+      processDefinitionId: string;
+      processDefinitionVersion?: number;
+      tenantId?: string;
+    };
+
+export type SuspensionRequest = ProcessDefinitionSelector & {
+  includeProcessInstances?: boolean;
+};
+
+export type SuspensionOutcome =
+  | 'SUSPENDED'
+  | 'ALREADY_SUSPENDED'
+  | 'RESUMED'
+  | 'ALREADY_RESUMED'
+  | 'DRAINING';
+
+export function suspendProcessDefinitions(
+  request: APIRequestContext,
+  selector: SuspensionRequest,
+  token?: string,
+): Promise<APIResponse> {
+  return request.post(buildUrl(SUSPENSION_ENDPOINT), {
+    headers: jsonHeaders(token),
+    data: selector,
+  });
+}
+
+export function resumeProcessDefinitions(
+  request: APIRequestContext,
+  selector: SuspensionRequest,
+  token?: string,
+): Promise<APIResponse> {
+  return request.post(buildUrl(RESUMPTION_ENDPOINT), {
+    headers: jsonHeaders(token),
+    data: selector,
+  });
+}
+
+async function outcomesAndBatchKey(
+  response: APIResponse,
+  path: typeof SUSPENSION_ENDPOINT | typeof RESUMPTION_ENDPOINT,
+): Promise<{
+  outcomes: Array<[number, SuspensionOutcome]>;
+  batchOperationKey: string | null;
+}> {
+  await assertStatusCode(response, 200);
+  await validateResponse({path, method: 'POST', status: '200'}, response);
+  const body = await response.json();
+  const outcomes = (
+    body.processDefinitions as Array<{
+      processDefinitionVersion: number;
+      outcome: SuspensionOutcome;
+    }>
+  )
+    .map((p): [number, SuspensionOutcome] => [
+      p.processDefinitionVersion,
+      p.outcome,
+    ])
+    .sort(([a], [b]) => a - b);
+  return {outcomes, batchOperationKey: body.batchOperationKey};
+}
+
+/**
+ * Asserts a 200 suspension or resumption response of a request without
+ * `includeProcessInstances`, which creates no batch, and returns its outcomes
+ * as `[version, outcome]` pairs sorted by version, so callers can compare them
+ * whatever order the versions were resolved in.
+ */
+export async function suspensionOutcomes(
+  response: APIResponse,
+  path: typeof SUSPENSION_ENDPOINT | typeof RESUMPTION_ENDPOINT,
+): Promise<Array<[number, SuspensionOutcome]>> {
+  const {outcomes, batchOperationKey} = await outcomesAndBatchKey(
+    response,
+    path,
+  );
+  expect(batchOperationKey).toBeNull();
+  return outcomes;
+}
+
+export async function suspendAndListOutcomes(
+  request: APIRequestContext,
+  selector: ProcessDefinitionSelector,
+) {
+  return suspensionOutcomes(
+    await suspendProcessDefinitions(request, selector),
+    SUSPENSION_ENDPOINT,
+  );
+}
+
+export async function resumeAndListOutcomes(
+  request: APIRequestContext,
+  selector: ProcessDefinitionSelector,
+) {
+  return suspensionOutcomes(
+    await resumeProcessDefinitions(request, selector),
+    RESUMPTION_ENDPOINT,
+  );
+}
+
+/**
+ * Suspends with `includeProcessInstances` and returns the outcomes, as
+ * `suspensionOutcomes` sorts them, with the key of the batch that suspends the
+ * running instances. The flag creates that batch even when no version changes
+ * state, so the key is asserted present.
+ */
+export async function suspendIncludingInstances(
+  request: APIRequestContext,
+  selector: ProcessDefinitionSelector,
+  token?: string,
+) {
+  const result = await outcomesAndBatchKey(
+    await suspendProcessDefinitions(
+      request,
+      {...selector, includeProcessInstances: true},
+      token,
+    ),
+    SUSPENSION_ENDPOINT,
+  );
+  expect(result.batchOperationKey).toEqual(expect.any(String));
+  return result as {
+    outcomes: Array<[number, SuspensionOutcome]>;
+    batchOperationKey: string;
+  };
+}
+
+/** The resume counterpart of `suspendIncludingInstances`. */
+export async function resumeIncludingInstances(
+  request: APIRequestContext,
+  selector: ProcessDefinitionSelector,
+  token?: string,
+) {
+  const result = await outcomesAndBatchKey(
+    await resumeProcessDefinitions(
+      request,
+      {...selector, includeProcessInstances: true},
+      token,
+    ),
+    RESUMPTION_ENDPOINT,
+  );
+  expect(result.batchOperationKey).toEqual(expect.any(String));
+  return result as {
+    outcomes: Array<[number, SuspensionOutcome]>;
+    batchOperationKey: string;
+  };
+}
+
+/**
+ * Suspends one version and waits until search reports it `SUSPENDED`. Search is
+ * fed by the deployment partition only, so this says nothing about the other
+ * partitions; tests that assert rejected creations follow it with
+ * `waitUntilSuspendedOnEveryPartition`.
+ */
+export async function suspendDefinitionAndWait(
+  request: APIRequestContext,
+  processDefinitionKey: string,
+): Promise<void> {
+  const outcomes = await suspendAndListOutcomes(request, {
+    processDefinitionKey,
+  });
+  expect(outcomes.map(([, outcome]) => outcome)).toEqual(['SUSPENDED']);
+  await expectProcessDefinitionState(
+    request,
+    processDefinitionKey,
+    'SUSPENDED',
+  );
+}
+
+export async function resumeDefinitionAndWait(
+  request: APIRequestContext,
+  processDefinitionKey: string,
+): Promise<void> {
+  const outcomes = await resumeAndListOutcomes(request, {
+    processDefinitionKey,
+  });
+  expect(outcomes.map(([, outcome]) => outcome)).toEqual(['RESUMED']);
+  await expectProcessDefinitionState(request, processDefinitionKey, 'ACTIVE');
+}
+
+export function createProcessInstanceRequest(
+  request: APIRequestContext,
+  data: Record<string, unknown>,
+): Promise<APIResponse> {
+  return request.post(buildUrl('/process-instances'), {
+    headers: jsonHeaders(),
+    data,
+  });
+}
+
+/**
+ * Creates instances of `processDefinitionKey` over REST until every partition
+ * holds one or `maxAttempts` is reached, returning the partitions reached. A
+ * create rejected 404 is retried while the deployment is still reaching its
+ * partition; every other create must answer 200. `onCreated` receives every
+ * instance key as soon as it exists, so a later failure still leaves the
+ * earlier ones for teardown.
+ */
+export async function createInstancesUntilEveryPartition(
+  request: APIRequestContext,
+  processDefinitionKey: string,
+  partitions: number,
+  maxAttempts: number,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<Set<number>> {
+  const reached = new Set<number>();
+  for (
+    let attempt = 0;
+    attempt < maxAttempts && reached.size < partitions;
+    attempt++
+  ) {
+    const deadline = Date.now() + 30_000;
+    let res = await createProcessInstanceRequest(request, {
+      processDefinitionKey,
+    });
+    while (res.status() === 404 && Date.now() < deadline) {
+      await sleep(500);
+      res = await createProcessInstanceRequest(request, {processDefinitionKey});
+    }
+    await assertStatusCode(res, 200);
+    const {processInstanceKey} = await res.json();
+    onCreated(processInstanceKey);
+    reached.add(partitionOf(processInstanceKey));
+  }
+  return reached;
+}
+
+export type SuspendedVersion = {
+  processDefinitionKey: string;
+  processDefinitionId: string;
+  processDefinitionVersion: number;
+};
+
+/**
+ * Creates instances of the suspended version until `partitions * 2` creates in a
+ * row are rejected as suspended, and returns the keys of any that were still
+ * created on the way, each also handed to `onCreated` for teardown.
+ *
+ * The suspend response does not wait for the distributed command, so a partition
+ * that has not applied it yet still creates instances. A run of rejections spans
+ * the gateway's round-robin; the counter is shared with parallel specs, so the
+ * draws are not guaranteed to be distinct partitions, hence the doubled run.
+ */
+export async function waitUntilSuspendedOnEveryPartition(
+  request: APIRequestContext,
+  suspended: SuspendedVersion,
+  partitions: number,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  const created: string[] = [];
+  const required = partitions * 2;
+  let rejectionsInARow = 0;
+  for (
+    let attempt = 0;
+    attempt < partitions * 20 && rejectionsInARow < required;
+    attempt++
+  ) {
+    const res = await createProcessInstanceRequest(request, {
+      processDefinitionKey: suspended.processDefinitionKey,
+    });
+    if (res.status() === 200) {
+      const {processInstanceKey} = await res.json();
+      onCreated(processInstanceKey);
+      created.push(processInstanceKey);
+      rejectionsInARow = 0;
+      continue;
+    }
+    await expectCreationRejectedAsSuspended(
+      res,
+      suspended.processDefinitionId,
+      suspended.processDefinitionVersion,
+    );
+    rejectionsInARow++;
+  }
+  expect(rejectionsInARow).toBe(required);
+  return created;
+}
+
+/**
+ * The resume counterpart: creates instances until `partitions * 2` creates in a
+ * row succeed, tolerating suspended rejections from partitions that have not
+ * applied the resume yet. Returns every created key, each also handed to
+ * `onCreated`.
+ */
+export async function waitUntilActiveOnEveryPartition(
+  request: APIRequestContext,
+  resumed: SuspendedVersion,
+  partitions: number,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  const created: string[] = [];
+  const required = partitions * 2;
+  let createdInARow = 0;
+  for (
+    let attempt = 0;
+    attempt < partitions * 20 && createdInARow < required;
+    attempt++
+  ) {
+    const res = await createProcessInstanceRequest(request, {
+      processDefinitionKey: resumed.processDefinitionKey,
+    });
+    if (res.status() !== 200) {
+      await expectCreationRejectedAsSuspended(
+        res,
+        resumed.processDefinitionId,
+        resumed.processDefinitionVersion,
+      );
+      createdInARow = 0;
+      continue;
+    }
+    const {processInstanceKey} = await res.json();
+    onCreated(processInstanceKey);
+    created.push(processInstanceKey);
+    createdInARow++;
+  }
+  expect(createdInARow).toBe(required);
+  return created;
+}
+
+const NO_NONE_START_EVENT =
+  'Expected to create instance of process with none start event, but there is no such event';
+
+/**
+ * `waitUntilSuspendedOnEveryPartition` and `waitUntilActiveOnEveryPartition` for
+ * a version that only has event start events. A create is refused there either
+ * way, but the suspension is checked first, so the refusal tells which state a
+ * partition has applied: `partitions * 2` refusals in a row naming `state`
+ * mean every partition has applied it. A 404 from a partition the deployment
+ * has not reached yet breaks the run and is retried. The streak shares the
+ * limits described on `waitUntilSuspendedOnEveryPartition`.
+ */
+export async function waitUntilEventStartedVersionOnEveryPartition(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+  state: 'SUSPENDED' | 'ACTIVE',
+  partitions: number,
+): Promise<void> {
+  const required = partitions * 2;
+  let matchingInARow = 0;
+  for (
+    let attempt = 0;
+    attempt < partitions * 20 && matchingInARow < required;
+    attempt++
+  ) {
+    const res = await createProcessInstanceRequest(request, {
+      processDefinitionKey: version.processDefinitionKey,
+    });
+    if (res.status() === 404) {
+      matchingInARow = 0;
+      await sleep(500);
+      continue;
+    }
+    await assertStatusCode(res, 409);
+    const detail = String((await res.json()).detail);
+    const suspended = detail.includes('but it is suspended');
+    expect(detail).toContain(
+      suspended
+        ? `process with ID '${version.processDefinitionId}' and version ${version.processDefinitionVersion}`
+        : NO_NONE_START_EVENT,
+    );
+    matchingInARow =
+      suspended === (state === 'SUSPENDED') ? matchingInARow + 1 : 0;
+  }
+  expect(matchingInARow).toBe(required);
+}
+
+export async function suspendEventStartedDefinitionOnEveryPartition(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+): Promise<void> {
+  await suspendDefinitionAndWait(request, version.processDefinitionKey);
+  await waitUntilEventStartedVersionOnEveryPartition(
+    request,
+    version,
+    'SUSPENDED',
+    await partitionsCount(request),
+  );
+}
+
+export async function resumeEventStartedDefinitionOnEveryPartition(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+): Promise<void> {
+  await resumeDefinitionAndWait(request, version.processDefinitionKey);
+  await waitUntilEventStartedVersionOnEveryPartition(
+    request,
+    version,
+    'ACTIVE',
+    await partitionsCount(request),
+  );
+}
+
+/**
+ * Suspends one version and waits until every partition has applied it, so a
+ * following step acts on a version that is suspended everywhere. Returns the
+ * keys of instances still created on the way, each also handed to `onCreated`.
+ */
+export async function suspendDefinitionOnEveryPartition(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  await suspendDefinitionAndWait(request, version.processDefinitionKey);
+  return waitUntilSuspendedOnEveryPartition(
+    request,
+    version,
+    await partitionsCount(request),
+    onCreated,
+  );
+}
+
+/** The resume counterpart of `suspendDefinitionOnEveryPartition`. */
+export async function resumeDefinitionOnEveryPartition(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  await resumeDefinitionAndWait(request, version.processDefinitionKey);
+  return waitUntilActiveOnEveryPartition(
+    request,
+    version,
+    await partitionsCount(request),
+    onCreated,
+  );
+}
+
+/**
+ * Creates `count` instances over REST, retrying a create rejected 404 while
+ * the deployment is still reaching its partition, and waits until search
+ * returns them.
+ * Batch operations select their items from secondary storage, so a batch
+ * started before the export would miss instances that already exist.
+ */
+export async function createInstancesUntilSearchable(
+  request: APIRequestContext,
+  processDefinitionKey: string,
+  count: number,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  const created: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const deadline = Date.now() + 30_000;
+    let res = await createProcessInstanceRequest(request, {
+      processDefinitionKey,
+    });
+    while (res.status() === 404 && Date.now() < deadline) {
+      await sleep(500);
+      res = await createProcessInstanceRequest(request, {processDefinitionKey});
+    }
+    await assertStatusCode(res, 200);
+    const {processInstanceKey} = await res.json();
+    onCreated(processInstanceKey);
+    created.push(processInstanceKey);
+  }
+  await expectProcessInstanceCount(
+    request,
+    {processDefinitionKey},
+    count,
+    extendedAssertionOptions,
+  );
+  return created;
+}
+
+/**
+ * Starts `count` instances, waits until search returns them, then suspends the
+ * version on every partition. Returns every instance of the version, including
+ * any still created while the suspension was spreading, once search returns
+ * all of them, so a batch selecting by definition sees the full set.
+ */
+export async function createInstancesOfSuspendedVersion(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+  count: number,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  const created = await createInstancesUntilSearchable(
+    request,
+    version.processDefinitionKey,
+    count,
+    onCreated,
+  );
+  const slippedThrough = await suspendDefinitionOnEveryPartition(
+    request,
+    version,
+    onCreated,
+  );
+  const instances = [...created, ...slippedThrough];
+  await expectProcessInstanceCount(
+    request,
+    {processDefinitionKey: version.processDefinitionKey},
+    instances.length,
+    extendedAssertionOptions,
+  );
+  return instances;
+}
+
+/** Polls GET by key, the endpoint a client reads a single definition with. */
+export async function expectProcessDefinitionStateByKey(
+  request: APIRequestContext,
+  processDefinitionKey: string,
+  expectedState: ProcessDefinitionState,
+): Promise<void> {
+  await expect(async () => {
+    const res = await request.get(
+      buildUrl('/process-definitions/{processDefinitionKey}', {
+        processDefinitionKey,
+      }),
+      {headers: jsonHeaders()},
+    );
+    await assertStatusCode(res, 200);
+    expect((await res.json()).state).toBe(expectedState);
+  }).toPass(defaultAssertionOptions);
+}
+
+export async function expectCreationRejectedAsSuspended(
+  response: APIResponse,
+  processDefinitionId: string,
+  processDefinitionVersion: number,
+): Promise<void> {
+  await assertStatusCode(response, 409);
+  const body = await response.json();
+  expect(body.title).toBe('INVALID_STATE');
+  expect(body.detail).toContain(
+    `process with ID '${processDefinitionId}' and version ${processDefinitionVersion}`,
+  );
+  expect(body.detail).toContain('but it is suspended');
 }
 
 /**
@@ -342,4 +920,37 @@ export async function createInstanceAwayFrom(
     await cancelProcessInstance(instance.processInstanceKey);
   }
   return undefined;
+}
+
+/**
+ * Starts instances of version 1 until one lands on partition 1, waits until
+ * search returns them, then deletes the version and waits until it is
+ * `DRAINING`. Suspend and resume resolve a version on partition 1, so only an
+ * instance there keeps a draining version visible to them (camunda#73259).
+ * Returns the instance keys, each also handed to `onCreated` for teardown.
+ */
+export async function drainWithInstanceOnPartitionOne(
+  request: APIRequestContext,
+  processDefinitionId: string,
+  processDefinitionKey: string,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  const instances = await createInstancesUntilOn(
+    processDefinitionId,
+    1,
+    10 * (await partitionsCount(request)),
+    onCreated,
+  );
+  const keys = instances.map((instance) => instance.processInstanceKey);
+  expect(keys.map(partitionOf), 'no instance landed on partition 1').toContain(
+    1,
+  );
+  await expectProcessInstanceCount(
+    request,
+    {processDefinitionKey},
+    keys.length,
+    extendedAssertionOptions,
+  );
+  await drainProcessDefinition(request, processDefinitionKey);
+  return keys;
 }

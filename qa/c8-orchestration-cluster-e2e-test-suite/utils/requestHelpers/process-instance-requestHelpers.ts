@@ -342,6 +342,29 @@ export type SuspendableProcessInstance = ProcessInstanceItem & {
   suspendedDate?: string | null;
 };
 
+export function migrateProcessInstance(
+  request: APIRequestContext,
+  processInstanceKey: string,
+  targetProcessDefinitionKey: string,
+  elementIds: string[],
+): Promise<APIResponse> {
+  return request.post(
+    buildUrl('/process-instances/{processInstanceKey}/migration', {
+      processInstanceKey,
+    }),
+    {
+      headers: jsonHeaders(),
+      data: {
+        targetProcessDefinitionKey,
+        mappingInstructions: elementIds.map((elementId) => ({
+          sourceElementId: elementId,
+          targetElementId: elementId,
+        })),
+      },
+    },
+  );
+}
+
 export async function suspendProcessInstance(
   request: APIRequestContext,
   processInstanceKey: string,

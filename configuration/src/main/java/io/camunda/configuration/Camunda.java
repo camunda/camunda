@@ -31,6 +31,7 @@ public class Camunda {
   @NestedConfigurationProperty private Document document = new Document();
   @NestedConfigurationProperty private Webapps webapps = new Webapps();
   @NestedConfigurationProperty private Secrets secrets = new Secrets();
+  @NestedConfigurationProperty private Hub hub = new Hub();
 
   @NestedConfigurationProperty
   private ProcessInstanceCreation processInstanceCreation = new ProcessInstanceCreation();
@@ -154,5 +155,13 @@ public class Camunda {
 
   public void setSecrets(final Secrets secrets) {
     this.secrets = secrets;
+  }
+
+  public Hub getHub() {
+    return hub;
+  }
+
+  public void setHub(final Hub hub) {
+    this.hub = hub;
   }
 }

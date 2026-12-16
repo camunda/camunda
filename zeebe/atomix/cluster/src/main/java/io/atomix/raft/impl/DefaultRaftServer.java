@@ -98,6 +98,11 @@ public class DefaultRaftServer implements RaftServer {
   }
 
   @Override
+  public CompletableFuture<RaftServer> bootstrap(final Map<MemberId, Type> members) {
+    return start(() -> cluster().bootstrap(members));
+  }
+
+  @Override
   public CompletableFuture<RaftServer> join(final Type type, final Collection<MemberId> cluster) {
     return start(() -> cluster().join(type, cluster));
   }
@@ -176,7 +181,19 @@ public class DefaultRaftServer implements RaftServer {
   @Override
   public CompletableFuture<Void> stepDown() {
     return CompletableFuture.runAsync(
-        () -> context.transition(Role.FOLLOWER), context.getThreadContext());
+        () -> {
+          // a passive member has no election timer and cannot lead, so there is nothing to step
+          // down from; a transition to follower would let it campaign
+          if (context.getCluster().getLocalMember().getType() == Type.ACTIVE) {
+            context.transition(Role.FOLLOWER);
+          }
+        },
+        context.getThreadContext());
+  }
+
+  @Override
+  public CompletableFuture<Void> disallowCampaigning() {
+    return context.disallowCampaigning();
   }
 
   /** Starts the server. */

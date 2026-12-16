@@ -23,6 +23,8 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AuthorizationIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationChunkIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
 import io.camunda.zeebe.protocol.record.intent.ClusterVariableIntent;
 import io.camunda.zeebe.protocol.record.intent.DecisionEvaluationIntent;
 import io.camunda.zeebe.protocol.record.intent.DecisionIntent;
@@ -47,6 +49,10 @@ import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationType;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
+import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
+import io.camunda.zeebe.protocol.record.value.CaseStageRecordValue;
+import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableScope;
 import io.camunda.zeebe.protocol.record.value.EvaluatedDecisionValue;
@@ -58,6 +64,8 @@ import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationCreationRec
 import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationInitializationRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationItemValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationLifecycleManagementRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableCaseRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableCaseStageRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableDecisionEvaluationRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableGroupRecordValue;
@@ -107,6 +115,7 @@ public class RecordFixtures {
               random -> random.nextInt(1, 32_000));
 
   private static final AtomicLong POSITION = new AtomicLong(1L);
+  private static final long ONE_HOUR_MILLIS = 3_600_000L;
 
   public long nextPosition() {
     return POSITION.incrementAndGet();
@@ -605,6 +614,107 @@ public class RecordFixtures {
                 .withProcessInstanceKey(processInstanceKey)
                 .withRootProcessInstanceKey(rootProcessInstanceKey)
                 .withElementInstancePath(List.of(List.of(processInstanceKey, elementInstanceKey)))
+                .build())
+        .build();
+  }
+
+  /**
+   * Returns the ELEMENT_MIGRATED record of the process instance or element in {@code
+   * activatingRecord}, one hour later and moved to the given target process definition.
+   */
+  public ImmutableRecord<RecordValue> getElementMigratedRecord(
+      final Record<RecordValue> activatingRecord,
+      final long targetProcessDefinitionKey,
+      final String targetBpmnProcessId,
+      final String targetElementId) {
+    final var value = (ProcessInstanceRecordValue) activatingRecord.getValue();
+    return ImmutableRecord.builder()
+        .from(activatingRecord)
+        .withIntent(ProcessInstanceIntent.ELEMENT_MIGRATED)
+        .withPosition(nextPosition())
+        .withTimestamp(activatingRecord.getTimestamp() + ONE_HOUR_MILLIS)
+        .withValue(
+            ImmutableProcessInstanceRecordValue.builder()
+                .from(value)
+                .withProcessDefinitionKey(targetProcessDefinitionKey)
+                .withBpmnProcessId(targetBpmnProcessId)
+                .withElementId(targetElementId)
+                .withVersion(value.getVersion() + 1)
+                .build())
+        .build();
+  }
+
+  /**
+   * Returns the MIGRATED record of the incident in {@code createdRecord}, one hour later and moved
+   * to the given target process definition.
+   */
+  public ImmutableRecord<RecordValue> getIncidentMigratedRecord(
+      final Record<RecordValue> createdRecord,
+      final long targetProcessDefinitionKey,
+      final String targetBpmnProcessId,
+      final String targetElementId) {
+    return ImmutableRecord.builder()
+        .from(createdRecord)
+        .withIntent(IncidentIntent.MIGRATED)
+        .withPosition(nextPosition())
+        .withTimestamp(createdRecord.getTimestamp() + ONE_HOUR_MILLIS)
+        .withValue(
+            ImmutableIncidentRecordValue.builder()
+                .from((IncidentRecordValue) createdRecord.getValue())
+                .withProcessDefinitionKey(targetProcessDefinitionKey)
+                .withBpmnProcessId(targetBpmnProcessId)
+                .withElementId(targetElementId)
+                .build())
+        .build();
+  }
+
+  public ImmutableRecord<RecordValue> getCaseRecord(
+      final CaseIntent intent,
+      final long caseKey,
+      final long processInstanceKey,
+      final String businessId,
+      final CaseLifecycleState state) {
+    final Record<RecordValue> recordValueRecord = FACTORY.generateRecord(ValueType.CASE);
+    return ImmutableRecord.builder()
+        .from(recordValueRecord)
+        .withKey(caseKey)
+        .withIntent(intent)
+        .withPosition(nextPosition())
+        .withPartitionId(1)
+        .withTimestamp(System.currentTimeMillis())
+        .withValue(
+            ImmutableCaseRecordValue.builder()
+                .from((CaseRecordValue) recordValueRecord.getValue())
+                .withCaseKey(caseKey)
+                .withProcessInstanceKey(processInstanceKey)
+                .withBusinessId(businessId)
+                .withState(state)
+                .build())
+        .build();
+  }
+
+  public ImmutableRecord<RecordValue> getCaseStageRecord(
+      final CaseStageIntent intent,
+      final long caseKey,
+      final long processInstanceKey,
+      final String elementId,
+      final CaseStageState state,
+      final List<String> nextStageIds) {
+    final Record<RecordValue> recordValueRecord = FACTORY.generateRecord(ValueType.CASE_STAGE);
+    return ImmutableRecord.builder()
+        .from(recordValueRecord)
+        .withIntent(intent)
+        .withPosition(nextPosition())
+        .withPartitionId(1)
+        .withTimestamp(System.currentTimeMillis())
+        .withValue(
+            ImmutableCaseStageRecordValue.builder()
+                .from((CaseStageRecordValue) recordValueRecord.getValue())
+                .withCaseKey(caseKey)
+                .withProcessInstanceKey(processInstanceKey)
+                .withElementId(elementId)
+                .withState(state)
+                .withNextStageIds(nextStageIds)
                 .build())
         .build();
   }

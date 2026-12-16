@@ -6,62 +6,53 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {Suspense} from 'react';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {render} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
-import {describe, expect} from 'vitest';
+import {cleanup, render} from 'vitest-browser-react';
+import {afterEach, describe, expect} from 'vitest';
 import {it} from '#/vitest-modules/test-extend';
 import {mockGetDecisionDefinitionXmlEndpoint} from '#/shared-test-modules/mock-handlers';
-import {createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
+import {useDecisionDefinitionXml as useDecisionsPageXml} from '#/operate/pages/Decisions/useDecisionDefinitionXml';
 import {useDecisionDefinitionXml} from './useDecisionDefinitionXml';
 
-const DECISION_DEFINITION_KEY = '2251799813685253';
+const XML = '<definitions />';
 
-const Harness: React.FC = () => {
-	const {isPending, isError} = useDecisionDefinitionXml(DECISION_DEFINITION_KEY);
+const InstanceXml: React.FC = () => {
+	const {isError} = useDecisionDefinitionXml('1');
 
-	if (isPending) {
-		return <div>loading</div>;
-	}
+	return <div>{isError ? 'instance failed' : 'instance loading'}</div>;
+};
 
-	return <div>{isError ? 'error' : 'content'}</div>;
+const DecisionsXml: React.FC = () => {
+	const {data} = useDecisionsPageXml('1');
+
+	return <div>{data}</div>;
 };
 
 describe('useDecisionDefinitionXml', () => {
-	it.for([{status: 403}, {status: 404}])(
-		'should fail without retrying for a permanent $status response',
-		async ({status}, {worker}) => {
-			worker.use(
-				mockGetDecisionDefinitionXmlEndpoint({
-					successResponse: HttpResponse.json(createProblemDetails({status}), {status}),
-				}),
-			);
-			const queryClient = new QueryClient();
-			let xmlRequests = 0;
-			const onRequest = ({request}: {request: Request}) => {
-				if (
-					request.method === 'GET' &&
-					new URL(request.url).pathname.endsWith(`/decision-definitions/${DECISION_DEFINITION_KEY}/xml`)
-				) {
-					xmlRequests++;
-				}
-			};
-			worker.events.on('request:start', onRequest);
-			let screen: Awaited<ReturnType<typeof render>> | undefined;
+	afterEach(async () => {
+		await cleanup();
+	});
 
-			try {
-				screen = await render(
-					<QueryClientProvider client={queryClient}>
-						<Harness />
-					</QueryClientProvider>,
-				);
-				await expect.element(screen.getByText('error')).toBeVisible();
-				await expect.poll(() => xmlRequests).toBe(1);
-			} finally {
-				await screen?.unmount();
-				queryClient.clear();
-				worker.events.removeListener('request:start', onRequest);
-			}
-		},
-	);
+	it('should not let a failed instance XML request poison the Decisions page query', async ({worker}) => {
+		// given
+		const queryClient = new QueryClient();
+		const wrapper = ({children}: {children: React.ReactNode}) => (
+			<QueryClientProvider client={queryClient}>
+				<Suspense fallback={null}>{children}</Suspense>
+			</QueryClientProvider>
+		);
+		worker.use(mockGetDecisionDefinitionXmlEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
+		const instance = await render(<InstanceXml />, {wrapper});
+		await expect.element(instance.getByText('instance failed')).toBeVisible();
+
+		worker.use(mockGetDecisionDefinitionXmlEndpoint({successResponse: HttpResponse.text(XML)}));
+
+		// when
+		const decisions = await render(<DecisionsXml />, {wrapper});
+
+		// then
+		await expect.element(decisions.getByText(XML)).toBeVisible();
+	});
 });

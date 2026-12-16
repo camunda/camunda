@@ -25,6 +25,7 @@ import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstan
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue.ProcessInstanceCreationRuntimeInstructionValue;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -76,6 +77,9 @@ public final class DbElementInstanceState implements MutableElementInstanceState
 
   private final RuntimeInstructions runtimeInstructions;
   private final ColumnFamily<DbLong, RuntimeInstructions> runtimeInstructionsByProcessInstanceKey;
+  private final LegacyRuntimeInstructions legacyRuntimeInstructions;
+  private final ColumnFamily<DbLong, LegacyRuntimeInstructions>
+      legacyRuntimeInstructionsByProcessInstanceKey;
 
   // Business ID index: [businessId | processDefinitionId | tenantId | processInstanceKey] => NIL
   private final DbString businessId = new DbString();
@@ -159,6 +163,14 @@ public final class DbElementInstanceState implements MutableElementInstanceState
             transactionContext,
             elementInstanceKey,
             runtimeInstructions);
+
+    legacyRuntimeInstructions = new LegacyRuntimeInstructions();
+    legacyRuntimeInstructionsByProcessInstanceKey =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.RUNTIME_INSTRUCTIONS,
+            transactionContext,
+            elementInstanceKey,
+            legacyRuntimeInstructions);
 
     businessIdIndexKey = new BusinessIdIndexKey(businessId, processDefinitionId, tenantId);
     processInstanceByBusinessIdIndexKey =
@@ -367,6 +379,17 @@ public final class DbElementInstanceState implements MutableElementInstanceState
       final long processInstanceKey,
       final List<ProcessInstanceCreationRuntimeInstructionValue> instructions) {
 
+    legacyRuntimeInstructions.setRuntimeInstructions(instructions);
+    elementInstanceKey.wrapLong(processInstanceKey);
+    legacyRuntimeInstructionsByProcessInstanceKey.insert(
+        elementInstanceKey, legacyRuntimeInstructions);
+  }
+
+  @Override
+  public void addRuntimeInstructionsWithProcessIds(
+      final long processInstanceKey,
+      final List<ProcessInstanceCreationRuntimeInstructionValue> instructions) {
+
     runtimeInstructions.setRuntimeInstructions(instructions);
     elementInstanceKey.wrapLong(processInstanceKey);
     runtimeInstructionsByProcessInstanceKey.insert(elementInstanceKey, runtimeInstructions);
@@ -448,6 +471,22 @@ public final class DbElementInstanceState implements MutableElementInstanceState
     }
     elementInstanceKey.wrapLong(key);
     return elementInstanceColumnFamily.get(elementInstanceKey, ElementInstance::new);
+  }
+
+  /**
+   * Reads through the column family's shared value, so only the enum leaves this class. Must not be
+   * called from an {@code updateInstance(key, modifier)} lambda: that lambda holds the same shared
+   * value, and this read would overwrite it.
+   */
+  @Override
+  public ProcessInstanceIntent getInstanceState(final long key) {
+    if (key < 0) {
+      // -1 marks "no instance" so we skip the lookup
+      return null;
+    }
+    elementInstanceKey.wrapLong(key);
+    final var instance = elementInstanceColumnFamily.get(elementInstanceKey);
+    return instance == null ? null : instance.getState();
   }
 
   @Override
@@ -620,8 +659,25 @@ public final class DbElementInstanceState implements MutableElementInstanceState
       return List.of();
     }
     return instructions.getRuntimeInstructions().stream()
+        .filter(
+            instruction ->
+                instruction.getType() == RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
         .filter(instruction -> instruction.getAfterElementId().equals(elementId))
         .toList();
+  }
+
+  @Override
+  public List<String> getStubbedCallActivityBpmnProcessIds(final long rootProcessInstanceKey) {
+    elementInstanceKey.wrapLong(rootProcessInstanceKey);
+    final var instructions = runtimeInstructionsByProcessInstanceKey.get(elementInstanceKey);
+    if (instructions == null) {
+      return List.of();
+    }
+    return instructions.getRuntimeInstructions().stream()
+        .filter(instruction -> instruction.getType() == RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+        .findFirst()
+        .map(RuntimeInstructionValue::getBpmnProcessIds)
+        .orElse(List.of());
   }
 
   @Override

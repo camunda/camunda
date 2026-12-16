@@ -17,10 +17,12 @@ package io.camunda.process.test.impl.cleanup;
 
 import io.camunda.process.test.api.DataDeletionMode;
 
-public final class DefaultCleanupStrategyFactory implements CleanupStrategyFactory {
+/** Creates the {@link CleanupStrategy} for a {@link DataDeletionMode}. */
+public final class DefaultCleanupStrategyFactory {
 
-  @Override
-  public CleanupStrategy create(final DataDeletionMode dataDeletionMode) {
+  private DefaultCleanupStrategyFactory() {}
+
+  public static CleanupStrategy create(final DataDeletionMode dataDeletionMode) {
     if (dataDeletionMode == null) {
       return new NoneCleanupStrategy();
     }

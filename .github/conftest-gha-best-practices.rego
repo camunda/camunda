@@ -86,11 +86,6 @@ deny[msg] {
 
     is_pull_request_target_trigger
 
-    # exempted: "Pull Request Labeler" only runs the trusted actions/labeler
-    # action (no checkout of PR code, no secret exposure beyond the labelling
-    # API), which is the documented safe use of pull_request_target
-    input.name != "Pull Request Labeler"
-
     msg := "This GitHub Actions workflow uses the 'pull_request_target' trigger which is forbidden due to security risks with forks! Use 'pull_request' instead."
 }
 

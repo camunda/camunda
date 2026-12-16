@@ -206,3 +206,31 @@ test('should have no accessibility violations in the process definition deletion
 	});
 	expect((await makeAxeBuilder().include('[role="dialog"]').analyze()).violations).toEqual([]);
 });
+
+test('should have no accessibility violations in the process definition suspension confirmation', async ({
+	network,
+	operateProcessesPage,
+	makeAxeBuilder,
+}) => {
+	network.use(
+		mockQueryProcessDefinitionsEndpoint({
+			schema: queryProcessDefinitionsRequestBodySchema.refine((body) => body.filter?.state === 'DRAINING'),
+			successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+			failureResponse: HttpResponse.json(
+				createQueryProcessDefinitionsResponse({
+					items: [createProcessDefinition({name: 'Order Process', processDefinitionId: 'order-process'})],
+				}),
+			),
+		}),
+		mockQueryProcessInstancesEndpoint({successResponse: HttpResponse.json(createQueryProcessInstancesResponse())}),
+		mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+		mockGetProcessDefinitionStatisticsEndpoint({
+			successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+		}),
+	);
+	await operateProcessesPage.goto('?process=order-process&version=1&enableProcessDefinitionSuspension=true');
+	await operateProcessesPage.suspendDefinitionButton('Order Process - Version 1').click();
+	await expect(operateProcessesPage.suspensionDialog).toBeVisible();
+	await waitForModalAnimations(operateProcessesPage.suspensionDialog);
+	expect((await makeAxeBuilder().include('[role="dialog"]').analyze()).violations).toEqual([]);
+});

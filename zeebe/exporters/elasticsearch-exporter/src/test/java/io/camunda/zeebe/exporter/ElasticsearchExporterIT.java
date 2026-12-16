@@ -20,13 +20,19 @@ import io.camunda.zeebe.exporter.test.ExporterTestConfiguration;
 import io.camunda.zeebe.exporter.test.ExporterTestContext;
 import io.camunda.zeebe.exporter.test.ExporterTestController;
 import io.camunda.zeebe.protocol.record.ImmutableRecord.Builder;
+import io.camunda.zeebe.protocol.record.InternalOperationType;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RecordMetadataDecoder;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.value.ImmutableJobBatchRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableJobRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableProcessInstanceCreationRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableProcessInstanceCreationRuntimeInstructionValue;
 import io.camunda.zeebe.protocol.record.value.JobBatchRecordValue;
 import io.camunda.zeebe.protocol.record.value.JobRecordValue;
+import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import io.camunda.zeebe.test.util.testcontainers.TestSearchContainers;
 import io.camunda.zeebe.util.VersionUtil;
@@ -76,8 +82,8 @@ final class ElasticsearchExporterIT {
   private static TestClient testClient;
   private static ExporterTestContext exporterTestContext;
   private static String previousTestMethod = null;
-  // omit authorizations, agent, requestChannelType and requestToolName since they are removed from
-  // the records during serialization
+  // omit authorizations, agent, requestChannelType, requestToolName and the internal operation
+  // since they are removed from the records during serialization
   private final ProtocolFactory factory =
       new ProtocolFactory(b -> b.withAuthorizations(Map.of()))
           .registerRandomizer(
@@ -85,7 +91,13 @@ final class ElasticsearchExporterIT {
                   "agent".equals(field.getName())
                       || "requestChannelType".equals(field.getName())
                       || "requestToolName".equals(field.getName()),
-              random -> null);
+              random -> null)
+          .registerRandomizer(
+              field -> "internalOperationReference".equals(field.getName()),
+              random -> RecordMetadataDecoder.internalOperationReferenceNullValue())
+          .registerRandomizer(
+              field -> "internalOperationType".equals(field.getName()),
+              random -> InternalOperationType.UNSPECIFIED.code());
 
   @BeforeEach
   public void beforeEach(final TestInfo testInfo) {
@@ -185,6 +197,34 @@ final class ElasticsearchExporterIT {
     assertThat(response.found()).isTrue();
     assertThat(response.index()).isEqualTo(indexRouter.indexFor(record));
     assertThat(response.id()).isEqualTo(indexRouter.idFor(record));
+  }
+
+  @Test
+  void shouldExportProcessInstanceCreationRecordWithStubCallActivitiesInstruction() {
+    // given
+    final ProcessInstanceCreationRecordValue value =
+        ImmutableProcessInstanceCreationRecordValue.builder()
+            .from(factory.generateObject(ProcessInstanceCreationRecordValue.class))
+            .withRuntimeInstructions(
+                List.of(
+                    ImmutableProcessInstanceCreationRuntimeInstructionValue.builder()
+                        .withType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                        .withAfterElementId("")
+                        .withBpmnProcessIds(List.of("child-a", "child-b"))
+                        .build()))
+            .build();
+    final Record<ProcessInstanceCreationRecordValue> record =
+        factory.generateRecord(
+            ValueType.PROCESS_INSTANCE_CREATION,
+            builder ->
+                builder.withValue(value).withBrokerVersion(VersionUtil.getVersionLowerCase()));
+
+    // when
+    export(record);
+
+    // then
+    final var response = testClient.getExportedDocumentFor(record);
+    assertThat(response.source()).isEqualTo(record);
   }
 
   // both tests below are regression tests for https://github.com/camunda/camunda/issues/4640

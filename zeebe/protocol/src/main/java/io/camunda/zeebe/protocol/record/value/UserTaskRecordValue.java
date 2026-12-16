@@ -116,4 +116,14 @@ public interface UserTaskRecordValue
    *     for versions prior to 8.10)
    */
   String getBusinessId();
+
+  /**
+   * Returns the display name of the user task, evaluated once when the user task is created. It is
+   * never updated afterwards, so it is not one of the {@link #getChangedAttributes() changed
+   * attributes}.
+   *
+   * @return the display name, or an empty string if the process model defines none, if its
+   *     evaluation yields an empty value, or for records written before 8.11
+   */
+  String getDisplayName();
 }

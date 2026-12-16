@@ -127,7 +127,15 @@ class UserTaskExportHandlerTest {
   void shouldHandleCreatingUserTaskRecord() {
     // given
     final Record<UserTaskRecordValue> record =
-        factory.generateRecord(ValueType.USER_TASK, r -> r.withIntent(UserTaskIntent.CREATING));
+        factory.generateRecord(
+            ValueType.USER_TASK,
+            r ->
+                r.withIntent(UserTaskIntent.CREATING)
+                    .withValue(
+                        ImmutableUserTaskRecordValue.builder()
+                            .from(factory.generateObject(UserTaskRecordValue.class))
+                            .withDisplayName("Review order 4711")
+                            .build()));
     final var recordValue = record.getValue();
     when(processCache.get(recordValue.getProcessDefinitionKey())).thenReturn(Optional.empty());
 
@@ -180,6 +188,31 @@ class UserTaskExportHandlerTest {
     // behaviour
     verify(userTaskWriter).create(taskDbModelCaptor.capture());
     assertThat(taskDbModelCaptor.getValue().businessId()).isNull();
+  }
+
+  @Test
+  void shouldNotSetDisplayNameWhenEmpty() {
+    // given - the user task has no display name, stored as an empty string on the record
+    final Record<UserTaskRecordValue> record =
+        factory.generateRecord(
+            ValueType.USER_TASK,
+            r ->
+                r.withIntent(UserTaskIntent.CREATING)
+                    .withValue(
+                        ImmutableUserTaskRecordValue.builder()
+                            .from(factory.generateObject(UserTaskRecordValue.class))
+                            .withDisplayName("")
+                            .build()));
+    final var recordValue = record.getValue();
+    when(processCache.get(recordValue.getProcessDefinitionKey())).thenReturn(Optional.empty());
+
+    // when
+    handler.export(record);
+
+    // then - the empty string is normalised to null, matching the Elasticsearch/OpenSearch
+    // behaviour
+    verify(userTaskWriter).create(taskDbModelCaptor.capture());
+    assertThat(taskDbModelCaptor.getValue().displayName()).isNull();
   }
 
   @ParameterizedTest(name = "Should handle user task transition started record with {0} intent")
@@ -393,6 +426,7 @@ class UserTaskExportHandlerTest {
     assertThat(model.processInstanceKey()).isEqualTo(recordValue.getProcessInstanceKey());
     assertThat(model.rootProcessInstanceKey()).isEqualTo(recordValue.getRootProcessInstanceKey());
     assertThat(model.businessId()).isEqualTo(recordValue.getBusinessId());
+    assertThat(model.displayName()).isEqualTo(recordValue.getDisplayName());
     assertThat(model.elementInstanceKey()).isEqualTo(recordValue.getElementInstanceKey());
     assertThat(model.tenantId()).isEqualTo(recordValue.getTenantId());
     assertThat(model.candidateGroups()).isEqualTo(recordValue.getCandidateGroupsList());

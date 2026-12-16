@@ -1,0 +1,406 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.migration.es9.es;
+
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.ExpandWildcard;
+import co.elastic.clients.elasticsearch._types.Level;
+import co.elastic.clients.elasticsearch._types.ShardStatistics;
+import co.elastic.clients.elasticsearch.cat.indices.IndicesRecord;
+import co.elastic.clients.elasticsearch.indices.DataStream;
+import co.elastic.clients.elasticsearch.indices.IndexSettings;
+import co.elastic.clients.elasticsearch.indices.IndexState;
+import co.elastic.clients.json.JsonData;
+import io.camunda.migration.es9.classify.PreflightChecks;
+import io.camunda.migration.es9.model.IndexInfo;
+import io.camunda.migration.es9.model.TmpCopy;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Reads what {@code prepare} needs from Elasticsearch. */
+@NullMarked
+public final class ClusterInspector {
+
+  /** {@code index.version.created} of the first 8.x release, {@code 8.0.0}. */
+  private static final int FIRST_ES8_INDEX_VERSION = 8_000_000;
+
+  private static final int DEFAULT_MAX_SHARDS_PER_NODE = 1000;
+
+  /** Node role letters of {@code _cat/nodes} that hold data, the frozen tier ({@code f}) apart. */
+  private static final String NON_FROZEN_DATA_ROLES = "dhswc";
+
+  private static final Logger LOG = LoggerFactory.getLogger(ClusterInspector.class);
+
+  private final ElasticsearchClient client;
+  private final Retrier retrier;
+
+  public ClusterInspector(final ElasticsearchClient client, final Retrier retrier) {
+    this.client = client;
+    this.retrier = retrier;
+  }
+
+  /** The version number of the server, for example {@code 8.19.23}. */
+  public String serverVersion() throws IOException {
+    return retrier.call("read the server version", this::readServerVersion);
+  }
+
+  private String readServerVersion() throws IOException {
+    return client.info().version().number();
+  }
+
+  /** Every index created before ES 8, closed, hidden and system ones included. */
+  public List<IndexInfo> pre8Indices() throws IOException {
+    final var cat =
+        retrier
+            .call(
+                "list the indices",
+                () ->
+                    client
+                        .cat()
+                        .indices(r -> r.index("*").expandWildcards(ExpandWildcard.All))
+                        .indices())
+            .stream()
+            .collect(Collectors.toMap(IndicesRecord::index, r -> r));
+    final var systemIndices = systemIndices();
+    final var indices = new ArrayList<IndexInfo>();
+    final var response =
+        retrier
+            .call(
+                "read the index settings",
+                () -> client.indices().get(g -> g.index("*").expandWildcards(ExpandWildcard.All)))
+            .indices();
+    for (final var entry : response.entrySet()) {
+      final var name = entry.getKey();
+      final var indexSettings = indexSettings(name, entry.getValue());
+      if (createdVersion(name, indexSettings) >= FIRST_ES8_INDEX_VERSION) {
+        continue;
+      }
+      final var record = cat.get(name);
+      final var closed = record != null && "close".equals(record.status());
+      final var unreadable = record != null && "red".equals(record.health());
+      final var system = systemIndices.contains(name);
+      indices.add(
+          new IndexInfo(
+              name,
+              closed,
+              unreadable,
+              system,
+              closed || unreadable || system ? -1 : exactDocCount(name),
+              !entry.getValue().aliases().isEmpty()));
+    }
+    LOG.debug("scanned {} indices, {} created before ES 8", response.size(), indices.size());
+    return indices;
+  }
+
+  /**
+   * The indices ES reports as system indices: those of the system features, and the backing indices
+   * of data streams.
+   */
+  private Set<String> systemIndices() throws IOException {
+    final var names = new HashSet<String>();
+    retrier
+        .call("read the system features", () -> client.migration().getFeatureUpgradeStatus())
+        .features()
+        .forEach(f -> f.indices().forEach(i -> names.add(i.index())));
+    retrier
+        .call(
+            "read the data streams",
+            () ->
+                client
+                    .indices()
+                    .getDataStream(g -> g.name("*").expandWildcards(ExpandWildcard.All)))
+        .dataStreams()
+        .forEach(s -> s.indices().forEach(i -> names.add(i.indexName())));
+    LOG.debug("system indices reported by ES: {}", names);
+    return names;
+  }
+
+  private static IndexSettings indexSettings(final String name, final IndexState state) {
+    final var settings = state.settings();
+    final var index = settings == null ? null : settings.index();
+    if (index == null) {
+      throw missingSetting(name, "index");
+    }
+    return index;
+  }
+
+  private static int createdVersion(final String name, final IndexSettings index) {
+    final var versioning = index.version();
+    if (versioning == null) {
+      throw missingSetting(name, "index.version.created");
+    }
+    return intSetting(name, "index.version.created", versioning.created());
+  }
+
+  /**
+   * An index whose settings cannot be read must not be skipped silently: it could be a pre-8 index
+   * that would then escape every blocker. The Job crashes and Kubernetes retries it.
+   */
+  private static int intSetting(
+      final String index, final String setting, final @Nullable String value) {
+    if (value == null) {
+      throw missingSetting(index, setting);
+    }
+    return Integer.parseInt(value);
+  }
+
+  private static IllegalStateException missingSetting(final String index, final String setting) {
+    return new IllegalStateException(
+        "Elasticsearch returned no " + setting + " for index " + index);
+  }
+
+  /**
+   * A closed or unreadable index cannot be counted; it is a blocker anyway, so its count does not
+   * matter. Nor does that of a system index, which a user may not be allowed to refresh. A refresh
+   * or count that failed on a shard still answers with HTTP 200 and would count too few documents,
+   * so it is retried like a transient error instead of being trusted.
+   */
+  private long exactDocCount(final String index) throws IOException {
+    return retrier.call(
+        "count " + index,
+        () -> {
+          requireNoFailedShards(client.indices().refresh(r -> r.index(index)).shards(), index);
+          final var count = client.count(c -> c.index(index));
+          requireNoFailedShards(count.shards(), index);
+          return count.count();
+        });
+  }
+
+  static void requireNoFailedShards(final @Nullable ShardStatistics shards, final String index)
+      throws IOException {
+    if (shards != null && shards.failed().intValue() > 0) {
+      throw new IOException(
+          "%d of %d shards of %s failed to answer"
+              .formatted(shards.failed().intValue(), shards.total().intValue(), index));
+    }
+  }
+
+  /** Streams with at least one backing index in {@code pre8Names}, by stream name. */
+  public Set<String> streamsWithPre8Backing(final Set<String> pre8Names) throws IOException {
+    return retrier.call("scan the data streams", () -> readStreamsWithPre8Backing(pre8Names));
+  }
+
+  private Set<String> readStreamsWithPre8Backing(final Set<String> pre8Names) throws IOException {
+    return client
+        .indices()
+        .getDataStream(g -> g.name("*").expandWildcards(ExpandWildcard.All))
+        .dataStreams()
+        .stream()
+        .filter(s -> s.indices().stream().anyMatch(i -> pre8Names.contains(i.indexName())))
+        .map(DataStream::name)
+        .collect(Collectors.toSet());
+  }
+
+  /**
+   * Names of indices that carry our marker, and the temporary copies with what their marker says.
+   */
+  public MarkerScan markers() throws IOException {
+    return retrier.call("scan the markers", this::readMarkers);
+  }
+
+  private MarkerScan readMarkers() throws IOException {
+    final var mappings =
+        client
+            .indices()
+            .getMapping(g -> g.index("*").expandWildcards(ExpandWildcard.All))
+            .mappings();
+    final var marked = new HashSet<String>();
+    final var copies = new ArrayList<TmpMarked>();
+    for (final var entry : mappings.entrySet()) {
+      final var name = entry.getKey();
+      final var meta = entry.getValue().mappings().meta();
+      final var raw = meta.get(TmpCopy.Marker.KEY);
+      final var isCopy = name.startsWith(PreflightChecks.TMP_PREFIX);
+      if (isCopy) {
+        copies.add(new TmpMarked(name, raw == null ? null : parseMarker(raw)));
+      } else if (raw != null) {
+        marked.add(name);
+      }
+    }
+    return new MarkerScan(marked, copies);
+  }
+
+  /**
+   * A marker without the source's name or the baselines is not ours; {@code migrate} deletes it.
+   * Anything malformed counts as not ours too, so {@code prepare} reports instead of crashing.
+   */
+  private static TmpCopy.@Nullable Marker parseMarker(final JsonData json) {
+    final Map<?, ?> map;
+    try {
+      map = json.to(Map.class);
+    } catch (final RuntimeException e) {
+      return null;
+    }
+    final var name = map.get(TmpCopy.Marker.SOURCE_NAME);
+    final var baselines = map.get(TmpCopy.Marker.BASELINES);
+    if (!(name instanceof final String sourceName)
+        || !(baselines instanceof final Map<?, ?> shards)) {
+      return null;
+    }
+    final var parsed = new HashMap<String, Long>();
+    for (final var shard : shards.entrySet()) {
+      if (!(shard.getValue() instanceof final Number seqNo)) {
+        return null;
+      }
+      parsed.put(String.valueOf(shard.getKey()), seqNo.longValue());
+    }
+    return new TmpCopy.Marker(
+        sourceName, parsed, Boolean.TRUE.equals(map.get(TmpCopy.Marker.SWAP_STARTED)));
+  }
+
+  /**
+   * What exists under the name of a source index that a copy points at. An alias or data stream of
+   * that name is not the source. A closed or unreadable source cannot be counted or compared, so it
+   * is assumed non-empty and changed, which makes the copy a blocker.
+   */
+  public TmpCopy.Source inspectSource(final TmpCopy.Marker marker, final Set<String> markedIndices)
+      throws IOException {
+    final var name = marker.sourceName();
+    final boolean indexExists = nameInUse(name);
+    final var state =
+        indexExists
+            ? retrier
+                .call("read " + name, () -> client.indices().get(g -> g.index(name)))
+                .indices()
+                .get(name)
+            : null;
+    if (state == null) {
+      return new TmpCopy.Source(false, false, false, false, false);
+    }
+    final var pre8 = createdVersion(name, indexSettings(name, state)) < FIRST_ES8_INDEX_VERSION;
+    final var carriesMarker = markedIndices.contains(name);
+    if (isClosedOrUnreadable(name)) {
+      LOG.warn(
+          "source index {} of a temporary copy is closed or unreadable, assuming it changed", name);
+      return new TmpCopy.Source(true, pre8, true, carriesMarker, true);
+    }
+    return new TmpCopy.Source(
+        true,
+        pre8,
+        exactDocCount(name) > 0,
+        carriesMarker,
+        pre8 && changedSince(name, marker.baselines()));
+  }
+
+  /** Whether an index, alias or data stream of that name exists. */
+  private boolean nameInUse(final String name) throws IOException {
+    return retrier
+        .call("check that " + name + " exists", () -> client.indices().exists(e -> e.index(name)))
+        .value();
+  }
+
+  public boolean isClosedOrUnreadable(final String index) throws IOException {
+    return retrier
+        .call(
+            "list " + index,
+            () ->
+                client
+                    .cat()
+                    .indices(r -> r.index(index).expandWildcards(ExpandWildcard.All))
+                    .indices())
+        .stream()
+        .anyMatch(r -> "close".equals(r.status()) || "red".equals(r.health()));
+  }
+
+  /**
+   * Whether the highest sequence number of any primary shard differs from the stored baseline. A
+   * shard that is missing from the answer cannot be compared, so it counts as changed.
+   */
+  private boolean changedSince(final String index, final Map<String, Long> baselines)
+      throws IOException {
+    final var stats =
+        retrier
+            .call(
+                "read the stats of " + index,
+                () -> {
+                  final var response =
+                      client.indices().stats(s -> s.index(index).level(Level.Shards));
+                  requireNoFailedShards(response.shards(), index);
+                  return response;
+                })
+            .indices()
+            .get(index);
+    return stats == null
+        || !stats.shards().keySet().equals(baselines.keySet())
+        || stats.shards().entrySet().stream()
+            .anyMatch(
+                shard ->
+                    shard.getValue().stream()
+                        .noneMatch(
+                            copy ->
+                                (copy.routing() == null || copy.routing().primary())
+                                    && copy.seqNo() != null
+                                    && Long.valueOf(copy.seqNo().maxSeqNo())
+                                        .equals(baselines.get(shard.getKey()))));
+  }
+
+  /** Whether {@code _migration/system_features} has anything left to migrate. */
+  public boolean systemFeaturesNeedMigration() throws IOException {
+    return retrier.call("read the system features", this::readSystemFeaturesNeedMigration);
+  }
+
+  private boolean readSystemFeaturesNeedMigration() throws IOException {
+    return client.migration().getFeatureUpgradeStatus().features().stream()
+        .anyMatch(f -> !"NO_MIGRATION_NEEDED".equals(f.migrationStatus().jsonValue()));
+  }
+
+  /** Shards that count against the limit now, and the limit of the whole cluster. */
+  public ShardBudget shardBudget() throws IOException {
+    final var health = retrier.call("read the cluster health", () -> client.cluster().health());
+    final var current =
+        health.activeShards() + health.initializingShards() + health.unassignedShards();
+
+    final var settings =
+        retrier.call(
+            "read the cluster settings",
+            () -> client.cluster().getSettings(s -> s.includeDefaults(true).flatSettings(true)));
+    final int perNode =
+        Stream.of(settings.transient_(), settings.persistent(), settings.defaults())
+            .map(m -> m.get("cluster.max_shards_per_node"))
+            .filter(Objects::nonNull)
+            .map(v -> Integer.parseInt(v.to(String.class)))
+            .findFirst()
+            .orElse(DEFAULT_MAX_SHARDS_PER_NODE);
+
+    final long dataNodes =
+        retrier
+            .call("list the nodes", () -> client.cat().nodes(n -> n.h("node.role")))
+            .nodes()
+            .stream()
+            .filter(n -> hasNonFrozenDataRole(n.nodeRole()))
+            .count();
+    LOG.debug(
+        "shard budget: {} shards, {} per node, {} non-frozen data nodes",
+        current,
+        perNode,
+        dataNodes);
+    return new ShardBudget(current, perNode * (int) dataNodes);
+  }
+
+  private static boolean hasNonFrozenDataRole(final @Nullable String roles) {
+    return roles != null && roles.chars().anyMatch(c -> NON_FROZEN_DATA_ROLES.indexOf(c) >= 0);
+  }
+
+  public record ShardBudget(int currentShards, int limit) {}
+
+  public record TmpMarked(String name, TmpCopy.@Nullable Marker marker) {}
+
+  public record MarkerScan(Set<String> markedIndices, List<TmpMarked> copies) {}
+}

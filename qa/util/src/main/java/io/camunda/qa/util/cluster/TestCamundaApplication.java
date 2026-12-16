@@ -12,6 +12,7 @@ import static io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker.DEFAULT_MAPP
 import static io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker.DEFAULT_MAPPING_RULE_ID;
 
 import io.atomix.cluster.MemberId;
+import io.camunda.application.DataGeneratorConfiguration;
 import io.camunda.application.Profile;
 import io.camunda.application.commons.CommonsModuleConfiguration;
 import io.camunda.application.initializers.McpGatewayInitializer;
@@ -19,7 +20,6 @@ import io.camunda.application.initializers.WebappsConfigurationInitializer;
 import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.processing.engine.EngineJob;
 import io.camunda.identity.IdentityModuleConfiguration;
-import io.camunda.operate.OperateModuleConfiguration;
 import io.camunda.security.api.model.config.AuthenticationMethod;
 import io.camunda.security.api.model.config.initialization.ConfiguredMappingRule;
 import io.camunda.security.api.model.config.initialization.ConfiguredUser;
@@ -62,7 +62,7 @@ public final class TestCamundaApplication extends TestSpringApplication<TestCamu
   public TestCamundaApplication() {
     super(
         CommonsModuleConfiguration.class,
-        OperateModuleConfiguration.class,
+        DataGeneratorConfiguration.class,
         WebappModuleConfiguration.class,
         IdentityModuleConfiguration.class,
         WebappsModuleConfiguration.class,

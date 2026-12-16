@@ -1,8 +1,10 @@
-import buildlogic.projectArtifact
 import buildlogic.ArtifactKind
+import buildlogic.projectArtifact
+
 plugins {
   id("buildlogic.server-conventions")
   id("buildlogic.integration-test-module-conventions")
+  id("buildlogic.docker-image-test-conventions")
 }
 
 dependencies {
@@ -20,6 +22,7 @@ dependencies {
   testImplementation(projectArtifact(":zeebe-logstreams", ArtifactKind.TESTS))
   testImplementation(project(":zeebe-stream-platform"))
   testImplementation(project(":zeebe-workflow-engine"))
+  testImplementation(project(":zeebe-workflow-engine-api"))
   testImplementation(project(":camunda-client-java"))
   testImplementation(project(":camunda-db-rdbms"))
   testImplementation(project(":zeebe-gateway"))
@@ -43,6 +46,10 @@ dependencies {
   testImplementation(libs.com.fasterxml.jackson.core.jackson.databind)
   testImplementation(libs.com.fasterxml.jackson.core.jackson.annotations)
   testImplementation(project(":zeebe-snapshots"))
+  testImplementation(project(":zeebe-metadata-store-api"))
+  testImplementation(project(":zeebe-metadata-store-impl"))
+  testImplementation(project(":zeebe-metadata-store-raft"))
+  testImplementation(project(":zeebe-metadata-store-testkit", configuration = "tests"))
   testImplementation(libs.io.zeebe.zeebe.test.container)
   testImplementation(libs.io.zeebe.zeebe.test.container.engine)
   testImplementation(project(":zeebe-atomix-messaging-api"))
@@ -70,6 +77,7 @@ dependencies {
   testImplementation(libs.org.keycloak.keycloak.core)
   testImplementation(libs.org.keycloak.keycloak.admin.client)
   testImplementation(libs.org.apache.commons.commons.lang3)
+  testImplementation(project(":zeebe-backup-segment"))
   testImplementation(project(":zeebe-backup-store-filesystem"))
   testImplementation(project(":zeebe-backup-store-s3"))
   testImplementation(libs.software.amazon.awssdk.s3)
@@ -86,6 +94,7 @@ dependencies {
   testImplementation(libs.org.springframework.boot.spring.boot.autoconfigure)
   testImplementation(libs.org.mockito.mockito.core)
   testImplementation(libs.io.rest.assured.rest.assured)
+  testImplementation(libs.io.rest.assured.json.path.gpath)
   testImplementation(libs.org.awaitility.awaitility)
   testImplementation(libs.com.github.docker.java.docker.java.api)
   testImplementation(libs.org.agrona.agrona)
@@ -133,11 +142,7 @@ configurations.named("testRuntimeClasspath") {
 
 description = "Zeebe QA Integration Tests"
 
-tasks.withType<Test>().configureEach {
-  if (providers.gradleProperty("test.jvm.maxheap").orNull == null) {
-    jvmArgs("-Xmx3g")
-  }
-}
+testJvmHeap.set("3g")
 
 // read by the environment-variable secret stores of PhysicalTenantEnvSecretIsolationIT and
 // EnvSecretStoreProcessIT; mirrors the failsafe <environmentVariables> in pom.xml

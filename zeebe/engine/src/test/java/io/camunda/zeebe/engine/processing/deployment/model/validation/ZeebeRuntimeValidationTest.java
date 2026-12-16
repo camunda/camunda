@@ -25,6 +25,7 @@ import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAssignmentDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledDecision;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledElement;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCase;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeInput;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeLoopCharacteristics;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeOutput;
@@ -450,6 +451,14 @@ public final class ZeebeRuntimeValidationTest {
                                 ExpressionTransformer.asFeelExpressionString(INVALID_EXPRESSION))))
             .done(),
         List.of(expect(MultiInstanceLoopCharacteristics.class, INVALID_EXPRESSION_MESSAGE))
+      },
+      {
+        /* invalid case title expression */
+        Bpmn.createExecutableProcess("process")
+            .zeebeCase("=" + INVALID_EXPRESSION)
+            .startEvent()
+            .done(),
+        List.of(expect(ZeebeCase.class, INVALID_EXPRESSION_MESSAGE))
       },
       {
         /* invalid priority expression */

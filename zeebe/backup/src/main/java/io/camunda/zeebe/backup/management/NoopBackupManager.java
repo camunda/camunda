@@ -11,15 +11,13 @@ import static io.camunda.zeebe.util.Unit.unit;
 
 import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupManager;
-import io.camunda.zeebe.backup.api.BackupRange;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRangeStatus;
 import io.camunda.zeebe.backup.api.BackupStatus;
-import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import java.util.Collection;
-import java.util.SequencedCollection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -96,9 +94,13 @@ public class NoopBackupManager implements BackupManager {
   }
 
   @Override
-  public ActorFuture<Collection<BackupRangeStatus>> syncMetadata(
-      final SequencedCollection<Checkpoint> checkpoints,
-      final SequencedCollection<BackupRange> ranges) {
+  public void syncMetadata(final BackupMetadataSnapshot snapshot) {}
+
+  @Override
+  public void recordMetadata(final BackupMetadataSnapshot snapshot) {}
+
+  @Override
+  public ActorFuture<Collection<BackupRangeStatus>> syncMetadata() {
     return CompletableActorFuture.completedExceptionally(
         new UnsupportedOperationException(errorMessage));
   }

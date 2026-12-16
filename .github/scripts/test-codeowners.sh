@@ -343,19 +343,9 @@ assert_owner \
   "@camunda/orchestration-cluster-webapps"
 
 assert_owner \
-  ".agents/skills/frontend-operate-migrator/ → orchestration-cluster-webapps" \
-  ".agents/skills/frontend-operate-migrator/SKILL.md" \
-  "@camunda/orchestration-cluster-webapps"
-
-assert_owner \
   ".agents/skills/frontend-unit-test/ → orchestration-cluster-webapps" \
   ".agents/skills/frontend-unit-test/SKILL.md" \
   "@camunda/orchestration-cluster-webapps"
-
-assert_owner \
-  ".agents/skills/operate-engineering-loop/ → operate-admin-pod" \
-  ".agents/skills/operate-engineering-loop/SKILL.md" \
-  "@camunda/operate-admin-pod"
 
 assert_owner \
   ".agents/skills/operate-frontend/ → operate-admin-pod" \
@@ -371,6 +361,16 @@ assert_owner \
   ".agents/skills/load-test-ops/ → reliability-testing (overrides orchestration-cluster)" \
   ".agents/skills/load-test-ops/SKILL.md" \
   "@camunda/reliability-testing"
+
+assert_owner \
+  "load-tests/skills/physical-tenants-load-test/ → zeebe-distributed-platform (overrides /load-tests/)" \
+  "load-tests/skills/physical-tenants-load-test/SKILL.md" \
+  "@camunda/zeebe-distributed-platform"
+
+assert_owner \
+  "load-tests/skills/noisy-neighbour-report/ → zeebe-distributed-platform (overrides /load-tests/)" \
+  "load-tests/skills/noisy-neighbour-report/SKILL.md" \
+  "@camunda/zeebe-distributed-platform"
 
 assert_owner \
   ".agents/skills/ci-validation/ → engineering-operations (overrides orchestration-cluster)" \

@@ -14,6 +14,7 @@ sbe {
 }
 
 dependencies {
+  compileOnly(libs.com.google.errorprone.error.prone.annotations)
   implementation(libs.org.jspecify.jspecify)
   implementation(project(":camunda-cluster"))
   implementation(libs.com.fasterxml.jackson.core.jackson.core)
@@ -33,9 +34,6 @@ dependencies {
   api(project(":zeebe-exporter-api"))
   implementation(project(":zeebe-exporter-config-support"))
   implementation(project(":zeebe-stream-platform"))
-  implementation(project(":zeebe-gateway"))
-  implementation(project(":zeebe-expression-language"))
-  implementation(project(":zeebe-gateway-grpc"))
   implementation(project(":zeebe-logstreams"))
   implementation(project(":zeebe-msgpack-value"))
   implementation(project(":zeebe-protocol-impl"))
@@ -47,13 +45,17 @@ dependencies {
   implementation(project(":zeebe-util"))
   implementation(project(":zeebe-micrometer"))
   implementation(project(":zeebe-scheduler"))
-  implementation(project(":zeebe-workflow-engine"))
+  implementation(project(":zeebe-workflow-engine-api"))
+  api(libs.io.camunda.fanout.fanout.client)
+  implementation(project(":zeebe-cluster-behavior-api"))
+  implementation(project(":zeebe-cluster-behavior-impl"))
   implementation(project(":zeebe-backup"))
   implementation(project(":zeebe-backup-store-s3"))
   implementation(project(":zeebe-backup-store-gcs"))
   implementation(project(":zeebe-backup-store-azure"))
   implementation(project(":zeebe-backup-store-filesystem"))
   implementation(project(":zeebe-journal"))
+  implementation(project(":zeebe-log-format"))
   api(project(":zeebe-cluster-config-api"))
   implementation(project(":zeebe-cluster-config-impl"))
   implementation(project(":zeebe-restore"))
@@ -61,6 +63,7 @@ dependencies {
   testImplementation(libs.io.camunda.identity.sdk)
   implementation(libs.io.micrometer.micrometer.core)
   implementation(libs.io.micrometer.micrometer.commons)
+  api(libs.io.opentelemetry.opentelemetry.api)
   implementation(libs.org.slf4j.slf4j.api)
   implementation(libs.org.springframework.boot.spring.boot.actuator)
   implementation(libs.org.springframework.spring.beans)
@@ -78,14 +81,16 @@ dependencies {
   testImplementation(libs.org.springframework.boot.spring.boot)
   testImplementation(projectArtifact(":zeebe-atomix-cluster", ArtifactKind.TESTS))
   testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
+  testImplementation(project(":zeebe-backup-segment"))
+  testImplementation(project(":zeebe-log-records"))
   testImplementation(project(":zeebe-bpmn-model"))
-  testImplementation(project(":camunda-client-java"))
   testImplementation(projectArtifact(":zeebe-logstreams", ArtifactKind.TESTS))
   testImplementation(projectArtifact(":zeebe-util", ArtifactKind.TESTS))
+  testRuntimeOnly(project(":zeebe-workflow-engine"))
   testImplementation(project(":zeebe-protocol-test-util"))
   testImplementation(project(":zeebe-test-util"))
   testImplementation(project(":zeebe-exporter-test"))
-  testImplementation(projectArtifact(":zeebe-workflow-engine", ArtifactKind.TESTS))
+  testImplementation(projectArtifact(":zeebe-db", ArtifactKind.TESTS))
   testImplementation(libs.junit.junit)
   testImplementation(libs.net.bytebuddy.byte.buddy)
   testImplementation(libs.org.awaitility.awaitility)
@@ -102,7 +107,5 @@ dependencies {
   testImplementation(libs.org.openjdk.jmh.jmh.generator.annprocess)
   testAnnotationProcessor(libs.org.openjdk.jmh.jmh.generator.annprocess)
 }
-
-tasks.withType<Test>().configureEach { jvmArgs("-Xmx2g") }
 
 description = "Zeebe Broker"

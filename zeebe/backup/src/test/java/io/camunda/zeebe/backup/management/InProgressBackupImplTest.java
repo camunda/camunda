@@ -41,6 +41,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -244,6 +245,85 @@ class InProgressBackupImplTest {
 
     // then
     verify(snapshotReservation).release();
+  }
+
+  @Test
+  void shouldReserveSnapshotFilesIndependentlyOfBackupReservation(
+      @Mock final SnapshotReservation backupReservation,
+      @Mock final SnapshotReservation filesReservation) {
+    // given
+    final var validSnapshot = snapshotWith(1L, 5L);
+    when(validSnapshot.reserve())
+        .thenReturn(
+            TestActorFuture.completedFuture(backupReservation),
+            TestActorFuture.completedFuture(filesReservation));
+    setAvailableSnapshots(Set.of(validSnapshot));
+    inProgressBackup.reserveSnapshot().join();
+
+    // when
+    final var reservation = inProgressBackup.reserveSnapshotFiles().join();
+    inProgressBackup.close();
+
+    // then
+    assertThat(reservation).contains(filesReservation);
+    verify(backupReservation).release();
+    verify(filesReservation, never()).release();
+  }
+
+  @Test
+  void shouldHandOverSnapshotFilesReservationGrantedAfterActorClosed(
+      @Mock final SnapshotReservation backupReservation,
+      @Mock final SnapshotReservation filesReservation) {
+    // given
+    final var actorClosed = new AtomicBoolean();
+    final var actor =
+        new TestConcurrencyControl() {
+          @Override
+          public void run(final Runnable action) {
+            if (!actorClosed.get()) {
+              super.run(action);
+            }
+          }
+        };
+    final var backup =
+        new InProgressBackupImpl(
+            snapshotStore,
+            new BackupIdentifierImpl(1, 1, 1),
+            new BackupDescriptorImpl(10L, 1, "8.1.0", Instant.now(), CheckpointType.MANUAL_BACKUP),
+            actor,
+            segmentsDirectory,
+            metadataProvider);
+    final var validSnapshot = snapshotWith(1L, 5L);
+    final var pendingFilesReservation = new TestActorFuture<SnapshotReservation>();
+    when(validSnapshot.reserve())
+        .thenReturn(TestActorFuture.completedFuture(backupReservation), pendingFilesReservation);
+    setAvailableSnapshots(Set.of(validSnapshot));
+    backup.reserveSnapshot().join();
+    final var reservation = backup.reserveSnapshotFiles();
+
+    // when
+    actorClosed.set(true);
+    pendingFilesReservation.complete(filesReservation);
+
+    // then
+    assertThat(reservation.isDone()).isTrue();
+    assertThat(reservation.join()).contains(filesReservation);
+    SnapshotReservations.holdWhile(
+        reservation.join(), () -> CompletableFuture.completedFuture(null));
+    verify(filesReservation).release();
+  }
+
+  @Test
+  void shouldNotReserveSnapshotFilesWhenNoSnapshot() {
+    // given
+    setAvailableSnapshots(Set.of());
+    inProgressBackup.reserveSnapshot().join();
+
+    // when
+    final var reservation = inProgressBackup.reserveSnapshotFiles().join();
+
+    // then
+    assertThat(reservation).isEmpty();
   }
 
   @Test

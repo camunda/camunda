@@ -44,6 +44,7 @@ import io.camunda.zeebe.msgpack.spec.MsgPackHelper;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceMigrationRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceMigrationIntent;
@@ -54,6 +55,7 @@ import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.BpmnEventType;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceMigrationRecordValue.ProcessInstanceMigrationMappingInstructionValue;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.buffer.BufferUtil;
@@ -72,6 +74,9 @@ public class ProcessInstanceMigrationMigrateProcessor
   private static final Logger LOG = Loggers.ENGINE_PROCESSING_LOGGER;
   private static final UnsafeBuffer NIL_VALUE = new UnsafeBuffer(MsgPackHelper.NIL);
   private final VariableRecord variableRecord = new VariableRecord().setValue(NIL_VALUE);
+  private final VariableSourceRecord noSource = VariableSourceRecord.none();
+  private final VariableSourceRecord metadataSource =
+      new VariableSourceRecord().setType(VariableOperationType.AD_HOC_SUB_PROCESS_METADATA);
 
   private final StateWriter stateWriter;
   private final TypedResponseWriter responseWriter;
@@ -182,10 +187,16 @@ public class ProcessInstanceMigrationMigrateProcessor
     }
 
     requireTargetProcessDefinitionNotDraining(targetProcessDefinition, targetProcessDefinitionKey);
+    // staying on the same version adds no new work to it, so only a different target is checked
+    if (targetProcessDefinitionKey != processInstanceRecord.getProcessDefinitionKey()) {
+      requireTargetProcessDefinitionNotSuspended(
+          targetProcessDefinition, processState.isSuspended(targetProcessDefinitionKey));
+    }
     requireNoStartEventInstanceForTargetProcess(
         processInstance, targetProcessDefinition, messageState);
     requireReferredElementsExist(
         sourceProcessDefinition, targetProcessDefinition, mappingInstructions, processInstanceKey);
+    requireSameCaseMarker(processInstanceRecord, sourceProcessDefinition, targetProcessDefinition);
 
     final Map<String, String> mappedElementIds =
         mapElementIds(
@@ -478,7 +489,9 @@ public class ProcessInstanceMigrationMigrateProcessor
                         .setStorageOrdinal(elementInstance.getValue().getStorageOrdinal())
                         .setProcessDefinitionKey(targetProcessDefinition.getKey())
                         .setBpmnProcessId(targetProcessDefinition.getBpmnProcessId())
-                        .setTenantId(elementInstance.getValue().getTenantId())));
+                        .setTenantId(elementInstance.getValue().getTenantId())
+                        // the record is shared with the metadata update, which sets a source
+                        .setSource(noSource)));
   }
 
   private void migrateElementInstanceIncident(
@@ -744,6 +757,10 @@ public class ProcessInstanceMigrationMigrateProcessor
                           .setScopeKey(elementInstance.getKey())
                           .setName(variable.name())
                           .setValue(targetAhsp.getAdHocActivitiesMetadata())
+                          .setSource(
+                              metadataSource
+                                  .setElementInstanceKey(elementInstance.getKey())
+                                  .setElementId(targetAhsp.getId()))
                           .setProcessInstanceKey(elementInstance.getValue().getProcessInstanceKey())
                           .setStorageOrdinal(elementInstance.getValue().getStorageOrdinal())
                           .setProcessDefinitionKey(targetProcessDefinition.getKey())

@@ -57,6 +57,11 @@ class TasklistProcessesPage {
     return this.processTile.filter({hasText: name}).first();
   }
 
+  /** The tile heading that reads exactly `name`, unlike a substring match. */
+  processTileHeading(name: string): Locator {
+    return this.processTile.getByRole('heading', {name, exact: true});
+  }
+
   requiresFormInputTagFor(name: string): Locator {
     // ProcessTile now renders a shadcn `Badge` for this attribute instead of
     // a Carbon tag, so the old `.cds--tag__label` class no longer exists.

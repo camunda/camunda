@@ -10,6 +10,7 @@ package io.camunda.zeebe.backup.processing.state;
 import io.camunda.zeebe.db.ColumnFamily;
 import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.db.impl.DbLong;
 import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
@@ -18,10 +19,14 @@ import org.jspecify.annotations.Nullable;
 public final class DbCheckpointState implements CheckpointState {
   private static final String LATEST_CHECKPOINT_KEY = "checkpoint";
   private static final String LATEST_BACKUP_KEY = "backup";
+  private static final String LAST_CLEARED_POSITION_KEY = "lastClearedPosition";
 
   private final CheckpointInfo checkpointInfo = new CheckpointInfo();
   private final ColumnFamily<DbString, CheckpointInfo> checkpointColumnFamily;
   private final DbString checkpointInfoKey;
+  private final DbLong lastClearedPosition = new DbLong();
+  private final ColumnFamily<DbString, DbLong> lastClearedPositionColumnFamily;
+  private final DbString lastClearedPositionKey;
 
   public DbCheckpointState(
       final ZeebeDb<ZbColumnFamilies> zeebeDb, final TransactionContext transactionContext) {
@@ -30,6 +35,14 @@ public final class DbCheckpointState implements CheckpointState {
     checkpointColumnFamily =
         zeebeDb.createColumnFamily(
             ZbColumnFamilies.DEFAULT, transactionContext, checkpointInfoKey, checkpointInfo);
+    lastClearedPositionKey = new DbString();
+    lastClearedPositionKey.wrapString(LAST_CLEARED_POSITION_KEY);
+    lastClearedPositionColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.DEFAULT,
+            transactionContext,
+            lastClearedPositionKey,
+            lastClearedPosition);
   }
 
   @Override
@@ -119,6 +132,20 @@ public final class DbCheckpointState implements CheckpointState {
   public void clearLatestCheckpointInfo() {
     checkpointInfoKey.wrapString(LATEST_CHECKPOINT_KEY);
     checkpointColumnFamily.deleteIfExists(checkpointInfoKey);
+  }
+
+  @Override
+  public long getLastClearedPosition() {
+    final DbLong position = lastClearedPositionColumnFamily.get(lastClearedPositionKey);
+    return position != null ? position.getValue() : NO_CHECKPOINT;
+  }
+
+  @Override
+  public void updateLastClearedPosition(final long clearPosition) {
+    if (clearPosition > getLastClearedPosition()) {
+      lastClearedPosition.wrapLong(clearPosition);
+      lastClearedPositionColumnFamily.upsert(lastClearedPositionKey, lastClearedPosition);
+    }
   }
 
   private long getCheckpointId(final String key) {

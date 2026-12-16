@@ -18,22 +18,26 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.BackupRangeStatus;
 import io.camunda.zeebe.backup.api.BackupRangeStatus.CheckpointInfo;
 import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
+import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.processing.state.CheckpointMetadataValue;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
@@ -49,21 +53,25 @@ import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.camunda.zeebe.snapshots.SnapshotReservation;
 import io.camunda.zeebe.util.Either;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -83,7 +91,13 @@ class BackupServiceImplTest {
   void setup() {
     backupService =
         new BackupServiceImpl(
-            backupStore, logStreamWriter, null, null, 1, new SimpleMeterRegistry());
+            backupStore,
+            logStreamWriter,
+            null,
+            null,
+            1,
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     lenient()
         .when(notExistingBackupStatus.statusCode())
@@ -129,9 +143,11 @@ class BackupServiceImplTest {
     backupService.takeBackup(backup2, concurrencyControl);
 
     // when
-    backupService.close();
+    final var closed = backupService.closeAsync(concurrencyControl);
+    backupService.closeResources();
 
     // then
+    assertThat(closed).succeedsWithin(Duration.ofMillis(100));
     assertThat(backup1.isClosed()).isTrue();
     assertThat(backup2.isClosed()).isTrue();
   }
@@ -230,6 +246,72 @@ class BackupServiceImplTest {
     verifyInProgressBackupIsCleanedUpAfterFailure(inProgressBackup);
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldKeepSnapshotFilesReservedUntilSaveCompletesAfterClose(final boolean saveSucceeds) {
+    // given
+    final var filesReservation = mock(SnapshotReservation.class);
+    final var inProgressBackup =
+        new ControllableInProgressBackup().withSnapshotFilesReservation(filesReservation);
+    final var save = new CompletableFuture<Void>();
+    when(backupStore.save(any())).thenReturn(save);
+    backupService.takeBackup(inProgressBackup, concurrencyControl);
+
+    // when
+    backupService.closeAsync(concurrencyControl);
+    backupService.closeResources();
+
+    // then
+    assertThat(inProgressBackup.isClosed()).isTrue();
+    verify(filesReservation, never()).release();
+
+    // when
+    if (saveSucceeds) {
+      save.complete(null);
+    } else {
+      save.completeExceptionally(new RuntimeException("Expected"));
+    }
+
+    // then
+    verify(filesReservation).release();
+  }
+
+  @Test
+  void shouldReleaseSnapshotFilesReservationWhenSaveThrows() {
+    // given
+    final var filesReservation = mock(SnapshotReservation.class);
+    final var inProgressBackup =
+        new ControllableInProgressBackup().withSnapshotFilesReservation(filesReservation);
+    when(backupStore.save(any())).thenThrow(new IllegalStateException("Expected"));
+
+    // when
+    final var result = backupService.takeBackup(inProgressBackup, concurrencyControl);
+
+    // then
+    assertThat(result)
+        .failsWithin(Duration.ofMillis(100))
+        .withThrowableOfType(ExecutionException.class)
+        .withMessageContaining("Expected");
+    verify(filesReservation).release();
+  }
+
+  @Test
+  void shouldNotSaveBackupWhenSnapshotFilesCannotBeReserved() {
+    // given
+    final var inProgressBackup = new ControllableInProgressBackup().failOnReserveSnapshotFiles();
+
+    // when
+    final var result = backupService.takeBackup(inProgressBackup, concurrencyControl);
+
+    // then
+    assertThat(result)
+        .failsWithin(Duration.ofMillis(100))
+        .withThrowableOfType(ExecutionException.class)
+        .withMessageContaining("Expected");
+    verify(backupStore, never()).save(any());
+    verifyInProgressBackupIsCleanedUpAfterFailure(inProgressBackup);
+  }
+
   @Test
   void shouldGetBackupStatus() {
     // given
@@ -312,16 +394,20 @@ class BackupServiceImplTest {
             Optional.empty(),
             Optional.empty());
     stubStoreContent(List.of(inProgressStatus, notExistingStatus, completedStatus));
-    when(backupStore.markFailed(any(), any()))
-        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    when(backupStore.markFailedIfInProgress(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
     // when
     backupService.failInProgressBackups(1, 10, concurrencyControl);
 
     // then
     final var expectedFailureReason = "Backup is cancelled due to leader change.";
-    verify(backupStore, timeout(1000)).markFailed(inProgressBackup, expectedFailureReason);
-    verify(backupStore, never()).markFailed(notExistingBackup, expectedFailureReason);
-    verify(backupStore, never()).markFailed(completedBackup, expectedFailureReason);
+    verify(backupStore, timeout(1000))
+        .markFailedIfInProgress(inProgressBackup, expectedFailureReason);
+    verify(backupStore, never()).markFailedIfInProgress(notExistingBackup, expectedFailureReason);
+    verify(backupStore, never()).markFailedIfInProgress(completedBackup, expectedFailureReason);
+    // a manifest listed as in progress may be completed and still replicating, so it is only
+    // failed if its stored manifest is in progress
+    verify(backupStore, never()).markFailed(any(), any());
   }
 
   @Test
@@ -358,8 +444,8 @@ class BackupServiceImplTest {
             Optional.empty());
 
     stubStoreContent(List.of(lowerCheckpointStatus, equalCheckpointStatus, higherCheckpointStatus));
-    when(backupStore.markFailed(any(), any()))
-        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    when(backupStore.markFailedIfInProgress(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
 
     // when
     backupService.failInProgressBackups(1, lastCheckpointId, concurrencyControl);
@@ -367,10 +453,11 @@ class BackupServiceImplTest {
     // then
     final var expectedFailureReason = "Backup is cancelled due to leader change.";
     verify(backupStore, timeout(1000))
-        .markFailed(backupWithLowerCheckpointId, expectedFailureReason);
+        .markFailedIfInProgress(backupWithLowerCheckpointId, expectedFailureReason);
     verify(backupStore, timeout(1000))
-        .markFailed(backupWithEqualCheckpointId, expectedFailureReason);
-    verify(backupStore, never()).markFailed(backupWithHigherCheckpointId, expectedFailureReason);
+        .markFailedIfInProgress(backupWithEqualCheckpointId, expectedFailureReason);
+    verify(backupStore, never())
+        .markFailedIfInProgress(backupWithHigherCheckpointId, expectedFailureReason);
   }
 
   @Test
@@ -381,8 +468,8 @@ class BackupServiceImplTest {
             .mapToObj(checkpointId -> inProgress(new BackupIdentifierImpl(1, 1, checkpointId)))
             .toList();
     stubStoreContent(statuses);
-    when(backupStore.markFailed(any(), any()))
-        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    when(backupStore.markFailedIfInProgress(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
 
     // when
     backupService.failInProgressBackups(1, 1200, concurrencyControl);
@@ -390,11 +477,11 @@ class BackupServiceImplTest {
     // then — only the newest 1000 backups are checked
     final var expectedFailureReason = "Backup is cancelled due to leader change.";
     verify(backupStore, timeout(1000))
-        .markFailed(new BackupIdentifierImpl(1, 1, 1100), expectedFailureReason);
+        .markFailedIfInProgress(new BackupIdentifierImpl(1, 1, 1100), expectedFailureReason);
     verify(backupStore, timeout(1000))
-        .markFailed(new BackupIdentifierImpl(1, 1, 101), expectedFailureReason);
+        .markFailedIfInProgress(new BackupIdentifierImpl(1, 1, 101), expectedFailureReason);
     verify(backupStore, never())
-        .markFailed(new BackupIdentifierImpl(1, 1, 100), expectedFailureReason);
+        .markFailedIfInProgress(new BackupIdentifierImpl(1, 1, 100), expectedFailureReason);
   }
 
   /** Answers paged listings by selecting the page from the given store content. */
@@ -422,6 +509,7 @@ class BackupServiceImplTest {
     final ControllableInProgressBackup inProgressBackup = new ControllableInProgressBackup();
     final BackupStatus status = mock(BackupStatus.class);
     when(status.statusCode()).thenReturn(BackupStatusCode.COMPLETED);
+    when(status.descriptor()).thenReturn(Optional.of(inProgressBackup.backupDescriptor()));
     when(backupStore.list(
             new BackupIdentifierWildcardImpl(
                 Optional.empty(),
@@ -614,6 +702,67 @@ class BackupServiceImplTest {
   }
 
   @Test
+  void shouldWriteTheLatestCommittedSnapshotOnManualSyncWithoutReadingTheState() throws Exception {
+    // given - an actor that runs jobs only when the test lets it
+    final var jobs = new ArrayDeque<Runnable>();
+    final var actor =
+        new TestConcurrencyControl(true) {
+          @Override
+          public void run(final Runnable action) {
+            jobs.add(action);
+          }
+        };
+    final var backupRangeState = mock(DbBackupRangeState.class);
+    final var checkpointMetadataState = mock(DbCheckpointMetadataState.class);
+    final var service =
+        new BackupServiceImpl(
+            backupStore,
+            logStreamWriter,
+            backupRangeState,
+            checkpointMetadataState,
+            1,
+            new SimpleMeterRegistry(),
+            actor);
+    final var written = new AtomicReference<byte[]>();
+    when(backupStore.storeBackupMetadata(eq(1), any()))
+        .thenAnswer(
+            invocation -> {
+              written.set(invocation.getArgument(1));
+              return CompletableFuture.completedFuture(null);
+            });
+
+    // when - a manual sync runs on the actor after the stream processor recorded revision 2, and
+    // a post-commit write of the older revision 1 arrives after it
+    final var backup = new Checkpoint(CheckpointType.MANUAL_BACKUP, 5L, 50L, 500L, 450L);
+    final var marker = new Checkpoint(CheckpointType.MARKER, 7L, 70L, 700L, -1L);
+    service.recordMetadata(
+        new BackupMetadataSnapshot(2, List.of(backup, marker), List.of(new BackupRange(5L, 7L))));
+    final var synced = service.syncMetadata(actor);
+    service.syncMetadata(new BackupMetadataSnapshot(1, List.of(), List.of()));
+    while (!jobs.isEmpty()) {
+      jobs.poll().run();
+    }
+
+    // then - both write the newest committed snapshot, the response describes its range, and
+    // nothing reads the live state
+    assertThat(synced)
+        .succeedsWithin(Duration.ofMillis(100))
+        .asInstanceOf(collection(BackupRangeStatus.class))
+        .containsExactly(
+            new BackupRangeStatus(
+                new BackupRangeStatus.CheckpointInfo(
+                    5L, 500L, 50L, CheckpointType.MANUAL_BACKUP, 450L),
+                new BackupRangeStatus.CheckpointInfo(7L, 700L, 70L, CheckpointType.MARKER, -1L)));
+    assertThat(
+            BackupMetadataSyncer.MAPPER
+                .readValue(written.get(), BackupMetadata.class)
+                .checkpoints())
+        .extracting(BackupMetadata.CheckpointEntry::checkpointId)
+        .containsExactly(5L, 7L);
+    verifyNoInteractions(checkpointMetadataState, backupRangeState);
+  }
+
+  @Test
   void shouldReturnEmptyCollectionWhenNoRangesExist() {
     // given
     final var backupRangeState = mock(DbBackupRangeState.class);
@@ -625,7 +774,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
     when(backupRangeState.getAllRanges()).thenReturn(List.of());
 
     // when
@@ -650,7 +800,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenReturn(List.of(new BackupRange(1L, 5L)));
 
@@ -692,7 +843,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges())
         .thenReturn(List.of(new BackupRange(1L, 3L), new BackupRange(5L, 8L)));
@@ -729,7 +881,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenReturn(List.of(new BackupRange(1L, 5L)));
     when(checkpointMetadataState.getCheckpoint(1L)).thenReturn(null);
@@ -756,7 +909,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenReturn(List.of(new BackupRange(1L, 5L)));
     final var firstMeta = mockCheckpointMeta(100L, 1000L, CheckpointType.MANUAL_BACKUP, 0L);
@@ -785,7 +939,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenReturn(List.of(new BackupRange(1L, 5L)));
     when(checkpointMetadataState.getCheckpoint(1L)).thenReturn(null);
@@ -813,7 +968,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges())
         .thenReturn(List.of(new BackupRange(1L, 3L), new BackupRange(5L, 8L)));
@@ -855,7 +1011,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenThrow(new RuntimeException("DB error"));
 
@@ -881,7 +1038,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenReturn(List.of(new BackupRange(3L, 3L)));
 
@@ -960,6 +1118,8 @@ class BackupServiceImplTest {
     private ActorFuture<Void> reserveSnapshotFuture = TestActorFuture.completedFuture(null);
     private ActorFuture<Void> findSnapshotFilesFuture = TestActorFuture.completedFuture(null);
     private ActorFuture<Void> findSegmentFilesFuture = TestActorFuture.completedFuture(null);
+    private ActorFuture<Optional<SnapshotReservation>> reserveSnapshotFilesFuture =
+        TestActorFuture.completedFuture(Optional.empty());
     private boolean closed;
 
     ControllableInProgressBackup() {
@@ -1004,6 +1164,11 @@ class BackupServiceImplTest {
     }
 
     @Override
+    public ActorFuture<Optional<SnapshotReservation>> reserveSnapshotFiles() {
+      return reserveSnapshotFilesFuture;
+    }
+
+    @Override
     public void close() {
       closed = true;
     }
@@ -1024,6 +1189,17 @@ class BackupServiceImplTest {
 
     ControllableInProgressBackup failOnFindSnapshotFiles() {
       findSnapshotFilesFuture = failedFuture();
+      return this;
+    }
+
+    ControllableInProgressBackup withSnapshotFilesReservation(
+        final SnapshotReservation reservation) {
+      reserveSnapshotFilesFuture = TestActorFuture.completedFuture(Optional.of(reservation));
+      return this;
+    }
+
+    ControllableInProgressBackup failOnReserveSnapshotFiles() {
+      reserveSnapshotFilesFuture = failedFuture();
       return this;
     }
 

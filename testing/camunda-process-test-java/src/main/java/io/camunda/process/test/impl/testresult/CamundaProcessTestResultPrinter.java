@@ -19,6 +19,8 @@ import io.camunda.client.api.search.response.ElementInstance;
 import io.camunda.client.api.search.response.Incident;
 import io.camunda.client.api.search.response.MessageSubscription;
 import io.camunda.client.api.search.response.ProcessInstance;
+import io.camunda.process.test.api.testresult.ProcessInstanceTestResult;
+import io.camunda.process.test.api.testresult.ProcessTestResult;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -51,13 +53,13 @@ public class CamundaProcessTestResultPrinter {
   }
 
   private static String formatProcessInstances(
-      final List<ProcessInstanceResult> processInstanceResults) {
+      final List<ProcessInstanceTestResult> processInstanceResults) {
     return processInstanceResults.stream()
         .map(CamundaProcessTestResultPrinter::formatProcessInstance)
         .collect(Collectors.joining("\n---------------------\n\n"));
   }
 
-  private static String formatProcessInstance(final ProcessInstanceResult result) {
+  private static String formatProcessInstance(final ProcessInstanceTestResult result) {
     final ProcessInstance processInstance = result.getProcessInstance();
 
     final String formattedProcessInstance =

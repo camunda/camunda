@@ -86,7 +86,7 @@ public final class ExclusiveGatewayTest {
   }
 
   @Test
-  public void shouldJoinOnExclusiveGateway() {
+  public void shouldTakeMatchingFlowBeforeMergingOnExclusiveGateway() {
     // given
     final String processId = Strings.newRandomValidBpmnId();
     final BpmnModelInstance processDefinition =

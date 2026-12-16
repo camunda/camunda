@@ -7,7 +7,10 @@
  */
 package io.camunda.zeebe.engine.state.mutable;
 
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.immutable.DistributionState;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 
 public interface MutableDistributionState extends DistributionState {
@@ -20,6 +23,54 @@ public interface MutableDistributionState extends DistributionState {
    */
   void addCommandDistribution(
       final long distributionKey, final CommandDistributionRecord commandDistributionRecord);
+
+  /**
+   * Adds the hook of a distribution for the hook's trigger: the command to write once the
+   * distribution reaches that trigger.
+   *
+   * @param distributionKey the key of the distribution
+   * @param hook the hook, the distribution must not have one for its trigger yet
+   */
+  void addHook(long distributionKey, CommandDistributionHook hook);
+
+  /**
+   * Adds that the given partition has yet to complete the work the distributed command started
+   * there. Added while the distribution exists, but kept beyond it until the partition completed.
+   *
+   * @param distributionKey the key of the distribution
+   * @param partition the partition that deferred its completion
+   */
+  void addPendingCompletion(long distributionKey, int partition);
+
+  /**
+   * Removes the pending completion of the given partition.
+   *
+   * @param distributionKey the key of the distribution
+   * @param partition the partition that completed
+   */
+  void removePendingCompletion(long distributionKey, int partition);
+
+  /**
+   * Indexes the given distribution under its reference. It does not track pending work: a
+   * receiver's entry exists while it defers; the distributing partition's entry stays until
+   * COMPLETED, and its own pending work is the pending completion, see {@link
+   * #addPendingCompletion}.
+   */
+  void addReference(long distributionKey, DistributionReference reference);
+
+  /**
+   * Removes the given distribution from the reference index, if indexed: a receiver's entry when it
+   * completed its deferral, the distributing partition's entry on COMPLETED.
+   */
+  void removeReference(long distributionKey);
+
+  /**
+   * Removes the hook of a distribution for the given trigger, if it has one.
+   *
+   * @param distributionKey the key of the distribution
+   * @param trigger the trigger of the hook
+   */
+  void removeHook(long distributionKey, Trigger trigger);
 
   /**
    * Removed a distribution from the state

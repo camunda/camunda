@@ -1,6 +1,6 @@
 ---
 name: mutation-testing
-description: Run PIT mutation tests on Distributed Systems code (zeebe/dynamic-config, journal, raft, snapshot, backup, scheduler, transport) and interpret the results. Use to run or scope PIT or `pitest`, read `mutations.xml`, judge surviving or NO_COVERAGE mutants, prove a test kills a mutant, or review changed code for untested behaviour.
+description: Run PIT mutation tests on Distributed Systems code (zeebe/dynamic-config, metadata-store, cluster-behavior, journal, raft, snapshot, backup, scheduler, transport) and interpret the results. Use to run or scope PIT or `pitest`, read `mutations.xml`, judge surviving or NO_COVERAGE mutants, prove a test kills a mutant, or review changed code for untested behaviour.
 ---
 
 # Mutation testing
@@ -15,11 +15,16 @@ survivor means, and prove every claimed kill. Human-facing overview and property
 
 - Gradle projects that apply `buildlogic.mutation-testing-conventions`: the Distributed Systems
   production modules (`zeebe/atomix`, `backup`, `backup-stores`, `broker-client`, `broker`,
-  `dynamic-config`, `dynamic-node-id-provider`, `journal`, `logstreams`, `restore`,
-  `restore-standalone`, `scheduler`, `snapshot`, `stream-platform`, `transport`). Find the
-  project path in `settings.gradle.kts` (`registerProject`); `zeebe/dynamic-config/impl` is
-  `:zeebe-cluster-config-impl`. A project without a `pitest` task is not set up, so say so.
-- Only `:zeebe-cluster-config-api` and `:zeebe-cluster-config-impl` default to a whole-module run.
+  `cluster-behavior`, `dynamic-config`, `dynamic-node-id-provider`, `journal`, `logstreams`,
+  `metadata-store`, `restore`, `restore-standalone`, `scheduler`, `snapshot`, `stream-platform`,
+  `transport`). Find the project path in `settings.gradle.kts` (`registerProject`);
+  `zeebe/dynamic-config/impl` is `:zeebe-cluster-config-impl`. A project without a `pitest` task is
+  not set up, so say so.
+- Only `:zeebe-cluster-config-api`, `:zeebe-cluster-config-impl`, `:zeebe-metadata-store-api`,
+  `:zeebe-metadata-store-impl`, `:zeebe-cluster-behavior-api`,
+  `:zeebe-cluster-behavior-encoding` and `:zeebe-cluster-behavior-impl` default to a whole-module
+  run. Each scans its own package, except the three `cluster-behavior` modules, which all scan
+  `io.camunda.zeebe.clusterbehavior.*`.
   Every other project fails fast without `-Ppit.targetClasses`.
 - PIT is never bound to `check` or `verify`. Only the `main` branch has it; stable branches do not.
 

@@ -8,9 +8,6 @@
 package io.camunda.zeebe.backup.processing;
 
 import io.camunda.zeebe.backup.api.BackupManager;
-import io.camunda.zeebe.backup.processing.state.CheckpointState;
-import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
-import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
@@ -32,21 +29,16 @@ public final class CheckpointClearStateProcessor {
   private static final Logger LOG = LoggerFactory.getLogger(CheckpointClearStateProcessor.class);
 
   private final CheckpointStateClearedApplier stateClearedApplier;
-  private final DbCheckpointMetadataState checkpointMetadataState;
-  private final DbBackupRangeState backupRangeState;
+  private final BackupMetadataMirror metadataMirror;
   private final BackupManager backupManager;
 
-  public CheckpointClearStateProcessor(
-      final CheckpointState checkpointState,
-      final DbCheckpointMetadataState checkpointMetadataState,
-      final DbBackupRangeState backupRangeState,
-      final BackupManager backupManager) {
-    this.checkpointMetadataState = checkpointMetadataState;
-    this.backupRangeState = backupRangeState;
+  CheckpointClearStateProcessor(
+      final BackupMetadataMirror metadataMirror,
+      final BackupManager backupManager,
+      final CheckpointStateClearedApplier stateClearedApplier) {
+    this.metadataMirror = metadataMirror;
     this.backupManager = backupManager;
-    stateClearedApplier =
-        new CheckpointStateClearedApplier(
-            checkpointState, checkpointMetadataState, backupRangeState);
+    this.stateClearedApplier = stateClearedApplier;
   }
 
   public ProcessingResult process(
@@ -56,7 +48,7 @@ public final class CheckpointClearStateProcessor {
     LOG.info("Processing CLEAR_STATE command");
 
     // Apply state mutations (clear all backup runtime state)
-    stateClearedApplier.apply();
+    stateClearedApplier.apply(record.getPosition());
 
     // Append STATE_CLEARED follow-up event
     resultBuilder.appendRecord(
@@ -68,9 +60,8 @@ public final class CheckpointClearStateProcessor {
             .intent(CheckpointIntent.STATE_CLEARED));
 
     // Schedule post-commit task to sync metadata (will write empty metadata to backup store)
-    final var checkpoints = checkpointMetadataState.getAllCheckpoints();
-    final var ranges = backupRangeState.getAllRanges();
-    resultBuilder.appendPostCommitTask(() -> backupManager.syncMetadata(checkpoints, ranges));
+    final var metadata = metadataMirror.reload();
+    resultBuilder.appendPostCommitTask(() -> backupManager.syncMetadata(metadata));
 
     return resultBuilder.build();
   }

@@ -16,8 +16,9 @@ import io.camunda.zeebe.broker.logstreams.state.StatePositionSupplier;
 import io.camunda.zeebe.broker.system.partitions.AtomixRecordEntrySupplier;
 import io.camunda.zeebe.broker.system.partitions.NoEntryAtSnapshotPosition;
 import io.camunda.zeebe.broker.system.partitions.TestIndexedRaftLogEntry;
+import io.camunda.zeebe.broker.test.TestZeebeDbFactory;
 import io.camunda.zeebe.db.ZeebeDbException;
-import io.camunda.zeebe.engine.state.DefaultZeebeDbFactory;
+import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.scheduler.testing.ActorSchedulerRule;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.SnapshotCopyUtil;
@@ -80,7 +81,7 @@ public final class StateControllerImplTest {
     runtimeDirectory = tempFolderRule.getRoot().toPath().resolve("runtime");
     snapshotController =
         new StateControllerImpl(
-            DefaultZeebeDbFactory.defaultFactory(),
+            TestZeebeDbFactory.defaultFactory(),
             store,
             runtimeDirectory,
             l -> atomixRecordEntrySupplier.get().getPreviousIndexedEntry(l),
@@ -125,6 +126,27 @@ public final class StateControllerImplTest {
     // then
     assertThatThrownBy(() -> snapshotController.takeTransientSnapshot(1, false).join())
         .hasCauseInstanceOf(NoEntryAtSnapshotPosition.class);
+  }
+
+  @Test
+  public void shouldFailSnapshotWhenLogCannotBeRead() {
+    // given - the log reports a committed entry it cannot read back while looking up the index
+    final var corruption = new CorruptedJournalException("no entry at committed index");
+    atomixRecordEntrySupplier.set(
+        position -> {
+          throw corruption;
+        });
+    exporterPosition.set(1);
+    snapshotController.recover().join();
+
+    // when
+    final var snapshot = snapshotController.takeTransientSnapshot(2, false);
+
+    // then - the caller hears about it, as it takes no other snapshot until this one completed
+    assertThat(snapshot)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableThat()
+        .withCause(corruption);
   }
 
   @Test

@@ -105,13 +105,17 @@ public class RaftPartitionServer implements HealthMonitorable {
     server = buildServer(meterRegistry);
   }
 
-  public CompletableFuture<RaftPartitionServer> bootstrap() {
+  /**
+   * Bootstraps the partition with typed members, so that only some members are voters. See {@link
+   * RaftServer#bootstrap(Map)}.
+   */
+  public CompletableFuture<RaftPartitionServer> bootstrap(final Map<MemberId, Type> members) {
     final RaftStartupMetrics raftStartupMetrics =
         new RaftStartupMetrics(partition.name(), meterRegistry);
     LOGGER.info("Server bootstrapping partition {}", partition.id());
     final long bootstrapStartTime = System.currentTimeMillis();
     return server
-        .bootstrap(partition.members())
+        .bootstrap(members)
         .whenComplete(
             (r, e) -> {
               if (e == null) {
@@ -230,12 +234,22 @@ public class RaftPartitionServer implements HealthMonitorable {
     return server.flushLog();
   }
 
+  /**
+   * Opens a reader over the committed entries. It fails with a {@link
+   * io.camunda.zeebe.journal.CorruptedJournalException} when a committed entry cannot be read back,
+   * so that whoever consumes the log does not mistake lost entries for the end of the log.
+   */
   public RaftLogReader openReader() {
-    return server.getContext().getLog().openCommittedReader();
+    return server.getContext().getLog().openCommittedReaderFailingOnMissingEntries();
   }
 
   public RaftLogReader openUncommittedReader() {
     return server.getContext().getLog().openUncommittedReader();
+  }
+
+  /** Returns the current committed Raft log index for this partition. */
+  public long getCommitIndex() {
+    return server.getContext().getLog().getCommitIndex();
   }
 
   public void addRoleChangeListener(final RaftRoleChangeListener listener) {
@@ -379,6 +393,7 @@ public class RaftPartitionServer implements HealthMonitorable {
         .withSnapshotStore(persistedSnapshotStore)
         .withJournalIndexDensity(storageConfig.getJournalIndexDensity())
         .withSegmentAllocator(storageConfig.getSegmentAllocator())
+        .withSlowFlushThreshold(storageConfig.getSlowFlushThreshold())
         .build();
   }
 
@@ -411,6 +426,10 @@ public class RaftPartitionServer implements HealthMonitorable {
 
   public CompletableFuture<Void> stepDown() {
     return server.stepDown();
+  }
+
+  public CompletableFuture<Void> disallowCampaigning() {
+    return server.disallowCampaigning();
   }
 
   public CompletableFuture<RaftServer> anoint() {

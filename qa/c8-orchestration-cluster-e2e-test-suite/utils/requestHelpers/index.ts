@@ -15,6 +15,7 @@ export * from './process-instance-requestHelpers';
 export * from './process-definition-requestHelpers';
 export * from './get-value-from-state-requestHelpers';
 export * from './batch-operation-requestHelpers';
+export * from './start-event-requestHelpers';
 export {createRoleAndStoreResponseFields} from './role-requestHelpers';
 export {createRole} from './role-requestHelpers';
 export {assignRolesToMappingRules} from './role-requestHelpers';
@@ -43,17 +44,20 @@ export {createGroupAndStoreResponseFields} from './group-requestHelpers';
 export {DECISION_DEFINITION_RESPONSE_FROM_DEPLOYMENT} from '../beans/requestBeans';
 export {assertUserInResponse} from './user-requestHelpers';
 export {assertUserNameInResponse} from './user-requestHelpers';
-export {createUser} from './user-requestHelpers';
+export {createUser, createUserWithHeaders} from './user-requestHelpers';
 export {assignRoleToUsers} from './user-requestHelpers';
 export {createUsersAndStoreResponseFields} from './user-requestHelpers';
 export {
   createComponentAuthorization,
+  createUserWithProcessDefinitionGrant,
   grantUserResourceAuthorization,
+  grantUserTaskAuthorization,
   cleanupAuthorizations,
   expectAuthorizationCanBeFound,
   verifyAuthorizationFields,
   type Authorization,
   expectAuthorizationCanNotBeFound,
+  waitUntilUserHasComponentAccess,
 } from './authorization-requestHelpers';
 export {
   searchVariableByNameAndProcessInstanceKey,
@@ -71,6 +75,7 @@ export {
   activateFirstJobVariables,
   activateJobWithLease,
   completeJob,
+  completeJobWithResult,
   countJobsByType,
   expectJobsByType,
   getLast24HoursRange,
@@ -122,7 +127,7 @@ export {
   createGlobalTaskListener,
   type GlobalTaskListenerBody,
 } from './global-task-listener-requestHelpers';
-export {type AuditLog} from './audit-log-requestHelpers';
+export {type AuditLog, searchAuditLogItems} from './audit-log-requestHelpers';
 export {evaluateExpression, EXPRESSION_URL} from './expression-requestHelpers';
 export {
   seedUniqueProcessDefinitions,

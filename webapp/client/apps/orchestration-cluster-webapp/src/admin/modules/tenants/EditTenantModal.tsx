@@ -130,7 +130,7 @@ const EditTenantModal: React.FC<Props> = ({tenant, onClose}) => {
 										{t('admin.tenants.cancel')}
 									</Button>
 									<Button type="button" loading={update.isPending} onClick={form.submit}>
-										{t('admin.tenants.saveButton')}
+										{t('admin.tenants.updateButton')}
 									</Button>
 								</DialogFooter>
 							</>

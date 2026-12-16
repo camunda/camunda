@@ -8,6 +8,7 @@
 package io.camunda.zeebe.protocol.impl.record.value.management;
 
 import io.camunda.zeebe.msgpack.property.EnumProperty;
+import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
@@ -17,6 +18,18 @@ import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.jspecify.annotations.Nullable;
 
 public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRecordValue {
+
+  /**
+   * {@link #getContiguousWithBackupPosition()} of a backup whose log was verified not to continue
+   * the previous backup without a gap. It cannot name a checkpoint, as log positions start at 1.
+   */
+  public static final long NOT_CONTIGUOUS = 0L;
+
+  /**
+   * {@link #getNumberOfPartitions()} of a checkpoint created while the partition count was not
+   * known to be stable, such as while scaling, or by a broker that did not record it.
+   */
+  public static final int UNKNOWN_NUMBER_OF_PARTITIONS = 0;
 
   private static final String CHECKPOINT_ID_KEY = "id";
   private static final String CHECKPOINT_POSITION_KEY = "position";
@@ -29,14 +42,20 @@ public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRe
       new EnumProperty<>(CHECKPOINT_TYPE_KEY, CheckpointType.class, CheckpointType.MANUAL_BACKUP);
   private final LongProperty firstLogPositionProperty = new LongProperty("firstLogPosition", -1L);
   private final StringProperty snapshotIdProperty = new StringProperty("snapshotId", "");
+  private final LongProperty contiguousWithBackupPositionProperty =
+      new LongProperty("contiguousWithBackupPosition", -1L);
+  private final IntegerProperty numberOfPartitionsProperty =
+      new IntegerProperty("numberOfPartitions", UNKNOWN_NUMBER_OF_PARTITIONS);
 
   public CheckpointRecord() {
-    super(5);
+    super(7);
     declareProperty(checkpointIdProperty)
         .declareProperty(checkpointPositionProperty)
         .declareProperty(checkpointTypeProperty)
         .declareProperty(firstLogPositionProperty)
-        .declareProperty(snapshotIdProperty);
+        .declareProperty(snapshotIdProperty)
+        .declareProperty(contiguousWithBackupPositionProperty)
+        .declareProperty(numberOfPartitionsProperty);
   }
 
   @Override
@@ -62,6 +81,26 @@ public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRe
   @Override
   public String getSnapshotId() {
     return BufferUtil.bufferAsString(snapshotIdProperty.getValue());
+  }
+
+  @Override
+  public long getContiguousWithBackupPosition() {
+    return contiguousWithBackupPositionProperty.getValue();
+  }
+
+  public CheckpointRecord setContiguousWithBackupPosition(final long backupPosition) {
+    contiguousWithBackupPositionProperty.setValue(backupPosition);
+    return this;
+  }
+
+  @Override
+  public int getNumberOfPartitions() {
+    return numberOfPartitionsProperty.getValue();
+  }
+
+  public CheckpointRecord setNumberOfPartitions(final int numberOfPartitions) {
+    numberOfPartitionsProperty.setValue(numberOfPartitions);
+    return this;
   }
 
   public CheckpointRecord setSnapshotId(final String snapshotId) {

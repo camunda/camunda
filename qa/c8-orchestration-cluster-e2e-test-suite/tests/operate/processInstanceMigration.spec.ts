@@ -21,6 +21,14 @@ import {
   CreateProcessInstanceResponse,
   DeployResourceResponse,
 } from '@camunda8/sdk/dist/c8/lib/C8Dto';
+import {
+  createInstanceOnceDeployed,
+  deployUserTaskProcess,
+  expectProcessDefinitionStateByKey,
+  expectProcessInstanceCount,
+  suspendDefinitionAndWait,
+} from '@requestHelpers';
+import {uniquePrefixedId} from 'utils/constants';
 
 const PROCESS_INSTANCE_COUNT = 10;
 const AUTO_MIGRATION_INSTANCE_COUNT = 6;
@@ -735,6 +743,119 @@ test.describe.serial('Process Instance Migration', () => {
         ['Extract value error.'],
         'ExclusiveGateway2',
       );
+    });
+  });
+});
+
+test.describe('Process Instance Migration — suspended target version', () => {
+  let instancesToCancel: string[] = [];
+
+  test.beforeEach(() => {
+    instancesToCancel = [];
+  });
+
+  test.afterEach(async ({page}, testInfo) => {
+    await captureScreenshot(page, testInfo);
+    await captureFailureVideo(page, testInfo);
+    for (const processInstanceKey of instancesToCancel) {
+      await cancelProcessInstance(processInstanceKey);
+    }
+  });
+
+  test('A suspended version is not offered as migration target', async ({
+    request,
+    operateProcessesPage,
+    operateProcessMigrationModePage,
+  }) => {
+    const processDefinitionId = uniquePrefixedId('qa-pd-suspend-ui-migrate');
+    const sourceVersion = await deployUserTaskProcess(processDefinitionId);
+    const instance = await createInstanceOnceDeployed(processDefinitionId, 1);
+    instancesToCancel.push(instance.processInstanceKey);
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionKey: sourceVersion.processDefinitionKey},
+      1,
+    );
+    const suspendedVersion = await deployUserTaskProcess(
+      processDefinitionId,
+      '-v2',
+    );
+    await suspendDefinitionAndWait(
+      request,
+      suspendedVersion.processDefinitionKey,
+    );
+    // An active process matching the same search proves the target list has
+    // loaded when the suspended one is found missing from it.
+    const controlProcessDefinitionId = `${processDefinitionId}-control`;
+    const controlProcess = await deployUserTaskProcess(
+      controlProcessDefinitionId,
+    );
+    await expectProcessDefinitionStateByKey(
+      request,
+      controlProcess.processDefinitionKey,
+      'ACTIVE',
+    );
+
+    await test.step('The process is not offered while its only other version is suspended', async () => {
+      await operateProcessesPage.gotoWithDefinitionSuspension({
+        process: processDefinitionId,
+        version: '1',
+        active: 'true',
+        incidents: 'true',
+      });
+      await operateProcessesPage.selectProcessInstances(1);
+      const sameProcessTargetsLoaded =
+        operateProcessMigrationModePage.waitForSameProcessTargets(
+          processDefinitionId,
+        );
+      await operateProcessesPage.startMigration();
+      await sameProcessTargetsLoaded;
+      await operateProcessMigrationModePage.searchTargetProcess(
+        processDefinitionId,
+      );
+      await expect(operateProcessMigrationModePage.listedOptions).toHaveText([
+        controlProcessDefinitionId,
+      ]);
+    });
+
+    await test.step('Only the active version is offered once one is deployed', async () => {
+      const activeVersion = await deployUserTaskProcess(
+        processDefinitionId,
+        '-v3',
+      );
+      await expectProcessDefinitionStateByKey(
+        request,
+        activeVersion.processDefinitionKey,
+        'ACTIVE',
+      );
+
+      await operateProcessesPage.gotoWithDefinitionSuspension({
+        process: processDefinitionId,
+        version: '1',
+        active: 'true',
+        incidents: 'true',
+      });
+      await operateProcessesPage.selectProcessInstances(1);
+      const sameProcessTargetsLoaded =
+        operateProcessMigrationModePage.waitForSameProcessTargets(
+          processDefinitionId,
+        );
+      await operateProcessesPage.startMigration();
+      await sameProcessTargetsLoaded;
+      await operateProcessMigrationModePage.searchTargetProcess(
+        processDefinitionId,
+      );
+      await expect(operateProcessMigrationModePage.listedOptions).toHaveText([
+        controlProcessDefinitionId,
+        `${processDefinitionId}-v3`,
+      ]);
+      await operateProcessMigrationModePage
+        .getOptionByName(`${processDefinitionId}-v3`)
+        .click();
+      await operateProcessMigrationModePage.clickTargetVersionDropdown();
+      await expect(operateProcessMigrationModePage.listedOptions).toHaveText([
+        '3',
+      ]);
     });
   });
 });

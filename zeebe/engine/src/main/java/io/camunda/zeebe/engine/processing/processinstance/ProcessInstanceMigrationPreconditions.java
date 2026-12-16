@@ -87,6 +87,10 @@ public final class ProcessInstanceMigrationPreconditions {
       """
       Expected to migrate process instance to process definition with key '%d' \
       but it is being deleted""";
+  private static final String ERROR_MESSAGE_TARGET_PROCESS_DEFINITION_SUSPENDED =
+      """
+      Expected to migrate process instance to process definition with key '%d' \
+      but it is suspended""";
   private static final String ERROR_MESSAGE_PROCESS_DEFINITION_HAS_START_EVENT_INSTANCE =
       """
       Expected to migrate process instance '%d' \
@@ -235,6 +239,18 @@ public final class ProcessInstanceMigrationPreconditions {
       but active element with id '%s' is a job worker user task with an active incident. \
       Please resolve the incident before migrating the user task to a Camunda user task.""";
 
+  private static final String ERROR_CASE_TO_DEFINITION_WITHOUT_CASE_MARKER =
+      """
+      Expected to migrate process instance '%d' to process definition '%d' \
+      but the process instance has a case and the target process definition has no case marker. \
+      A case can only be migrated to a process definition with a case marker.""";
+
+  private static final String ERROR_INSTANCE_WITHOUT_CASE_TO_CASE_MARKER =
+      """
+      Expected to migrate process instance '%d' to process definition '%d' \
+      but the target process definition has a case marker and the process instance has no case. \
+      A root process instance without a case cannot be migrated to a process definition with a case marker.""";
+
   private static final String ZEEBE_USER_TASK_IMPLEMENTATION = "zeebe user task";
   private static final String JOB_WORKER_IMPLEMENTATION = "job worker";
 
@@ -286,6 +302,24 @@ public final class ProcessInstanceMigrationPreconditions {
       throw new ProcessInstanceMigrationPreconditionFailedException(
           String.format(
               ERROR_MESSAGE_TARGET_PROCESS_DEFINITION_DRAINING, targetProcessDefinitionKey),
+          RejectionType.INVALID_STATE);
+    }
+  }
+
+  /**
+   * Checks that the target process definition is not suspended. A suspended version takes no new
+   * instances, and migrating onto it would add one. Migrating away from a suspended version stays
+   * allowed.
+   *
+   * @param targetProcessDefinition target process definition to check (must be non-null)
+   * @param targetSuspended whether the target process definition is suspended
+   */
+  public static void requireTargetProcessDefinitionNotSuspended(
+      final DeployedProcess targetProcessDefinition, final boolean targetSuspended) {
+    if (targetSuspended) {
+      throw new ProcessInstanceMigrationPreconditionFailedException(
+          String.format(
+              ERROR_MESSAGE_TARGET_PROCESS_DEFINITION_SUSPENDED, targetProcessDefinition.getKey()),
           RejectionType.INVALID_STATE);
     }
   }
@@ -411,6 +445,40 @@ public final class ProcessInstanceMigrationPreconditions {
                 reason, RejectionType.INVALID_ARGUMENT);
           }
         });
+  }
+
+  /**
+   * Checks that a root process instance is not migrated across the case boundary. A root process
+   * instance of a process definition with a case marker has a case, and one of a process definition
+   * without a marker has none. A child process instance never has a case, so it is not checked.
+   *
+   * @param processInstanceRecord the process instance to be migrated
+   * @param sourceProcessDefinition source process definition
+   * @param targetProcessDefinition target process definition
+   */
+  public static void requireSameCaseMarker(
+      final ProcessInstanceRecord processInstanceRecord,
+      final DeployedProcess sourceProcessDefinition,
+      final DeployedProcess targetProcessDefinition) {
+    if (processInstanceRecord.getParentProcessInstanceKey() > 0) {
+      return;
+    }
+
+    final boolean sourceIsCase = sourceProcessDefinition.getProcess().isCase();
+    final boolean targetIsCase = targetProcessDefinition.getProcess().isCase();
+    if (sourceIsCase == targetIsCase) {
+      return;
+    }
+
+    final String reason =
+        String.format(
+            sourceIsCase
+                ? ERROR_CASE_TO_DEFINITION_WITHOUT_CASE_MARKER
+                : ERROR_INSTANCE_WITHOUT_CASE_TO_CASE_MARKER,
+            processInstanceRecord.getProcessInstanceKey(),
+            targetProcessDefinition.getKey());
+    throw new ProcessInstanceMigrationPreconditionFailedException(
+        reason, RejectionType.INVALID_ARGUMENT);
   }
 
   /**

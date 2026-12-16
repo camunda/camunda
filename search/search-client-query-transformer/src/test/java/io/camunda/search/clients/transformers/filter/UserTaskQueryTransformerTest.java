@@ -17,6 +17,7 @@ import io.camunda.search.clients.query.SearchHasParentQuery;
 import io.camunda.search.clients.query.SearchMatchNoneQuery;
 import io.camunda.search.clients.query.SearchQuery;
 import io.camunda.search.clients.query.SearchQueryOption;
+import io.camunda.search.clients.query.SearchRangeQuery;
 import io.camunda.search.clients.query.SearchTermQuery;
 import io.camunda.search.clients.query.SearchTermsQuery;
 import io.camunda.search.clients.query.SearchWildcardQuery;
@@ -36,6 +37,7 @@ import io.camunda.security.core.authz.ResourceAccessChecks;
 import io.camunda.security.core.authz.TenantCheck;
 import io.camunda.webapps.schema.descriptors.template.TaskTemplate;
 import io.camunda.webapps.schema.entities.usertask.TaskJoinRelationship.TaskJoinRelationshipType;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -182,6 +184,52 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
             boolQuery -> queryAssertion.accept(boolQuery.must().getFirst().queryOption()));
   }
 
+  static Stream<Arguments> provideDisplayNameOperations() {
+    return Stream.of(
+        nameOperationCase(
+            Operation.like("Review*"),
+            query ->
+                assertThat(query)
+                    .isInstanceOfSatisfying(
+                        SearchWildcardQuery.class,
+                        wildcardQuery -> {
+                          assertThat(wildcardQuery.field()).isEqualTo("displayName");
+                          assertThat(wildcardQuery.value()).isEqualTo("Review*");
+                        })),
+        nameOperationCase(
+            Operation.exists(false),
+            query ->
+                assertThat(query)
+                    .isInstanceOfSatisfying(
+                        SearchBoolQuery.class,
+                        boolQuery ->
+                            assertThat(boolQuery.mustNot())
+                                .singleElement()
+                                .extracting(SearchQuery::queryOption)
+                                .satisfies(
+                                    mustNotQuery ->
+                                        assertExistsQuery(mustNotQuery, "displayName")))));
+  }
+
+  @ParameterizedTest(name = "[{index}] should map {0}")
+  @MethodSource("provideDisplayNameOperations")
+  @DisplayName("Should transform display name operations into correct search query")
+  void shouldTransformDisplayNameOperationsToSearchQuery(
+      final Operation<String> operation, final Consumer<SearchQueryOption> queryAssertion) {
+
+    // given
+    final var filter = FilterBuilders.userTask(f -> f.displayNameOperations(operation));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            boolQuery -> queryAssertion.accept(boolQuery.must().getFirst().queryOption()));
+  }
+
   static Stream<Arguments> provideStateOperations() {
     return Stream.of(
         stateOperationCase(
@@ -267,6 +315,68 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
             SearchBoolQuery.class,
             (t) -> {
               assertSearchTermQuery(t.must().get(0).queryOption(), "assignee", "assignee1");
+            });
+  }
+
+  @Test
+  public void shouldQueryByCreationDateIn() {
+    // given
+    final var first = OffsetDateTime.parse("2024-01-01T10:15:30.123Z");
+    final var second = OffsetDateTime.parse("2024-01-02T08:00:00+02:00");
+    final var filter =
+        FilterBuilders.userTask(f -> f.creationDateOperations(Operation.in(first, second)));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then each value is formatted the way EQUALS formats it
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            boolQuery ->
+                assertSearchTermsQuery(
+                    boolQuery.must().getFirst().queryOption(),
+                    TaskTemplate.CREATION_TIME,
+                    "2024-01-01T10:15:30.123+0000",
+                    "2024-01-02T08:00:00.000+0200"));
+  }
+
+  @Test
+  public void shouldQueryByDueDateInTogetherWithRange() {
+    // given
+    final var first = OffsetDateTime.parse("2024-03-01T00:00:00Z");
+    final var second = OffsetDateTime.parse("2024-03-02T00:00:00Z");
+    final var filter =
+        FilterBuilders.userTask(
+            f ->
+                f.dueDateOperations(
+                    Operation.in(first, second),
+                    Operation.gte(OffsetDateTime.parse("2024-01-01T00:00:00Z"))));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then the IN clause and the range clause are both kept
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            boolQuery -> {
+              final var clauses = boolQuery.must().stream().map(SearchQuery::queryOption).toList();
+              assertThat(clauses)
+                  .anySatisfy(
+                      clause ->
+                          assertSearchTermsQuery(
+                              clause,
+                              TaskTemplate.DUE_DATE,
+                              "2024-03-01T00:00:00.000+0000",
+                              "2024-03-02T00:00:00.000+0000"))
+                  .anySatisfy(
+                      clause ->
+                          assertThat(clause)
+                              .isInstanceOfSatisfying(
+                                  SearchRangeQuery.class,
+                                  range ->
+                                      assertThat(range.field()).isEqualTo(TaskTemplate.DUE_DATE)));
             });
   }
 
@@ -360,6 +470,153 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
             SearchBoolQuery.class,
             (t) -> {
               assertSearchTermQuery(t.must().get(0).queryOption(), "processInstanceId", 12345L);
+            });
+  }
+
+  @Test
+  public void shouldQueryByRootProcessInstanceKey() {
+    // given
+    final var filter = FilterBuilders.userTask((f) -> f.rootProcessInstanceKeys(12345L));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) ->
+                assertSearchTermQuery(
+                    t.must().get(0).queryOption(), "rootProcessInstanceKey", 12345L));
+  }
+
+  @Test
+  public void shouldQueryByAnyOfRootProcessInstanceKeys() {
+    // given
+    final var filter =
+        FilterBuilders.userTask(
+            (f) -> f.rootProcessInstanceKeyOperations(Operation.in(12345L, 67890L)));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) ->
+                assertSearchTermsQuery(
+                    t.must().get(0).queryOption(), "rootProcessInstanceKey", 12345L, 67890L));
+  }
+
+  @Test
+  public void shouldRequireRootProcessInstanceKeyToExistForNotEquals() {
+    // given
+    final var filter =
+        FilterBuilders.userTask((f) -> f.rootProcessInstanceKeyOperations(Operation.neq(12345L)));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(4);
+              assertThat(t.must().get(0).queryOption())
+                  .isInstanceOfSatisfying(
+                      SearchBoolQuery.class,
+                      notQuery ->
+                          assertThat(notQuery.mustNot())
+                              .singleElement()
+                              .satisfies(
+                                  mustNot ->
+                                      assertSearchTermQuery(
+                                          mustNot.queryOption(),
+                                          "rootProcessInstanceKey",
+                                          12345L)));
+              assertExistsQuery(t.must().get(1).queryOption(), "rootProcessInstanceKey");
+            });
+  }
+
+  @Test
+  public void shouldRequireRootProcessInstanceKeyToExistForNotIn() {
+    // given
+    final var filter =
+        FilterBuilders.userTask(
+            (f) -> f.rootProcessInstanceKeyOperations(Operation.notIn(12345L, 67890L)));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(4);
+              assertThat(t.must().get(0).queryOption())
+                  .isInstanceOfSatisfying(
+                      SearchBoolQuery.class,
+                      notQuery ->
+                          assertThat(notQuery.mustNot())
+                              .singleElement()
+                              .satisfies(
+                                  mustNot ->
+                                      assertSearchTermsQuery(
+                                          mustNot.queryOption(),
+                                          "rootProcessInstanceKey",
+                                          12345L,
+                                          67890L)));
+              assertExistsQuery(t.must().get(1).queryOption(), "rootProcessInstanceKey");
+            });
+  }
+
+  @Test
+  public void shouldNotAddExistsClauseForExplicitRootProcessInstanceKeyNotExists() {
+    // given
+    final var filter =
+        FilterBuilders.userTask((f) -> f.rootProcessInstanceKeyOperations(Operation.exists(false)));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(3);
+              assertThat(t.must().get(0).queryOption())
+                  .isInstanceOfSatisfying(
+                      SearchBoolQuery.class,
+                      notQuery ->
+                          assertThat(notQuery.mustNot())
+                              .singleElement()
+                              .satisfies(
+                                  mustNot ->
+                                      assertExistsQuery(
+                                          mustNot.queryOption(), "rootProcessInstanceKey")));
+            });
+  }
+
+  @Test
+  public void shouldNotAddExistsClauseForPositiveRootProcessInstanceKeyEquals() {
+    // given
+    final var filter = FilterBuilders.userTask((f) -> f.rootProcessInstanceKeys(12345L));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(3);
+              assertSearchTermQuery(
+                  t.must().get(0).queryOption(), "rootProcessInstanceKey", 12345L);
             });
   }
 
@@ -713,6 +970,132 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
             SearchBoolQuery.class,
             (t) -> {
               assertSearchTermQuery(t.must().get(0).queryOption(), "businessId", "businessId1");
+            });
+  }
+
+  @Test
+  public void shouldQueryByDisplayName() {
+    // given
+    final var filter = FilterBuilders.userTask((f) -> f.displayNames("Review order 42"));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    final var queryVariant = searchRequest.queryOption();
+
+    assertThat(queryVariant)
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertSearchTermQuery(
+                  t.must().get(0).queryOption(), "displayName", "Review order 42");
+            });
+  }
+
+  @Test
+  public void shouldNotAddDisplayNameClauseWhenUnset() {
+    // given
+    final var filter = FilterBuilders.userTask((f) -> f.states("CREATED"));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then - only the state clause and the two always-on clauses, no displayName clause
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            t -> {
+              assertSearchTermQuery(t.must().get(0).queryOption(), "state", "CREATED");
+              assertThat(t.must())
+                  .map(SearchQuery::queryOption)
+                  .filteredOn(SearchTermQuery.class::isInstance)
+                  .map(SearchTermQuery.class::cast)
+                  .extracting(SearchTermQuery::field)
+                  .doesNotContain("displayName");
+            });
+  }
+
+  @Test
+  public void shouldRequireDisplayNameToExistForNotEquals() {
+    // given
+    final var filter =
+        FilterBuilders.userTask((f) -> f.displayNameOperations(Operation.neq("Review order 42")));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(4);
+              assertThat(t.must().get(0).queryOption())
+                  .isInstanceOfSatisfying(
+                      SearchBoolQuery.class,
+                      notQuery ->
+                          assertThat(notQuery.mustNot())
+                              .singleElement()
+                              .satisfies(
+                                  mustNot ->
+                                      assertSearchTermQuery(
+                                          mustNot.queryOption(),
+                                          "displayName",
+                                          "Review order 42")));
+              assertExistsQuery(t.must().get(1).queryOption(), "displayName");
+            });
+  }
+
+  @Test
+  public void shouldRequireDisplayNameToExistForNotIn() {
+    // given
+    final var filter =
+        FilterBuilders.userTask(
+            (f) -> f.displayNameOperations(Operation.notIn("Review order 42", "Review order 43")));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(4);
+              assertThat(t.must().get(0).queryOption())
+                  .isInstanceOfSatisfying(
+                      SearchBoolQuery.class,
+                      notQuery ->
+                          assertThat(notQuery.mustNot())
+                              .singleElement()
+                              .satisfies(
+                                  mustNot ->
+                                      assertSearchTermsQuery(
+                                          mustNot.queryOption(),
+                                          "displayName",
+                                          "Review order 42",
+                                          "Review order 43")));
+              assertExistsQuery(t.must().get(1).queryOption(), "displayName");
+            });
+  }
+
+  @Test
+  public void shouldNotAddExistsClauseForDisplayNameEquals() {
+    // given
+    final var filter = FilterBuilders.userTask((f) -> f.displayNames("Review order 42"));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then - the term clause and the two always-on clauses, no exists clause
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(3);
+              assertSearchTermQuery(
+                  t.must().get(0).queryOption(), "displayName", "Review order 42");
             });
   }
 

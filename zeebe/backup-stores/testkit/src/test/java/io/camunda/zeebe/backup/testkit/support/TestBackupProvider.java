@@ -24,6 +24,9 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.UUID;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.RandomUtils;
 import org.junit.jupiter.params.provider.Arguments;
@@ -57,7 +60,30 @@ public class TestBackupProvider {
             named(
                 "stub zone aware",
                 simpleBackupWithId(new BackupIdentifierImpl(1, "zone-a", 2, 3)))),
-        arguments(named("stub without snapshot", backupWithoutSnapshot())));
+        arguments(named("stub without snapshot", backupWithoutSnapshot())),
+        arguments(named("stub manifest only", manifestOnlyBackup())));
+  }
+
+  public static Backup manifestOnlyBackup() {
+    return manifestOnlyBackup(VersionUtil.getVersion());
+  }
+
+  public static Backup manifestOnlyBackup(final String version) {
+    return new BackupImpl(
+        new BackupIdentifierImpl(1, 2, 3),
+        new BackupDescriptorImpl(
+            Optional.of("test-snapshot-id"),
+            OptionalLong.of(1L),
+            4L,
+            5,
+            version,
+            Instant.now().truncatedTo(ChronoUnit.MILLIS),
+            CheckpointType.SCHEDULED_BACKUP,
+            Optional.of(UUID.fromString("11111111-2222-3333-4444-555555555555")),
+            Optional.of("test-cluster"),
+            Optional.of("default")),
+        new NamedFileSetImpl(Map.of()),
+        new NamedFileSetImpl(Map.of()));
   }
 
   public static Backup backupWithoutSnapshot() throws IOException {

@@ -50,6 +50,7 @@ public class UserTaskEntityMapperTest {
             .customHeaders(Map.of("key", "value"))
             .priority(8)
             .isSuspended(true)
+            .displayName("Review order 42")
             .build();
 
     // When
@@ -66,9 +67,12 @@ public class UserTaskEntityMapperTest {
             "followUpDate",
             "processName",
             // will be initialized to empty set in the entity, but is null in the db model
-            "tags")
+            "tags",
+            // read from another index by UserTaskServices, not stored on the user task
+            "variables")
         .isEqualTo(dbModel);
 
+    assertThat(entity.displayName()).isEqualTo("Review order 42");
     assertThat(entity.customHeaders()).isEqualTo(Map.of("key", "value"));
     assertThat(entity.creationDate())
         .isCloseTo(dbModel.creationDate(), new TemporalUnitWithinOffset(1, ChronoUnit.MILLIS));
@@ -158,7 +162,9 @@ public class UserTaskEntityMapperTest {
             "followUpDate",
             "processName",
             // will be initialized to empty set in the entity, but is null in the db model
-            "tags")
+            "tags",
+            // read from another index by UserTaskServices, not stored on the user task
+            "variables")
         .isEqualTo(dbModel);
 
     assertThat(entity.customHeaders()).isEqualTo(Map.of("key", "value"));

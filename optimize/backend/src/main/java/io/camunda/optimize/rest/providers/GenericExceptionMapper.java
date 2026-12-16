@@ -26,6 +26,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
 @ControllerAdvice
@@ -61,6 +62,18 @@ public class GenericExceptionMapper {
                 Optional.ofNullable(exception.getFieldError())
                     .map(f -> f.getField() + ": " + f.getDefaultMessage())
                     .orElse(exception.getMessage())));
+  }
+
+  @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+  public ResponseEntity<ErrorResponseDto> handleMethodArgumentTypeMismatchException(
+      final MethodArgumentTypeMismatchException exception) {
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .body(
+            new ErrorResponseDto(
+                BAD_REQUEST_ERROR_CODE,
+                localizationService.getDefaultLocaleMessageForApiErrorCode(BAD_REQUEST_ERROR_CODE),
+                "Invalid value '" + exception.getValue() + "' for '" + exception.getName() + "'"));
   }
 
   @ExceptionHandler(Throwable.class)

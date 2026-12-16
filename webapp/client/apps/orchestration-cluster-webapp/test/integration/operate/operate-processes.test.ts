@@ -18,7 +18,6 @@ import {
 	mockGetIncidentProcessInstanceStatisticsByErrorEndpoint,
 	mockGetProcessDefinitionInstanceStatisticsEndpoint,
 	mockLicenseEndpoint,
-	mockOperateClientConfigEndpoint,
 	mockQueryBatchOperationItemsEndpoint,
 	mockQueryProcessDefinitionsEndpoint,
 	mockQueryProcessInstancesEndpoint,
@@ -35,13 +34,14 @@ import {
 	mockQueryElementInstanceInspectionEndpoint,
 	mockQueryProcessInstanceIncidentsEndpoint,
 	mockDeleteResourceEndpoint,
+	mockGetProcessDefinitionEndpoint,
+	mockSuspendProcessDefinitionsEndpoint,
 	mockQueryElementInstancesEndpoint,
 	mockQueryVariablesEndpoint,
 	mockQueryAgentInstancesEndpoint,
 } from '#/shared-test-modules/mock-handlers';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 import {createLicense} from '#/shared-test-modules/api-mocks/license';
-import {createOperateClientConfigScript} from '#/shared-test-modules/api-mocks/operate-client-config';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {
 	createProcessDefinition,
@@ -96,22 +96,13 @@ function getProcessInstanceShellHandlers({
 	] as const;
 }
 
-test.beforeEach(async ({network, page}) => {
-	await page.route('**/operate/client-config.js', (route) =>
-		route.fulfill({
-			contentType: 'text/javascript',
-			body: createOperateClientConfigScript(),
-		}),
-	);
+test.beforeEach(async ({network}) => {
 	network.use(
 		mockCurrentUserEndpoint({
 			successResponse: HttpResponse.json(createCurrentUser()),
 		}),
 		mockSystemConfigurationEndpoint({
 			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
-		}),
-		mockOperateClientConfigEndpoint({
-			successResponse: HttpResponse.text(createOperateClientConfigScript()),
 		}),
 		mockLicenseEndpoint({
 			successResponse: HttpResponse.json(createLicense()),
@@ -169,15 +160,15 @@ test.describe('Operate processes page', () => {
 				version: 2,
 			}),
 		];
-		let isTargetDeployed = false;
+		const otherProcessesQuery = z.object({filter: z.object({processDefinitionId: z.object({$neq: z.string()})})});
+		const mockDeployedDefinitions = (items: typeof definitions) =>
+			mockQueryProcessDefinitionsEndpoint({
+				schema: otherProcessesQuery,
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items})),
+			});
 		network.use(
-			http.post(apiEndpoints.queryProcessDefinitions.getUrl(), () =>
-				HttpResponse.json(
-					createQueryProcessDefinitionsResponse({
-						items: isTargetDeployed ? definitions : definitions.slice(0, 1),
-					}),
-				),
-			),
+			mockDeployedDefinitions(definitions.slice(0, 1)),
 			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
 			mockGetProcessDefinitionStatisticsEndpoint({
 				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
@@ -205,7 +196,7 @@ test.describe('Operate processes page', () => {
 
 		await operateProcessesPage.goto('?active=true&suspended=true&incidents=true&process=my_simple_process&version=1');
 		await expect(operateProcessesPage.elementCombobox).toBeEnabled();
-		isTargetDeployed = true;
+		network.use(mockDeployedDefinitions(definitions));
 		await page.getByRole('checkbox', {name: 'Select instance 1001'}).check({force: true});
 		await operateProcessesPage.migrateButton.click();
 		await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
@@ -354,6 +345,10 @@ test.describe('Operate processes page', () => {
 
 			await expect(page.getByText("You don't have permission to perform this operation")).toBeVisible();
 			await expect(action).toBeEnabled();
+			await operateProcessesPage.header.notifications
+				.getByNotificationTitle("You don't have permission to perform this operation")
+				.getByRole('button', {name: 'close notification'})
+				.click();
 		});
 
 		await test.step('delete the definition and refresh the header', async () => {
@@ -384,6 +379,117 @@ test.describe('Operate processes page', () => {
 			expect(search.get('tenantId')).toBe('tenant-a');
 			expect(search.get('businessId')).toBe('order-1');
 		});
+	});
+
+	test('should show a suspended version only once Operate reports it as suspended', async ({
+		network,
+		operateProcessesPage,
+	}) => {
+		const latest = createProcessDefinition({
+			name: 'Order Process',
+			processDefinitionId: 'order-process',
+			processDefinitionKey: '2251799813685279',
+			version: 2,
+		});
+		const previous = {...latest, processDefinitionKey: '2251799813685111', version: 1};
+		const mockVersions = (items: (typeof latest)[]) =>
+			mockQueryProcessDefinitionsEndpoint({
+				schema: queryProcessDefinitionsRequestBodySchema.refine((body) => body.filter?.state !== 'DRAINING'),
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items})),
+				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+			});
+		network.use(
+			mockVersions([latest, previous]),
+			mockQueryProcessInstancesEndpoint({successResponse: HttpResponse.json(createQueryProcessInstancesResponse())}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+			mockSuspendProcessDefinitionsEndpoint({
+				schema: z.strictObject({
+					processDefinitionKey: z.literal(latest.processDefinitionKey),
+					includeProcessInstances: z.literal(false),
+				}),
+				successResponse: HttpResponse.json({
+					processDefinitions: [
+						{processDefinitionKey: latest.processDefinitionKey, processDefinitionVersion: 2, outcome: 'SUSPENDED'},
+					],
+					batchOperationKey: null,
+				}),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(latest)}),
+		);
+		await operateProcessesPage.goto(
+			'?process=order-process&version=2&active=true&enableProcessDefinitionSuspension=true',
+		);
+		const suspendAction = operateProcessesPage.suspendDefinitionButton('Order Process - Version 2');
+		const toast = operateProcessesPage.header.notifications.getByNotificationTitle('Version 2 suspended');
+
+		await test.step('keep the action pending while the index still reports the version as active', async () => {
+			await suspendAction.click();
+			await expect(operateProcessesPage.suspendInstancesCheckbox).not.toBeChecked();
+			await operateProcessesPage.confirmSuspensionButton.click();
+
+			await expect(suspendAction).toBeDisabled();
+			await expect(toast).toBeHidden();
+		});
+
+		const refreshed = {...latest, name: 'Updated Order Process'};
+		await test.step('keep waiting when the detail GET has changed but the displayed search result has not', async () => {
+			network.use(
+				mockVersions([refreshed, previous]),
+				mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json({...refreshed, state: 'SUSPENDED'})}),
+			);
+			await expect(operateProcessesPage.suspendDefinitionButton('Updated Order Process - Version 2')).toBeDisabled();
+			await expect(toast).toBeHidden();
+		});
+
+		await test.step('show the result together with the suspended header once search catches up', async () => {
+			network.use(mockVersions([{...refreshed, state: 'SUSPENDED'}, previous]));
+
+			await expect(toast).toBeVisible();
+			await expect(toast).toContainText('Version 1 is now the latest active version');
+			await expect(operateProcessesPage.suspendedDefinitionIndicator).toBeVisible();
+			await expect(operateProcessesPage.resumeDefinitionButton('Updated Order Process - Version 2')).toBeEnabled();
+			await operateProcessesPage.versionCombobox.click();
+			await expect(operateProcessesPage.versionOption('2 (Suspended)')).toBeVisible();
+			await expect(operateProcessesPage.versionOption('1 (Latest active)')).toBeVisible();
+		});
+	});
+
+	test('should not offer definition suspension without the feature flag', async ({network, operateProcessesPage}) => {
+		const suspended = createProcessDefinition({
+			name: 'Order Process',
+			processDefinitionId: 'order-process',
+			processDefinitionKey: '2251799813685279',
+			version: 2,
+			state: 'SUSPENDED',
+		});
+		network.use(
+			mockQueryProcessDefinitionsEndpoint({
+				schema: queryProcessDefinitionsRequestBodySchema.refine((body) => body.filter?.state !== 'DRAINING'),
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [suspended, {...suspended, processDefinitionKey: '2251799813685111', version: 1, state: 'ACTIVE'}],
+					}),
+				),
+				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+			}),
+			mockQueryProcessInstancesEndpoint({successResponse: HttpResponse.json(createQueryProcessInstancesResponse())}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+		);
+		await operateProcessesPage.goto('?process=order-process&version=2&active=true');
+
+		await expect(operateProcessesPage.deleteDefinitionButton).toBeEnabled();
+		await expect(operateProcessesPage.suspendedDefinitionIndicator).toBeHidden();
+		await expect(operateProcessesPage.resumeDefinitionButton('Order Process - Version 2')).toBeHidden();
+		await operateProcessesPage.versionCombobox.click();
+		await expect(operateProcessesPage.versionOption('2')).toBeVisible();
+		await expect(operateProcessesPage.versionOption('1')).toBeVisible();
 	});
 
 	test('should cancel all matching instances and discard selection after acceptance', async ({
@@ -471,7 +577,12 @@ test.describe('Operate processes page', () => {
 				successResponse: HttpResponse.json(
 					createSystemConfiguration({
 						components: {active: ['operate']},
-						deployment: {isMultiTenancyEnabled: true, isTenantsApiEnabled: true, maxRequestSize: 0},
+						deployment: {
+							isMultiTenancyEnabled: true,
+							isTenantsApiEnabled: true,
+							isWaitStatesEnabled: true,
+							maxRequestSize: 0,
+						},
 					}),
 				),
 			}),
@@ -569,6 +680,7 @@ test.describe('Operate processes page', () => {
 	});
 
 	test('should keep a bookmarked element filter clearable when XML fails without hiding instances', async ({
+		expectAfterRetries,
 		network,
 		page,
 		operateProcessesPage,
@@ -577,9 +689,7 @@ test.describe('Operate processes page', () => {
 		await operateProcessesPage.goto('?process=order-process&version=1&elementId=task-1');
 		await expect(operateProcessesPage.instancesTable).toBeVisible();
 		await expect(operateProcessesPage.elementCombobox).toHaveValue('task-1');
-		await expect(operateProcessesPage.filtersPanel.getByRole('button', {name: 'Retry loading elements'})).toBeVisible({
-			timeout: 15000,
-		});
+		await expectAfterRetries(operateProcessesPage.filtersPanel.getByRole('button', {name: 'Retry loading elements'}));
 		await operateProcessesPage.filtersPanel.getByRole('button', {name: 'Clear element filter'}).click();
 		await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBeNull();
 		await expect(operateProcessesPage.instancesTable).toBeVisible();
@@ -642,7 +752,12 @@ test.describe('Operate processes page', () => {
 				successResponse: HttpResponse.json(
 					createSystemConfiguration({
 						components: {active: ['operate']},
-						deployment: {isMultiTenancyEnabled: true, isTenantsApiEnabled: true, maxRequestSize: 0},
+						deployment: {
+							isMultiTenancyEnabled: true,
+							isTenantsApiEnabled: true,
+							isWaitStatesEnabled: true,
+							maxRequestSize: 0,
+						},
 					}),
 				),
 			}),
@@ -933,6 +1048,7 @@ test.describe('Operate processes page', () => {
 	});
 
 	test('should render forbidden process-instance content when the instance request returns 403', async ({
+		expectAfterRetries,
 		network,
 		page,
 	}) => {
@@ -945,9 +1061,7 @@ test.describe('Operate processes page', () => {
 		await page.goto('/operate/processes/1001');
 
 		await expect(page).toHaveURL('/operate/processes/1001');
-		await expect(page.getByText('403 - You do not have permission to view this information')).toBeVisible({
-			timeout: 15000,
-		});
+		await expectAfterRetries(page.getByText('403 - You do not have permission to view this information'));
 		await expect(page.getByText('Contact your administrator to get access.')).toBeVisible();
 		await expect(page.getByRole('link', {name: 'Learn more about permissions'})).toHaveAttribute(
 			'href',
@@ -1016,7 +1130,7 @@ test.describe('Operate processes page', () => {
 		await operateProcessesPage.goto('?active=true&suspended=true&incidents=true');
 		await operateProcessesPage.instanceLink('1001').click();
 
-		await expect(page.getByRole('button', {name: 'More'})).toBeVisible();
+		await expect(page.getByRole('treeitem', {name: 'Order Process', selected: true})).toBeVisible();
 		await page.getByRole('button', {name: 'More'}).click();
 		await expect(page.getByRole('menuitem', {name: 'Step 2'})).toBeVisible();
 		await expect(page.getByLabel('Breadcrumb').getByText('Order Process')).toBeVisible();
@@ -1151,10 +1265,19 @@ test.describe('Operate processes page', () => {
 		network,
 		page,
 	}) => {
-		await page.route('**/operate/client-config.js', (route) =>
-			route.fulfill({
-				contentType: 'text/javascript',
-				body: createOperateClientConfigScript({waitStatesEnabled: false}),
+		network.use(
+			mockSystemConfigurationEndpoint({
+				successResponse: HttpResponse.json(
+					createSystemConfiguration({
+						components: {active: ['operate']},
+						deployment: {
+							isMultiTenancyEnabled: false,
+							isTenantsApiEnabled: false,
+							isWaitStatesEnabled: false,
+							maxRequestSize: 0,
+						},
+					}),
+				),
 			}),
 		);
 		const statisticsRequests: string[] = [];
@@ -1187,6 +1310,7 @@ test.describe('Operate processes page', () => {
 	});
 
 	test('should recover waiting statistics before choosing the default tab', async ({
+		expectAfterRetries,
 		network,
 		page,
 		operateProcessesPage,
@@ -1214,7 +1338,7 @@ test.describe('Operate processes page', () => {
 			} else {
 				await page.goto('/operate/processes/1001');
 			}
-			await expect(page.getByRole('heading', {name: 'Something went wrong'})).toBeVisible({timeout: 15000});
+			await expectAfterRetries(page.getByRole('heading', {name: 'Something went wrong'}));
 			await expect(page).toHaveURL('/operate/processes/1001');
 			await expect(page.getByText('Waiting', {exact: true})).toHaveCount(0);
 			network.use(

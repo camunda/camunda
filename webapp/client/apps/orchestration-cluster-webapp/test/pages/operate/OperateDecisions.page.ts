@@ -7,8 +7,17 @@
  */
 
 import {BasePage} from '#/pages/BasePage';
+import {Notifications} from '#/pages/Notifications';
+import type {Page} from '@playwright/test';
 
 class OperateDecisionsPage extends BasePage {
+	readonly notifications: Notifications;
+
+	constructor(page: Page) {
+		super(page);
+		this.notifications = new Notifications(page);
+	}
+
 	async goto(search = '') {
 		return this.page.goto(`/operate/decisions${search}`);
 	}
@@ -37,6 +46,18 @@ class OperateDecisionsPage extends BasePage {
 
 	async preloadDashboard() {
 		await this.page.getByRole('link', {name: 'Dashboard', exact: true}).hover();
+	}
+
+	get decisionNameCombobox() {
+		return this.page.getByRole('combobox', {name: 'Name'});
+	}
+
+	get decisionVersionCombobox() {
+		return this.page.getByRole('combobox', {name: 'Version'});
+	}
+
+	get decisionTableHitPolicy() {
+		return this.page.getByText('Hit policy:');
 	}
 }
 

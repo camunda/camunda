@@ -16,6 +16,7 @@ import io.camunda.container.volume.CamundaVolume;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import java.time.Duration;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
  *   <li>Verify the new broker can activate and complete the pending job
  * </ol>
  */
+@Tag("container")
 class VolumeDataRestorationIT {
 
   private static final String PROCESS_ID = "volume-restore-test";

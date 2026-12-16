@@ -32,16 +32,20 @@ import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstan
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationStartInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.TagUtil;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.agrona.DirectBuffer;
@@ -49,10 +53,12 @@ import org.agrona.DirectBuffer;
 public class ProcessInstanceCreationHelper {
   public static final String ERROR_MESSAGE_PROCESS_IS_DRAINING =
       "Expected to create instance of process with ID '%s' and version %d (key %d), but it is being deleted";
+  public static final String ERROR_MESSAGE_PROCESS_IS_SUSPENDED =
+      "Expected to create instance of process with ID '%s' and version %d (key %d), but it is suspended";
   private static final String ERROR_MESSAGE_NO_IDENTIFIER_SPECIFIED =
       "Expected at least a bpmnProcessId or a key greater than -1, but none given";
   private static final String ERROR_MESSAGE_NOT_FOUND_BY_PROCESS =
-      "Expected to find process definition with process ID '%s', but none found";
+      "Expected to find process definition with process ID '%s', but no active definition was found";
   private static final String ERROR_MESSAGE_NOT_FOUND_BY_PROCESS_AND_VERSION =
       "Expected to find process definition with process ID '%s' and version '%d', but none found";
   private static final String ERROR_MESSAGE_NOT_FOUND_BY_PROCESS_AND_VERSION_TAG =
@@ -98,7 +104,12 @@ public class ProcessInstanceCreationHelper {
     this.elementInstanceState = elementInstanceState;
     this.bannedInstanceState = bannedInstanceState;
     this.cslCheck = cslCheck;
-    variableBehavior = bpmnBehaviors.variableBehavior();
+    variableBehavior =
+        bpmnBehaviors
+            .variableBehavior()
+            .withVariableSource(
+                new VariableSourceRecord()
+                    .setType(VariableOperationType.PROCESS_INSTANCE_CREATION));
     elementActivationBehavior = bpmnBehaviors.elementActivationBehavior();
     this.storageOrdinalProvider = storageOrdinalProvider;
     this.businessIdUniquenessEnabled = businessIdUniquenessEnabled;
@@ -108,16 +119,14 @@ public class ProcessInstanceCreationHelper {
       final ProcessInstanceCreationRecord record) {
     final DirectBuffer bpmnProcessId = record.getBpmnProcessIdBuffer();
 
-    final Either<Rejection, DeployedProcess> process;
     if (bpmnProcessId.capacity() > 0) {
-      process = findProcessById(bpmnProcessId, record);
+      return findProcessById(bpmnProcessId, record);
     } else if (record.getProcessDefinitionKey() >= 0) {
-      process = findProcessByKey(record);
+      return findProcessByKey(record);
     } else {
       return Either.left(
           new Rejection(RejectionType.INVALID_ARGUMENT, ERROR_MESSAGE_NO_IDENTIFIER_SPECIFIED));
     }
-    return process.flatMap(this::rejectIfDraining);
   }
 
   private Either<Rejection, DeployedProcess> findProcessById(
@@ -164,21 +173,40 @@ public class ProcessInstanceCreationHelper {
   }
 
   /**
-   * A process definition that is being deleted is kept in state so its already-running instances
-   * can finish, but no new instances may be created for it.
+   * Rejects a version that was targeted directly but takes no new instances. Creation by BPMN
+   * process ID only already skips such versions. Runs after the authorization check, so callers
+   * without access can't learn the version's state.
    */
-  private Either<Rejection, DeployedProcess> rejectIfDraining(final DeployedProcess process) {
+  public Either<Rejection, DeployedProcess> rejectIfCannotCreateNewInstances(
+      final DeployedProcess process) {
+    return cannotCreateNewInstancesReason(process, processState.isSuspended(process.getKey()))
+        .<Either<Rejection, DeployedProcess>>map(
+            reason -> Either.left(new Rejection(RejectionType.INVALID_STATE, reason)))
+        .orElseGet(() -> Either.right(process));
+  }
+
+  /**
+   * A version that is being deleted (draining) or is suspended stays in state, so its running
+   * instances can continue, but no new instances may be created for it.
+   *
+   * @return why no new instances may be created, or empty if they may
+   */
+  public static Optional<String> cannotCreateNewInstancesReason(
+      final DeployedProcess process, final boolean suspended) {
+    final String message;
     if (process.isDraining()) {
-      return Either.left(
-          new Rejection(
-              RejectionType.INVALID_STATE,
-              String.format(
-                  ERROR_MESSAGE_PROCESS_IS_DRAINING,
-                  bufferAsString(process.getBpmnProcessId()),
-                  process.getVersion(),
-                  process.getKey())));
+      message = ERROR_MESSAGE_PROCESS_IS_DRAINING;
+    } else if (suspended) {
+      message = ERROR_MESSAGE_PROCESS_IS_SUSPENDED;
+    } else {
+      return Optional.empty();
     }
-    return Either.right(process);
+    return Optional.of(
+        String.format(
+            message,
+            bufferAsString(process.getBpmnProcessId()),
+            process.getVersion(),
+            process.getKey()));
   }
 
   public ProcessInstanceRecord initProcessInstanceRecord(
@@ -297,8 +325,7 @@ public class ProcessInstanceCreationHelper {
         .flatMap(valid -> validateTargetsSupportedElementType(process, startInstructions))
         .flatMap(
             valid -> validateElementNotBelongingToEventBasedGateway(process, startInstructions))
-        .flatMap(
-            valid -> validateRuntimeInstructionAfterElementsExist(process, runtimeInstructions))
+        .flatMap(valid -> validateRuntimeInstructions(process, runtimeInstructions))
         .flatMap(valid -> validateTags(tags))
         .flatMap(valid -> validateBusinessIdFormat(businessId))
         .flatMap(
@@ -467,12 +494,90 @@ public class ProcessInstanceCreationHelper {
         .orElse(VALID);
   }
 
+  private Either<Rejection, ?> validateRuntimeInstructions(
+      final ExecutableProcess process,
+      final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
+    return validateStubCallActivitiesInstructions(runtimeInstructions)
+        .flatMap(valid -> validateTerminateInstructionsHaveNoProcessIds(runtimeInstructions))
+        .flatMap(
+            valid -> validateRuntimeInstructionAfterElementsExist(process, runtimeInstructions));
+  }
+
+  private Either<Rejection, ?> validateStubCallActivitiesInstructions(
+      final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
+
+    final var stubInstructions =
+        runtimeInstructions.stream()
+            .filter(
+                instruction -> instruction.getType() == RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+            .toList();
+
+    if (stubInstructions.size() > 1) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with at most one runtime instruction 'STUB_CALL_ACTIVITIES' but got %d."
+                  .formatted(stubInstructions.size())));
+    }
+
+    if (stubInstructions.isEmpty()) {
+      return VALID;
+    }
+
+    final var instruction = stubInstructions.getFirst();
+    final var processIds = instruction.getBpmnProcessIds();
+    final var afterElementId = instruction.getAfterElementId();
+
+    if (processIds.isEmpty()) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but no process ids were given."));
+    }
+    if (processIds.stream().anyMatch(String::isBlank)) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but a process id is blank."));
+    }
+    if (!afterElementId.isEmpty()) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but it must not have an after element id, got '%s'."
+                  .formatted(afterElementId)));
+    }
+    return VALID;
+  }
+
+  private Either<Rejection, ?> validateTerminateInstructionsHaveNoProcessIds(
+      final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
+
+    final var hasProcessIds =
+        runtimeInstructions.stream()
+            .filter(
+                instruction ->
+                    instruction.getType() == RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
+            .anyMatch(instruction -> !instruction.getBpmnProcessIds().isEmpty());
+
+    if (hasProcessIds) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'TERMINATE_PROCESS_INSTANCE' but it must not have process ids."));
+    }
+    return VALID;
+  }
+
   private Either<Rejection, ?> validateRuntimeInstructionAfterElementsExist(
       final ExecutableProcess process,
       final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
 
     final var unknownIds =
         runtimeInstructions.stream()
+            .filter(
+                instruction ->
+                    instruction.getType() == RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
             .map(ProcessInstanceCreationRuntimeInstruction::getAfterElementId)
             .filter(elementId -> !isElementOfProcess(process, elementId))
             .distinct()

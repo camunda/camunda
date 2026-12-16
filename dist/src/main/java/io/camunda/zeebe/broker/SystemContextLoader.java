@@ -12,7 +12,10 @@ import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.application.commons.security.EngineSecurityConfigFactory;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
+import io.camunda.configuration.physicaltenants.CpuAllocationValidation;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.configuration.system.CpuAllocation;
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
@@ -22,14 +25,19 @@ import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.repo.ExporterLoadException;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.engine.DefaultEngineFactory;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.jar.ExternalJarLoadException;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Collections;
@@ -63,9 +71,11 @@ public final class SystemContextLoader {
   private BrokerCfg rootBrokerCfg;
   private Camunda rootCamunda;
   private ActorScheduler actorScheduler;
+  private PhysicalTenantActorSchedulers physicalTenantActorSchedulers;
   private AtomixCluster cluster;
   private BrokerClient brokerClient;
   private MeterRegistry meterRegistry;
+  private OpenTelemetry openTelemetry = OpenTelemetry.noop();
   private PhysicalTenantResolver physicalTenantResolver;
   private Function<String, UserServices> userServicesForTenant;
   private PasswordEncoder passwordEncoder;
@@ -78,6 +88,7 @@ public final class SystemContextLoader {
   private Map<String, IntFunction<Long>> exportedPositionSuppliers = Map.of();
   private SecretStoreRegistries secretStoreRegistries = new SecretStoreRegistries(Map.of());
   private ResolvedDataDirectory resolvedDataDirectory;
+  private FanoutFactory hubFanoutFactory = FanoutFactories.NOT_CONNECTED;
 
   public SystemContextLoader withShutdownTimeout(final Duration shutdownTimeout) {
     this.shutdownTimeout = shutdownTimeout;
@@ -109,6 +120,12 @@ public final class SystemContextLoader {
     return this;
   }
 
+  public SystemContextLoader withPhysicalTenantActorSchedulers(
+      final PhysicalTenantActorSchedulers physicalTenantActorSchedulers) {
+    this.physicalTenantActorSchedulers = physicalTenantActorSchedulers;
+    return this;
+  }
+
   public SystemContextLoader withCluster(final AtomixCluster cluster) {
     this.cluster = cluster;
     return this;
@@ -116,6 +133,11 @@ public final class SystemContextLoader {
 
   public SystemContextLoader withBrokerClient(final BrokerClient brokerClient) {
     this.brokerClient = brokerClient;
+    return this;
+  }
+
+  public SystemContextLoader withOpenTelemetry(final OpenTelemetry openTelemetry) {
+    this.openTelemetry = openTelemetry;
     return this;
   }
 
@@ -198,6 +220,16 @@ public final class SystemContextLoader {
   }
 
   /**
+   * The fan-out client that reads the feed of Hub; {@link FanoutFactories#NOT_CONNECTED} if the
+   * cluster is not connected to Hub. One factory serves every physical tenant: each hub-managed one
+   * reads the feed of its configured Hub target.
+   */
+  public SystemContextLoader withHubFanoutFactory(final FanoutFactory hubFanoutFactory) {
+    this.hubFanoutFactory = hubFanoutFactory;
+    return this;
+  }
+
+  /**
    * The data directory resolved for this node, e.g. by a dynamic node id provider. Applied to every
    * physical tenant's {@code BrokerCfg} so all tenants share the same node-level data directory
    * root instead of each independently re-deriving it from raw configuration.
@@ -209,6 +241,12 @@ public final class SystemContextLoader {
   }
 
   public SystemContext createSystemContext() {
+    final var cpuAllocation = rootCamunda.getSystem().getCpuAllocation();
+    CpuAllocationValidation.validate(
+        cpuAllocation,
+        rootCamunda.getSystem().getActorPool().isEnabled(),
+        physicalTenantResolver.getAll());
+
     final Map<String, PhysicalTenantContext> physicalTenantContexts = new LinkedHashMap<>();
     physicalTenantResolver
         .getAll()
@@ -221,9 +259,11 @@ public final class SystemContextLoader {
         shutdownTimeout,
         rootBrokerCfg,
         actorScheduler,
+        physicalTenantActorSchedulers,
         cluster,
         brokerClient,
         meterRegistry,
+        openTelemetry,
         Collections.unmodifiableMap(physicalTenantContexts),
         userServicesForTenant,
         passwordEncoder,
@@ -232,7 +272,16 @@ public final class SystemContextLoader {
         searchClientsProxy,
         exportedPositionSuppliers,
         nodeIdProvider,
-        physicalTenantResolver);
+        physicalTenantResolver,
+        toBrokerCpuAllocationConfiguration(cpuAllocation));
+  }
+
+  private static CpuAllocationConfiguration toBrokerCpuAllocationConfiguration(
+      final CpuAllocation allocation) {
+    return switch (allocation.getMode()) {
+      case NONE -> CpuAllocationConfiguration.disabled();
+      case FIXED -> CpuAllocationConfiguration.enabled(allocation.getSamplePeriod());
+    };
   }
 
   private PhysicalTenantContext buildPhysicalTenantContext(
@@ -275,7 +324,10 @@ public final class SystemContextLoader {
         featureFlags,
         brokerConfig,
         exporterRepository,
-        secretStoreRegistries.forPhysicalTenant(physicalTenantId));
+        secretStoreRegistries.forPhysicalTenant(physicalTenantId),
+        new DefaultEngineFactory(),
+        camunda.getSystem().getCpuAllocation().getShare(),
+        hubFanoutFactory);
   }
 
   private ExporterRepository predefinedExporterRepository() {

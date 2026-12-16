@@ -105,6 +105,10 @@ public abstract class Actor implements AutoCloseable, AsyncClosable, Concurrency
     return name;
   }
 
+  @Nullable String getPhysicalTenant() {
+    return context.get(ACTOR_PROP_PHYSICAL_TENANT);
+  }
+
   /**
    * @return a map that defines the context where the actor is run, as provided to the constructor.
    */
@@ -134,6 +138,21 @@ public abstract class Actor implements AutoCloseable, AsyncClosable, Concurrency
 
   protected void onActorCloseRequested() {
     // notification that timers, conditions, etc. will no longer trigger from now on
+  }
+
+  /**
+   * Whether the scheduler pauses this actor while its CPU budget is exhausted. A pause ends when
+   * the debt is repaid, so it is bounded by the sampler's maximum repay time if nothing else is
+   * charged.
+   *
+   * <p>Return {@code false} only if a thread outside the budget waits synchronously on this actor,
+   * if the actor reports health that must stay current while the budget is exhausted, or if it
+   * enforces the budget itself. An actor that keeps running is still charged, which extends the
+   * pause of all other actors. The scheduler may call this from any thread, so the result must not
+   * change.
+   */
+  protected boolean pausesWhenCpuBudgetExhausted() {
+    return true;
   }
 
   public static Actor wrap(final Consumer<ActorControl> r) {

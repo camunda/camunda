@@ -47,7 +47,8 @@ public class UserTaskEntityMapper {
         MapSerializer.deserialize(dbModel.serializedCustomHeaders()),
         dbModel.priority(),
         dbModel.tags(),
-        dbModel.isSuspended());
+        dbModel.isSuspended(),
+        dbModel.displayName());
   }
 
   private static List<String> sortedList(final List<String> list) {

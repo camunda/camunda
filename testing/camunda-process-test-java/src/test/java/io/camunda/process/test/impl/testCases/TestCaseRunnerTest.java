@@ -15,10 +15,13 @@
  */
 package io.camunda.process.test.impl.testCases;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,11 +35,13 @@ import io.camunda.process.test.api.testCases.ImmutableProcessInstanceSelector;
 import io.camunda.process.test.api.testCases.ImmutableTestCase;
 import io.camunda.process.test.api.testCases.TestCase;
 import io.camunda.process.test.api.testCases.TestCaseInstruction;
+import io.camunda.process.test.api.testCases.TestCaseRunResult;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
 import io.camunda.process.test.api.testCases.instructions.ImmutableAssertIncidentInstruction;
 import io.camunda.process.test.api.testCases.instructions.ImmutableAssertProcessInstanceInstruction;
 import io.camunda.process.test.api.testCases.instructions.ImmutableCreateProcessInstanceInstruction;
 import io.camunda.process.test.api.testCases.instructions.assertProcessInstance.ProcessInstanceState;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
@@ -168,7 +173,156 @@ public class TestCaseRunnerTest {
         .isEqualTo(assertionError);
   }
 
+  @Test
+  void shouldReturnPassedResult() {
+    // given
+    final TestCaseRunner runner = new CamundaTestCaseRunner(processTestContext, assertionFacade);
+    when(processTestContext.createClient()).thenReturn(camundaClient);
+    when(assertionFacade.assertThatIncident(any())).thenReturn(incidentAssert);
+
+    final TestCase testCase = createTestCase(assertIncidentInstruction());
+
+    // when
+    final TestCaseRunResult result = runner.execute(testCase);
+
+    // then
+    assertThat(result.getTestCase()).isEqualTo(testCase);
+    assertThat(result.isPassed()).isTrue();
+    assertThat(result.getDuration()).isGreaterThanOrEqualTo(Duration.ZERO);
+    assertThat(result.getFailure()).isEmpty();
+  }
+
+  @Test
+  void shouldReturnPassedResultWithoutInstructions() {
+    // given
+    final TestCaseRunner runner = new CamundaTestCaseRunner(processTestContext);
+
+    // when
+    final TestCaseRunResult result =
+        runner.execute(ImmutableTestCase.builder().name("test").build());
+
+    // then
+    assertThat(result.isPassed()).isTrue();
+    assertThat(result.getFailure()).isEmpty();
+  }
+
+  @Test
+  void shouldReturnFailedResultIfAssertionFails() {
+    // given
+    final TestCaseRunner runner = new CamundaTestCaseRunner(processTestContext, assertionFacade);
+    when(processTestContext.createClient()).thenReturn(camundaClient);
+    when(assertionFacade.assertThatIncident(any())).thenReturn(incidentAssert);
+    when(assertionFacade.assertThatProcessInstance(any()))
+        .thenThrow(new AssertionError("expected failure"));
+
+    final TestCaseInstruction passingInstruction = assertIncidentInstruction();
+    final TestCaseInstruction failingInstruction = assertProcessInstanceInstruction();
+    final TestCaseInstruction skippedInstruction = createProcessInstanceInstruction();
+    final TestCase testCase =
+        ImmutableTestCase.builder()
+            .name("test")
+            .addInstructions(passingInstruction, failingInstruction, skippedInstruction)
+            .build();
+
+    // when
+    final TestCaseRunResult result = runner.execute(testCase);
+
+    // then
+    assertThat(result.isPassed()).isFalse();
+    assertThat(result.getFailure())
+        .hasValueSatisfying(
+            failure -> {
+              assertThat(failure.getMessage()).isEqualTo("expected failure");
+              assertThat(failure.getInstruction()).isEqualTo(failingInstruction);
+              assertThat(failure.getInstructionIndex()).isEqualTo(1);
+            });
+
+    // the remaining instructions are not executed
+    verify(camundaClient, never()).newCreateInstanceCommand();
+  }
+
+  @Test
+  void shouldReturnFailedResultIfInstructionThrowsException() {
+    // given
+    final TestCaseRunner runner = new CamundaTestCaseRunner(processTestContext);
+    when(processTestContext.createClient()).thenReturn(camundaClient);
+    when(camundaClient.newCreateInstanceCommand()).thenThrow(new ClientException("expected"));
+
+    final TestCaseInstruction instruction = createProcessInstanceInstruction();
+
+    // when
+    final TestCaseRunResult result = runner.execute(createTestCase(instruction));
+
+    // then
+    assertThat(result.isPassed()).isFalse();
+    assertThat(result.getFailure())
+        .hasValueSatisfying(
+            failure -> {
+              assertThat(failure.getMessage()).isEqualTo("expected");
+              assertThat(failure.getInstruction()).isEqualTo(instruction);
+              assertThat(failure.getInstructionIndex()).isZero();
+            });
+  }
+
+  @Test
+  void shouldIgnoreFailureOfClosingClient() {
+    // given
+    final TestCaseRunner runner = new CamundaTestCaseRunner(processTestContext, assertionFacade);
+    when(processTestContext.createClient()).thenReturn(camundaClient);
+    when(assertionFacade.assertThatIncident(any())).thenReturn(incidentAssert);
+    doThrow(new RuntimeException("close failed")).when(camundaClient).close();
+
+    final TestCase testCase = createTestCase(assertIncidentInstruction());
+
+    // when / then
+    assertThatCode(() -> runner.run(testCase)).doesNotThrowAnyException();
+    assertThat(runner.execute(testCase).isPassed()).isTrue();
+  }
+
+  @Test
+  void shouldKeepInstructionFailureIfClosingClientFails() {
+    // given
+    final TestCaseRunner runner = new CamundaTestCaseRunner(processTestContext, assertionFacade);
+    when(processTestContext.createClient()).thenReturn(camundaClient);
+    doThrow(new RuntimeException("close failed")).when(camundaClient).close();
+
+    final AssertionError assertionError = new AssertionError("expected failure");
+    when(assertionFacade.assertThatProcessInstance(any())).thenThrow(assertionError);
+
+    final TestCase testCase = createTestCase(assertProcessInstanceInstruction());
+
+    // when / then
+    assertThatThrownBy(() -> runner.run(testCase)).isSameAs(assertionError);
+
+    final TestCaseRunResult result = runner.execute(testCase);
+    assertThat(result.isPassed()).isFalse();
+    assertThat(result.getFailure())
+        .hasValueSatisfying(
+            failure -> assertThat(failure.getMessage()).isEqualTo("expected failure"));
+  }
+
   private static TestCase createTestCase(final TestCaseInstruction instruction) {
     return ImmutableTestCase.builder().name("test").addInstructions(instruction).build();
+  }
+
+  private static TestCaseInstruction assertIncidentInstruction() {
+    return ImmutableAssertIncidentInstruction.builder()
+        .incidentSelector(ImmutableIncidentSelector.builder().elementId("payment-task").build())
+        .build();
+  }
+
+  private static TestCaseInstruction assertProcessInstanceInstruction() {
+    return ImmutableAssertProcessInstanceInstruction.builder()
+        .processInstanceSelector(
+            ImmutableProcessInstanceSelector.builder().processDefinitionId("process").build())
+        .state(ProcessInstanceState.IS_CREATED)
+        .build();
+  }
+
+  private static TestCaseInstruction createProcessInstanceInstruction() {
+    return ImmutableCreateProcessInstanceInstruction.builder()
+        .processDefinitionSelector(
+            ImmutableProcessDefinitionSelector.builder().processDefinitionId("process").build())
+        .build();
   }
 }

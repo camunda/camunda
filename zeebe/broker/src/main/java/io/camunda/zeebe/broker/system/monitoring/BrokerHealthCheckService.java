@@ -143,6 +143,28 @@ public final class BrokerHealthCheckService extends Actor implements PartitionRa
   }
 
   /**
+   * Registers the system partition, which belongs to no physical tenant. The broker is only ready
+   * once {@link #onSystemPartitionInstalled(PartitionId)} is called for it, and it is unhealthy
+   * until the partition registers its health with {@link #registerMonitoredPartition(int,
+   * HealthMonitorable)}.
+   */
+  public void registerSystemPartition(final PartitionId partitionId) {
+    partitionInstallStatus.putIfAbsent(partitionId, false);
+    healthMonitor.monitorComponent(ZeebePartition.componentName(partitionId));
+  }
+
+  /** Marks the system partition as installed: its replica on this broker has a Raft role. */
+  public void onSystemPartitionInstalled(final PartitionId partitionId) {
+    updateBrokerReadyStatus(partitionId);
+  }
+
+  /** Removes the system partition from the readiness and the health of the broker. */
+  public void unregisterSystemPartition(final PartitionId partitionId) {
+    partitionInstallStatus.remove(partitionId);
+    healthMonitor.removeComponent(ZeebePartition.componentName(partitionId));
+  }
+
+  /**
    * Registers the partitions of a physical tenant that is in recovery mode. Recovery partitions
    * never join Raft, so the {@link PartitionRaftListener} callbacks that normally mark a bootstrap
    * partition as installed never fire for them. A broker in recovery mode is ready by design - it

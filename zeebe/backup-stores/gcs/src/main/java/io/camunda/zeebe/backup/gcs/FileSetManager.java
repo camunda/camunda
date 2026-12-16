@@ -56,11 +56,22 @@ final class FileSetManager {
       final ExecutorService executor,
       final int maxConcurrentOperations,
       final int bufferSize) {
+    this(
+        client, bucketInfo, basePath, executor, new Semaphore(maxConcurrentOperations), bufferSize);
+  }
+
+  FileSetManager(
+      final Storage client,
+      final BucketInfo bucketInfo,
+      final String basePath,
+      final ExecutorService executor,
+      final Semaphore concurrencyLimit,
+      final int bufferSize) {
     this.client = client;
     this.bucketInfo = bucketInfo;
     this.basePath = basePath;
     this.executor = executor;
-    concurrencyLimit = new Semaphore(maxConcurrentOperations);
+    this.concurrencyLimit = concurrencyLimit;
     this.bufferSize = bufferSize;
   }
 

@@ -26,8 +26,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 class DefaultCleanupStrategyFactoryTest {
 
-  private final DefaultCleanupStrategyFactory factory = new DefaultCleanupStrategyFactory();
-
   @ParameterizedTest
   @MethodSource("dataDeletionModes")
   void shouldCreateCleanupStrategyForDataDeletionMode(
@@ -36,7 +34,7 @@ class DefaultCleanupStrategyFactoryTest {
     // given
 
     // when
-    final CleanupStrategy strategy = factory.create(dataDeletionMode);
+    final CleanupStrategy strategy = DefaultCleanupStrategyFactory.create(dataDeletionMode);
 
     // then
     assertThat(strategy).isInstanceOf(expectedType);
@@ -47,7 +45,7 @@ class DefaultCleanupStrategyFactoryTest {
     // given
 
     // when
-    final CleanupStrategy strategy = factory.create(null);
+    final CleanupStrategy strategy = DefaultCleanupStrategyFactory.create(null);
 
     // then
     assertThat(strategy).isInstanceOf(NoneCleanupStrategy.class);

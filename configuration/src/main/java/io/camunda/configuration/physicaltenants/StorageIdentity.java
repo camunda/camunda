@@ -153,8 +153,8 @@ record StorageIdentity(
         connection.size() == 1 ? connection.get(0) : connection.toString();
     final String base =
         String.format("type=%s, connection=%s, namespace='%s'", type, connectionText, namespace);
-    // the schema key only ever has a value on Oracle; omit it otherwise to keep messages terse
-    return schema.isEmpty() ? base : base + String.format(", schema='%s'", schema);
+    // the user may come from a secret reference, so it is never printed
+    return schema.isEmpty() ? base : base + ", connecting as the same user";
   }
 
   /** Whether this identity is an RDBMS location (used to tailor collision-hint messaging). */

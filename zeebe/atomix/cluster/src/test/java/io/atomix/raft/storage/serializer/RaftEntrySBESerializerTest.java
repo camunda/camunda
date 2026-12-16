@@ -15,7 +15,9 @@
  */
 package io.atomix.raft.storage.serializer;
 
+import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.cluster.RaftMember;
@@ -26,6 +28,7 @@ import io.atomix.raft.storage.log.entry.ConfigurationEntry;
 import io.atomix.raft.storage.log.entry.InitialEntry;
 import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
+import io.camunda.zeebe.log.format.MalformedLogEntryException;
 import java.time.Instant;
 import java.util.Set;
 import org.agrona.ExpandableArrayBuffer;
@@ -62,8 +65,9 @@ public class RaftEntrySBESerializerTest {
     final RaftLogEntry raftLogEntryExpected = new RaftLogEntry(5, applicationEntryWritten);
 
     // when
-    serializer.writeApplicationEntry(5, applicationEntryWritten, buffer, 0);
-    final RaftLogEntry raftLogEntryRead = serializer.readRaftLogEntry(buffer);
+    final int length = serializer.writeApplicationEntry(5, applicationEntryWritten, buffer, 0);
+    final RaftLogEntry raftLogEntryRead =
+        serializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length));
 
     assertThat(raftLogEntryRead.isApplicationEntry()).isTrue();
 
@@ -116,8 +120,9 @@ public class RaftEntrySBESerializerTest {
     final RaftLogEntry raftLogEntryExpected = new RaftLogEntry(5, initialEntryWritten);
 
     // when
-    serializer.writeInitialEntry(5, initialEntryWritten, buffer, 0);
-    final RaftLogEntry raftLogEntryRead = serializer.readRaftLogEntry(buffer);
+    final int length = serializer.writeInitialEntry(5, initialEntryWritten, buffer, 0);
+    final RaftLogEntry raftLogEntryRead =
+        serializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length));
 
     assertThat(raftLogEntryRead.isInitialEntry()).isTrue();
     assertThat(raftLogEntryRead).isEqualTo(raftLogEntryExpected);
@@ -172,8 +177,8 @@ public class RaftEntrySBESerializerTest {
     final ConfigurationEntry configurationEntryWritten = new ConfigurationEntry(1234L, members);
 
     // when
-    serializer.writeConfigurationEntry(5, configurationEntryWritten, buffer, 0);
-    final RaftLogEntry entryRead = serializer.readRaftLogEntry(buffer);
+    final int length = serializer.writeConfigurationEntry(5, configurationEntryWritten, buffer, 0);
+    final RaftLogEntry entryRead = serializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length));
 
     // then
     assertThat(entryRead.isConfigurationEntry()).isTrue();
@@ -227,8 +232,8 @@ public class RaftEntrySBESerializerTest {
         new ConfigurationEntry(1234L, oldMembers, newMembers);
 
     // when
-    serializer.writeConfigurationEntry(5, configurationEntryWritten, buffer, 0);
-    final RaftLogEntry entryRead = serializer.readRaftLogEntry(buffer);
+    final int length = serializer.writeConfigurationEntry(5, configurationEntryWritten, buffer, 0);
+    final RaftLogEntry entryRead = serializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length));
 
     // then
     assertThat(entryRead.isConfigurationEntry()).isTrue();
@@ -263,5 +268,20 @@ public class RaftEntrySBESerializerTest {
     // then
     assertThat(serializer.getConfigurationEntrySerializedLength(configurationEntry))
         .isEqualTo(writtenBytes);
+  }
+
+  @Test
+  public void shouldRejectRaftEntryTypeFromNewerSchemaVersion() {
+    // given: an initial entry rewritten as undefined type 9 of a newer schema version
+    final int length = serializer.writeInitialEntry(5, new InitialEntry(), buffer, 0);
+    final int versionOffset = 6;
+    final int typeOffset = length - 1;
+    buffer.putShort(versionOffset, (short) (RaftLogEntryDecoder.SCHEMA_VERSION + 1), LITTLE_ENDIAN);
+    buffer.putByte(typeOffset, (byte) 9);
+
+    // when, then
+    assertThatThrownBy(() -> serializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length)))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasMessage("Unsupported Raft entry type 9");
   }
 }

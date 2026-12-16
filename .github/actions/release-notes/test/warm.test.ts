@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { backportTargets, buildPipelineResolver, prewarmNumbers } from '../src/resolve/warm';
 import type { ClassifiedRef } from '../src/resolve';
+import { processPr } from '../src/pipeline';
 import type { OriginalPull } from '../src/pipeline';
 import type { ParsedRef, ResolvedRef } from '../src/types';
 
@@ -145,4 +146,27 @@ test('backport targets are the own-repo markers only, deduped', () => {
 test('the pre-warm set covers bare and full-URL own-repo refs, never another repo', () => {
   const bodies = ['## Related issues\ncloses #100', 'relates to https://github.com/camunda/camunda/issues/101 and camunda/other#102'];
   assert.deepEqual([...prewarmNumbers(bodies, OWN_REPO)].sort(), [100, 101]);
+});
+
+test('a backport\'s own closing refs are served from the pre-warm set — no request of their own', async () => {
+  // given — the pre-warm set built exactly as the generator builds it
+  const backportBody = '⤵️ Backport of #54930 → `stable/8.9`\n\nrelates to #52460\ncloses #67860\ncloses #53653';
+  const originalBody = '## Related issues\ncloses #52460';
+  const wanted = prewarmNumbers([backportBody, originalBody], OWN_REPO);
+  const warm = new Map<number, ClassifiedRef>([...wanted].map((number) => [number, { target: 'issue', title: `#${number}` }]));
+  const rest = fakeRest();
+  const original: OriginalPull = { body: originalBody, title: 'fix: real work' };
+  const resolver = buildPipelineResolver(rest, warm, OWN_REPO, new Map([[54930, original]]));
+
+  // when
+  const out = await processPr(
+    resolver,
+    { number: 68748, title: 'x', body: backportBody, mergedAt: '2026-08-01T00:00:00Z', labels: [], closingIssuesReferences: [] },
+    { gateRequiredAt: null },
+  );
+
+  // then
+  assert.deepEqual(out.attribution.issueNumbers, [52460, 67860, 53653]);
+  assert.deepEqual(rest.calls, []);
+  assert.deepEqual(rest.pullCalls, []);
 });

@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.rest.security.csl;
 
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -20,11 +21,13 @@ import io.camunda.optimize.rest.exceptions.NotAuthorizedException;
 import io.camunda.optimize.service.security.CCSMTokenService;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextImpl;
@@ -35,12 +38,20 @@ class OptimizeBearerPermissionFilterTest {
 
   private final CamundaAuthenticationProvider authenticationProvider =
       mock(CamundaAuthenticationProvider.class);
+
   private final CCSMTokenService tokenService = mock(CCSMTokenService.class);
   private final OptimizeBearerPermissionFilter filter =
       new OptimizeBearerPermissionFilter(authenticationProvider, tokenService);
   private final HttpServletRequest request = mock(HttpServletRequest.class);
   private final HttpServletResponse response = mock(HttpServletResponse.class);
   private final FilterChain chain = mock(FilterChain.class);
+
+  @BeforeEach
+  void useRealHasAuthentication() {
+    // a mock skips default methods; the real hasAuthentication() treats the exception from
+    // getCamundaAuthentication() as "no authentication", as the provider contract says
+    doCallRealMethod().when(authenticationProvider).hasAuthentication();
+  }
 
   @AfterEach
   void clearContext() {
@@ -188,6 +199,23 @@ class OptimizeBearerPermissionFilterTest {
     authenticateWith(jwt);
     when(authenticationProvider.getCamundaAuthentication())
         .thenThrow(new IllegalArgumentException("Neither username nor clientId claim resolved"));
+
+    // when
+    filter.doFilter(request, response, chain);
+
+    // then
+    verify(tokenService).verifyAccessToken("raw-token-value");
+    verify(chain).doFilter(request, response);
+  }
+
+  @Test
+  void shouldRequireTheCheckWhenCslHasNoAuthentication() throws Exception {
+    // given: a bearer token CSL holds no authentication for is not an M2M client, so the
+    // token check still applies
+    final Jwt jwt = jwtWithClaims(Map.of("sub", "unauthenticated"));
+    authenticateWith(jwt);
+    when(authenticationProvider.getCamundaAuthentication())
+        .thenThrow(new MissingCamundaAuthenticationException("no authentication"));
 
     // when
     filter.doFilter(request, response, chain);

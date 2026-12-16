@@ -11,6 +11,7 @@ import {useTranslation} from 'react-i18next';
 import {Heading, IconButton} from '@camunda/design-system';
 import {ChevronLeft, ChevronRight} from '@camunda/design-system/icons';
 import {cn} from '#/shared/cn';
+import {TruncatedText} from '#/operate/shared/TruncatedText/shadcn.components/TruncatedText';
 
 const COLLAPSED_WIDTH = 56;
 
@@ -26,7 +27,6 @@ type Props = {
 	maxWidth: number;
 	scrollable?: boolean;
 	collapsablePanelRef?: React.RefObject<HTMLElement | null>;
-	hideCollapsedLabel?: boolean;
 };
 
 const CollapsablePanel = forwardRef<HTMLDivElement, Props>(
@@ -43,7 +43,6 @@ const CollapsablePanel = forwardRef<HTMLDivElement, Props>(
 			isCollapsed,
 			onToggle,
 			collapsablePanelRef,
-			hideCollapsedLabel = false,
 			...props
 		},
 		ref,
@@ -96,9 +95,9 @@ const CollapsablePanel = forwardRef<HTMLDivElement, Props>(
 						<Heading
 							as="h2"
 							variant="heading-xs"
-							className={cn('m-0 min-w-0 flex-1 truncate text-foreground', hasIcon && 'ml-2', isCollapsed && 'sr-only')}
+							className={cn('m-0 min-w-0 flex-1 text-foreground', hasIcon && 'ml-2', isCollapsed && 'sr-only')}
 						>
-							{label}
+							{isCollapsed ? label : <TruncatedText text={label} />}
 						</Heading>
 						{!isCollapsed && (
 							<IconButton
@@ -111,18 +110,6 @@ const CollapsablePanel = forwardRef<HTMLDivElement, Props>(
 							/>
 						)}
 					</header>
-					{isCollapsed && !hideCollapsedLabel && (
-						<div className="mt-6 flex justify-center" style={{width: COLLAPSED_WIDTH}}>
-							<Heading
-								as="h2"
-								variant="heading-xs"
-								aria-hidden
-								className="m-0 text-foreground [writing-mode:vertical-lr] rotate-180"
-							>
-								{label}
-							</Heading>
-						</div>
-					)}
 					<div
 						className={cn(
 							'flex min-h-0 grow flex-col transition-[opacity,visibility] duration-150 ease-out motion-reduce:transition-none',

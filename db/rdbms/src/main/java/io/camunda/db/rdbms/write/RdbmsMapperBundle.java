@@ -15,6 +15,7 @@ import io.camunda.db.rdbms.sql.AgentInstanceMapper;
 import io.camunda.db.rdbms.sql.AuditLogMapper;
 import io.camunda.db.rdbms.sql.AuthorizationMapper;
 import io.camunda.db.rdbms.sql.BatchOperationMapper;
+import io.camunda.db.rdbms.sql.CaseMapper;
 import io.camunda.db.rdbms.sql.ClusterVariableMapper;
 import io.camunda.db.rdbms.sql.CorrelatedMessageSubscriptionMapper;
 import io.camunda.db.rdbms.sql.DecisionDefinitionMapper;
@@ -45,11 +46,14 @@ import io.camunda.db.rdbms.sql.UsageMetricMapper;
 import io.camunda.db.rdbms.sql.UsageMetricTUMapper;
 import io.camunda.db.rdbms.sql.UserMapper;
 import io.camunda.db.rdbms.sql.UserTaskMapper;
+import io.camunda.db.rdbms.sql.VariableHistoryMapper;
 import io.camunda.db.rdbms.sql.VariableMapper;
 import io.camunda.db.rdbms.sql.WaitStateMapper;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public record RdbmsMapperBundle(
     SqlSessionFactory sqlSessionFactory,
     VendorDatabaseProperties vendorDatabaseProperties,
@@ -59,6 +63,7 @@ public record RdbmsMapperBundle(
     AuditLogMapper auditLogMapper,
     AuthorizationMapper authorizationMapper,
     BatchOperationMapper batchOperationMapper,
+    CaseMapper caseMapper,
     ClusterVariableMapper clusterVariableMapper,
     CorrelatedMessageSubscriptionMapper correlatedMessageSubscriptionMapper,
     DecisionDefinitionMapper decisionDefinitionMapper,
@@ -89,6 +94,7 @@ public record RdbmsMapperBundle(
     UsageMetricTUMapper usageMetricTUMapper,
     UserMapper userMapper,
     UserTaskMapper userTaskMapper,
+    VariableHistoryMapper variableHistoryMapper,
     VariableMapper variableMapper,
     WaitStateMapper waitStateMapper) {
 
@@ -105,6 +111,7 @@ public record RdbmsMapperBundle(
         getMapper(sqlSession, AuditLogMapper.class),
         getMapper(sqlSession, AuthorizationMapper.class),
         getMapper(sqlSession, BatchOperationMapper.class),
+        getMapper(sqlSession, CaseMapper.class),
         getMapper(sqlSession, ClusterVariableMapper.class),
         getMapper(sqlSession, CorrelatedMessageSubscriptionMapper.class),
         getMapper(sqlSession, DecisionDefinitionMapper.class),
@@ -135,6 +142,7 @@ public record RdbmsMapperBundle(
         getMapper(sqlSession, UsageMetricTUMapper.class),
         getMapper(sqlSession, UserMapper.class),
         getMapper(sqlSession, UserTaskMapper.class),
+        getMapper(sqlSession, VariableHistoryMapper.class),
         getMapper(sqlSession, VariableMapper.class),
         getMapper(sqlSession, WaitStateMapper.class));
   }

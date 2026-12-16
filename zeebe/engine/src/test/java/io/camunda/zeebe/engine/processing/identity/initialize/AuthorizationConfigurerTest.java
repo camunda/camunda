@@ -22,6 +22,7 @@ import io.camunda.security.validation.IdentifierValidator;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.AuthorizationRecord;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.util.Either;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -69,6 +70,60 @@ class AuthorizationConfigurerTest {
     // then:
     assertThat(result.isLeft()).isTrue();
     assertThat(result.getLeft()).containsExactly("No ownerType provided");
+  }
+
+  @Test
+  void shouldRejectAResourceTypeTheClusterDoesNotKnow() {
+    // given - the shared catalogue also holds resource types of other products
+    final var unknown =
+        cslValueWithoutProtocolCounterpart(
+            AuthorizationResourceType.values(),
+            io.camunda.zeebe.protocol.record.value.AuthorizationResourceType.values());
+    final var auth =
+        ConfiguredAuthorization.wildcard(
+            AuthorizationOwnerType.USER, "foo", unknown, Set.of(PermissionType.READ));
+
+    // when
+    final var result = new AuthorizationConfigurer(VALIDATOR).configure(auth);
+
+    // then
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft())
+        .contains(
+            "resourceType '%s' is not supported by the Orchestration Cluster".formatted(unknown));
+  }
+
+  @Test
+  void shouldRejectAPermissionTypeTheClusterDoesNotKnow() {
+    // given - the shared catalogue also holds permission types of other products
+    final var unknown =
+        cslValueWithoutProtocolCounterpart(
+            PermissionType.values(),
+            io.camunda.zeebe.protocol.record.value.PermissionType.values());
+    final var auth =
+        ConfiguredAuthorization.wildcard(
+            AuthorizationOwnerType.USER,
+            "foo",
+            AuthorizationResourceType.PROCESS_DEFINITION,
+            Set.of(unknown));
+
+    // when
+    final var result = new AuthorizationConfigurer(VALIDATOR).configure(auth);
+
+    // then
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft())
+        .contains(
+            "permissionType '%s' is not supported by the Orchestration Cluster".formatted(unknown));
+  }
+
+  private static <E extends Enum<E>> E cslValueWithoutProtocolCounterpart(
+      final E[] cslValues, final Enum<?>[] protocolValues) {
+    final var protocolNames = Arrays.stream(protocolValues).map(Enum::name).toList();
+    return Arrays.stream(cslValues)
+        .filter(value -> !protocolNames.contains(value.name()))
+        .findFirst()
+        .orElseThrow();
   }
 
   @ParameterizedTest(name = "[{index}]: {0}")

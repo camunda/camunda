@@ -17,7 +17,9 @@ package io.camunda.process.test.utils;
 
 import io.camunda.client.api.search.enums.UserTaskState;
 import io.camunda.client.api.search.response.UserTask;
+import io.camunda.client.api.search.response.Variable;
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,6 +30,7 @@ public class UserTaskBuilder implements UserTask {
 
   private Long userTaskKey;
   private String name;
+  private String displayName;
   private UserTaskState state;
   private String assignee;
   private String elementId;
@@ -61,6 +64,11 @@ public class UserTaskBuilder implements UserTask {
   @Override
   public String getName() {
     return name;
+  }
+
+  @Override
+  public String getDisplayName() {
+    return displayName;
   }
 
   @Override
@@ -176,6 +184,11 @@ public class UserTaskBuilder implements UserTask {
   @Override
   public Set<String> getTags() {
     return tags;
+  }
+
+  @Override
+  public List<Variable> getVariables() {
+    return Collections.emptyList();
   }
 
   @Override
@@ -300,6 +313,11 @@ public class UserTaskBuilder implements UserTask {
 
   public UserTaskBuilder setState(final UserTaskState state) {
     this.state = state;
+    return this;
+  }
+
+  public UserTaskBuilder setDisplayName(final String displayName) {
+    this.displayName = displayName;
     return this;
   }
 

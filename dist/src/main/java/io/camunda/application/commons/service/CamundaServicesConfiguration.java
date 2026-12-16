@@ -7,6 +7,7 @@
  */
 package io.camunda.application.commons.service;
 
+import io.camunda.application.commons.broker.client.BrokerClientConfiguration.BrokerClientCfg;
 import io.camunda.application.commons.condition.ConditionalOnAnyHttpGatewayEnabled;
 import io.camunda.application.commons.document.CamundaDocumentStoreConfigurationLoader;
 import io.camunda.application.commons.secrets.SecretStoreRegistries;
@@ -30,6 +31,7 @@ import io.camunda.service.ApiServicesExecutorProvider;
 import io.camunda.service.AuditLogServices;
 import io.camunda.service.AuthorizationServices;
 import io.camunda.service.BatchOperationServices;
+import io.camunda.service.CaseServices;
 import io.camunda.service.ClockServices;
 import io.camunda.service.ClusterExportingServices;
 import io.camunda.service.ClusterHistoryBackupServices;
@@ -60,6 +62,7 @@ import io.camunda.service.MappingRuleServices;
 import io.camunda.service.MessageServices;
 import io.camunda.service.MessageSubscriptionServices;
 import io.camunda.service.MigrationStatusAggregator;
+import io.camunda.service.ProbeServices;
 import io.camunda.service.ProcessDefinitionServices;
 import io.camunda.service.ProcessInstanceServices;
 import io.camunda.service.RecoveryServices;
@@ -74,6 +77,7 @@ import io.camunda.service.TopologyServices;
 import io.camunda.service.UsageMetricsServices;
 import io.camunda.service.UserServices;
 import io.camunda.service.UserTaskServices;
+import io.camunda.service.VariableHistoryServices;
 import io.camunda.service.VariableServices;
 import io.camunda.service.backup.HistoryBackupApi;
 import io.camunda.service.cache.ProcessCache;
@@ -83,15 +87,18 @@ import io.camunda.service.security.SecurityContextProvider;
 import io.camunda.spring.utils.DatabaseTypeUtils;
 import io.camunda.zeebe.backup.client.api.BackupRequestHandler;
 import io.camunda.zeebe.backup.common.CheckpointIdGenerator;
-import io.camunda.zeebe.backup.schedule.Schedule;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequestSender;
 import io.camunda.zeebe.dynamic.config.api.ExportingStateController;
 import io.camunda.zeebe.gateway.impl.job.ActivateJobsHandler;
+import io.camunda.zeebe.gateway.impl.probe.LongPollingActivateProbesHandler;
 import io.camunda.zeebe.gateway.rest.config.GatewayRestConfiguration;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.rebalance.RebalanceRequestSender;
+import io.camunda.zeebe.shared.management.BackupEndpoint;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -147,6 +154,8 @@ public class CamundaServicesConfiguration {
       final SecurityContextProvider securityContextProvider,
       final PasswordEncoder passwordEncoder,
       final ActivateJobsHandler<JobActivationResult> activateJobsHandler,
+      final LongPollingActivateProbesHandler activateProbesHandler,
+      final BrokerClientCfg brokerClientCfg,
       final SearchClientsProxy searchClients,
       final AuthorizationCheckerProvider authorizationCheckerProvider,
       final GatewayRestConfiguration gatewayRestConfiguration,
@@ -161,9 +170,13 @@ public class CamundaServicesConfiguration {
       final ObjectProvider<HistoryBackupApi> historyBackupApi,
       final ApiServicesExecutorProvider executor,
       final SecretStoreRegistries secretStoreRegistries,
-      final MigrationStatusAggregator migrationStatusAggregator) {
+      final MigrationStatusAggregator migrationStatusAggregator,
+      final Camunda camunda) {
 
-    final int maxNameFieldLength = gatewayRestConfiguration.getMaxNameFieldLength();
+    final var storageType = camunda.getData().getSecondaryStorage().getType();
+    final var variableNameLimits =
+        VariableNameLimits.of(
+            gatewayRestConfiguration.getMaxNameFieldLength(), storageType.isDocumentBased());
     final boolean secondaryStorageEnabled =
         DatabaseTypeUtils.isSecondaryStorageEnabled(environment);
 
@@ -227,6 +240,9 @@ public class CamundaServicesConfiguration {
               final var variable =
                   new VariableServices(
                       tenantId, brokerClient, securityContextProvider, search, executor, converter);
+              final var variableHistory =
+                  new VariableHistoryServices(
+                      tenantId, brokerClient, securityContextProvider, search, executor, converter);
               final var auditLog =
                   new AuditLogServices(
                       tenantId, brokerClient, securityContextProvider, search, executor, converter);
@@ -272,7 +288,7 @@ public class CamundaServicesConfiguration {
                       incident,
                       executor,
                       converter,
-                      maxNameFieldLength);
+                      variableNameLimits);
               final var userTask =
                   new UserTaskServices(
                       tenantId,
@@ -286,7 +302,7 @@ public class CamundaServicesConfiguration {
                       processCache,
                       executor,
                       converter,
-                      maxNameFieldLength);
+                      variableNameLimits);
 
               builder
                   .adHocSubProcessActivityServices(
@@ -343,6 +359,15 @@ public class CamundaServicesConfiguration {
                   .batchOperationServices(
                       tenantId,
                       new BatchOperationServices(
+                          tenantId,
+                          brokerClient,
+                          securityContextProvider,
+                          search,
+                          executor,
+                          converter))
+                  .caseServices(
+                      tenantId,
+                      new CaseServices(
                           tenantId,
                           brokerClient,
                           securityContextProvider,
@@ -444,7 +469,7 @@ public class CamundaServicesConfiguration {
                           search,
                           executor,
                           converter,
-                          maxNameFieldLength))
+                          variableNameLimits))
                   .mappingRuleServices(
                       tenantId,
                       new MappingRuleServices(
@@ -462,7 +487,7 @@ public class CamundaServicesConfiguration {
                           securityContextProvider,
                           executor,
                           converter,
-                          maxNameFieldLength))
+                          variableNameLimits))
                   .messageSubscriptionServices(
                       tenantId,
                       new MessageSubscriptionServices(
@@ -473,6 +498,17 @@ public class CamundaServicesConfiguration {
                           executor,
                           converter))
                   .processDefinitionServices(tenantId, processDefinition)
+                  .probeServices(
+                      tenantId,
+                      new ProbeServices(
+                          tenantId,
+                          brokerClient,
+                          securityContextProvider,
+                          executor,
+                          converter,
+                          activateProbesHandler,
+                          brokerClientCfg.requestTimeout(),
+                          InstantSource.system()))
                   .processInstanceServices(tenantId, processInstance)
                   .recoveryServices(
                       tenantId,
@@ -552,7 +588,8 @@ public class CamundaServicesConfiguration {
                           executor,
                           converter))
                   .userTaskServices(tenantId, userTask)
-                  .variableServices(tenantId, variable);
+                  .variableServices(tenantId, variable)
+                  .variableHistoryServices(tenantId, variableHistory);
 
               historyBackupApi.ifAvailable(
                   historyBackup ->
@@ -601,9 +638,8 @@ public class CamundaServicesConfiguration {
 
   /**
    * Builds the per-tenant runtime-backup port, mirroring the wiring of the {@code backupRuntime}
-   * actuator ({@code BackupEndpoint}): backup ids must be omitted (they are generated from the
-   * current timestamp plus the configured offset) whenever continuous backups, a backup schedule,
-   * or a checkpoint interval is configured for the physical tenant.
+   * actuator ({@link BackupEndpoint#generatesBackupIds}): document-based secondary storages keep
+   * caller-chosen IDs even with continuous backups enabled.
    *
    * <p>The port is what both the per-tenant and the cluster-wide service are built on, so the mode
    * the per-tenant endpoint enforces is by construction the mode the cluster-wide one reports.
@@ -611,11 +647,7 @@ public class CamundaServicesConfiguration {
   private static PhysicalTenantBackupPort runtimeBackupPort(
       final String tenantId, final Camunda tenantConfig, final BrokerClient brokerClient) {
     final var backupCfg = tenantConfig.getData().getPrimaryStorage().getBackup();
-    final var backupIdGenerated =
-        backupCfg.isContinuous()
-            || !(Schedule.parseSchedule(backupCfg.getSchedule()) instanceof Schedule.NoneSchedule)
-            || (backupCfg.getCheckpointInterval() != null
-                && !backupCfg.getCheckpointInterval().isZero());
+    final var backupIdGenerated = BackupEndpoint.generatesBackupIds(tenantConfig);
     final var backupApi =
         new BackupRequestHandler(brokerClient, new CheckpointIdGenerator(backupCfg.getOffset()));
     return new PhysicalTenantBackupPort(tenantId, backupApi, backupIdGenerated);

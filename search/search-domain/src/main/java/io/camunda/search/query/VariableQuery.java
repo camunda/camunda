@@ -11,14 +11,25 @@ package io.camunda.search.query;
 import io.camunda.search.filter.FilterBuilders;
 import io.camunda.search.filter.VariableFilter;
 import io.camunda.search.page.SearchQueryPage;
+import io.camunda.search.result.QueryResultConfigBuilders;
+import io.camunda.search.result.VariableQueryResultConfig;
 import io.camunda.search.sort.SortOptionBuilders;
 import io.camunda.search.sort.VariableSort;
 import io.camunda.util.ObjectBuilder;
 import java.util.Objects;
 import java.util.function.Function;
 
-public final record VariableQuery(VariableFilter filter, VariableSort sort, SearchQueryPage page)
+public final record VariableQuery(
+    VariableFilter filter,
+    VariableSort sort,
+    SearchQueryPage page,
+    VariableQueryResultConfig resultConfig)
     implements TypedSearchQuery<VariableFilter, VariableSort> {
+
+  public VariableQuery(
+      final VariableFilter filter, final VariableSort sort, final SearchQueryPage page) {
+    this(filter, sort, page, QueryResultConfigBuilders.variable().build());
+  }
 
   public static VariableQuery of(final Function<Builder, ObjectBuilder<VariableQuery>> fn) {
     return fn.apply(new Builder()).build();
@@ -32,6 +43,7 @@ public final record VariableQuery(VariableFilter filter, VariableSort sort, Sear
 
     private VariableFilter filter;
     private VariableSort sort;
+    private VariableQueryResultConfig resultConfig;
 
     @Override
     public Builder filter(final VariableFilter value) {
@@ -54,6 +66,17 @@ public final record VariableQuery(VariableFilter filter, VariableSort sort, Sear
       return sort(SortOptionBuilders.variable(fn));
     }
 
+    public Builder resultConfig(final VariableQueryResultConfig value) {
+      resultConfig = value;
+      return this;
+    }
+
+    public Builder resultConfig(
+        final Function<VariableQueryResultConfig.Builder, ObjectBuilder<VariableQueryResultConfig>>
+            fn) {
+      return resultConfig(QueryResultConfigBuilders.variable(fn));
+    }
+
     @Override
     protected Builder self() {
       return this;
@@ -63,7 +86,9 @@ public final record VariableQuery(VariableFilter filter, VariableSort sort, Sear
     public VariableQuery build() {
       filter = Objects.requireNonNullElse(filter, EMPTY_FILTER);
       sort = Objects.requireNonNullElse(sort, EMPTY_SORT);
-      return new VariableQuery(filter, sort, page());
+      resultConfig =
+          Objects.requireNonNullElse(resultConfig, QueryResultConfigBuilders.variable().build());
+      return new VariableQuery(filter, sort, page(), resultConfig);
     }
   }
 }

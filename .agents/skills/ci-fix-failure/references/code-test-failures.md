@@ -48,14 +48,11 @@ Use the module from the test's path (e.g. `zeebe/engine`, not `zeebe`).
 
 ### Frontend test failure (Vitest / Playwright)
 
-Tests live under `webapp/client/` and `operate/client/`. Tasklist tests are part of the orchestration-cluster webapp under `webapp/client/`. The log will reference a `.test.ts(x)` or `.spec.ts` file. Read the test and the source it imports.
+Tests live under `webapp/client/`. Tasklist tests are part of the orchestration-cluster webapp under `webapp/client/`. The log will reference a `.test.ts(x)` or `.spec.ts` file. Read the test and the source it imports.
 
 - Vitest unit test: invoke the `frontend-unit-test` skill for conventions.
 - Playwright: invoke the `frontend-integration-test` skill.
-- Migrated Operate code in the OC webapp: compare the affected behavior with legacy and run
-  `node .agents/skills/frontend-operate-migrator/scripts/fidelity.mjs --ported <component-dir>` from
-  the repo root; follow `operate-frontend` conventions.
-  Do not start another ticket-to-PR execution loop while diagnosing CI.
+- Operate code in the OC webapp: follow `operate-frontend` conventions.
 
 ### GHA per-job timeout (cancelled job)
 

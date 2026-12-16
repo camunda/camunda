@@ -15,12 +15,17 @@ import io.camunda.zeebe.engine.state.mutable.MutableDistributionState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DeploymentRecord;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
+import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalRecord;
 import io.camunda.zeebe.protocol.record.Assertions;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.DeploymentIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalIntent;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -247,6 +252,19 @@ public final class DistributionStateTest {
         distributionState.getCommandDistributionRecord(1, distributionRecord.getPartitionId());
 
     assertThat(storedDistribution).isNotNull().isEqualTo(distributionRecord);
+  }
+
+  @Test
+  public void shouldBeFinishedOnceRemoved() {
+    // given
+    distributionState.addCommandDistribution(1, createCommandDistributionRecord());
+    assertThat(distributionState.isFinished(1)).isFalse();
+
+    // when
+    distributionState.removeCommandDistribution(1);
+
+    // then
+    assertThat(distributionState.isFinished(1)).isTrue();
   }
 
   @Test
@@ -502,6 +520,108 @@ public final class DistributionStateTest {
     assertThat(found).containsExactly(1L, 3L);
   }
 
+  @Test
+  public void shouldFindDistributionKeysOnlyByExactReferenceId() {
+    // given
+    final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    final var suspend123 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "123");
+    final var resume12 = suspension(ProcessDefinitionSuspensionIntent.RESUME, "12");
+    // SUSPEND and BROADCAST share the intent number 0
+    final var broadcast12 =
+        new DistributionReference(ValueType.SIGNAL, SignalIntent.BROADCAST, "12");
+    distributionState.addReference(1L, suspend12);
+    distributionState.addReference(2L, suspend123);
+    distributionState.addReference(3L, resume12);
+    distributionState.addReference(4L, broadcast12);
+
+    // when
+    final var keysFor12 = distributionState.getDistributionKeys(suspend12);
+    final var keysFor123 = distributionState.getDistributionKeys(suspend123);
+    final var keysForBroadcast12 = distributionState.getDistributionKeys(broadcast12);
+
+    // then
+    assertThat(keysFor12).containsExactly(1L);
+    assertThat(keysFor123).containsExactly(2L);
+    assertThat(keysForBroadcast12).containsExactly(4L);
+    assertThat(distributionState.getReferenceId(3L)).contains(resume12.toId());
+  }
+
+  @Test
+  public void shouldIgnoreRemovingAMissingReference() {
+    // given
+    final var reference = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    distributionState.addReference(1L, reference);
+
+    // when
+    distributionState.removeReference(2L);
+
+    // then
+    assertThat(distributionState.getReferenceId(2L)).isEmpty();
+    assertThat(distributionState.getDistributionKeys(reference)).containsExactly(1L);
+  }
+
+  @Test
+  void shouldReturnEveryDistributionKeyUnderAReferenceInAscendingOrder() {
+    // given distributions started by partitions 1 and 2, added in descending key order
+    final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    final long startedByPartitionTwo = Protocol.encodePartitionId(2, 1L);
+    final long startedByPartitionOne = Protocol.encodePartitionId(1, 1L);
+    distributionState.addReference(startedByPartitionTwo, suspend12);
+    distributionState.addReference(startedByPartitionOne, suspend12);
+
+    // when
+    final var keys = distributionState.getDistributionKeys(suspend12);
+
+    // then
+    assertThat(keys).containsExactly(startedByPartitionOne, startedByPartitionTwo);
+  }
+
+  @Test
+  void shouldReturnDistributionKeysUntilTheirReferenceIsRemoved() {
+    // given
+    final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    final var resume12 = suspension(ProcessDefinitionSuspensionIntent.RESUME, "12");
+    final long first = Protocol.encodePartitionId(1, 1L);
+    final long second = Protocol.encodePartitionId(1, 2L);
+    distributionState.addReference(first, suspend12);
+    distributionState.addReference(second, suspend12);
+
+    // when
+    distributionState.removeReference(first);
+    final var keysWhileOneRemains = distributionState.getDistributionKeys(suspend12);
+    distributionState.removeReference(second);
+    distributionState.removeReference(Protocol.encodePartitionId(1, 3L));
+
+    // then
+    assertThat(keysWhileOneRemains).containsExactly(second);
+    assertThat(distributionState.getDistributionKeys(suspend12)).isEmpty();
+    assertThat(distributionState.getDistributionKeys(resume12)).isEmpty();
+  }
+
+  @Test
+  void shouldKeepTheReferenceWhenThePendingCompletionIsRemoved() {
+    // given
+    final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    final long distributionKey = Protocol.encodePartitionId(1, 1L);
+    distributionState.addCommandDistribution(distributionKey, createCommandDistributionRecord());
+    distributionState.addReference(distributionKey, suspend12);
+    distributionState.addPendingCompletion(distributionKey, 1);
+    final var pendingBeforeRemoving = distributionState.hasPendingCompletion(distributionKey, 1);
+
+    // when
+    distributionState.removePendingCompletion(distributionKey, 1);
+
+    // then
+    assertThat(pendingBeforeRemoving).isTrue();
+    assertThat(distributionState.hasPendingCompletion(distributionKey, 1)).isFalse();
+    assertThat(distributionState.getDistributionKeys(suspend12)).containsExactly(distributionKey);
+  }
+
+  private static DistributionReference suspension(
+      final ProcessDefinitionSuspensionIntent intent, final String referenceKey) {
+    return new DistributionReference(ValueType.PROCESS_DEFINITION_SUSPENSION, intent, referenceKey);
+  }
+
   private CommandDistributionRecord createContinuationCommand(
       final String queueName, final String id) {
     return new CommandDistributionRecord()
@@ -510,6 +630,133 @@ public final class DistributionStateTest {
         .setValueType(ValueType.SIGNAL)
         .setIntent(SignalIntent.BROADCAST)
         .setCommandValue(new SignalRecord().setSignalName(id));
+  }
+
+  @Test
+  public void shouldStoreHook() {
+    // given
+    final var distributionKey = 10L;
+    final var hookValue = new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(1L);
+    distributionState.addCommandDistribution(distributionKey, createCommandDistributionRecord());
+
+    // when
+    distributionState.addHook(distributionKey, hook(hookValue));
+
+    // then
+    assertThat(distributionState.getHook(distributionKey, Trigger.ALL_ACKNOWLEDGED))
+        .hasValueSatisfying(
+            stored -> {
+              assertThat(stored.getTrigger()).isEqualTo(Trigger.ALL_ACKNOWLEDGED);
+              assertThat(stored.getCommandValue()).isEqualTo(hookValue);
+            });
+  }
+
+  @Test
+  public void shouldStoreAndRemoveHooksPerTrigger() {
+    // given
+    final var distributionKey = 10L;
+    final var acknowledgedValue =
+        new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(1L);
+    final var completedValue = new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(2L);
+    distributionState.addCommandDistribution(distributionKey, createCommandDistributionRecord());
+    distributionState.addHook(distributionKey, hook(acknowledgedValue));
+    distributionState.addHook(
+        distributionKey,
+        new CommandDistributionHook()
+            .setTrigger(Trigger.ALL_COMPLETED)
+            .setCommand(ProcessDefinitionSuspensionIntent.SUSPEND, completedValue));
+
+    // when
+    distributionState.removeHook(distributionKey, Trigger.ALL_ACKNOWLEDGED);
+
+    // then
+    assertThat(distributionState.getHook(distributionKey, Trigger.ALL_ACKNOWLEDGED)).isEmpty();
+    assertThat(distributionState.getHook(distributionKey, Trigger.ALL_COMPLETED))
+        .map(CommandDistributionHook::getCommandValue)
+        .contains(completedValue);
+  }
+
+  @Test
+  public void shouldRemoveHookIdempotent() {
+    // when
+    distributionState.removeHook(10L, Trigger.ALL_ACKNOWLEDGED);
+
+    // then
+    assertThat(distributionState.getHook(10L, Trigger.ALL_ACKNOWLEDGED)).isEmpty();
+  }
+
+  @Test
+  public void shouldReturnOnlyTheRequestedDistributionsHook() {
+    // given
+    final var firstHookValue = new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(1L);
+    final var thirdHookValue = new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(3L);
+    distributionState.addCommandDistribution(1L, createCommandDistributionRecord());
+    distributionState.addCommandDistribution(3L, createCommandDistributionRecord());
+    distributionState.addHook(1L, hook(firstHookValue));
+    distributionState.addHook(3L, hook(thirdHookValue));
+
+    // when
+    final var firstHook = distributionState.getHook(1L, Trigger.ALL_ACKNOWLEDGED);
+    final var secondHook = distributionState.getHook(2L, Trigger.ALL_ACKNOWLEDGED);
+    final var thirdHook = distributionState.getHook(3L, Trigger.ALL_ACKNOWLEDGED);
+
+    // then
+    assertThat(firstHook).map(CommandDistributionHook::getCommandValue).contains(firstHookValue);
+    assertThat(secondHook).isEmpty();
+    assertThat(thirdHook).map(CommandDistributionHook::getCommandValue).contains(thirdHookValue);
+  }
+
+  @Test
+  public void shouldTrackPendingCompletionsPerPartition() {
+    // given
+    distributionState.addCommandDistribution(10L, createCommandDistributionRecord());
+    distributionState.addPendingCompletion(10L, 2);
+    distributionState.addPendingCompletion(10L, 3);
+
+    // when
+    distributionState.removePendingCompletion(10L, 2);
+
+    // then
+    assertThat(distributionState.hasPendingPartition(10L, 2)).isFalse();
+    assertThat(distributionState.hasPendingPartition(10L, 3)).isTrue();
+    assertThat(distributionState.hasPendingCompletion(10L)).isTrue();
+  }
+
+  @Test
+  public void shouldHaveNoPendingCompletionAfterRemovingTheLast() {
+    // given
+    distributionState.addCommandDistribution(10L, createCommandDistributionRecord());
+    distributionState.addCommandDistribution(11L, createCommandDistributionRecord());
+    distributionState.addPendingCompletion(10L, 2);
+    distributionState.addPendingCompletion(11L, 2);
+
+    // when
+    distributionState.removePendingCompletion(10L, 2);
+
+    // then
+    assertThat(distributionState.hasPendingCompletion(10L)).isFalse();
+    assertThat(distributionState.hasPendingCompletion(11L)).isTrue();
+  }
+
+  @Test
+  public void shouldHavePendingPartitionUntilAcknowledgedAndCompleted() {
+    // given
+    distributionState.addCommandDistribution(10L, createCommandDistributionRecord());
+
+    // when
+    distributionState.addPendingDistribution(10L, 2);
+    distributionState.addPendingCompletion(10L, 3);
+
+    // then
+    assertThat(distributionState.hasPendingPartition(10L, 2)).isTrue();
+    assertThat(distributionState.hasPendingPartition(10L, 3)).isTrue();
+    assertThat(distributionState.hasPendingPartition(10L, 4)).isFalse();
+  }
+
+  private static CommandDistributionHook hook(final ProcessDefinitionSuspensionRecord hookValue) {
+    return new CommandDistributionHook()
+        .setTrigger(Trigger.ALL_ACKNOWLEDGED)
+        .setCommand(ProcessDefinitionSuspensionIntent.SUSPEND, hookValue);
   }
 
   private CommandDistributionRecord createCommandDistributionRecord() {

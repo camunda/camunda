@@ -11,8 +11,11 @@ import type {editor} from 'monaco-editor';
 import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import {flushSync} from 'react-dom';
 import {observer} from 'mobx-react-lite';
+import {useResolvedTheme} from '@camunda/design-system';
 import {useTranslation} from 'react-i18next';
 import {themeStore} from '#/shared/theme/theme';
+import {FONT_SIZE_PX, LINE_HEIGHT_PX} from './editorMetrics';
+import {applyDsTheme, defineDsTheme, getMonacoThemeName, type EditorTheme} from './dsMonacoTheme';
 
 type EditorHandle = {showMarkers: () => void; hideMarkers: () => void};
 type Props = {
@@ -30,6 +33,7 @@ type Props = {
 	options?: editor.IStandaloneEditorConstructionOptions;
 	loading?: ReactNode;
 	jsonSchema?: object;
+	theme?: EditorTheme;
 };
 
 const MonacoEditor = observer(
@@ -48,16 +52,26 @@ const MonacoEditor = observer(
 		options,
 		loading,
 		jsonSchema,
+		theme = 'stock',
 	}: Props) => {
 		const {t} = useTranslation();
+		const dsColorMode = useResolvedTheme(themeStore.selectedTheme);
+		const colorMode = theme === 'ds' ? dsColorMode : themeStore.actualTheme;
 		const modelId = useId();
 		const modelPath = `inmemory://operate-editor/${modelId}`;
 		const schemaUri = `${modelPath}.schema.json`;
 		const [monaco, setMonaco] = useState<Monaco | null>(null);
 		const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
+		const wrapperRef = useRef<HTMLElement>(null);
 		const keyListener = useRef<{dispose: () => void} | null>(null);
 
 		useEffect(() => () => keyListener.current?.dispose(), []);
+		useEffect(() => {
+			const container = editorRef.current?.getContainerDomNode();
+			if (theme === 'ds' && monaco && container) {
+				applyDsTheme(monaco, container, colorMode);
+			}
+		}, [theme, monaco, colorMode]);
 		useEffect(() => {
 			const textbox = editorRef.current?.getDomNode()?.querySelector('[role="textbox"]');
 			if (id === undefined) {
@@ -94,17 +108,24 @@ const MonacoEditor = observer(
 				height={height}
 				width={width}
 				path={modelPath}
-				theme={themeStore.actualTheme === 'dark' ? 'vs-dark' : 'light'}
+				theme={getMonacoThemeName(theme, colorMode)}
+				wrapperProps={{ref: wrapperRef}}
+				beforeMount={(monaco) => {
+					if (theme === 'ds') {
+						defineDsTheme(monaco, wrapperRef.current ?? document.body, colorMode);
+					}
+				}}
 				options={{
 					minimap: {enabled: false},
-					fontSize: 13,
-					lineHeight: 20,
+					fontSize: FONT_SIZE_PX,
+					lineHeight: LINE_HEIGHT_PX,
 					fontFamily: '"IBM Plex Mono", "Droid Sans Mono", monospace',
 					formatOnPaste: true,
 					formatOnType: true,
 					tabSize: 2,
 					wordWrap: 'on',
 					scrollBeyondLastLine: false,
+					disableMonospaceOptimizations: true,
 					ariaLabel: t('operate.shared.editors.value'),
 					...options,
 					readOnly,

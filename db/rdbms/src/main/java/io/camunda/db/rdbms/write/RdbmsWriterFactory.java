@@ -9,8 +9,11 @@ package io.camunda.db.rdbms.write;
 
 import io.camunda.db.rdbms.write.queue.DefaultExecutionQueue;
 import io.camunda.db.rdbms.write.service.ExporterPositionService;
+import io.camunda.db.rdbms.write.service.RdbmsPurger;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public class RdbmsWriterFactory {
 
   private final RdbmsMapperBundle mapperBundle;
@@ -44,7 +47,7 @@ public class RdbmsWriterFactory {
         mapperBundle.incidentMapper(),
         mapperBundle.processInstanceMapper(),
         mapperBundle.processDefinitionMapper(),
-        mapperBundle.purgeMapper(),
+        new RdbmsPurger(mapperBundle.sqlSessionFactory(), mapperBundle.vendorDatabaseProperties()),
         mapperBundle.userTaskMapper(),
         mapperBundle.variableMapper(),
         mapperBundle.vendorDatabaseProperties(),
@@ -61,6 +64,8 @@ public class RdbmsWriterFactory {
         mapperBundle.agentDefinitionMapper(),
         mapperBundle.agentHistoryMapper(),
         mapperBundle.agentInstanceMapper(),
-        mapperBundle.waitStateMapper());
+        mapperBundle.waitStateMapper(),
+        mapperBundle.caseMapper(),
+        mapperBundle.variableHistoryMapper());
   }
 }

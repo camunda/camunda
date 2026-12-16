@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  ~ Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+  ~ one or more contributor license agreements. See the NOTICE file distributed
+  ~ with this work for additional information regarding copyright ownership.
+  ~ Licensed under the Camunda License 1.0. You may not use this file
+  ~ except in compliance with the Camunda License 1.0.
+  -->
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.camunda.db.rdbms.sql.CaseMapper">
+
+  <insert id="insert" parameterType="io.camunda.db.rdbms.write.domain.CaseDbModel">
+    INSERT INTO ${prefix}CASE_ (CASE_KEY, PROCESS_INSTANCE_KEY, ROOT_PROCESS_INSTANCE_KEY,
+                                PROCESS_DEFINITION_ID, TENANT_ID, BUSINESS_ID, TITLE, STATE,
+                                PARTITION_ID)
+    VALUES (#{caseKey}, #{processInstanceKey}, #{rootProcessInstanceKey}, #{processDefinitionId},
+            #{tenantId}, #{businessId}, #{title}, #{state}, #{partitionId})
+  </insert>
+
+  <update id="updateState" parameterType="io.camunda.db.rdbms.sql.CaseMapper$CaseStateDto">
+    UPDATE ${prefix}CASE_
+    SET STATE = #{state}
+    WHERE CASE_KEY = #{caseKey}
+  </update>
+
+  <update id="updateBusinessId"
+    parameterType="io.camunda.db.rdbms.sql.CaseMapper$CaseBusinessIdDto">
+    UPDATE ${prefix}CASE_
+    SET BUSINESS_ID = #{businessId}
+    WHERE CASE_KEY = #{caseKey}
+  </update>
+
+  <insert id="insertStage" parameterType="io.camunda.db.rdbms.write.domain.CaseStageDbModel">
+    INSERT INTO ${prefix}CASE_STAGE (CASE_KEY, ELEMENT_ID, NAME, ALTERNATIVE, START_STAGE, STATE)
+    VALUES (#{caseKey}, #{elementId}, #{name}, #{alternative}, #{start}, #{state})
+  </insert>
+
+  <insert id="insertStageNext" parameterType="io.camunda.db.rdbms.write.domain.CaseStageDbModel">
+    INSERT INTO ${prefix}CASE_STAGE_NEXT (CASE_KEY, ELEMENT_ID, NEXT_ELEMENT_ID)
+    VALUES
+    <foreach collection="nextStageIds" item="nextStageId" separator=",">
+      (#{caseKey}, #{elementId}, #{nextStageId})
+    </foreach>
+  </insert>
+
+  <insert id="insertStageNext" parameterType="io.camunda.db.rdbms.write.domain.CaseStageDbModel"
+    databaseId="oracle">
+    INSERT ALL
+    <foreach collection="nextStageIds" item="nextStageId">
+      INTO ${prefix}CASE_STAGE_NEXT (CASE_KEY, ELEMENT_ID, NEXT_ELEMENT_ID)
+      VALUES (#{caseKey}, #{elementId}, #{nextStageId})
+    </foreach>
+    SELECT 1 FROM DUAL
+  </insert>
+
+  <update id="updateStageState"
+    parameterType="io.camunda.db.rdbms.sql.CaseMapper$CaseStageStateDto">
+    UPDATE ${prefix}CASE_STAGE
+    SET STATE = #{state}
+    WHERE CASE_KEY = #{caseKey}
+      AND ELEMENT_ID = #{elementId}
+  </update>
+
+  <select id="count" parameterType="io.camunda.db.rdbms.read.domain.CaseDbQuery"
+    resultType="java.lang.Long">
+    SELECT COUNT(*) FROM (
+      SELECT 1 AS col
+      FROM ${prefix}CASE_ c
+      <include refid="io.camunda.db.rdbms.sql.CaseMapper.searchAndAuthFilter"/>
+      ${count.limit}
+    ) t
+  </select>
+
+  <select id="search" parameterType="io.camunda.db.rdbms.read.domain.CaseDbQuery"
+    resultMap="io.camunda.db.rdbms.sql.CaseMapper.caseResultMap">
+    SELECT * FROM (
+      SELECT
+        c.CASE_KEY,
+        c.PROCESS_INSTANCE_KEY,
+        c.ROOT_PROCESS_INSTANCE_KEY,
+        c.PROCESS_DEFINITION_ID,
+        c.TENANT_ID,
+        c.BUSINESS_ID,
+        c.TITLE,
+        c.STATE,
+        c.PARTITION_ID
+      FROM ${prefix}CASE_ c
+      <include refid="io.camunda.db.rdbms.sql.CaseMapper.searchAndAuthFilter"/>
+    ) filtered
+    <include refid="io.camunda.db.rdbms.sql.Commons.keySetPageFilter"/>
+    <include refid="io.camunda.db.rdbms.sql.Commons.orderBy"/>
+    <include refid="io.camunda.db.rdbms.sql.Commons.paging"/>
+  </select>
+
+  <select id="findOne" parameterType="java.lang.Long"
+    resultMap="io.camunda.db.rdbms.sql.CaseMapper.caseResultMap">
+    SELECT c.CASE_KEY,
+           c.PROCESS_INSTANCE_KEY,
+           c.ROOT_PROCESS_INSTANCE_KEY,
+           c.PROCESS_DEFINITION_ID,
+           c.TENANT_ID,
+           c.BUSINESS_ID,
+           c.TITLE,
+           c.STATE,
+           c.PARTITION_ID
+    FROM ${prefix}CASE_ c
+    WHERE c.CASE_KEY = #{caseKey}
+  </select>
+
+  <select id="findStages" resultMap="io.camunda.db.rdbms.sql.CaseMapper.caseStageResultMap">
+    SELECT s.CASE_KEY,
+           s.ELEMENT_ID,
+           s.NAME,
+           s.ALTERNATIVE,
+           s.START_STAGE,
+           s.STATE,
+           n.NEXT_ELEMENT_ID
+    FROM ${prefix}CASE_STAGE s
+           LEFT JOIN ${prefix}CASE_STAGE_NEXT n
+                     ON (n.CASE_KEY = s.CASE_KEY AND n.ELEMENT_ID = s.ELEMENT_ID)
+    WHERE s.CASE_KEY IN
+    <foreach collection="caseKeys" item="key" open="(" separator="," close=")">
+      #{key}
+    </foreach>
+    ORDER BY s.CASE_KEY, s.ELEMENT_ID, n.NEXT_ELEMENT_ID
+  </select>
+
+  <sql id="searchAndAuthFilter">
+    <where>
+      <if test="authorizedResourceIds != null and !authorizedResourceIds.isEmpty()">
+        AND c.PROCESS_DEFINITION_ID IN
+        <foreach collection="authorizedResourceIds" item="resourceId" open="(" separator=","
+          close=")">
+          #{resourceId}
+        </foreach>
+      </if>
+      <if test="authorizedTenantIds != null and !authorizedTenantIds.isEmpty()">
+        AND c.TENANT_ID IN
+        <foreach collection="authorizedTenantIds" item="tenantId" open="(" separator="," close=")">
+          #{tenantId}
+        </foreach>
+      </if>
+      <include refid="io.camunda.db.rdbms.sql.CaseMapper.searchFilter"/>
+    </where>
+  </sql>
+
+  <sql id="searchFilter">
+    <if test="filter.caseKeyOperations != null and !filter.caseKeyOperations.isEmpty()">
+      <foreach collection="filter.caseKeyOperations" item="operation">
+        AND c.CASE_KEY
+        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+      </foreach>
+    </if>
+    <if
+      test="filter.processInstanceKeyOperations != null and !filter.processInstanceKeyOperations.isEmpty()">
+      <foreach collection="filter.processInstanceKeyOperations" item="operation">
+        AND c.PROCESS_INSTANCE_KEY
+        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+      </foreach>
+    </if>
+    <if
+      test="filter.processDefinitionIdOperations != null and !filter.processDefinitionIdOperations.isEmpty()">
+      <foreach collection="filter.processDefinitionIdOperations" item="operation">
+        AND c.PROCESS_DEFINITION_ID
+        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+      </foreach>
+    </if>
+    <if test="filter.businessIdOperations != null and !filter.businessIdOperations.isEmpty()">
+      <foreach collection="filter.businessIdOperations" item="operation">
+        AND c.BUSINESS_ID
+        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+      </foreach>
+    </if>
+    <if test="filter.titleOperations != null and !filter.titleOperations.isEmpty()">
+      <foreach collection="filter.titleOperations" item="operation">
+        AND c.TITLE
+        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+      </foreach>
+    </if>
+    <if test="filter.stateOperations != null and !filter.stateOperations.isEmpty()">
+      <foreach collection="filter.stateOperations" item="operation">
+        AND c.STATE
+        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+      </foreach>
+    </if>
+    <if test="filter.tenantIdOperations != null and !filter.tenantIdOperations.isEmpty()">
+      <foreach collection="filter.tenantIdOperations" item="operation">
+        AND c.TENANT_ID
+        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+      </foreach>
+    </if>
+    <!-- Stage filters: one EXISTS each, element id and state match the same stage row -->
+    <if test="!filter.nonEmptyStageFilters().isEmpty()">
+      <foreach collection="filter.nonEmptyStageFilters()" item="stageFilter" open="AND (" separator=" AND "
+        close=")">
+        EXISTS (
+          SELECT 1
+          FROM ${prefix}CASE_STAGE s
+          WHERE s.CASE_KEY = c.CASE_KEY
+          <if
+            test="stageFilter.elementIdOperations != null and !stageFilter.elementIdOperations.isEmpty()">
+            <foreach collection="stageFilter.elementIdOperations" item="operation">
+              AND s.ELEMENT_ID
+              <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+            </foreach>
+          </if>
+          <if test="stageFilter.stateOperations != null and !stageFilter.stateOperations.isEmpty()">
+            <foreach collection="stageFilter.stateOperations" item="operation">
+              AND s.STATE
+              <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+            </foreach>
+          </if>
+        )
+      </foreach>
+    </if>
+  </sql>
+
+  <resultMap id="caseResultMap" type="io.camunda.db.rdbms.write.domain.CaseDbModel">
+    <constructor>
+      <idArg column="CASE_KEY" javaType="java.lang.Long" name="caseKey"/>
+      <arg column="PROCESS_INSTANCE_KEY" javaType="java.lang.Long" name="processInstanceKey"/>
+      <arg column="ROOT_PROCESS_INSTANCE_KEY" javaType="java.lang.Long"
+        name="rootProcessInstanceKey"/>
+      <arg column="PROCESS_DEFINITION_ID" javaType="java.lang.String" name="processDefinitionId"/>
+      <arg column="TENANT_ID" javaType="java.lang.String" name="tenantId"/>
+      <arg column="BUSINESS_ID" javaType="java.lang.String" name="businessId"/>
+      <arg column="TITLE" javaType="java.lang.String" name="title"/>
+      <arg column="STATE" javaType="io.camunda.search.entities.CaseEntity$CaseState" name="state"/>
+      <arg column="PARTITION_ID" javaType="_int" name="partitionId"/>
+    </constructor>
+  </resultMap>
+
+  <resultMap id="caseStageResultMap" type="io.camunda.db.rdbms.write.domain.CaseStageDbModel">
+    <constructor>
+      <idArg column="CASE_KEY" javaType="java.lang.Long" name="caseKey"/>
+      <idArg column="ELEMENT_ID" javaType="java.lang.String" name="elementId"/>
+      <arg column="NAME" javaType="java.lang.String" name="name"/>
+      <arg column="START_STAGE" javaType="_boolean" name="start"/>
+      <arg column="ALTERNATIVE" javaType="_boolean" name="alternative"/>
+      <arg column="STATE" javaType="io.camunda.search.entities.CaseEntity$CaseStageState"
+        name="state"/>
+    </constructor>
+    <collection property="nextStageIds" ofType="java.lang.String" javaType="java.util.List">
+      <id column="NEXT_ELEMENT_ID"/>
+    </collection>
+  </resultMap>
+
+  <delete id="deleteRootProcessInstanceRelatedData">
+    <bind name="tableName" value="'CASE_'"/>
+    <bind name="primaryKeyColumn" value="'CASE_KEY'"/>
+    <include refid="io.camunda.db.rdbms.sql.Commons.rootProcessInstanceHistoryDeletion"/>
+  </delete>
+
+  <delete id="deleteProcessInstanceRelatedData">
+    <bind name="tableName" value="'CASE_'"/>
+    <bind name="primaryKeyColumn" value="'CASE_KEY'"/>
+    <include refid="io.camunda.db.rdbms.sql.Commons.processInstanceHistoryDeletion"/>
+  </delete>
+
+</mapper>

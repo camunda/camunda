@@ -19,10 +19,6 @@ import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.beans.SearchEngineConnectProperties;
 import io.camunda.configuration.beans.SearchEngineIndexProperties;
 import io.camunda.exporter.config.ExporterConfiguration;
-import io.camunda.operate.OperatePropertiesOverride;
-import io.camunda.operate.conditions.DatabaseType;
-import io.camunda.operate.property.OperateOpensearchProperties;
-import io.camunda.operate.property.OperateProperties;
 import io.camunda.search.connect.configuration.ConnectConfiguration;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.broker.system.configuration.engine.ValidatorsCfg;
@@ -36,11 +32,10 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
-@ActiveProfiles({"broker", "operate"})
+@ActiveProfiles({"broker"})
 @SpringJUnitConfig({
   UnifiedConfiguration.class,
   UnifiedConfigurationHelper.class,
-  OperatePropertiesOverride.class,
   BrokerBasedPropertiesOverride.class,
   SearchEngineConnectPropertiesOverride.class,
   SearchEngineIndexPropertiesOverride.class,
@@ -179,53 +174,22 @@ public class SecondaryStorageOpensearchTest {
         "camunda.data.secondary-storage.opensearch.backup.incomplete-check-timeout=PT10S",
       })
   class WithOnlyUnifiedConfigSet {
-    final OperateProperties operateProperties;
     final BrokerBasedProperties brokerBasedProperties;
     final SearchEngineConnectProperties searchEngineConnectProperties;
     final SearchEngineIndexProperties searchEngineIndexProperties;
 
     WithOnlyUnifiedConfigSet(
-        @Autowired final OperateProperties operateProperties,
         @Autowired final BrokerBasedProperties brokerBasedProperties,
         @Autowired final SearchEngineConnectProperties searchEngineConnectProperties,
         @Autowired final SearchEngineIndexProperties searchEngineIndexProperties) {
-      this.operateProperties = operateProperties;
       this.brokerBasedProperties = brokerBasedProperties;
       this.searchEngineConnectProperties = searchEngineConnectProperties;
       this.searchEngineIndexProperties = searchEngineIndexProperties;
     }
 
     @Test
-    void testCamundaDataSecondaryStorageOperateProperties() {
-      final DatabaseType expectedOperateDatabaseType = DatabaseType.Opensearch;
-      final String expectedUrl = "http://expected-url:4321";
-
-      assertThat(operateProperties.getDatabase()).isEqualTo(expectedOperateDatabaseType);
-
-      assertThat(operateProperties.getOpensearch().getUrl()).isEqualTo(expectedUrl);
-      assertThat(operateProperties.getOpensearch().getUsername()).isEqualTo(EXPECTED_USERNAME);
-      assertThat(operateProperties.getOpensearch().getPassword()).isEqualTo(EXPECTED_PASSWORD);
-      assertThat(operateProperties.getOpensearch().getClusterName())
-          .isEqualTo(EXPECTED_CLUSTER_NAME);
-      assertThat(operateProperties.getOpensearch().getIndexPrefix())
-          .isEqualTo(EXPECTED_INDEX_PREFIX);
-      assertThat(operateProperties.getOpensearch().getDateFormat()).isEqualTo(EXPECTED_DATE_FORMAT);
-      assertThat(operateProperties.getOpensearch().getSocketTimeout())
-          .isEqualTo(EXPECTED_SOCKET_TIMEOUT);
-      assertThat(operateProperties.getOpensearch().getConnectTimeout())
-          .isEqualTo(EXPECTED_CONNECTION_TIMEOUT);
-      assertThat(operateProperties.getOpensearch().isAwsEnabled()).isEqualTo(EXPECTED_AWS_ENABLED);
-      assertThat(operateProperties.getBackup().getSnapshotTimeout())
-          .isEqualTo(EXPECTED_BACKUP_SNAPSHOT_TIMEOUT);
-      assertThat(operateProperties.getBackup().getRepositoryName())
-          .isEqualTo(EXPECTED_BACKUP_REPOSITORY_NAME);
-      assertThat(operateProperties.getBackup().getIncompleteCheckTimeoutInSeconds())
-          .isEqualTo(EXPECTED_BACKUP_INCOMPLETE_CHECK_TIMEOUT);
-    }
-
-    @Test
     void testCamundaDataSecondaryStorageCamundaExporterProperties() {
-      final String expectedType = DatabaseType.Opensearch.name().toLowerCase();
+      final String expectedType = "opensearch";
       final String expectedUrl = "http://expected-url:4321";
 
       final ExporterCfg camundaExporter = brokerBasedProperties.getCamundaExporter();
@@ -311,7 +275,7 @@ public class SecondaryStorageOpensearchTest {
 
     @Test
     void testCamundaSearchEngineConnectProperties() {
-      final String expectedType = DatabaseType.Opensearch.name().toLowerCase();
+      final String expectedType = "opensearch";
 
       assertThat(searchEngineConnectProperties.getType().toLowerCase()).isEqualTo(expectedType);
       assertThat(searchEngineConnectProperties.getUrl()).isEqualTo("http://expected-url:4321");
@@ -570,52 +534,22 @@ public class SecondaryStorageOpensearchTest {
         "camunda.operate.backup.incompleteCheckTimeoutInSeconds=10",
       })
   class WithNewAndLegacySet {
-    final OperateProperties operateProperties;
     final BrokerBasedProperties brokerBasedProperties;
     final SearchEngineConnectProperties searchEngineConnectProperties;
     final SearchEngineIndexProperties searchEngineIndexProperties;
 
     WithNewAndLegacySet(
-        @Autowired final OperateProperties operateProperties,
         @Autowired final BrokerBasedProperties brokerBasedProperties,
         @Autowired final SearchEngineConnectProperties searchEngineConnectProperties,
         @Autowired final SearchEngineIndexProperties searchEngineIndexProperties) {
-      this.operateProperties = operateProperties;
       this.brokerBasedProperties = brokerBasedProperties;
       this.searchEngineConnectProperties = searchEngineConnectProperties;
       this.searchEngineIndexProperties = searchEngineIndexProperties;
     }
 
     @Test
-    void testCamundaDataSecondaryStorageOperateProperties() {
-      final DatabaseType expectedOperateDatabaseType = DatabaseType.Opensearch;
-      final String expectedUrl = "http://matching-url:4321";
-
-      assertThat(operateProperties.getDatabase()).isEqualTo(expectedOperateDatabaseType);
-
-      assertThat(operateProperties.getOpensearch().getUrl()).isEqualTo(expectedUrl);
-      assertThat(operateProperties.getOpensearch().getClusterName())
-          .isEqualTo(EXPECTED_CLUSTER_NAME);
-      assertThat(operateProperties.getOpensearch().getIndexPrefix())
-          .isEqualTo(EXPECTED_INDEX_PREFIX);
-      assertThat(operateProperties.getOpensearch().getUsername()).isEqualTo(EXPECTED_USERNAME);
-      assertThat(operateProperties.getOpensearch().getPassword()).isEqualTo(EXPECTED_PASSWORD);
-      assertThat(operateProperties.getOpensearch().getDateFormat()).isEqualTo(EXPECTED_DATE_FORMAT);
-      assertThat(operateProperties.getOpensearch().getSocketTimeout())
-          .isEqualTo(EXPECTED_SOCKET_TIMEOUT);
-      assertThat(operateProperties.getOpensearch().getConnectTimeout())
-          .isEqualTo(EXPECTED_CONNECTION_TIMEOUT);
-      assertThat(operateProperties.getBackup().getSnapshotTimeout())
-          .isEqualTo(EXPECTED_BACKUP_SNAPSHOT_TIMEOUT);
-      assertThat(operateProperties.getBackup().getRepositoryName())
-          .isEqualTo(EXPECTED_BACKUP_REPOSITORY_NAME);
-      assertThat(operateProperties.getBackup().getIncompleteCheckTimeoutInSeconds())
-          .isEqualTo(EXPECTED_BACKUP_INCOMPLETE_CHECK_TIMEOUT);
-    }
-
-    @Test
     void testCamundaDataSecondaryStorageCamundaExporterProperties() {
-      final String expectedType = DatabaseType.Opensearch.name().toLowerCase();
+      final String expectedType = "opensearch";
       final String expectedUrl = "http://matching-url:4321";
 
       final ExporterCfg camundaExporter = brokerBasedProperties.getCamundaExporter();
@@ -660,7 +594,7 @@ public class SecondaryStorageOpensearchTest {
 
     @Test
     void testCamundaSearchEngineConnectProperties() {
-      final String expectedType = DatabaseType.Opensearch.name().toLowerCase();
+      final String expectedType = "opensearch";
 
       assertThat(searchEngineConnectProperties.getType().toLowerCase()).isEqualTo(expectedType);
       assertThat(searchEngineConnectProperties.getUrl()).isEqualTo("http://matching-url:4321");
@@ -739,26 +673,14 @@ public class SecondaryStorageOpensearchTest {
 
   @Nested
   class WithoutNewAndLegacySet {
-    final OperateProperties operateProperties;
     final BrokerBasedProperties brokerBasedProperties;
     final SearchEngineConnectProperties searchEngineConnectProperties;
 
     WithoutNewAndLegacySet(
-        @Autowired final OperateProperties operateProperties,
         @Autowired final BrokerBasedProperties brokerBasedProperties,
         @Autowired final SearchEngineConnectProperties searchEngineConnectProperties) {
-      this.operateProperties = operateProperties;
       this.brokerBasedProperties = brokerBasedProperties;
       this.searchEngineConnectProperties = searchEngineConnectProperties;
-    }
-
-    @Test
-    void shouldUseOperatePropertiesDefaults() {
-      assertThat(operateProperties.getOpensearch())
-          .returns(
-              OperateOpensearchProperties.SOCKET_TIMEOUT_DEFAULT,
-              OperateOpensearchProperties::getSocketTimeout)
-          .returns(null, OperateOpensearchProperties::getConnectTimeout);
     }
 
     @Test
@@ -796,24 +718,14 @@ public class SecondaryStorageOpensearchTest {
     private static final List<String> EXPECTED_URLS =
         List.of("http://node1:9200", "http://node2:9200", "http://node3:9200");
 
-    final OperateProperties operateProperties;
     final BrokerBasedProperties brokerBasedProperties;
     final SearchEngineConnectProperties searchEngineConnectProperties;
 
     WithUrlsConfigured(
-        @Autowired final OperateProperties operateProperties,
         @Autowired final BrokerBasedProperties brokerBasedProperties,
         @Autowired final SearchEngineConnectProperties searchEngineConnectProperties) {
-      this.operateProperties = operateProperties;
       this.brokerBasedProperties = brokerBasedProperties;
       this.searchEngineConnectProperties = searchEngineConnectProperties;
-    }
-
-    @Test
-    void testUrlsPropagatedToOperateProperties() {
-      assertThat(operateProperties.getOpensearch().getUrls()).isEqualTo(EXPECTED_URLS);
-      assertThat(operateProperties.getOpensearch().getUsername()).isEqualTo(EXPECTED_USERNAME);
-      assertThat(operateProperties.getOpensearch().getPassword()).isEqualTo(EXPECTED_PASSWORD);
     }
 
     @Test
@@ -856,29 +768,14 @@ public class SecondaryStorageOpensearchTest {
     private static final String EXPECTED_PROXY_USERNAME = "proxyUser";
     private static final String EXPECTED_PROXY_PASSWORD = "proxyPass";
 
-    final OperateProperties operateProperties;
     final BrokerBasedProperties brokerBasedProperties;
     final SearchEngineConnectProperties searchEngineConnectProperties;
 
     WithProxyConfigured(
-        @Autowired final OperateProperties operateProperties,
         @Autowired final BrokerBasedProperties brokerBasedProperties,
         @Autowired final SearchEngineConnectProperties searchEngineConnectProperties) {
-      this.operateProperties = operateProperties;
       this.brokerBasedProperties = brokerBasedProperties;
       this.searchEngineConnectProperties = searchEngineConnectProperties;
-    }
-
-    @Test
-    void testProxyPropagatedToOperateProperties() {
-      final var proxy = operateProperties.getOpensearch().getProxy();
-      assertThat(proxy).isNotNull();
-      assertThat(proxy.isEnabled()).isTrue();
-      assertThat(proxy.getHost()).isEqualTo(EXPECTED_PROXY_HOST);
-      assertThat(proxy.getPort()).isEqualTo(EXPECTED_PROXY_PORT);
-      assertThat(proxy.isSslEnabled()).isTrue();
-      assertThat(proxy.getUsername()).isEqualTo(EXPECTED_PROXY_USERNAME);
-      assertThat(proxy.getPassword()).isEqualTo(EXPECTED_PROXY_PASSWORD);
     }
 
     @Test

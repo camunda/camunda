@@ -40,6 +40,8 @@ faces-config.NavData
 .gradle
 gradle/build-logic/**/.kotlin/
 .worktree
+# CI npm download cache, see .github/actions/setup-npm-cache
+/.npm-cache/
 work/
 tngp-data
 *.sst
@@ -125,3 +127,6 @@ gradle/build-logic/.kotlin/
 # not a Gradle output directory; keep it trackable despite the build/ rule above.
 !/configuration/src/build/
 !/configuration/src/build/**
+
+# failsafe/surefire run-order statistics (runOrder=balanced, see parent/pom.xml)
+.surefire-*

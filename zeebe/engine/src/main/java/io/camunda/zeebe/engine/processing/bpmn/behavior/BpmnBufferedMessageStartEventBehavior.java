@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.processing.bpmn.behavior;
 import io.camunda.zeebe.engine.metrics.MessageCorrelationMetrics;
 import io.camunda.zeebe.engine.metrics.MessageCorrelationMetricsDoc.ReleaseTrigger;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.EventHandle;
 import io.camunda.zeebe.engine.processing.common.EventTriggerBehavior;
 import io.camunda.zeebe.engine.processing.message.MessageCorrelateBehavior;
@@ -65,6 +66,7 @@ public final class BpmnBufferedMessageStartEventBehavior {
       final EventTriggerBehavior eventTriggerBehavior,
       final BpmnStateBehavior stateBehavior,
       final StorageOrdinalProvider storageOrdinalProvider,
+      final CaseBehavior caseBehavior,
       final Writers writers,
       final SubscriptionCommandSender commandSender,
       final RoutingInfo routingInfo,
@@ -91,7 +93,8 @@ public final class BpmnBufferedMessageStartEventBehavior {
             processState,
             eventTriggerBehavior,
             stateBehavior,
-            storageOrdinalProvider);
+            storageOrdinalProvider,
+            caseBehavior);
 
     // Reuse the live-publish correlation logic for the buffered pick-up so a buffered message whose
     // businessId belongs to another partition is re-routed through the cross-partition handshake
@@ -201,7 +204,11 @@ public final class BpmnBufferedMessageStartEventBehavior {
   public void correlateNextBufferedMessage(
       final DirectBuffer bpmnProcessId, final DirectBuffer correlationKey, final String tenantId) {
 
-    final var process = processState.getLatestProcessVersionByProcessId(bpmnProcessId, tenantId);
+    final var process =
+        processState.getLatestActiveProcessVersionByProcessId(bpmnProcessId, tenantId);
+    if (process == null) {
+      return;
+    }
 
     findNextMessageToCorrelate(process, correlationKey).ifPresent(this::triggerCorrelation);
   }
@@ -236,7 +243,8 @@ public final class BpmnBufferedMessageStartEventBehavior {
       metrics.recordBusinessIdFreed(
           businessId, BufferUtil.bufferAsString(bpmnProcessId), tenantId, clock.millis());
     }
-    final var process = processState.getLatestProcessVersionByProcessId(bpmnProcessId, tenantId);
+    final var process =
+        processState.getLatestActiveProcessVersionByProcessId(bpmnProcessId, tenantId);
     if (process == null) {
       return;
     }

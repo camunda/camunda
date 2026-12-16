@@ -48,6 +48,7 @@ class RdbmsDbModelSortITCoverageArchTest {
   static final Set<String> NO_SORT_IT_REQUIRED =
       Set.of(
           // Sub-entities / variant models — no standalone IT, so no SortIT either
+          "CaseStageDbModel", // stage sub-entity of Case; covered by CaseIT
           "UsageMetricTUDbModel", // TU variant; covered by UsageMetricIT
           "UserTaskMigrationDbModel", // migration helper; covered by UserTaskIT
           "BatchOperationItemDbModel", // sub-entity; covered by BatchOperationIT
@@ -69,6 +70,10 @@ class RdbmsDbModelSortITCoverageArchTest {
           "CorrelatedMessageSubscriptionDbModel", // composite-key lookup, not a browseable list
           "HistoryDeletionDbModel", // transient internal records
           "SequenceFlowDbModel", // graph element, no ordering needed
+          // No reader yet.
+          // TODO https://github.com/camunda/pdp-3517-variable-trace/issues/158:
+          // add a VariableHistorySortIT with the search and remove this entry.
+          "VariableHistoryDbModel",
           "UsageMetricDbModel"); // statistical aggregation
 
   // SortIT class simple names scanned from test-jars once at class-load time.

@@ -194,6 +194,7 @@
                 <typeMapping>DecisionDefinitionKeyFilterProperty=String</typeMapping>
                 <typeMapping>DecisionEvaluationInstanceKeyFilterProperty=String</typeMapping>
                 <typeMapping>DecisionEvaluationKeyFilterProperty=String</typeMapping>
+                <typeMapping>CaseKeyFilterProperty=String</typeMapping>
                 <typeMapping>DecisionRequirementsKeyFilterProperty=String</typeMapping>
                 <typeMapping>DeploymentKeyFilterProperty=String</typeMapping>
                 <typeMapping>ElementIdFilterProperty=String</typeMapping>
@@ -209,6 +210,7 @@
                 <typeMapping>ScopeKeyFilterProperty=String</typeMapping>
                 <typeMapping>StringFilterProperty=String</typeMapping>
                 <typeMapping>VariableKeyFilterProperty=String</typeMapping>
+                <typeMapping>VariableHistoryItemKeyFilterProperty=String</typeMapping>
                 <!-- map to custom model classes -->
                 <typeMapping>DateTimeFilterProperty=SimpleDateTimeFilterProperty</typeMapping>
                 <!-- enum filter properties mapped to advanced model enum types for equality behavior and simple -> advanced mapping is simple this way -->
@@ -217,6 +219,8 @@
                 <typeMapping>BatchOperationItemStateFilterProperty=io.camunda.gateway.protocol.model.BatchOperationItemStateEnum</typeMapping>
                 <typeMapping>BatchOperationStateFilterProperty=io.camunda.gateway.protocol.model.BatchOperationStateEnum</typeMapping>
                 <typeMapping>BatchOperationTypeFilterProperty=io.camunda.gateway.protocol.model.BatchOperationTypeEnum</typeMapping>
+                <typeMapping>CaseStageStateFilterProperty=io.camunda.gateway.protocol.model.CaseStageStateEnum</typeMapping>
+                <typeMapping>CaseStateFilterProperty=io.camunda.gateway.protocol.model.CaseStateEnum</typeMapping>
                 <typeMapping>CategoryFilterProperty=io.camunda.gateway.protocol.model.AuditLogCategoryEnum</typeMapping>
                 <typeMapping>ClusterVariableScopeFilterProperty=io.camunda.gateway.protocol.model.ClusterVariableScopeEnum</typeMapping>
                 <typeMapping>DecisionInstanceStateFilterProperty=io.camunda.gateway.protocol.model.DecisionInstanceStateEnum</typeMapping>
@@ -230,8 +234,12 @@
                 <typeMapping>MessageSubscriptionStateFilterProperty=io.camunda.gateway.protocol.model.MessageSubscriptionStateEnum</typeMapping>
                 <typeMapping>MessageSubscriptionTypeFilterProperty=io.camunda.gateway.protocol.model.MessageSubscriptionTypeEnum</typeMapping>
                 <typeMapping>ProcessInstanceStateFilterProperty=io.camunda.gateway.protocol.model.ProcessInstanceStateEnum</typeMapping>
+                <typeMapping>SecretStatusFilterProperty=io.camunda.gateway.protocol.model.SecretStatusEnum</typeMapping>
                 <typeMapping>OperationTypeFilterProperty=io.camunda.gateway.protocol.model.AuditLogOperationTypeEnum</typeMapping>
                 <typeMapping>UserTaskStateFilterProperty=io.camunda.gateway.protocol.model.UserTaskStateEnum</typeMapping>
+                <typeMapping>VariableHistoryItemOperationTypeFilterProperty=io.camunda.gateway.protocol.model.VariableHistoryItemOperationTypeEnum</typeMapping>
+                <typeMapping>VariableHistoryItemVariableOperationTypeFilterProperty=io.camunda.gateway.protocol.model.VariableHistoryItemVariableOperationTypeEnum</typeMapping>
+                <typeMapping>VariableHistoryItemActorTypeFilterProperty=io.camunda.gateway.protocol.model.VariableHistoryItemActorTypeEnum</typeMapping>
                 <!-- sort requests mapped to advanced counterpart since they are equal and simple -> advanced mapping is simple this way -->
                 <typeMapping>AuditLogSearchQuerySortRequest=io.camunda.gateway.protocol.model.AuditLogSearchQuerySortRequest</typeMapping>
                 <typeMapping>AuthorizationSearchQuerySortRequest=io.camunda.gateway.protocol.model.AuthorizationSearchQuerySortRequest</typeMapping>
@@ -264,6 +272,7 @@
                 <typeMapping>UserSearchQuerySortRequest=io.camunda.gateway.protocol.model.UserSearchQuerySortRequest</typeMapping>
                 <typeMapping>UserTaskSearchQuerySortRequest=io.camunda.gateway.protocol.model.UserTaskSearchQuerySortRequest</typeMapping>
                 <typeMapping>UserTaskVariableSearchQuerySortRequest=io.camunda.gateway.protocol.model.UserTaskVariableSearchQuerySortRequest</typeMapping>
+                <typeMapping>VariableHistoryItemSearchQuerySortRequest=io.camunda.gateway.protocol.model.VariableHistoryItemSearchQuerySortRequest</typeMapping>
                 <typeMapping>VariableSearchQuerySortRequest=io.camunda.gateway.protocol.model.VariableSearchQuerySortRequest</typeMapping>
               </typeMappings>
               <generateApis>false</generateApis>

@@ -44,6 +44,12 @@ public final class CommandApiServiceImpl extends Actor
   }
 
   @Override
+  protected boolean pausesWhenCpuBudgetExhausted() {
+    // keeps running so role changes and disk space updates reach CommandApiRequestHandler promptly
+    return false;
+  }
+
+  @Override
   protected void onActorStarting() {
     scheduler.submitActor(queryHandler);
     scheduler.submitActor(commandHandler);
@@ -86,6 +92,11 @@ public final class CommandApiServiceImpl extends Actor
   @Override
   public void onResumed(final int partitionId) {
     commandHandler.onResumed(partitionId);
+  }
+
+  @Override
+  public void onTransferFreeze(final int partitionId, final boolean frozen) {
+    commandHandler.onTransferFreeze(frozen);
   }
 
   @Override

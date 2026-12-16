@@ -4,6 +4,11 @@
       "repo": "github/gh-aw-actions/setup",
       "version": "v0.88.2",
       "sha": "9271a1804551c0dc4fb0085a97979950aa2f8489"
+    },
+    "gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c": {
+      "repo": "gradle/actions/setup-gradle",
+      "version": "8da46b539cd8fe6ab27ca75128919a18d757604c",
+      "sha": "8da46b539cd8fe6ab27ca75128919a18d757604c"
     }
   }
 }

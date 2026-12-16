@@ -24,12 +24,14 @@ public record UserTaskFilter(
     List<Long> userTaskKeys,
     List<String> elementIds,
     List<Operation<String>> nameOperations,
+    List<Operation<String>> displayNameOperations,
     List<Operation<String>> processDefinitionIdOperations,
     List<Operation<String>> assigneeOperations,
     List<Operation<String>> businessIdOperations,
     List<Operation<Integer>> priorityOperations,
     List<Operation<String>> stateOperations,
     List<Operation<Long>> processInstanceKeyOperations,
+    List<Operation<Long>> rootProcessInstanceKeyOperations,
     List<Operation<Long>> processDefinitionKeyOperations,
     List<Operation<String>> candidateUserOperations,
     List<Operation<String>> candidateGroupOperations,
@@ -52,12 +54,14 @@ public record UserTaskFilter(
     private List<Long> userTaskKeys;
     private List<String> elementIds;
     private List<Operation<String>> nameOperations;
+    private List<Operation<String>> displayNameOperations;
     private List<Operation<String>> processDefinitionIdOperations;
     private List<Operation<String>> assigneeOperations;
     private List<Operation<String>> businessIdOperations;
     private List<Operation<Integer>> priorityOperations;
     private List<Operation<String>> stateOperations;
     private List<Operation<Long>> processInstanceKeyOperations;
+    private List<Operation<Long>> rootProcessInstanceKeyOperations;
     private List<Operation<Long>> processDefinitionKeyOperations;
     private List<Operation<String>> candidateUserOperations;
     private List<Operation<String>> candidateGroupOperations;
@@ -105,6 +109,21 @@ public record UserTaskFilter(
     public final Builder nameOperations(
         final Operation<String> operation, final Operation<String>... operations) {
       return nameOperations(collectValues(operation, operations));
+    }
+
+    public Builder displayNameOperations(final List<Operation<String>> operations) {
+      displayNameOperations = addValuesToList(displayNameOperations, operations);
+      return this;
+    }
+
+    public Builder displayNames(final String value, final String... values) {
+      return displayNameOperations(FilterUtil.mapDefaultToOperation(value, values));
+    }
+
+    @SafeVarargs
+    public final Builder displayNameOperations(
+        final Operation<String> operation, final Operation<String>... operations) {
+      return displayNameOperations(collectValues(operation, operations));
     }
 
     public Builder processDefinitionIdOperations(final List<Operation<String>> operations) {
@@ -199,6 +218,22 @@ public record UserTaskFilter(
 
     public Builder processInstanceKeys(final Long value, final Long... values) {
       return processInstanceKeyOperations(FilterUtil.mapDefaultToOperation(value, values));
+    }
+
+    public Builder rootProcessInstanceKeyOperations(final List<Operation<Long>> operations) {
+      rootProcessInstanceKeyOperations =
+          addValuesToList(rootProcessInstanceKeyOperations, operations);
+      return this;
+    }
+
+    @SafeVarargs
+    public final Builder rootProcessInstanceKeyOperations(
+        final Operation<Long> operation, final Operation<Long>... operations) {
+      return rootProcessInstanceKeyOperations(collectValues(operation, operations));
+    }
+
+    public Builder rootProcessInstanceKeys(final Long value, final Long... values) {
+      return rootProcessInstanceKeyOperations(FilterUtil.mapDefaultToOperation(value, values));
     }
 
     public Builder processDefinitionKeyOperations(final List<Operation<Long>> operations) {
@@ -358,12 +393,14 @@ public record UserTaskFilter(
           Objects.requireNonNullElse(userTaskKeys, Collections.emptyList()),
           Objects.requireNonNullElse(elementIds, Collections.emptyList()),
           Objects.requireNonNullElse(nameOperations, Collections.emptyList()),
+          Objects.requireNonNullElse(displayNameOperations, Collections.emptyList()),
           Objects.requireNonNullElse(processDefinitionIdOperations, Collections.emptyList()),
           Objects.requireNonNullElse(assigneeOperations, Collections.emptyList()),
           Objects.requireNonNullElse(businessIdOperations, Collections.emptyList()),
           Objects.requireNonNullElse(priorityOperations, Collections.emptyList()),
           Objects.requireNonNullElse(stateOperations, Collections.emptyList()),
           Objects.requireNonNullElse(processInstanceKeyOperations, Collections.emptyList()),
+          Objects.requireNonNullElse(rootProcessInstanceKeyOperations, Collections.emptyList()),
           Objects.requireNonNullElse(processDefinitionKeyOperations, Collections.emptyList()),
           Objects.requireNonNullElse(candidateUserOperations, Collections.emptyList()),
           Objects.requireNonNullElse(candidateGroupOperations, Collections.emptyList()),

@@ -21,6 +21,7 @@ on:
       - "zeebe/backup/**src/main/**"
       - "zeebe/backup-stores/**src/main/**"
       - "zeebe/broker-client/**src/main/**"
+      - "zeebe/cluster-behavior/**src/main/**"
       - "zeebe/dynamic-config/**src/main/**"
       - "zeebe/dynamic-node-id-provider/**src/main/**"
       - "zeebe/journal/**src/main/**"

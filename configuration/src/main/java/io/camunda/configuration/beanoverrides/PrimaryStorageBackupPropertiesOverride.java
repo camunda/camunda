@@ -39,6 +39,7 @@ public class PrimaryStorageBackupPropertiesOverride {
     backupCfg.setSchedule(backupConfig.getSchedule());
     backupCfg.setOffset(backupConfig.getOffset());
     backupCfg.setCheckpointInterval(backupConfig.getCheckpointInterval());
+    backupCfg.setLogUploadInterval(backupConfig.getLogUploadInterval());
     backupCfg.setRetention(backupConfig.getRetention());
 
     return backupCfg;

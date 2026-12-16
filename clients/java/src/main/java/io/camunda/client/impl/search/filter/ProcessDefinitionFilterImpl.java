@@ -17,11 +17,14 @@ package io.camunda.client.impl.search.filter;
 
 import io.camunda.client.api.search.enums.ProcessDefinitionState;
 import io.camunda.client.api.search.filter.ProcessDefinitionFilter;
+import io.camunda.client.api.search.filter.ProcessDefinitionFilterBase;
 import io.camunda.client.api.search.filter.builder.StringProperty;
 import io.camunda.client.impl.search.filter.builder.StringPropertyImpl;
 import io.camunda.client.impl.search.request.TypedSearchRequestPropertyProvider;
 import io.camunda.client.impl.util.EnumUtil;
 import io.camunda.client.impl.util.ParseUtil;
+import io.camunda.client.protocol.rest.ProcessDefinitionFilterFields;
+import java.util.List;
 import java.util.function.Consumer;
 
 public class ProcessDefinitionFilterImpl
@@ -109,6 +112,31 @@ public class ProcessDefinitionFilterImpl
         EnumUtil.convert(
             state, io.camunda.client.protocol.rest.ProcessDefinitionFilter.StateEnum.class));
     return this;
+  }
+
+  @Override
+  public ProcessDefinitionFilterBase orFilters(
+      final List<Consumer<ProcessDefinitionFilterBase>> filters) {
+    for (final Consumer<ProcessDefinitionFilterBase> fn : filters) {
+      final ProcessDefinitionFilterImpl orFilter = new ProcessDefinitionFilterImpl();
+      fn.accept(orFilter);
+      filter.add$OrItem(toFilterFields(orFilter.getSearchRequestProperty()));
+    }
+    return this;
+  }
+
+  private static ProcessDefinitionFilterFields toFilterFields(
+      final io.camunda.client.protocol.rest.ProcessDefinitionFilter source) {
+    return new ProcessDefinitionFilterFields()
+        .name(source.getName())
+        .resourceName(source.getResourceName())
+        .version(source.getVersion())
+        .versionTag(source.getVersionTag())
+        .processDefinitionId(source.getProcessDefinitionId())
+        .tenantId(source.getTenantId())
+        .processDefinitionKey(source.getProcessDefinitionKey())
+        .hasStartForm(source.getHasStartForm())
+        .state(EnumUtil.convert(source.getState(), ProcessDefinitionFilterFields.StateEnum.class));
   }
 
   @Override

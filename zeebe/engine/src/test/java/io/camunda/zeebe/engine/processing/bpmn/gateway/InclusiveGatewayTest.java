@@ -120,7 +120,7 @@ public final class InclusiveGatewayTest {
         .extracting(Record::getValue)
         .extracting(v -> tuple(v.getProcessInstanceKey(), v.getElementId()))
         .contains(tuple(processInstance2, "end2"))
-        .doesNotContain(tuple(processInstance1, "end3"));
+        .doesNotContain(tuple(processInstance2, "end3"));
 
     // when
     final long processInstance3 =
@@ -154,7 +154,7 @@ public final class InclusiveGatewayTest {
             "when s1 and s2's conditions are true,then s1 and s2's sequence flows are taken")
         .extracting(v -> tuple(v.getProcessInstanceKey(), v.getElementId()))
         .contains(tuple(processInstance5, "end1"), tuple(processInstance5, "end2"))
-        .doesNotContain(tuple(processInstance1, "end3"));
+        .doesNotContain(tuple(processInstance5, "end3"));
 
     // when
     final long processInstance6 =
@@ -171,7 +171,7 @@ public final class InclusiveGatewayTest {
         .extracting(Record::getValue)
         .extracting(v -> tuple(v.getProcessInstanceKey(), v.getElementId()))
         .contains(tuple(processInstance6, "end2"))
-        .doesNotContain(tuple(processInstance1, "end3"));
+        .doesNotContain(tuple(processInstance6, "end3"));
 
     // when
     final long processInstance7 =
@@ -188,7 +188,7 @@ public final class InclusiveGatewayTest {
         .extracting(Record::getValue)
         .extracting(v -> tuple(v.getProcessInstanceKey(), v.getElementId()))
         .contains(tuple(processInstance7, "end1"))
-        .doesNotContain(tuple(processInstance1, "end3"));
+        .doesNotContain(tuple(processInstance7, "end3"));
 
     // when
     final long processInstance8 =
@@ -206,7 +206,7 @@ public final class InclusiveGatewayTest {
         .extracting(Record::getValue)
         .extracting(v -> tuple(v.getProcessInstanceKey(), v.getElementId()))
         .contains(tuple(processInstance8, "end1"), tuple(processInstance8, "end2"))
-        .doesNotContain(tuple(processInstance1, "end3"));
+        .doesNotContain(tuple(processInstance8, "end3"));
   }
 
   @Test
@@ -643,7 +643,7 @@ public final class InclusiveGatewayTest {
             .moveToLastInclusiveGateway()
             .defaultFlow()
             .sequenceFlowId("s3")
-            .conditionExpression("= true")
+            .conditionExpression("= nonexisting_variable")
             .endEvent("end3")
             .done();
     ENGINE.deployment().withXmlResource(processDefinition).deploy();
@@ -1306,5 +1306,78 @@ public final class InclusiveGatewayTest {
         .contains(
             tuple("task1", ProcessInstanceIntent.ELEMENT_ACTIVATED),
             tuple("task2", ProcessInstanceIntent.ELEMENT_ACTIVATED));
+  }
+
+  @Test
+  public void shouldCreateConditionIncidentWhenNoInclusiveFlowMatchesAndNoDefault() {
+    // given
+    final String processId = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .inclusiveGateway("inclusive")
+                .sequenceFlowId("s1")
+                .conditionExpression("= x = 1")
+                .endEvent("end1")
+                .moveToLastInclusiveGateway()
+                .sequenceFlowId("s2")
+                .conditionExpression("= x = 2")
+                .endEvent("end2")
+                .done())
+        .deploy();
+
+    // when
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("x", 0).create();
+
+    // then
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CONDITION_ERROR);
+    assertThat(incident.getValue().getErrorMessage())
+        .isEqualTo(
+            "Expected at least one condition to evaluate to true, or to have a default flow");
+    assertThat(incident.getValue().getElementId()).isEqualTo("inclusive");
+  }
+
+  @Test
+  public void shouldResolveInclusiveGatewayIncidentWhenTerminating() {
+    // given
+    final String processId = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .inclusiveGateway("inclusive")
+                .sequenceFlowId("s1")
+                .conditionExpression("= nonexisting_variable")
+                .endEvent("end1")
+                .moveToLastInclusiveGateway()
+                .sequenceFlowId("s2")
+                .conditionExpression("= false")
+                .endEvent("end2")
+                .done())
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+
+    // when
+    ENGINE.processInstance().withInstanceKey(processInstanceKey).cancel();
+
+    // then
+    assertThat(
+            RecordingExporter.records()
+                .limitToProcessInstance(processInstanceKey)
+                .incidentRecords()
+                .withProcessInstanceKey(processInstanceKey))
+        .extracting(Record::getIntent)
+        .containsExactly(IncidentIntent.CREATED, IncidentIntent.RESOLVED);
   }
 }

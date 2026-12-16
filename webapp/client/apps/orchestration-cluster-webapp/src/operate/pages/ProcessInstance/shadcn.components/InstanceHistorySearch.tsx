@@ -11,6 +11,7 @@ import {useNavigate} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
 import {Button, SearchInput, ToggleGroup, ToggleGroupItem} from '@camunda/design-system';
 import {ArrowDown, ArrowUp} from '@camunda/design-system/icons';
+import {PanelSearchBar} from '#/operate/shared/PanelSearchBar/shadcn.components/PanelSearchBar';
 import {useInstanceHistory} from '../useInstanceHistory';
 import {useProcessInstancePage} from '../useProcessInstancePage';
 import type {ElementStatusFilter} from '../processInstanceSearch';
@@ -61,8 +62,8 @@ const InstanceHistorySearch: React.FC = () => {
 		: 'operate.processInstance.history.search.oldestFirst';
 
 	return (
-		<div className="flex flex-col gap-2 border-b border-border p-2">
-			<div className="flex items-center gap-2">
+		<PanelSearchBar className="px-2">
+			<div className="flex min-w-0 flex-[1_1_24rem] items-center gap-2">
 				<div className="min-w-0 flex-1">
 					<SearchInput
 						size="sm"
@@ -90,7 +91,6 @@ const InstanceHistorySearch: React.FC = () => {
 			<ToggleGroup
 				type="single"
 				variant="outline"
-				size="sm"
 				aria-label={t('operate.processInstance.history.search.statusFilter')}
 				value={status}
 				onValueChange={(value) => {
@@ -105,7 +105,7 @@ const InstanceHistorySearch: React.FC = () => {
 					</ToggleGroupItem>
 				))}
 			</ToggleGroup>
-		</div>
+		</PanelSearchBar>
 	);
 };
 

@@ -34,7 +34,7 @@ class AuditLogDbReaderTest {
     final ResourceAccessChecks resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
-                RequiredAuthorization.of(a -> a.readProcessInstance().read())),
+                RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
             TenantCheck.disabled());
 
     final var items = auditLogDbReader.search(query, resourceAccessChecks).items();

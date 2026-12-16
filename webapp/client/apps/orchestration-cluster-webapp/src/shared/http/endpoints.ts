@@ -34,6 +34,8 @@ import {
 	type QueryDecisionDefinitionsRequestBody,
 	type QueryDecisionInstancesRequestBody,
 	type DeleteResourceRequestBody,
+	type SuspendProcessDefinitionsRequestBody,
+	type ResumeProcessDefinitionsRequestBody,
 	type CreateDecisionInstancesDeletionBatchOperationRequestBody,
 	type CreateCancellationBatchOperationRequestBody,
 	type CreateModificationBatchOperationRequestBody,
@@ -57,6 +59,7 @@ import {
 	type DecisionInstance,
 	type Variable,
 	type QueryVariablesRequestBody,
+	type QueryVariableHistoryRequestBody,
 	type ProcessInstance,
 	type MappingRule,
 	type CreateMappingRuleRequestBody,
@@ -275,7 +278,7 @@ const endpoints = {
 		}),
 
 	getUser: ({username}: Pick<User, 'username'>) =>
-		new Request(getFullURL(unifiedAPIEndpoints.getUser.getUrl({username})), {
+		new Request(getFullURL(unifiedAPIEndpoints.getUser.getUrl({username: encodeURIComponent(username)})), {
 			...BASE_REQUEST_OPTIONS,
 			method: unifiedAPIEndpoints.getUser.method,
 			headers: {'Content-Type': 'application/json'},
@@ -289,8 +292,16 @@ const endpoints = {
 			headers: {'Content-Type': 'application/json'},
 		}),
 
+	createAdminUser: (body: CreateUserRequestBody) =>
+		new Request(getFullURL('/v2/setup/user'), {
+			...BASE_REQUEST_OPTIONS,
+			method: 'POST',
+			body: JSON.stringify(body),
+			headers: {'Content-Type': 'application/json'},
+		}),
+
 	updateUser: ({username, ...body}: Pick<User, 'username'> & UpdateUserRequestBody) =>
-		new Request(getFullURL(unifiedAPIEndpoints.updateUser.getUrl({username})), {
+		new Request(getFullURL(unifiedAPIEndpoints.updateUser.getUrl({username: encodeURIComponent(username)})), {
 			...BASE_REQUEST_OPTIONS,
 			method: unifiedAPIEndpoints.updateUser.method,
 			body: JSON.stringify(body),
@@ -298,7 +309,7 @@ const endpoints = {
 		}),
 
 	deleteUser: ({username}: Pick<User, 'username'>) =>
-		new Request(getFullURL(unifiedAPIEndpoints.deleteUser.getUrl({username})), {
+		new Request(getFullURL(unifiedAPIEndpoints.deleteUser.getUrl({username: encodeURIComponent(username)})), {
 			...BASE_REQUEST_OPTIONS,
 			method: unifiedAPIEndpoints.deleteUser.method,
 			headers: {'Content-Type': 'application/json'},
@@ -684,6 +695,22 @@ const endpoints = {
 			headers: {'Content-Type': 'application/json'},
 		}),
 
+	suspendProcessDefinitions: (body: SuspendProcessDefinitionsRequestBody) =>
+		new Request(getFullURL(unifiedAPIEndpoints.suspendProcessDefinitions.getUrl()), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.suspendProcessDefinitions.method,
+			body: JSON.stringify(body),
+			headers: {'Content-Type': 'application/json'},
+		}),
+
+	resumeProcessDefinitions: (body: ResumeProcessDefinitionsRequestBody) =>
+		new Request(getFullURL(unifiedAPIEndpoints.resumeProcessDefinitions.getUrl()), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.resumeProcessDefinitions.method,
+			body: JSON.stringify(body),
+			headers: {'Content-Type': 'application/json'},
+		}),
+
 	getDecisionDefinitionXml: ({decisionDefinitionKey}: Pick<DecisionDefinition, 'decisionDefinitionKey'>) =>
 		new Request(getFullURL(unifiedAPIEndpoints.getDecisionDefinitionXml.getUrl({decisionDefinitionKey})), {
 			...BASE_REQUEST_OPTIONS,
@@ -765,6 +792,20 @@ const endpoints = {
 			...BASE_REQUEST_OPTIONS,
 			method: unifiedAPIEndpoints.getVariable.method,
 			headers: {'Content-Type': 'application/json'},
+		}),
+
+	queryVariableHistory: ({truncateValues, ...body}: QueryVariableHistoryRequestBody & {truncateValues?: boolean}) =>
+		new Request(getFullURL(unifiedAPIEndpoints.queryVariableHistory.getUrl({truncateValues})), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.queryVariableHistory.method,
+			body: JSON.stringify(body),
+			headers: {'Content-Type': 'application/json'},
+		}),
+
+	getVariableHistoryItem: (variableHistoryItemKey: string) =>
+		new Request(getFullURL(unifiedAPIEndpoints.getVariableHistoryItem.getUrl({variableHistoryItemKey})), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.getVariableHistoryItem.method,
 		}),
 
 	createDocuments: ({documentsPayload}: {documentsPayload: Map<string, CreateDocumentsFileEntry>}) => {
@@ -1352,12 +1393,6 @@ const endpoints = {
 	// Served as `window.clientConfig = {...};` by the Admin client config controller.
 	getAdminClientConfig: () =>
 		new Request(getFullURL('/admin/config.js'), {
-			...BASE_REQUEST_OPTIONS,
-			method: 'GET',
-		}),
-
-	getOperateClientConfig: () =>
-		new Request(getFullURL('/operate/client-config.js'), {
 			...BASE_REQUEST_OPTIONS,
 			method: 'GET',
 		}),

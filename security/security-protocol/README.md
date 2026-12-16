@@ -32,13 +32,15 @@ Service / Search / Exporter / Persistence   →  use CSL enums
 Zeebe engine / log stream / RocksDB          →  use enums from this module
 ```
 
-CSL is the canonical catalogue of all possible values. Hosts (including this module) mirror the values they need and map via `AuthzModelMapper`. See [CSL ADR-0016](https://github.com/camunda/camunda-security-library/blob/main/docs/adr/0016-authz-enum-ownership-and-layered-usage.md) for the full decision record.
+CSL is the canonical catalogue of all possible values. Hosts (including this module) mirror the values they need and map via `AuthzModelMapper`. See [CSL ADR-0008](https://github.com/camunda/camunda-security-library/blob/main/docs/adr/0008-authz-enum-ownership-and-layered-usage.md) for the full decision record.
 
 ## Rules for contributors
 
 **Do not remove or rename existing enum constants.** They are part of the SBE/RocksDB serialization schema. Removal or renaming requires a multi-step migration and a revapi `ignored-changes.json` entry. If a constant is no longer semantically meaningful, deprecate it first.
 
 **Do not reorder enum constants.** Ordinal-based serialization depends on declaration order.
+
+**Mirror only the values the Orchestration Cluster uses.** The CSL catalogue also holds types of other products. They get no constant here, so the Orchestration Cluster treats them like any unknown name: configured authorizations reject them, and Hub policy sync ignores an authorization on a resource type it does not know. Use `AuthzModelMapper.toProtocolIfKnown` wherever a CSL value comes from outside the Orchestration Cluster, since `toProtocol` throws for a value without a counterpart.
 
 **Adding a new constant requires updating both hierarchies.** When you add a new `AuthorizationResourceType` or `PermissionType` value here, you must also:
 

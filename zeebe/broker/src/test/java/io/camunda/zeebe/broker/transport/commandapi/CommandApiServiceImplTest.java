@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.broker.transport.commandapi;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
@@ -23,13 +25,23 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.broker.system.configuration.QueryApiCfg;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.logstreams.log.LogStream;
+import io.camunda.zeebe.protocol.impl.encoding.ErrorResponse;
+import io.camunda.zeebe.protocol.record.ErrorCode;
+import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.test.util.junit.RegressionTest;
+import io.camunda.zeebe.transport.RequestHandler;
 import io.camunda.zeebe.transport.RequestType;
+import io.camunda.zeebe.transport.ServerOutput;
 import io.camunda.zeebe.transport.ServerTransport;
+import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import org.agrona.ExpandableArrayBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -37,6 +49,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mock.Strictness;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -87,6 +100,7 @@ public class CommandApiServiceImplTest {
     when(transitionContext.getLogStream()).thenReturn(logStream);
     when(transitionContext.getQueryService()).thenReturn(mock());
     final var transitionStep = new CommandApiServiceTransitionStep();
+    transitionStep.onNewRaftRole(transitionContext, Role.LEADER);
     final var prepareFuture = transitionStep.prepareTransition(transitionContext, 1L, Role.LEADER);
     scheduler.workUntilDone();
     prepareFuture.join();
@@ -102,8 +116,10 @@ public class CommandApiServiceImplTest {
     verify(serverTransport, times(1)).subscribe(eq(PARTITION_ID), eq(RequestType.COMMAND), any());
 
     // when - transitions to follower/candidate: deactivate handlers but keep transport subscription
+    transitionStep.onNewRaftRole(transitionContext, nonLeaderRole);
     final var prepareFollowerFuture =
         transitionStep.prepareTransition(transitionContext, 2, nonLeaderRole);
+    assertThat(prepareFollowerFuture).isNotDone();
     scheduler.workUntilDone();
     prepareFollowerFuture.join();
 
@@ -120,6 +136,7 @@ public class CommandApiServiceImplTest {
     when(transitionContext.getLogStream()).thenReturn(logStream);
     when(transitionContext.getQueryService()).thenReturn(mock());
     final var transitionStep = new CommandApiServiceTransitionStep();
+    transitionStep.onNewRaftRole(transitionContext, Role.LEADER);
     final var prepareFuture = transitionStep.prepareTransition(transitionContext, 1L, Role.LEADER);
     scheduler.workUntilDone();
     prepareFuture.join();
@@ -129,8 +146,10 @@ public class CommandApiServiceImplTest {
     clearInvocations(serverTransport);
 
     // when - transitions to INACTIVE
+    transitionStep.onNewRaftRole(transitionContext, Role.INACTIVE);
     final var prepareInactiveFuture =
         transitionStep.prepareTransition(transitionContext, 2, Role.INACTIVE);
+    assertThat(prepareInactiveFuture).isNotDone();
     scheduler.workUntilDone();
     prepareInactiveFuture.join();
 
@@ -145,6 +164,7 @@ public class CommandApiServiceImplTest {
     // given - partition transitions to FOLLOWER first (deactivate, no unsubscribe)
     when(transitionContext.getPartitionId()).thenReturn(1);
     final var transitionStep = new CommandApiServiceTransitionStep();
+    transitionStep.onNewRaftRole(transitionContext, Role.FOLLOWER);
     final var prepareFollowerFuture =
         transitionStep.prepareTransition(transitionContext, 1, Role.FOLLOWER);
     scheduler.workUntilDone();
@@ -160,6 +180,7 @@ public class CommandApiServiceImplTest {
     verify(serverTransport, never()).unsubscribe(eq(PARTITION_ID), eq(RequestType.COMMAND));
 
     // when - transitions to INACTIVE
+    transitionStep.onNewRaftRole(transitionContext, Role.INACTIVE);
     final var unregisterFuture =
         transitionStep.prepareTransition(transitionContext, 2, Role.INACTIVE);
     scheduler.workUntilDone();
@@ -196,5 +217,118 @@ public class CommandApiServiceImplTest {
     // then - subscriptions are cleaned up
     verify(serverTransport, times(1)).unsubscribe(eq(PARTITION_ID), eq(RequestType.QUERY));
     verify(serverTransport, times(1)).unsubscribe(eq(PARTITION_ID), eq(RequestType.COMMAND));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Role.class,
+      names = {"FOLLOWER", "CANDIDATE", "INACTIVE"})
+  public void shouldReturnLeaderMismatchOnStepDownWhileCpuBudgetIsExhausted(
+      final Role nonLeaderRole) throws Exception {
+    // given - leader with an exhausted CPU budget
+    try (final var actorScheduler = startSingleThreadScheduler()) {
+      final var service =
+          new CommandApiServiceImpl(PARTITION_ID, serverTransport, actorScheduler, queryApi);
+      actorScheduler.submitActor(service).join();
+      when(transitionContext.getPartitionId()).thenReturn(1);
+      when(transitionContext.getCommandApiService()).thenReturn(service);
+      when(logStream.newLogStreamWriter()).thenReturn(mock());
+      when(transitionContext.getLogStream()).thenReturn(logStream);
+      when(transitionContext.getQueryService()).thenReturn(mock());
+
+      final var transitionStep = new CommandApiServiceTransitionStep();
+      transitionStep.transitionTo(transitionContext, 1, Role.LEADER).join();
+      final var handlerCaptor = ArgumentCaptor.forClass(RequestHandler.class);
+      verify(serverTransport)
+          .subscribe(eq(PARTITION_ID), eq(RequestType.COMMAND), handlerCaptor.capture());
+      final var commandHandler = handlerCaptor.getValue();
+
+      actorScheduler.cpuBudgetGate().setExhausted(true);
+      assertThat(sendEmptyRequest(commandHandler).getErrorCode())
+          .isEqualTo(ErrorCode.RESOURCE_EXHAUSTED);
+
+      // when - role changes away from LEADER without prepareTransition having run
+      transitionStep.onNewRaftRole(transitionContext, nonLeaderRole);
+
+      // then - commands are rejected with PARTITION_LEADER_MISMATCH even while budget is exhausted,
+      // and INACTIVE also unsubscribes transport immediately
+      await()
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(
+              () -> {
+                assertThat(sendEmptyRequest(commandHandler).getErrorCode())
+                    .isEqualTo(ErrorCode.PARTITION_LEADER_MISMATCH);
+                if (nonLeaderRole == Role.INACTIVE) {
+                  verify(serverTransport, times(1))
+                      .unsubscribe(eq(PARTITION_ID), eq(RequestType.COMMAND));
+                  verify(serverTransport, times(1))
+                      .unsubscribe(eq(PARTITION_ID), eq(RequestType.QUERY));
+                }
+              });
+      if (nonLeaderRole != Role.INACTIVE) {
+        verify(serverTransport, never()).unsubscribe(eq(PARTITION_ID), eq(RequestType.COMMAND));
+        verify(serverTransport, never()).unsubscribe(eq(PARTITION_ID), eq(RequestType.QUERY));
+      }
+    }
+  }
+
+  @Test
+  public void shouldReportOutOfDiskSpaceThroughServiceWhileCpuBudgetIsExhausted() throws Exception {
+    // given - leader with an exhausted CPU budget
+    try (final var actorScheduler = startSingleThreadScheduler()) {
+      final var service =
+          new CommandApiServiceImpl(PARTITION_ID, serverTransport, actorScheduler, queryApi);
+      actorScheduler.submitActor(service).join();
+      when(logStream.newLogStreamWriter()).thenReturn(mock());
+      service.registerHandlers(1, logStream, mock()).join();
+
+      final var handlerCaptor = ArgumentCaptor.forClass(RequestHandler.class);
+      verify(serverTransport)
+          .subscribe(eq(PARTITION_ID), eq(RequestType.COMMAND), handlerCaptor.capture());
+      final var commandHandler = handlerCaptor.getValue();
+
+      actorScheduler.cpuBudgetGate().setExhausted(true);
+      assertThat(BufferUtil.bufferAsString(sendEmptyRequest(commandHandler).getErrorData()))
+          .contains("CPU budget exhausted");
+
+      // when - disk space runs out while the CPU budget is exhausted
+      service.onDiskSpaceNotAvailable();
+
+      // then - out-of-disk-space takes precedence without waiting for a budget refill
+      await()
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(
+              () -> {
+                final var error = sendEmptyRequest(commandHandler);
+                assertThat(error.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_EXHAUSTED);
+                assertThat(BufferUtil.bufferAsString(error.getErrorData()))
+                    .contains("out of disk space");
+              });
+    }
+  }
+
+  private static ActorScheduler startSingleThreadScheduler() {
+    final var actorScheduler =
+        ActorScheduler.newActorScheduler()
+            .setCpuBoundActorThreadCount(1)
+            .setIoBoundActorThreadCount(0)
+            .build();
+    actorScheduler.start();
+    return actorScheduler;
+  }
+
+  private static ErrorResponse sendEmptyRequest(final RequestHandler handler) {
+    final var responseFuture = new CompletableFuture<ErrorResponse>();
+    final ServerOutput serverOutput =
+        serverResponse -> {
+          final var buffer = new ExpandableArrayBuffer();
+          serverResponse.write(buffer, 0);
+          final var error = new ErrorResponse();
+          error.wrap(buffer, 0, serverResponse.getLength());
+          responseFuture.complete(error);
+        };
+    handler.onRequest(serverOutput, 1, 1L, new UnsafeBuffer(new byte[0]), 0, 0);
+    assertThat(responseFuture).succeedsWithin(Duration.ofSeconds(5));
+    return responseFuture.join();
   }
 }

@@ -697,6 +697,19 @@ public class SearchRequestSortMapper {
         .collect(Collectors.toList());
   }
 
+  public static List<CaseSearchQuerySortRequest> toCaseSearchQuerySortRequest(
+      final List<SearchRequestSort> requests) {
+    return requests.stream()
+        .map(
+            r -> {
+              final CaseSearchQuerySortRequest request = new CaseSearchQuerySortRequest();
+              request.setField(CaseSearchQuerySortRequest.FieldEnum.fromValue(r.getField()));
+              request.setOrder(r.getOrder());
+              return request;
+            })
+        .collect(Collectors.toList());
+  }
+
   public static List<AgentInstanceHistorySearchQuerySortRequest>
       toAgentInstanceHistorySearchQuerySortRequest(final List<SearchRequestSort> requests) {
     return requests.stream()

@@ -30,6 +30,19 @@ const URL = new RegExp(
   'gi',
 );
 
+/** "Backport of #N" is a marker however it is phrased ("Manual backport of",
+ *  "This is a manual backport of"), except in prose ABOUT a backport: right
+ *  after "the" ("the backport of #N", "the 8.8 backport of #N") or a negation
+ *  ("not a backport of #N", "isn't a ..."), on the same line, with at most
+ *  one token between — one not ending a clause, so "Fixes the flake. Backport
+ *  of #N" is still a marker. */
+const PROSE_BEFORE_BACKPORT = /(?:\bthe|\bnot\s+a|\bisn['’]t\s+a)(?:\s+\S*[^\s.,;:!?])?\s*$/i;
+
+function isProse(text: string, index: number): boolean {
+  const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+  return PROSE_BEFORE_BACKPORT.test(text.slice(lineStart, index));
+}
+
 function kindOf(keyword: string | null): RefKind {
   if (keyword && BACKPORT.test(keyword)) return 'backport';
   if (keyword && RELATES.test(keyword)) return 'contributor';
@@ -59,9 +72,15 @@ export function parseRefs(text: string): ParsedRef[] {
   const push = (match: RegExpExecArray, repo: string | null, num: string) => {
     if (seen.has(match.index)) return;
     seen.add(match.index);
-    const keyword = match[1] ? match[1].toLowerCase().replace(/\s+/g, ' ') : null;
+    let keyword = match[1] ? match[1].toLowerCase().replace(/\s+/g, ' ') : null;
+    let raw = match[0].trim();
+    if (keyword !== null && BACKPORT.test(keyword) && isProse(text, match.index)) {
+      // Demoted to the bare ref it would be without the keyword.
+      keyword = null;
+      raw = raw.slice(match[1]!.length).replace(/^[\s:]+/, '');
+    }
     refs.push({
-      raw: match[0].trim(),
+      raw,
       number: Number(num),
       repo: repo ?? null,
       keyword,

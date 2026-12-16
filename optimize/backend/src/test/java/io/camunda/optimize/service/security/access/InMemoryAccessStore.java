@@ -1,0 +1,335 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.service.security.access;
+
+import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
+import io.camunda.optimize.dto.optimize.access.RoleDto;
+import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
+import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.service.db.repository.AuthorizationRepository;
+import io.camunda.optimize.service.db.repository.GroupRepository;
+import io.camunda.optimize.service.db.repository.MappingRuleRepository;
+import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.security.api.model.authz.AuthorizationOwnerType;
+import io.camunda.security.api.model.authz.AuthorizationResourceType;
+import io.camunda.security.api.model.authz.EntityType;
+import io.camunda.security.api.model.authz.PermissionType;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/** In-memory access store repositories, for testing the code that reads and writes the store. */
+final class InMemoryAccessStore {
+
+  private InMemoryAccessStore() {}
+
+  static final class InMemoryRoles implements RoleRepository {
+
+    private final Map<String, RoleDto> roles = new HashMap<>();
+    private final Map<String, List<RoleMemberDto>> members = new HashMap<>();
+
+    @Override
+    public Optional<RoleDto> get(final String roleId) {
+      return Optional.ofNullable(roles.get(roleId));
+    }
+
+    @Override
+    public List<RoleDto> getAll() {
+      return List.copyOf(roles.values());
+    }
+
+    @Override
+    public Page<RoleDto> search(final int offset, final int limit) {
+      final List<RoleDto> sorted =
+          roles.values().stream().sorted(Comparator.comparing(RoleDto::roleId)).toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) sorted.size(),
+          "roleId",
+          SortOrder.ASC,
+          sorted.stream().skip(offset).limit(limit).toList());
+    }
+
+    @Override
+    public void upsert(final RoleDto role) {
+      roles.put(role.roleId(), role);
+    }
+
+    @Override
+    public boolean insertIfAbsent(final RoleDto role) {
+      if (roles.containsKey(role.roleId())) {
+        return false;
+      }
+      members.remove(role.roleId());
+      roles.put(role.roleId(), role);
+      return true;
+    }
+
+    @Override
+    public void delete(final String roleId) {
+      roles.remove(roleId);
+      members.remove(roleId);
+    }
+
+    @Override
+    public List<RoleMemberDto> getMembers(final String roleId) {
+      return List.copyOf(members.getOrDefault(roleId, List.of()));
+    }
+
+    @Override
+    public Page<RoleMemberDto> searchMembers(
+        final String roleId, final int offset, final int limit) {
+      final List<RoleMemberDto> sorted =
+          getMembers(roleId).stream()
+              .sorted(
+                  Comparator.comparing(RoleMemberDto::memberId)
+                      .thenComparing(RoleMemberDto::memberType))
+              .toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) sorted.size(),
+          "memberId",
+          SortOrder.ASC,
+          sorted.stream().skip(offset).limit(limit).toList());
+    }
+
+    @Override
+    public List<RoleMemberDto> getMembersIfExists(final String roleId) {
+      return roles.containsKey(roleId) ? getMembers(roleId) : List.of();
+    }
+
+    @Override
+    public boolean addMember(final String roleId, final RoleMemberDto member) {
+      final List<RoleMemberDto> roleMembers =
+          members.computeIfAbsent(roleId, ignored -> new ArrayList<>());
+      return !roleMembers.contains(member) && roleMembers.add(member);
+    }
+
+    @Override
+    public boolean removeMember(final String roleId, final RoleMemberDto member) {
+      return members.getOrDefault(roleId, new ArrayList<>()).remove(member);
+    }
+
+    @Override
+    public Set<String> getRoleIdsOfMembers(
+        final EntityType memberType, final Collection<String> memberIds) {
+      return members.entrySet().stream()
+          .filter(
+              entry ->
+                  entry.getValue().stream()
+                      .anyMatch(
+                          member ->
+                              member.memberType() == memberType
+                                  && memberIds.contains(member.memberId())))
+          .map(Map.Entry::getKey)
+          .collect(Collectors.toSet());
+    }
+  }
+
+  static final class InMemoryGroups implements GroupRepository {
+
+    private final Map<String, GroupDto> groups = new HashMap<>();
+    private final Map<String, List<GroupMemberDto>> members = new HashMap<>();
+
+    @Override
+    public Optional<GroupDto> get(final String groupId) {
+      return Optional.ofNullable(groups.get(groupId));
+    }
+
+    @Override
+    public List<GroupDto> getAll() {
+      return List.copyOf(groups.values());
+    }
+
+    @Override
+    public void upsert(final GroupDto group) {
+      groups.put(group.groupId(), group);
+    }
+
+    @Override
+    public void delete(final String groupId) {
+      groups.remove(groupId);
+      members.remove(groupId);
+    }
+
+    @Override
+    public List<GroupMemberDto> getMembers(final String groupId) {
+      return List.copyOf(members.getOrDefault(groupId, List.of()));
+    }
+
+    @Override
+    public List<GroupMemberDto> getMembersIfExists(final String groupId) {
+      return groups.containsKey(groupId) ? getMembers(groupId) : List.of();
+    }
+
+    @Override
+    public void addMember(final String groupId, final GroupMemberDto member) {
+      final List<GroupMemberDto> groupMembers =
+          members.computeIfAbsent(groupId, ignored -> new ArrayList<>());
+      if (!groupMembers.contains(member)) {
+        groupMembers.add(member);
+      }
+    }
+
+    @Override
+    public void removeMember(final String groupId, final GroupMemberDto member) {
+      members.getOrDefault(groupId, new ArrayList<>()).remove(member);
+    }
+
+    @Override
+    public Set<String> getGroupIdsOfMembers(
+        final EntityType memberType, final Collection<String> memberIds) {
+      return members.entrySet().stream()
+          .filter(
+              entry ->
+                  entry.getValue().stream()
+                      .anyMatch(
+                          member ->
+                              member.memberType() == memberType
+                                  && memberIds.contains(member.memberId())))
+          .map(Map.Entry::getKey)
+          .collect(Collectors.toSet());
+    }
+  }
+
+  static final class InMemoryMappingRules implements MappingRuleRepository {
+
+    private final Map<String, MappingRuleDto> mappingRules = new HashMap<>();
+
+    @Override
+    public Optional<MappingRuleDto> get(final String mappingRuleId) {
+      return Optional.ofNullable(mappingRules.get(mappingRuleId));
+    }
+
+    @Override
+    public List<MappingRuleDto> getAll() {
+      return List.copyOf(mappingRules.values());
+    }
+
+    @Override
+    public void upsert(final MappingRuleDto mappingRule) {
+      mappingRules.put(mappingRule.mappingRuleId(), mappingRule);
+    }
+
+    @Override
+    public boolean insertIfAbsent(final MappingRuleDto mappingRule) {
+      return mappingRules.putIfAbsent(mappingRule.mappingRuleId(), mappingRule) == null;
+    }
+
+    @Override
+    public void delete(final String mappingRuleId) {
+      mappingRules.remove(mappingRuleId);
+    }
+  }
+
+  static final class InMemoryAuthorizations implements AuthorizationRepository {
+
+    private final Map<String, AuthorizationDto> authorizations = new HashMap<>();
+
+    @Override
+    public Optional<AuthorizationDto> get(final String id) {
+      return Optional.ofNullable(authorizations.get(id));
+    }
+
+    List<AuthorizationDto> getAll() {
+      return List.copyOf(authorizations.values());
+    }
+
+    @Override
+    public Page<AuthorizationDto> search(
+        final AuthorizationOwnerType ownerType,
+        final String ownerId,
+        final Collection<String> resourceIds,
+        final int offset,
+        final int limit) {
+      final List<AuthorizationDto> matches =
+          authorizations.values().stream()
+              .filter(a -> ownerType == null || a.ownerType() == ownerType)
+              .filter(a -> ownerId == null || ownerId.equals(a.ownerId()))
+              .filter(a -> resourceIds.isEmpty() || resourceIds.contains(a.resourceId()))
+              .sorted(Comparator.comparing(AuthorizationDto::id))
+              .toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) matches.size(),
+          "id",
+          SortOrder.ASC,
+          matches.stream().skip(offset).limit(limit).toList());
+    }
+
+    @Override
+    public List<AuthorizationDto> getByOwners(
+        final AuthorizationResourceType resourceType,
+        final Map<AuthorizationOwnerType, Set<String>> owners) {
+      return authorizations.values().stream()
+          .filter(grant -> grant.resourceType() == resourceType)
+          .filter(
+              grant -> owners.getOrDefault(grant.ownerType(), Set.of()).contains(grant.ownerId()))
+          .toList();
+    }
+
+    @Override
+    public List<AuthorizationDto> getByOwnersAndResourceIds(
+        final AuthorizationResourceType resourceType,
+        final Map<AuthorizationOwnerType, Set<String>> owners,
+        final Collection<String> resourceIds,
+        final PermissionType permissionType) {
+      return getByOwners(resourceType, owners).stream()
+          .filter(grant -> resourceIds.contains(grant.resourceId()))
+          .filter(grant -> grant.permissionTypes().contains(permissionType))
+          .toList();
+    }
+
+    @Override
+    public List<AuthorizationDto> getByResourceIds(
+        final AuthorizationResourceType resourceType,
+        final Collection<String> resourceIds,
+        final PermissionType permissionType) {
+      return authorizations.values().stream()
+          .filter(grant -> grant.resourceType() == resourceType)
+          .filter(grant -> resourceIds.contains(grant.resourceId()))
+          .filter(grant -> grant.permissionTypes().contains(permissionType))
+          .toList();
+    }
+
+    @Override
+    public void upsert(final AuthorizationDto authorization) {
+      authorizations.put(authorization.id(), authorization);
+    }
+
+    @Override
+    public boolean insertIfAbsent(final AuthorizationDto authorization) {
+      return authorizations.putIfAbsent(authorization.id(), authorization) == null;
+    }
+
+    @Override
+    public void delete(final String id) {
+      authorizations.remove(id);
+    }
+
+    @Override
+    public void deleteByOwner(final AuthorizationOwnerType ownerType, final String ownerId) {
+      authorizations
+          .values()
+          .removeIf(a -> a.ownerType() == ownerType && ownerId.equals(a.ownerId()));
+    }
+  }
+}

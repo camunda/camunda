@@ -1,8 +1,8 @@
-import { GithubCommentApi, syncStickyComment } from './comment';
 import { evaluateGate } from './gate';
 import * as core from './gha';
 import { GithubLabelApi, syncNoIssueLabel } from './labels';
 import { GithubResolver } from './resolver';
+import { GithubReviewApi, isBotAuthoredPull, syncBlockingReview } from './review';
 
 /**
  * PR-gate lint entrypoint. Enforcing in the workflow (`enforce: 'true'`);
@@ -21,7 +21,8 @@ import { GithubResolver } from './resolver';
 async function run(): Promise<void> {
   const token = core.getInput('token', { required: true });
   const enforce = core.getBooleanInput('enforce');
-  const canWrite = core.getBooleanInput('can-write'); // false on fork PRs — reads still work, only the two writes below are skipped
+  const blockingReview = core.getBooleanInput('blocking-review');
+  const canWrite = core.getBooleanInput('can-write'); // false on fork PRs — reads still work, only the writes below are skipped
 
   const prNumberInput = core.getInput('pr-number').trim();
   const prNumber = Number(prNumberInput);
@@ -33,6 +34,7 @@ async function run(): Promise<void> {
   const [owner, repo] = (process.env.GITHUB_REPOSITORY ?? '/').split('/');
   const resolver = new GithubResolver(token, owner ?? '', repo ?? '');
 
+  let authorLogin: string | undefined;
   let gate; // a transient API error respects `enforce` too — in warn-only mode a blip can't turn a green check red
   try {
     const pull = await resolver.fetchPull(prNumber);
@@ -40,6 +42,7 @@ async function run(): Promise<void> {
       core.info(`PR #${prNumber} could not be fetched; nothing to lint.`);
       return;
     }
+    authorLogin = pull.authorLogin;
     gate = await evaluateGate(resolver, {
       body: pull.body,
       title: pull.title,
@@ -67,20 +70,11 @@ async function run(): Promise<void> {
   await core.summary.addHeading(heading, 3).addList(summaryLines).write();
 
   if (!canWrite) {
-    core.info('Fork pull request: no write token available, so the sticky comment and no-issue label are skipped.');
+    core.info('Fork pull request: no write token available, so the blocking review and no-issue label are skipped.');
   } else {
     // Independent, so run concurrently. Each is best-effort — a sync failure
     // is logged and never fails the gate.
     await Promise.allSettled([
-      (async () => {
-        try {
-          const comments = new GithubCommentApi(token, owner ?? '', repo ?? '', prNumber);
-          const action = await syncStickyComment(comments, gate);
-          core.info(`Sticky comment: ${action}.`);
-        } catch (err) {
-          core.warning(`Sticky comment sync failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
-        }
-      })(),
       (async () => {
         try {
           const labels = new GithubLabelApi(token, owner ?? '', repo ?? '', prNumber);
@@ -89,6 +83,21 @@ async function run(): Promise<void> {
           core.info(`no-issue label: ${action}.`);
         } catch (err) {
           core.warning(`Label sync failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
+        }
+      })(),
+      (async () => {
+        if (!blockingReview) return;
+        if (isBotAuthoredPull(authorLogin)) {
+          core.info('PR authored by github-actions[bot]: GitHub does not let it review its own PR, so no blocking review is filed.');
+          core.setOutput('review-action', 'skipped');
+          return;
+        }
+        try {
+          const action = await syncBlockingReview(new GithubReviewApi(token, owner ?? '', repo ?? '', prNumber), gate);
+          core.setOutput('review-action', action);
+          core.info(`Blocking review: ${action}.`);
+        } catch (err) {
+          core.warning(`Blocking review sync failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
         }
       })(),
     ]);

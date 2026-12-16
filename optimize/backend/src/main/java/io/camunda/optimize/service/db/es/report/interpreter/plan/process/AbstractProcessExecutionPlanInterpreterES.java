@@ -16,7 +16,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinition
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ProcessFilterDto;
 import io.camunda.optimize.service.db.es.builders.OptimizeBoolQueryBuilderES;
-import io.camunda.optimize.service.db.es.filter.ProcessQueryFilterEnhancerES;
+import io.camunda.optimize.service.db.es.filter.QueryFilterEnhancerES;
 import io.camunda.optimize.service.db.es.report.interpreter.groupby.process.ProcessGroupByInterpreterES;
 import io.camunda.optimize.service.db.es.report.interpreter.plan.AbstractExecutionPlanInterpreterES;
 import io.camunda.optimize.service.db.es.schema.index.ProcessInstanceIndexES;
@@ -39,7 +39,7 @@ public abstract class AbstractProcessExecutionPlanInterpreterES
 
   protected abstract ProcessDefinitionReader getProcessDefinitionReader();
 
-  protected abstract ProcessQueryFilterEnhancerES getQueryFilterEnhancer();
+  protected abstract QueryFilterEnhancerES<ProcessFilterDto<?>> getQueryFilterEnhancer();
 
   @Override
   public Optional<MinMaxStatDto> getGroupByMinMaxStats(
@@ -109,13 +109,10 @@ public abstract class AbstractProcessExecutionPlanInterpreterES
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context,
       final Map<String, List<ProcessFilterDto<?>>> filtersByDefinition) {
     if (context.getReportData().getDefinitions().isEmpty()) {
-      final BoolQuery.Builder builder = new OptimizeBoolQueryBuilderES();
-      if (context.getReportData().isManagementReport()) {
-        // Management report with no accessible definitions: exclude all instances from the result
-        builder.mustNot(m -> m.matchAll(i -> i));
-      }
-      // No definitions: skip definition-scoped filtering and let other query filters apply
-      return builder;
+      // The definition clauses are what scope the query to the user's tenants, so an empty list
+      // (e.g. the user's tenants hold no data, or every requested key is unknown) must match
+      // nothing rather than every tenant's instances.
+      return new OptimizeBoolQueryBuilderES().mustNot(m -> m.matchAll(i -> i));
     }
     final BoolQuery.Builder multiDefinitionFilterQuery =
         new OptimizeBoolQueryBuilderES().minimumShouldMatch("1");
@@ -136,7 +133,12 @@ public abstract class AbstractProcessExecutionPlanInterpreterES
     return multiDefinitionFilterQuery;
   }
 
-  private BoolQuery.Builder createDefinitionQuery(final ReportDataDefinitionDto definitionDto) {
+  /**
+   * Scopes the query to one report definition: its key, versions and tenants, read from the process
+   * instance index fields. A subclass that queries another index must override this, or the scoping
+   * silently runs on process instance field names.
+   */
+  protected BoolQuery.Builder createDefinitionQuery(final ReportDataDefinitionDto definitionDto) {
     return DefinitionQueryUtilES.createDefinitionQuery(
         definitionDto.getKey(),
         definitionDto.getVersions(),

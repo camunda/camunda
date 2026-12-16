@@ -16,7 +16,10 @@
 package io.camunda.client.usertask;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.http.RequestMethod;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.camunda.client.api.search.enums.UserTaskState;
@@ -24,14 +27,21 @@ import io.camunda.client.api.search.filter.UserTaskFilterBase;
 import io.camunda.client.api.search.filter.builder.BasicLongProperty;
 import io.camunda.client.api.search.filter.builder.StringProperty;
 import io.camunda.client.api.search.filter.builder.UserTaskStateProperty;
+import io.camunda.client.api.search.response.SearchResponse;
+import io.camunda.client.api.search.response.UserTask;
+import io.camunda.client.api.search.response.Variable;
 import io.camunda.client.protocol.rest.BasicStringFilterProperty;
 import io.camunda.client.protocol.rest.FormResult;
 import io.camunda.client.protocol.rest.IntegerFilterProperty;
+import io.camunda.client.protocol.rest.SearchQueryPageResponse;
 import io.camunda.client.protocol.rest.StringFilterProperty;
 import io.camunda.client.protocol.rest.UserTaskFilter;
+import io.camunda.client.protocol.rest.UserTaskResult;
 import io.camunda.client.protocol.rest.UserTaskSearchQuery;
+import io.camunda.client.protocol.rest.UserTaskSearchQueryResult;
 import io.camunda.client.protocol.rest.UserTaskStateEnum;
 import io.camunda.client.protocol.rest.UserTaskStateFilterProperty;
+import io.camunda.client.protocol.rest.VariableSearchResult;
 import io.camunda.client.protocol.rest.VariableValueFilterProperty;
 import io.camunda.client.util.ClientRestTest;
 import java.lang.reflect.Modifier;
@@ -40,6 +50,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -62,6 +74,25 @@ public final class SearchUserTaskTest extends ClientRestTest {
     // then
     final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
     assertThat(request.getFilter()).isNull();
+  }
+
+  @Test
+  void shouldReturnUserTaskDisplayNames() {
+    // given
+    gatewayService.onUserTaskSearchRequest(
+        new UserTaskSearchQueryResult()
+            .page(new SearchQueryPageResponse().totalItems(2L))
+            .addItemsItem(
+                new UserTaskResult().userTaskKey("1").name("Review order").displayName("Order A12"))
+            .addItemsItem(new UserTaskResult().userTaskKey("2").name("Review order")));
+
+    // when
+    final SearchResponse<UserTask> response = client.newUserTaskSearchRequest().send().join();
+
+    // then
+    assertThat(response.items())
+        .extracting(UserTask::getName, UserTask::getDisplayName)
+        .containsExactly(tuple("Review order", "Order A12"), tuple("Review order", null));
   }
 
   @Test
@@ -125,8 +156,9 @@ public final class SearchUserTaskTest extends ClientRestTest {
     client.newUserTaskSearchRequest().filter(f -> f.name("myTask")).send().join();
 
     // then
-    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
-    assertThat(request.getFilter().getName().get$Eq()).isEqualTo("myTask");
+    final JsonNode filter = gatewayService.getLastRequest(JsonNode.class).path("filter");
+    assertThat(filter.path("name").textValue()).isEqualTo("myTask");
+    assertThat(filter.has("displayName")).isFalse();
   }
 
   @Test
@@ -137,6 +169,56 @@ public final class SearchUserTaskTest extends ClientRestTest {
     // then
     final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
     assertThat(request.getFilter().getName().get$Neq()).isEqualTo("otherTask");
+  }
+
+  @Test
+  void shouldSearchUserTaskByDisplayName() {
+    // when
+    client.newUserTaskSearchRequest().filter(f -> f.displayName("Order A12")).send().join();
+
+    // then
+    final JsonNode filter = gatewayService.getLastRequest(JsonNode.class).path("filter");
+    assertThat(filter.path("displayName").textValue()).isEqualTo("Order A12");
+    assertThat(filter.has("name")).isFalse();
+  }
+
+  @Test
+  void shouldSearchUserTaskByDisplayNameUsingAdvancedFilter() {
+    // when
+    client
+        .newUserTaskSearchRequest()
+        .filter(f -> f.displayName(p -> p.like("Order *")))
+        .send()
+        .join();
+
+    // then
+    final JsonNode request = gatewayService.getLastRequest(JsonNode.class);
+    assertThat(request.at("/filter/displayName/$like").textValue()).isEqualTo("Order *");
+  }
+
+  @Test
+  void shouldSearchUserTaskByDisplayNameInOrFilter() {
+    // when
+    client
+        .newUserTaskSearchRequest()
+        .filter(f -> f.orFilters(Collections.singletonList(o -> o.displayName("Order A12"))))
+        .send()
+        .join();
+
+    // then
+    final JsonNode request = gatewayService.getLastRequest(JsonNode.class);
+    assertThat(request.at("/filter/$or/0/displayName").textValue()).isEqualTo("Order A12");
+  }
+
+  @Test
+  void shouldSortUserTasksByDisplayName() {
+    // when
+    client.newUserTaskSearchRequest().sort(s -> s.displayName().desc()).send().join();
+
+    // then
+    final JsonNode request = gatewayService.getLastRequest(JsonNode.class);
+    assertThat(request.at("/sort/0/field").textValue()).isEqualTo("displayName");
+    assertThat(request.at("/sort/0/order").textValue()).isEqualTo("DESC");
   }
 
   @Test
@@ -321,6 +403,46 @@ public final class SearchUserTaskTest extends ClientRestTest {
     // then
     final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
     assertThat(request.getFilter().getProcessInstanceKey().get$Eq()).isEqualTo("456");
+  }
+
+  @Test
+  void shouldSearchUserTaskByRootProcessInstanceKey() {
+    // when
+    client.newUserTaskSearchRequest().filter(f -> f.rootProcessInstanceKey(456L)).send().join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getFilter().getRootProcessInstanceKey().get$Eq()).isEqualTo("456");
+  }
+
+  @ParameterizedTest(name = "[{index}] should apply {0}")
+  @MethodSource("provideKeyFilters")
+  @DisplayName("Should search user tasks by rootProcessInstanceKey using advanced filters")
+  void shouldSearchUserTasksByRootProcessInstanceKeyUsingAdvancedFilter(
+      final Consumer<BasicLongProperty> filter,
+      final Consumer<BasicStringFilterProperty> assertion) {
+    // when
+    client.newUserTaskSearchRequest().filter(f -> f.rootProcessInstanceKey(filter)).send().join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getFilter().getRootProcessInstanceKey()).isNotNull().satisfies(assertion);
+  }
+
+  @Test
+  void shouldSearchUserTaskByRootProcessInstanceKeyInOrFilter() {
+    // when
+    client
+        .newUserTaskSearchRequest()
+        .filter(f -> f.orFilters(Collections.singletonList(o -> o.rootProcessInstanceKey(789L))))
+        .send()
+        .join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getFilter().get$Or())
+        .singleElement()
+        .satisfies(o -> assertThat(o.getRootProcessInstanceKey().get$Eq()).isEqualTo("789"));
   }
 
   static Stream<Arguments> provideKeyFilters() {
@@ -799,6 +921,159 @@ public final class SearchUserTaskTest extends ClientRestTest {
     assertThat(filter.get$Or()).hasSize(2);
     assertThat(filter.get$Or().get(0).getIsSuspended()).isTrue();
     assertThat(filter.get$Or().get(1).getIsSuspended()).isNull();
+  }
+
+  @Test
+  void shouldNotSendIncludeVariablesUnlessSet() {
+    // when
+    client.newUserTaskSearchRequest().send().join();
+
+    // then
+    assertThat(gatewayService.getLastRequest().getBodyAsString())
+        .doesNotContain("includeVariables");
+  }
+
+  @Test
+  void shouldSearchUserTaskIncludingVariablesFromList() {
+    // when
+    client.newUserTaskSearchRequest().includeVariables(Arrays.asList("a", "b")).send().join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getIncludeVariables()).containsExactly("a", "b");
+  }
+
+  @Test
+  void shouldSearchUserTaskIncludingVariablesFromVarargs() {
+    // when
+    client.newUserTaskSearchRequest().includeVariables("a", "b").send().join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getIncludeVariables()).containsExactly("a", "b");
+  }
+
+  @Test
+  void shouldSendEmptyIncludeVariablesWhenCalledWithoutNames() {
+    // when
+    client.newUserTaskSearchRequest().includeVariables().send().join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getIncludeVariables()).isNotNull().isEmpty();
+    assertThat(gatewayService.getLastRequest().getBodyAsString())
+        .contains("\"includeVariables\":[]");
+  }
+
+  @Test
+  void shouldReplaceIncludedVariablesWhenCalledAgain() {
+    // when
+    client
+        .newUserTaskSearchRequest()
+        .includeVariables("a", "b")
+        .includeVariables("c")
+        .send()
+        .join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getIncludeVariables()).containsExactly("c");
+  }
+
+  @Test
+  void shouldMapVariablesOfFoundUserTasks() {
+    // given
+    gatewayService.onUserTaskSearchRequest(
+        searchResult(
+            userTask("1")
+                .variables(
+                    Arrays.asList(
+                        new VariableSearchResult()
+                            .variableKey("10")
+                            .name("order")
+                            .value("{\"id\":7}")
+                            .isTruncated(false)
+                            .scopeKey("20")
+                            .processInstanceKey("30")
+                            .rootProcessInstanceKey("40")
+                            .tenantId("tenant"),
+                        new VariableSearchResult()
+                            .variableKey("11")
+                            .name("notes")
+                            .value("{\"text\":\"abc")
+                            .isTruncated(true)
+                            .scopeKey("21")
+                            .processInstanceKey("31")
+                            .tenantId("tenant")))));
+
+    // when
+    final List<UserTask> tasks =
+        client.newUserTaskSearchRequest().includeVariables("order", "notes").send().join().items();
+
+    // then
+    final List<Variable> variables = tasks.get(0).getVariables();
+    assertThat(variables).hasSize(2);
+    final Variable order = variables.get(0);
+    assertThat(order.getVariableKey()).isEqualTo(10L);
+    assertThat(order.getName()).isEqualTo("order");
+    assertThat(order.getValue()).isEqualTo("{\"id\":7}");
+    assertThat(order.isTruncated()).isFalse();
+    assertThat(order.getScopeKey()).isEqualTo(20L);
+    assertThat(order.getProcessInstanceKey()).isEqualTo(30L);
+    assertThat(order.getRootProcessInstanceKey()).isEqualTo(40L);
+    assertThat(order.getTenantId()).isEqualTo("tenant");
+    assertThat(order.getValueAsType(Map.class)).containsEntry("id", 7);
+    final Variable notes = variables.get(1);
+    assertThat(notes.isTruncated()).isTrue();
+    assertThat(notes.getVariableKey()).isEqualTo(11L);
+  }
+
+  @Test
+  void shouldMapEmptyVariablesToEmptyList() {
+    // given
+    gatewayService.onUserTaskSearchRequest(
+        searchResult(
+            userTask("1").variables(Collections.emptyList()), userTask("2").variables(null)));
+
+    // when
+    final List<UserTask> tasks = client.newUserTaskSearchRequest().send().join().items();
+
+    // then
+    assertThat(tasks).hasSize(2);
+    assertThat(tasks).allSatisfy(t -> assertThat(t.getVariables()).isEmpty());
+  }
+
+  @Test
+  void shouldReturnUnmodifiableVariables() {
+    // given
+    gatewayService.onUserTaskSearchRequest(
+        searchResult(
+            userTask("1")
+                .variables(
+                    Collections.singletonList(
+                        new VariableSearchResult().variableKey("10").name("order"))),
+            userTask("2").variables(Collections.emptyList())));
+
+    // when
+    final List<UserTask> tasks =
+        client.newUserTaskSearchRequest().includeVariables("order").send().join().items();
+
+    // then
+    assertThat(tasks.get(0).getVariables()).hasSize(1);
+    assertThatThrownBy(() -> tasks.get(0).getVariables().clear())
+        .isInstanceOf(UnsupportedOperationException.class);
+    assertThatThrownBy(() -> tasks.get(1).getVariables().add(null))
+        .isInstanceOf(UnsupportedOperationException.class);
+  }
+
+  private static UserTaskResult userTask(final String key) {
+    return new UserTaskResult().userTaskKey(key);
+  }
+
+  private static UserTaskSearchQueryResult searchResult(final UserTaskResult... items) {
+    return new UserTaskSearchQueryResult()
+        .items(Arrays.asList(items))
+        .page(new SearchQueryPageResponse().totalItems((long) items.length));
   }
 
   @Test

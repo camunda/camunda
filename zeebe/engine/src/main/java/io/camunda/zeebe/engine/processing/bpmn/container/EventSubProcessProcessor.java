@@ -15,6 +15,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnVariableMappingBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElementContainer;
 import io.camunda.zeebe.util.Either;
@@ -27,6 +28,7 @@ public final class EventSubProcessProcessor
   private final BpmnVariableMappingBehavior variableMappingBehavior;
   private final BpmnIncidentBehavior incidentBehavior;
   private final BpmnJobBehavior jobBehavior;
+  private final CaseBehavior caseBehavior;
 
   public EventSubProcessProcessor(
       final BpmnBehaviors bpmnBehaviors,
@@ -36,6 +38,7 @@ public final class EventSubProcessProcessor
     variableMappingBehavior = bpmnBehaviors.variableMappingBehavior();
     incidentBehavior = bpmnBehaviors.incidentBehavior();
     jobBehavior = bpmnBehaviors.jobBehavior();
+    caseBehavior = bpmnBehaviors.caseBehavior();
   }
 
   @Override
@@ -54,6 +57,7 @@ public final class EventSubProcessProcessor
       final ExecutableFlowElementContainer element, final BpmnElementContext context) {
     final var activated =
         stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+    caseBehavior.activateStageIfMarked(element, activated.getRecordValue());
     stateTransitionBehavior.activateChildInstance(activated, element.getStartEvents().getFirst());
     return SUCCESS;
   }
@@ -71,7 +75,10 @@ public final class EventSubProcessProcessor
     return stateTransitionBehavior
         .transitionToCompleted(element, context)
         .thenDo(
-            completed -> stateTransitionBehavior.executeRuntimeInstructions(element, completed));
+            completed -> {
+              caseBehavior.completeStageIfMarked(element, completed.getRecordValue());
+              stateTransitionBehavior.executeRuntimeInstructions(element, completed);
+            });
   }
 
   @Override
@@ -122,6 +129,7 @@ public final class EventSubProcessProcessor
         final var terminated =
             stateTransitionBehavior.transitionToTerminated(
                 flowScopeContext, element.getEventType());
+        caseBehavior.terminateStageIfMarked(element, terminated.getRecordValue());
         stateTransitionBehavior.onElementTerminated(element, terminated);
 
       } else if (stateBehavior.isInterruptedByTerminateEndEvent(

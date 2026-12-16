@@ -242,6 +242,16 @@ const mockDeleteResourceEndpoint = createEndpointMock({
 	method: endpoints.deleteResource.method,
 });
 
+const mockSuspendProcessDefinitionsEndpoint = createEndpointMock({
+	endpoint: endpoints.suspendProcessDefinitions.getUrl(),
+	method: endpoints.suspendProcessDefinitions.method,
+});
+
+const mockResumeProcessDefinitionsEndpoint = createEndpointMock({
+	endpoint: endpoints.resumeProcessDefinitions.getUrl(),
+	method: endpoints.resumeProcessDefinitions.method,
+});
+
 const mockGetDecisionDefinitionXmlEndpoint = createEndpointMock({
 	endpoint: endpoints.getDecisionDefinitionXml.getUrl({decisionDefinitionKey: ':decisionDefinitionKey'}),
 	method: endpoints.getDecisionDefinitionXml.method,
@@ -270,11 +280,6 @@ const mockLogoutEndpoint = createEndpointMock({
 const mockSystemConfigurationEndpoint = createEndpointMock({
 	endpoint: endpoints.getSystemConfiguration.getUrl(),
 	method: endpoints.getSystemConfiguration.method,
-});
-
-const mockOperateClientConfigEndpoint = createEndpointMock({
-	endpoint: '/operate/client-config.js',
-	method: 'GET',
 });
 
 const mockLicenseEndpoint = createEndpointMock({
@@ -331,6 +336,17 @@ const mockGetVariableEndpoint = createEndpointMock({
 	endpoint: endpoints.getVariable.getUrl({variableKey: ':variableKey'}),
 	method: endpoints.getVariable.method,
 });
+
+const mockQueryVariableHistoryEndpoint = createEndpointMock({
+	endpoint: endpoints.queryVariableHistory.getUrl(),
+	method: endpoints.queryVariableHistory.method,
+});
+
+const mockGetVariableHistoryItemEndpoint = (variableHistoryItemKey: string) =>
+	createEndpointMock({
+		endpoint: endpoints.getVariableHistoryItem.getUrl({variableHistoryItemKey}),
+		method: endpoints.getVariableHistoryItem.method,
+	});
 
 const mockQueryVariablesEndpoint = createEndpointMock({
 	endpoint: endpoints.queryVariables.getUrl(),
@@ -613,6 +629,11 @@ const mockCreateUserEndpoint = createEndpointMock({
 	method: endpoints.createUser.method,
 });
 
+const mockCreateAdminUserEndpoint = createEndpointMock({
+	endpoint: '/v2/setup/user',
+	method: 'POST',
+});
+
 const mockUpdateUserEndpoint = createEndpointMock({
 	endpoint: endpoints.updateUser.getUrl({username: ':username'}),
 	method: endpoints.updateUser.method,
@@ -800,7 +821,6 @@ export {
 	mockLoginEndpoint,
 	mockLogoutEndpoint,
 	mockSystemConfigurationEndpoint,
-	mockOperateClientConfigEndpoint,
 	mockLicenseEndpoint,
 	mockSaasTokenEndpoint,
 	mockC3OrganizationsEndpoint,
@@ -812,6 +832,8 @@ export {
 	mockQueryVariablesByUserTaskEndpoint,
 	mockGetDocumentEndpoint,
 	mockGetVariableEndpoint,
+	mockQueryVariableHistoryEndpoint,
+	mockGetVariableHistoryItemEndpoint,
 	mockQueryVariablesEndpoint,
 	mockUpdateElementInstanceVariablesEndpoint,
 	mockQueryJobsEndpoint,
@@ -866,6 +888,8 @@ export {
 	mockCreateDecisionInstancesDeletionBatchOperationEndpoint,
 	mockGetDecisionDefinitionXmlEndpoint,
 	mockDeleteResourceEndpoint,
+	mockSuspendProcessDefinitionsEndpoint,
+	mockResumeProcessDefinitionsEndpoint,
 	mockQueryAuditLogsEndpoint,
 	mockGetProcessInstanceCallHierarchyEndpoint,
 	mockGetProcessInstanceWaitStateStatisticsEndpoint,
@@ -901,6 +925,7 @@ export {
 	mockQueryGroupsEndpoint,
 	mockGetUserEndpoint,
 	mockCreateUserEndpoint,
+	mockCreateAdminUserEndpoint,
 	mockUpdateUserEndpoint,
 	mockDeleteUserEndpoint,
 	mockGetGroupEndpoint,

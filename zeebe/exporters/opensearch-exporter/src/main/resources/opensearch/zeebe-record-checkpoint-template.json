@@ -39,6 +39,12 @@
             },
             "snapshotId": {
               "type": "keyword"
+            },
+            "contiguousWithBackupPosition": {
+              "type": "long"
+            },
+            "numberOfPartitions": {
+              "type": "integer"
             }
           }
         }

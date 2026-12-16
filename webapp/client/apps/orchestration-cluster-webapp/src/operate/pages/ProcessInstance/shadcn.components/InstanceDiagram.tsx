@@ -31,6 +31,8 @@ import {useInstanceDiagramOverlays} from '../useInstanceDiagramOverlays';
 import {useProcessInstanceModification} from '../useProcessInstanceModification';
 import {useInstanceDiagramModification} from '../useInstanceDiagramModification';
 import {InstanceHistoryContext} from '../useInstanceHistory';
+import {useVariableHistoryDiagramPreview} from '../useVariableHistoryContext';
+import './variableHistoryPreview.css';
 import {InstanceDiagramOverlays} from './InstanceDiagramOverlays';
 import {anchorStateOverlaysToCorners} from '#/operate/shared/StateOverlay/shadcn.components/anchorStateOverlaysToCorners';
 import {ModificationDropdown} from './ModificationDropdown';
@@ -45,6 +47,7 @@ const InstanceDiagram: React.FC = () => {
 		state: modificationState,
 		dispatch: dispatchModification,
 	} = useProcessInstanceModification();
+	const historyPreviewElementId = useVariableHistoryDiagramPreview(isModificationModeEnabled);
 	const navigate = useNavigate();
 	const router = useRouter();
 	const queryClient = useQueryClient();
@@ -73,6 +76,7 @@ const InstanceDiagram: React.FC = () => {
 		isError: isXmlError,
 		error: xmlError,
 		isFetching: isXmlFetching,
+		refetch: refetchXml,
 	} = useDiagramXml(processInstance.processDefinitionKey);
 	const rootElement = diagram?.diagramModel?.rootElement;
 	const hasDiagram =
@@ -277,6 +281,7 @@ const InstanceDiagram: React.FC = () => {
 						: 'operate.processInstance.diagram.calledDecisionError',
 				),
 				isDismissable: true,
+				autoRemove: false,
 			});
 		} finally {
 			if (currentInstanceId.current === processInstanceId && drillDownVersion.current === version) {
@@ -298,7 +303,13 @@ const InstanceDiagram: React.FC = () => {
 
 	const shellProps =
 		status === 'empty'
-			? ({status, emptyMessage: {message: t('operate.processInstance.diagram.noDiagram')}} as const)
+			? ({
+					status,
+					emptyMessage: {
+						heading: t('operate.processInstance.diagram.noDiagram'),
+						description: t('operate.processInstance.ds.diagram.noDiagramDescription'),
+					},
+				} as const)
 			: ({status} as const);
 
 	const banner =
@@ -329,7 +340,7 @@ const InstanceDiagram: React.FC = () => {
 					}
 				/>
 			)}
-			<DiagramShell {...shellProps}>
+			<DiagramShell {...shellProps} onRetry={isXmlError ? () => void refetchXml() : undefined}>
 				{diagram && hasDiagram && (
 					<Diagram
 						key={processInstanceId}
@@ -382,6 +393,7 @@ const InstanceDiagram: React.FC = () => {
 						highlightedSequenceFlows={highlightedSequenceFlows}
 						highlightedElementIds={highlightedElementIds}
 						customElementClasses={customElementClasses}
+						historyPreviewElementId={historyPreviewElementId}
 						onElementDoubleClick={(elementId) => void handleDrillDown(elementId)}
 						onRenderError={() => setFailedXml(diagram.xml)}
 					>

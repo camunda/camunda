@@ -172,6 +172,20 @@ class TestPlan:
         )
         assert result["spec_paths"] == []
 
+    def test_a_testdir_scoped_report_still_matches_the_scope_paths(
+        self, tmp_path, monkeypatch
+    ):
+        # stable/8.8 sets `testDir: './tests/'`, so Playwright roots the report
+        # at <suite>/tests and reports `operate/dashboard.spec.ts` while the
+        # scope says `tests/operate/dashboard.spec.ts`. Matching on the raw
+        # string pruned every cell and the run reported "not-applicable".
+        monkeypatch.chdir(tmp_path)
+        report = listing([("operate/dashboard.spec.ts", "chromium")])
+        report["config"] = {"rootDir": str(tmp_path / "tests")}
+        result = p.plan(SCOPE, report, "e2e")
+        assert result["spec_paths"] == ["tests/operate/dashboard.spec.ts"]
+        assert result["projects"] == ["chromium"]
+
     def test_nothing_listed_prunes_the_cell(self):
         result = p.plan(SCOPE, listing([]), "e2e")
         assert result["spec_paths"] == []

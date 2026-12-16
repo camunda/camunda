@@ -66,7 +66,7 @@ public abstract class AbstractProcessDistributedByInstanceDateInterpreterOS
             .subAggregations(getViewInterpreter().createAggregations(context))
             .distributedByType(distributedByDto.getType())
             .processFilters(context.getReportData().getFilter())
-            .processQueryFilterEnhancer(getQueryFilterEnhancer())
+            .instanceDateQueryFilterEnhancer(getQueryFilterEnhancer())
             .filterContext(context.getFilterContext())
             .build();
 

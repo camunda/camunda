@@ -11,6 +11,7 @@ import io.atomix.cluster.messaging.MessagingConfig.CompressionAlgorithm;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.Data;
 import io.camunda.configuration.ExporterArgsMergers;
+import io.camunda.configuration.Hub;
 import io.camunda.configuration.Processing;
 import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.configuration.api.grpc.Interceptor;
@@ -65,6 +66,7 @@ import io.camunda.zeebe.broker.system.configuration.backup.FilesystemBackupStore
 import io.camunda.zeebe.broker.system.configuration.backup.GcsBackupStoreConfig;
 import io.camunda.zeebe.broker.system.configuration.backup.GcsBackupStoreConfig.GcsBackupStoreAuth;
 import io.camunda.zeebe.broker.system.configuration.backup.S3BackupStoreConfig;
+import io.camunda.zeebe.broker.system.configuration.engine.HubCfg;
 import io.camunda.zeebe.broker.system.configuration.engine.StorageOrdinalsCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneAwareCfg;
@@ -78,7 +80,10 @@ import io.camunda.zeebe.gateway.impl.configuration.InterceptorCfg;
 import io.camunda.zeebe.gateway.impl.configuration.KeyStoreCfg;
 import io.camunda.zeebe.gateway.impl.configuration.NetworkCfg;
 import io.camunda.zeebe.gateway.impl.configuration.SecurityCfg;
+import io.camunda.zeebe.util.EnsureUtil;
 import io.camunda.zeebe.util.Preconditions;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -277,6 +282,7 @@ public class BrokerBasedPropertiesOverride {
     populateFromValidators(override, camunda);
     populateFromSecretResolution(override, camunda);
     populateFromStorageOrdinals(override, camunda);
+    populateFromHub(override, camunda);
 
     override
         .getExperimental()
@@ -358,6 +364,7 @@ public class BrokerBasedPropertiesOverride {
     cachesCfg.setResourceCacheCapacity(caches.getResourceCacheCapacity());
     cachesCfg.setAuthorizationsCacheCapacity(caches.getAuthorizationsCacheCapacity());
     cachesCfg.setAuthorizationsCacheTtl(caches.getAuthorizationsCacheTtl());
+    cachesCfg.setDeploymentCacheTtl(caches.getDeploymentCacheTtl());
     cachesCfg.setGroupNameCacheCapacity(caches.getGroupNameCacheCapacity());
     cachesCfg.setCandidateGroupNameResolution(caches.isCandidateGroupNameResolution());
   }
@@ -572,6 +579,7 @@ public class BrokerBasedPropertiesOverride {
 
     populateFromMembership(override, camunda);
     populateFromRaftProperties(override, camunda);
+    populateFromSystemPartition(override, camunda);
     populateFromClusterMetadata(override, camunda);
     populateFromClusterNetwork(override, camunda);
 
@@ -647,6 +655,17 @@ public class BrokerBasedPropertiesOverride {
     membershipCfg.setSuspectProbes(membership.getSuspectProbes());
     membershipCfg.setFailureTimeout(membership.getFailureTimeout());
     membershipCfg.setSyncInterval(membership.getSyncInterval());
+  }
+
+  private static void populateFromSystemPartition(
+      final BrokerBasedProperties override, final Camunda camunda) {
+    final var systemPartition = camunda.getCluster().getSystemPartition();
+    final var systemPartitionCfg = override.getCluster().getSystemPartition();
+    systemPartitionCfg.setEnabled(systemPartition.isEnabled());
+    systemPartitionCfg.setLogSegmentSize(systemPartition.getLogSegmentSize());
+    systemPartitionCfg.setElectionTimeout(systemPartition.getElectionTimeout());
+    systemPartitionCfg.setHeartbeatInterval(systemPartition.getHeartbeatInterval());
+    systemPartitionCfg.setPriorityElectionEnabled(systemPartition.isPriorityElectionEnabled());
   }
 
   private static void populateFromRaftProperties(
@@ -809,6 +828,9 @@ public class BrokerBasedPropertiesOverride {
     final var threadsCfg = new ThreadsCfg();
     threadsCfg.setCpuThreadCount(system.getCpuThreadCount());
     threadsCfg.setIoThreadCount(system.getIoThreadCount());
+    final var tenantPool = system.getActorPool();
+    tenantPool.validate();
+    threadsCfg.setPhysicalTenantActorPoolEnabled(tenantPool.isEnabled());
     override.setThreads(threadsCfg);
 
     final var enableVersionCheck = system.getUpgrade().getEnableVersionCheck();
@@ -833,7 +855,8 @@ public class BrokerBasedPropertiesOverride {
         new ExportingCfg(
             export.getSkipRecords(),
             export.getDistributionInterval(),
-            export.getMigrationStatusScanMaxRecords());
+            export.getMigrationStatusScanMaxRecords(),
+            export.isExportOnlyBackedUpRecords());
     override.setExporting(exportingCfg);
   }
 
@@ -854,6 +877,13 @@ public class BrokerBasedPropertiesOverride {
             && !primaryStorageBackup.getWriteTimeout().isPositive(),
         "BackupStore writeTimeout must be positive");
     backupCfg.setWriteTimeout(primaryStorageBackup.getWriteTimeout());
+
+    Preconditions.test(
+        primaryStorageBackup.getMaxReadRate() != null
+            && primaryStorageBackup.getMaxReadRate().toBytes() < BackupCfg.MIN_MAX_READ_RATE_BYTES,
+        "BackupStore maxReadRate must be at least %d bytes per second; leave it unset to not limit the read rate"
+            .formatted(BackupCfg.MIN_MAX_READ_RATE_BYTES));
+    backupCfg.setMaxReadRate(primaryStorageBackup.getMaxReadRate());
 
     populateFromS3(override, camunda);
     populateFromGcs(override, camunda);
@@ -880,6 +910,18 @@ public class BrokerBasedPropertiesOverride {
         .setReplication(unifiedDiskConfig.getFreeSpace().getReplication());
     brokerDiskConfig.setEnableMonitoring(unifiedDiskConfig.isMonitoringEnabled());
     brokerDiskConfig.setMonitoringInterval(unifiedDiskConfig.getMonitoringInterval());
+    brokerDiskConfig.setSlowFlushThreshold(
+        EnsureUtil.ensureAtLeast(
+            "camunda.data.primary-storage.disk.slow-flush-threshold",
+            unifiedDiskConfig.getSlowFlushThreshold(),
+            Duration.ofMillis(1)));
+    brokerDiskConfig
+        .getHealthProbe()
+        .setInterval(
+            EnsureUtil.ensureAtLeast(
+                "camunda.data.primary-storage.disk.health-probe.interval",
+                unifiedDiskConfig.getHealthProbe().getInterval(),
+                Duration.ofSeconds(1)));
 
     // Migrate RocksDB configuration from new unified config to old broker config structure
     populateFromRocksDb(override, primaryStorage);
@@ -936,6 +978,9 @@ public class BrokerBasedPropertiesOverride {
     s3BackupStoreConfig.setSupportLegacyMd5(s3.isSupportLegacyMd5());
     s3BackupStoreConfig.setSsecKey(s3.getSsecKey());
     s3BackupStoreConfig.setDefaultsMode(s3.getDefaultsMode());
+    s3BackupStoreConfig.setWaitForReplication(s3.isWaitForReplication());
+    s3BackupStoreConfig.setReplicationPollInterval(s3.getReplicationPollInterval());
+    s3BackupStoreConfig.setReplicationTimeout(s3.getReplicationTimeout());
 
     override.getData().getBackup().setS3(s3BackupStoreConfig);
   }
@@ -1011,6 +1056,7 @@ public class BrokerBasedPropertiesOverride {
     backupCfg.setContinuous(primaryStorageBackup.isContinuous());
     backupCfg.setSchedule(primaryStorageBackup.getSchedule());
     backupCfg.setCheckpointInterval(primaryStorageBackup.getCheckpointInterval());
+    backupCfg.setLogUploadInterval(primaryStorageBackup.getLogUploadInterval());
     backupCfg.setOffset(primaryStorageBackup.getOffset());
     backupCfg.setRetention(primaryStorageBackup.getRetention());
   }
@@ -1019,14 +1065,42 @@ public class BrokerBasedPropertiesOverride {
       final PrimaryStorageBackup primaryStorageBackup, final Camunda camunda) {
     final var dbType = camunda.getData().getSecondaryStorage().getType();
 
-    final var continuousBackupsEnabledOnDocumentBasedStore =
-        (dbType.isElasticSearch() || dbType.isOpenSearch())
-            && (primaryStorageBackup.isContinuous() || hasScheduleConfig(primaryStorageBackup));
+    final var logUploadInterval = primaryStorageBackup.getLogUploadInterval();
+    if (logUploadInterval != null) {
+      if (!logUploadInterval.isPositive()) {
+        throw new IllegalArgumentException(
+            "camunda.data.primary-storage.backup.log-upload-interval must be positive.");
+      }
+      if (!primaryStorageBackup.isContinuous()) {
+        throw new IllegalArgumentException(
+            "camunda.data.primary-storage.backup.log-upload-interval requires "
+                + "camunda.data.primary-storage.backup.continuous to be set to true.");
+      }
+    }
 
-    if (continuousBackupsEnabledOnDocumentBasedStore) {
+    if (dbType.isElasticSearch() || dbType.isOpenSearch()) {
+      // continuous, log-upload-interval, and retention are supported on document-based stores;
+      // scheduled backups and checkpoint intervals are not (time-range restore is unavailable).
+      final var unsupported = new ArrayList<String>();
+      if (hasScheduleConfig(primaryStorageBackup)) {
+        unsupported.add("camunda.data.primary-storage.backup.schedule");
+      }
+      final var checkpointInterval = primaryStorageBackup.getCheckpointInterval();
+      if (checkpointInterval != null && !checkpointInterval.isZero()) {
+        unsupported.add("camunda.data.primary-storage.backup.checkpoint-interval");
+      }
+      if (!unsupported.isEmpty()) {
+        throw new IllegalArgumentException(
+            "Backup properties %s are not compatible with secondary storage: `%s`. Please remove them."
+                .formatted(unsupported, dbType));
+      }
+    } else if (primaryStorageBackup.isContinuous()
+        && primaryStorageBackup.isRequired()
+        && !hasScheduleConfig(primaryStorageBackup)) {
       throw new IllegalArgumentException(
-          "Continuous backups are not compatible with secondary storage: `%s`. Please disable continuous backups."
-              .formatted(dbType));
+          "Backup schedule is mandatory, none provided. Set camunda.data.primary-storage.backup.schedule "
+              + "when camunda.data.primary-storage.backup.continuous and "
+              + "camunda.data.primary-storage.backup.required are true.");
     }
   }
 
@@ -1449,6 +1523,14 @@ public class BrokerBasedPropertiesOverride {
     secretResolutionCfg.setRetryBackoffFactor(engineSecrets.getRetryBackoffFactor());
     secretResolutionCfg.setBatchResolutionLimit(engineSecrets.getBatchResolutionLimit());
     secretResolutionCfg.setWakeDelay(engineSecrets.getWakeDelay());
+  }
+
+  private static void populateFromHub(final BrokerBasedProperties override, final Camunda camunda) {
+    final Hub hub = camunda.getHub();
+    final HubCfg hubCfg = override.getExperimental().getEngine().getHub();
+    hubCfg.setManaged(hub.isManaged());
+    final String target = hub.getTarget();
+    hubCfg.setTarget(target == null || target.isBlank() ? null : target);
   }
 
   private static void populateFromStorageOrdinals(

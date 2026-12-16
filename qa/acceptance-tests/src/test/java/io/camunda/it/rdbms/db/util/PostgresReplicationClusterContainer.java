@@ -48,16 +48,18 @@ public final class PostgresReplicationClusterContainer
   private static final Logger LOG =
       LoggerFactory.getLogger(PostgresReplicationClusterContainer.class);
 
-  private final Network network = Network.newNetwork();
+  // created on every start(), as a closed network cannot be reused by a later start()
+  private Network network;
   private final GenericContainer<?> replica;
   private volatile boolean replicaStopped = false;
   private volatile boolean primaryStopped = false;
+  // true only after the cluster has been fully started and until stop(); makes start() idempotent
+  private volatile boolean clusterStarted = false;
 
   public PostgresReplicationClusterContainer() {
     super(POSTGRES_IMAGE);
 
-    withNetwork(network)
-        .withNetworkAliases("primary")
+    withNetworkAliases("primary")
         .withEnv("POSTGRESQL_REPLICATION_MODE", "master")
         .withEnv("POSTGRESQL_REPLICATION_USER", REPLICATION_USER)
         .withEnv("POSTGRESQL_REPLICATION_PASSWORD", REPLICATION_PASSWORD)
@@ -68,7 +70,6 @@ public final class PostgresReplicationClusterContainer
 
     replica =
         new GenericContainer<>(POSTGRES_IMAGE)
-            .withNetwork(network)
             .withEnv("POSTGRESQL_REPLICATION_MODE", "slave")
             .withEnv("POSTGRESQL_MASTER_HOST", "primary")
             .withEnv("POSTGRESQL_REPLICATION_USER", REPLICATION_USER)
@@ -80,22 +81,42 @@ public final class PostgresReplicationClusterContainer
 
   @Override
   public void start() {
+    if (clusterStarted) {
+      LOG.info("PostgreSQL replication cluster already started, nothing to do");
+      return;
+    }
     LOG.info("Starting PostgreSQL replication cluster (primary + replica)");
+    // stop() marks both containers as stopped and closes the network; reset so a restart (e.g. a
+    // retry after a failed start) is stopped again by later cleanup
+    primaryStopped = false;
+    replicaStopped = false;
+    // keep the current network if start() is called again without stop(): the containers stay
+    // attached to it, and stop() must close the network they actually use
+    if (network == null) {
+      network = Network.newNetwork();
+      withNetwork(network);
+      replica.withNetwork(network);
+    }
     super.start();
     replica.start();
     waitForReplication();
+    clusterStarted = true;
   }
 
   @Override
   public void stop() {
     LOG.info("Stopping PostgreSQL replication cluster");
+    clusterStarted = false;
     try {
       stopReplica();
     } finally {
       try {
         stopPrimary();
       } finally {
-        network.close();
+        if (network != null) {
+          network.close();
+          network = null;
+        }
       }
     }
   }

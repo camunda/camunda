@@ -39,8 +39,8 @@ import {AutoSubmit} from '#/operate/shared/AutoSubmit/AutoSubmit';
 import {TenantField} from '#/operate/shared/TenantField/shadcn.components/TenantField';
 import {TextInputField} from '#/operate/shared/TextInputField/shadcn.components/TextInputField';
 import {formatISODate} from '#/operate/shared/DateRangeField/formatDate';
-import {getTimeZoneLabel} from '#/operate/shared/DateRangeField/getTimeZoneLabel';
 import {getCurrentDateLocale} from '#/shared/i18n';
+import {ENABLE_PROCESS_DEFINITION_SUSPENSION} from '#/shared/feature-flags';
 import {FilterMultiSelect} from '#/operate/shared/FilterMultiSelect/shadcn.components/FilterMultiSelect';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 import {AUDIT_LOG_ENTITY_TYPE_FILTER_VALUES, AUDIT_LOG_OPERATION_TYPE_FILTER_VALUES} from '../operationsLogFilters';
@@ -50,6 +50,7 @@ import {
 } from '#/operate/shared/queries/processDefinitions.queries';
 import type {OperationsLogSearch} from '../operationsLog.schema';
 import {DefinitionAlert} from './DefinitionAlert';
+import {getDateTimeRangePickerMessages} from '#/operate/shared/DateTimeRangePickerField/shadcn.components/getDateTimeRangePickerMessages';
 
 const ALL_VERSIONS = 'all';
 const ALL_RESULTS = 'all';
@@ -97,26 +98,16 @@ const TimestampRangeField: React.FC = () => {
 	const after = useField<string | undefined>('timestampAfter').input.value;
 	const before = useField<string | undefined>('timestampBefore').input.value;
 	const value = useMemo(() => ({from: toDate(after), to: toDate(before)}), [after, before]);
+	const locale = getCurrentDateLocale();
+	const messages = getDateTimeRangePickerMessages({t});
 
 	return (
 		<DateTimeRangePicker
 			id="timestamp-range"
 			label={t('operate.operationsLog.filters.timestampDateRange')}
 			value={value}
-			locale={getCurrentDateLocale()}
-			messages={{
-				placeholder: t('operate.shared.dateRangeField.enterDateRange'),
-				fromTime: t('operate.shared.dateRangeField.fromTime'),
-				toTime: t('operate.shared.dateRangeField.toTime'),
-				timeZone: t('operate.shared.dateTimeRangeField.timeZone', {timeZone: getTimeZoneLabel()}),
-				endBeforeStart: t('operate.shared.dateTimeRangeField.endBeforeStart'),
-				apply: t('operate.shared.dateRangeField.apply'),
-				cancel: t('operate.shared.dateRangeField.cancel'),
-				clearRange: t('operate.shared.dateTimeRangePicker.clearRange'),
-				selectEndDate: t('operate.shared.dateTimeRangePicker.selectEndDate'),
-				pickDayFirst: t('operate.shared.dateTimeRangePicker.pickDayFirst'),
-				pickEndDay: t('operate.shared.dateTimeRangePicker.pickEndDay'),
-			}}
+			locale={locale}
+			messages={messages}
 			onChange={(range) => {
 				form.change('timestampAfter', range.from ? formatISODate(range.from) : undefined);
 				form.change('timestampBefore', range.to ? formatISODate(range.to) : undefined);
@@ -409,6 +400,18 @@ const ProcessVersionSelect: React.FC<{
 		distinctVersions.length > 1 || isAllVersionsSelected
 			? [{version: undefined, state: undefined}, ...distinctVersions]
 			: distinctVersions;
+	const getVersionLabel = (item: {version: number | undefined; state: string | undefined}) => {
+		if (item.version === undefined) {
+			return t('operate.processes.filters.allVersions');
+		}
+		if (item.state === 'DELETED') {
+			return t('operate.operationsLog.filters.deletedVersion', {version: item.version});
+		}
+		if (ENABLE_PROCESS_DEFINITION_SUSPENSION && item.state === 'SUSPENDED') {
+			return t('operate.operationsLog.filters.suspendedVersion', {version: item.version});
+		}
+		return String(item.version);
+	};
 	const items =
 		value !== undefined && !versions.some((item) => item.version === value)
 			? [...versions, {version: value, state: undefined}]
@@ -438,11 +441,7 @@ const ProcessVersionSelect: React.FC<{
 								key={item.version ?? ALL_VERSIONS}
 								value={item.version === undefined ? ALL_VERSIONS : String(item.version)}
 							>
-								{item.version === undefined
-									? t('operate.processes.filters.allVersions')
-									: item.state === 'DELETED'
-										? t('operate.operationsLog.filters.deletedVersion', {version: item.version})
-										: String(item.version)}
+								{getVersionLabel(item)}
 							</SelectItem>
 						))}
 					</SelectContent>

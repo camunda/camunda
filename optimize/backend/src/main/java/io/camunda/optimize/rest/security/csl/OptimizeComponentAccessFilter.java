@@ -78,8 +78,12 @@ public final class OptimizeComponentAccessFilter extends OncePerRequestFilter {
       final FilterChain filterChain)
       throws ServletException, IOException {
 
+    if (!authenticationProvider.hasAuthentication()) {
+      filterChain.doFilter(request, response);
+      return;
+    }
     final CamundaAuthentication authentication = authenticationProvider.getCamundaAuthentication();
-    if (authentication == null || authentication.isAnonymous()) {
+    if (authentication.isAnonymous()) {
       filterChain.doFilter(request, response);
       return;
     }

@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.common;
 
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.deployment.model.element.AbstractFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCatchEventSupplier;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
@@ -44,19 +45,22 @@ public final class ElementActivationBehavior {
   private final CatchEventBehavior catchEventBehavior;
 
   private final ElementInstanceState elementInstanceState;
+  private final CaseBehavior caseBehavior;
 
   public ElementActivationBehavior(
       final KeyGenerator keyGenerator,
       final Writers writers,
       final CatchEventBehavior catchEventBehavior,
       final ElementInstanceState elementInstanceState,
-      final BpmnStateBehavior stateBehavior) {
+      final BpmnStateBehavior stateBehavior,
+      final CaseBehavior caseBehavior) {
     this.keyGenerator = keyGenerator;
     this.catchEventBehavior = catchEventBehavior;
     this.elementInstanceState = elementInstanceState;
     commandWriter = writers.command();
     stateWriter = writers.state();
     this.stateBehavior = stateBehavior;
+    this.caseBehavior = caseBehavior;
   }
 
   /**
@@ -392,6 +396,7 @@ public final class ElementActivationBehavior {
     createVariablesCallback.accept(element.getId(), elementInstanceKey);
     stateWriter.appendFollowUpEvent(
         elementInstanceKey, ProcessInstanceIntent.ELEMENT_ACTIVATED, elementRecord);
+    caseBehavior.activateStageIfMarked(element, elementRecord);
 
     createEventSubscriptions(element, elementRecord, elementInstanceKey);
   }

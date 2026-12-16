@@ -38,7 +38,7 @@ import {createQueryVariablesByUserTaskResponse} from '#/shared-test-modules/api-
 
 function createProcessDefinitionsRequestSchema(filter: Record<string, z.ZodType> = {}) {
 	return z.strictObject({
-		filter: z.strictObject({isLatestVersion: z.literal(true), ...filter}),
+		filter: z.strictObject({isLatestVersion: z.literal(true), state: z.literal('ACTIVE'), ...filter}),
 		page: z.strictObject({limit: z.literal(12)}),
 	});
 }
@@ -215,7 +215,12 @@ test('should use the default tenant and update the process list when another ten
 			successResponse: HttpResponse.json(
 				createSystemConfiguration({
 					components: {active: ['tasklist']},
-					deployment: {isMultiTenancyEnabled: true, isTenantsApiEnabled: true, maxRequestSize: 0},
+					deployment: {
+						isMultiTenancyEnabled: true,
+						isTenantsApiEnabled: true,
+						isWaitStatesEnabled: true,
+						maxRequestSize: 0,
+					},
 				}),
 			),
 		}),
@@ -328,7 +333,12 @@ test('should start a process with a form and selected tenant', async ({network, 
 			successResponse: HttpResponse.json(
 				createSystemConfiguration({
 					components: {active: ['tasklist']},
-					deployment: {isMultiTenancyEnabled: true, isTenantsApiEnabled: true, maxRequestSize: 4_194_304},
+					deployment: {
+						isMultiTenancyEnabled: true,
+						isTenantsApiEnabled: true,
+						isWaitStatesEnabled: true,
+						maxRequestSize: 4_194_304,
+					},
 				}),
 			),
 		}),

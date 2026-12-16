@@ -7,7 +7,11 @@
  */
 
 import { useMemo } from "react";
-import { useQuery, type QueryObserverBaseResult } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  type QueryObserverBaseResult,
+} from "@tanstack/react-query";
 import { ApiDefinition, unwrap } from "src/utility/api/request";
 import { searchGroups } from "src/utility/api/groups";
 import { usePagination } from "src/utility/api";
@@ -25,6 +29,7 @@ type UseEnrichedGroupsResult = {
   groups: GroupWithId[];
   loading: boolean;
   success: boolean;
+  isFetching: boolean;
   reload: QueryObserverBaseResult<
     QueryGroupsResponseBody | QueryGroupsByRoleResponseBody
   >["refetch"];
@@ -61,6 +66,7 @@ export function useEnrichedGroups<P>(
 
   const membersQuery = useQuery({
     queryKey: ["enrichedGroups", parentType, mergedParams],
+    placeholderData: keepPreviousData,
     queryFn: () => unwrap(apiDefinition(mergedParams)(getApiBaseUrl())),
   });
 
@@ -108,6 +114,7 @@ export function useEnrichedGroups<P>(
     groups,
     loading,
     success,
+    isFetching: membersQuery.isFetching,
     reload: membersQuery.refetch,
     paginationProps: {
       page: { ...page, ...membersQuery.data?.page },

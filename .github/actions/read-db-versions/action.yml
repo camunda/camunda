@@ -28,7 +28,7 @@ outputs:
   # rdbms-matrix:   one entry per version of PostgreSQL, MySQL, MariaDB, MSSQL, Azure SQL, Oracle.
   #                 Fields: database-name, database-type, database-image-version, it-database-type.
   #                 Used by zeebe-rdbms-integration-tests.yml.
-  # es-os-matrix:   min and max entries per supported major series of ES9, OS2, OS3.
+  # es-os-matrix:   min and max entries of each series, plus entries flagged `# LTS`.
   #                 Fields: database-name, database-type, database-container, database-image-version, it-database-type.
   #                 Used by zeebe-search-integration-tests.yml.
   # ci-database-matrix: one entry per ES/OS major series (latest minor) plus H2.

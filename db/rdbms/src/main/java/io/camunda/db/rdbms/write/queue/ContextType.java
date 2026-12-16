@@ -7,6 +7,9 @@
  */
 package io.camunda.db.rdbms.write.queue;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public enum ContextType {
   // delete+insert is used for AGENT_INSTANCE_ELEMENT_INSTANCE child rows, so order must be
   // preserved to ensure DELETE runs before INSERT
@@ -19,6 +22,10 @@ public enum ContextType {
   AUDIT_LOG,
   AUTHORIZATION(QueueOrdering.PRESERVE),
   BATCH_OPERATION,
+  // case, stage and stage-next statements are all keyed by the case key and only touch that case's
+  // rows. Per-key order keeps the case insert before its stage inserts (FK) and applies state
+  // updates in record order.
+  CASE(QueueOrdering.PRESERVE_PER_ID),
   CORRELATED_MESSAGE_SUBSCRIPTION,
   DECISION_DEFINITION,
   DECISION_INSTANCE,
@@ -50,6 +57,7 @@ public enum ContextType {
   // only has to hold per key; this lets statements of different user tasks be batched
   USER_TASK(QueueOrdering.PRESERVE_PER_ID),
   VARIABLE,
+  VARIABLE_HISTORY,
   WAIT_STATE,
   // delete+insert is used for CLUSTER_VARIABLE_METADATA child rows, so order must be preserved
   // to ensure DELETE runs before INSERT

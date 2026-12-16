@@ -73,6 +73,30 @@ public class JobEntityMapperTest {
   }
 
   @Test
+  public void shouldMapCallActivityStubKind() {
+    // Given
+    final JobDbModel jobDbModel =
+        new Builder()
+            .jobKey(1L)
+            .state(JobState.CREATED)
+            .kind(JobKind.CALL_ACTIVITY_STUB)
+            .listenerEventType(ListenerEventType.UNSPECIFIED)
+            .retries(3)
+            .processDefinitionKey(1L)
+            .processInstanceKey(1L)
+            .elementInstanceKey(1L)
+            .creationTime(OffsetDateTime.now())
+            .lastUpdateTime(OffsetDateTime.now())
+            .build();
+
+    // When
+    final JobEntity entity = JobEntityMapper.toEntity(jobDbModel);
+
+    // Then
+    assertThat(entity.kind()).isEqualTo(JobKind.CALL_ACTIVITY_STUB);
+  }
+
+  @Test
   public void testToEntityWithNullValues() {
     // Given
     final JobDbModel jobDbModel =

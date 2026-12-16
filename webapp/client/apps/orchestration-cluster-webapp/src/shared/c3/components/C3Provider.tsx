@@ -37,7 +37,6 @@ const C3Provider: React.FC<Props> = ({currentApp, initialSaasToken, children}) =
 			currentClusterUuid={clusterId}
 			currentApp={currentApp}
 			stage={STAGE === 'unknown' ? 'dev' : STAGE}
-			handleTheme
 		>
 			<C3ThemePersister />
 			{children}

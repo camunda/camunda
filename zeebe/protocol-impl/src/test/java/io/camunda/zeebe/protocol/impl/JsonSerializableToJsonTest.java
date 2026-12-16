@@ -13,8 +13,10 @@ import static io.camunda.zeebe.util.buffer.BufferUtil.wrapString;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.protocol.impl.encoding.AgentInfo;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
+import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.CopiedRecord;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
@@ -43,7 +45,9 @@ import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperation
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationProcessInstanceMigrationPlan;
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationProcessInstanceModificationPlan;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
+import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import io.camunda.zeebe.protocol.impl.record.value.clock.ClockRecord;
+import io.camunda.zeebe.protocol.impl.record.value.clusterbehavior.ClusterBehaviorRecord;
 import io.camunda.zeebe.protocol.impl.record.value.clustervariable.ClusterVariableRecord;
 import io.camunda.zeebe.protocol.impl.record.value.compensation.CompensationSubscriptionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.conditional.ConditionalEvaluationRecord;
@@ -137,7 +141,8 @@ import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
 import io.camunda.zeebe.protocol.record.value.BatchOperationType;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.BpmnEventType;
-import io.camunda.zeebe.protocol.record.value.CaseStageStatus;
+import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
+import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableKind;
 import io.camunda.zeebe.protocol.record.value.EntityType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
@@ -157,8 +162,10 @@ import io.camunda.zeebe.protocol.record.value.UsageMetricRecordValue.EventType;
 import io.camunda.zeebe.protocol.record.value.UsageMetricRecordValue.IntervalType;
 import io.camunda.zeebe.protocol.record.value.UserTaskLifecycleState;
 import io.camunda.zeebe.protocol.record.value.VariableDocumentUpdateSemantic;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.test.util.JsonUtil;
+import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -253,7 +260,8 @@ final class JsonSerializableToJsonTest {
                   .requestChannelType(ChannelType.MCP)
                   .requestToolName("myTool")
                   .operationReference(1234)
-                  .batchOperationReference(5678);
+                  .batchOperationReference(5678)
+                  .internalOperation(InternalOperationReference.policyUpdate(9012));
 
               final String resourceName = "resource";
               final DirectBuffer resource = wrapString("contents");
@@ -308,6 +316,8 @@ final class JsonSerializableToJsonTest {
                   "recordVersion": 10,
                   "operationReference": 1234,
                   "batchOperationReference": 5678,
+                  "internalOperationReference": 9012,
+                  "internalOperationType": 1,
                   "sourceRecordPosition": 231,
                   "value": {
                     "processesMetadata": [
@@ -378,6 +388,8 @@ final class JsonSerializableToJsonTest {
                   "recordVersion": 1,
                   "operationReference": -1,
                   "batchOperationReference": -1,
+                  "internalOperationReference": -1,
+                  "internalOperationType": 0,
                   "value": {
                       "resources": [],
                       "decisionRequirementsMetadata": [],
@@ -1773,7 +1785,10 @@ final class JsonSerializableToJsonTest {
                   "storageOrdinal": 6,
                   "elementInstanceKey": 3,
                   "source": {
-                    "type":"API"
+                    "type":"API",
+                    "elementInstanceKey": -1,
+                    "elementId": "",
+                    "itemIndex": -1
                   }
                 }
                 """
@@ -1819,7 +1834,115 @@ final class JsonSerializableToJsonTest {
                   "storageOrdinal": 6,
                   "elementInstanceKey": 3,
                   "source": {
-                    "type":"API"
+                    "type":"API",
+                    "elementInstanceKey": -1,
+                    "elementId": "",
+                    "itemIndex": -1
+                  }
+                }
+                """
+      },
+
+      // with the element that caused the variable operation
+      {
+        "VariableRecord",
+        (Supplier<UnifiedRecordValue>)
+            () -> {
+              final String name = "x";
+              final String value = "1";
+              final long scopeKey = 3;
+              final long processInstanceKey = 2;
+              final long processDefinitionKey = 4;
+              final String bpmnProcessId = "process";
+              final long rootProcessInstanceKey = 5;
+              final int storageOrdinal = 6;
+              final VariableSourceRecord source =
+                  new VariableSourceRecord()
+                      .setType(VariableOperationType.JOB_COMPLETION)
+                      .setElementInstanceKey(7)
+                      .setElementId("ChargeCard");
+
+              return new VariableRecord()
+                  .setName(wrapString(name))
+                  .setValue(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(value)))
+                  .setScopeKey(scopeKey)
+                  .setProcessInstanceKey(processInstanceKey)
+                  .setProcessDefinitionKey(processDefinitionKey)
+                  .setBpmnProcessId(wrapString(bpmnProcessId))
+                  .setSource(source)
+                  .setRootProcessInstanceKey(rootProcessInstanceKey)
+                  .setStorageOrdinal(storageOrdinal);
+            },
+        """
+                {
+                  "scopeKey": 3,
+                  "processInstanceKey": 2,
+                  "processDefinitionKey": 4,
+                  "bpmnProcessId": "process",
+                  "name": "x",
+                  "value": "1",
+                  "tenantId": "<default>",
+                  "rootProcessInstanceKey": 5,
+                  "storageOrdinal": 6,
+                  "elementInstanceKey": 3,
+                  "source": {
+                    "type":"JOB_COMPLETION",
+                    "elementInstanceKey": 7,
+                    "elementId": "ChargeCard",
+                    "itemIndex": -1
+                  }
+                }
+                """
+      },
+
+      // with the item of a multi-instance output collection that the variable operation filled
+      {
+        "VariableRecord",
+        (Supplier<UnifiedRecordValue>)
+            () -> {
+              final String name = "x";
+              final String value = "[1,null]";
+              final long scopeKey = 3;
+              final long processInstanceKey = 2;
+              final long processDefinitionKey = 4;
+              final String bpmnProcessId = "process";
+              final long rootProcessInstanceKey = 5;
+              final int storageOrdinal = 6;
+              final VariableSourceRecord source =
+                  new VariableSourceRecord()
+                      .setType(VariableOperationType.MULTI_INSTANCE_OUTPUT_COLLECTION)
+                      .setElementInstanceKey(7)
+                      .setElementId("ChargeCard")
+                      .setItemIndex(0);
+
+              return new VariableRecord()
+                  .setName(wrapString(name))
+                  .setValue(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(value)))
+                  .setScopeKey(scopeKey)
+                  .setProcessInstanceKey(processInstanceKey)
+                  .setProcessDefinitionKey(processDefinitionKey)
+                  .setBpmnProcessId(wrapString(bpmnProcessId))
+                  .setSource(source)
+                  .setRootProcessInstanceKey(rootProcessInstanceKey)
+                  .setStorageOrdinal(storageOrdinal);
+            },
+        """
+                {
+                  "scopeKey": 3,
+                  "processInstanceKey": 2,
+                  "processDefinitionKey": 4,
+                  "bpmnProcessId": "process",
+                  "name": "x",
+                  "value": "[1,null]",
+                  "tenantId": "<default>",
+                  "rootProcessInstanceKey": 5,
+                  "storageOrdinal": 6,
+                  "elementInstanceKey": 3,
+                  "source": {
+                    "type":"MULTI_INSTANCE_OUTPUT_COLLECTION",
+                    "elementInstanceKey": 7,
+                    "elementId": "ChargeCard",
+                    "itemIndex": 0
                   }
                 }
                 """
@@ -2569,14 +2692,18 @@ final class JsonSerializableToJsonTest {
                     .setCheckpointPosition(10L)
                     .setCheckpointType(CheckpointType.SCHEDULED_BACKUP)
                     .setFirstLogPosition(100L)
-                    .setSnapshotId("1-1-1-0-0-123"),
+                    .setSnapshotId("1-1-1-0-0-123")
+                    .setContiguousWithBackupPosition(7L)
+                    .setNumberOfPartitions(3),
         """
                 {
                   "checkpointId":1,
                   "checkpointPosition":10,
                   "checkpointType":"SCHEDULED_BACKUP",
                   "firstLogPosition":100,
-                  "snapshotId":"1-1-1-0-0-123"
+                  "snapshotId":"1-1-1-0-0-123",
+                  "contiguousWithBackupPosition":7,
+                  "numberOfPartitions":3
                 }
                 """
       },
@@ -2593,7 +2720,9 @@ final class JsonSerializableToJsonTest {
                   "checkpointPosition":10,
                   "checkpointType":"MANUAL_BACKUP",
                   "firstLogPosition":-1,
-                  "snapshotId":""
+                  "snapshotId":"",
+                  "contiguousWithBackupPosition":-1,
+                  "numberOfPartitions":0
                 }
                 """
       },
@@ -2921,11 +3050,17 @@ final class JsonSerializableToJsonTest {
                   .setIntent(DeploymentIntent.CREATE)
                   .setCommandValue(deploymentRecord)
                   .setAuthInfo(AuthInfo.ofClaims(Map.of(AUTHORIZED_USERNAME, "foo")))
-                  .setStartTime(123L);
+                  .setStartTime(123L)
+                  .setDistributionKey(456L)
+                  .setCompletionDeferred(true)
+                  .setReferenceKey("789");
             },
         """
                 {
                   "startTime": 123,
+                  "distributionKey": 456,
+                  "completionDeferred": true,
+                  "referenceKey": "789",
                   "partitionId": 1,
                   "queueId": "totally-random-queue-id",
                   "valueType": "DEPLOYMENT",
@@ -2969,6 +3104,9 @@ final class JsonSerializableToJsonTest {
         """
                 {
                   "startTime": -1,
+                  "distributionKey": -1,
+                  "completionDeferred": false,
+                  "referenceKey": "",
                   "partitionId": 1,
                   "queueId": null,
                   "valueType": "NULL_VAL",
@@ -3178,7 +3316,8 @@ final class JsonSerializableToJsonTest {
                     "listenersConfigKey": -1,
                     "rootProcessInstanceKey": -1,
                     "storageOrdinal": 0,
-                    "businessId": ""
+                    "businessId": "",
+                    "displayName": ""
                   },
                   "lifecycleState": "CREATED"
                 }
@@ -3218,7 +3357,8 @@ final class JsonSerializableToJsonTest {
                     "listenersConfigKey": -1,
                     "rootProcessInstanceKey": -1,
                     "storageOrdinal": 0,
-                    "businessId": ""
+                    "businessId": "",
+                    "displayName": ""
                   },
                   "lifecycleState": "UNSPECIFIED"
                 }
@@ -3284,7 +3424,8 @@ final class JsonSerializableToJsonTest {
                     .setListenersConfigKey(42L)
                     .setRootProcessInstanceKey(4321L)
                     .setStorageOrdinal(7)
-                    .setBusinessId("order-4711"),
+                    .setBusinessId("order-4711")
+                    .setDisplayName("Review order 4711"),
         """
                 {
                   "bpmnProcessId": "test-process",
@@ -3317,7 +3458,8 @@ final class JsonSerializableToJsonTest {
                   "listenersConfigKey": 42,
                   "rootProcessInstanceKey": 4321,
                   "storageOrdinal": 7,
-                  "businessId": "order-4711"
+                  "businessId": "order-4711",
+                  "displayName": "Review order 4711"
                 }
                 """
       },
@@ -3358,7 +3500,8 @@ final class JsonSerializableToJsonTest {
                   "listenersConfigKey": -1,
                   "rootProcessInstanceKey": -1,
                   "storageOrdinal": 0,
-                  "businessId": ""
+                  "businessId": "",
+                  "displayName": ""
                 }
                 """
       },
@@ -3404,7 +3547,8 @@ final class JsonSerializableToJsonTest {
                   "listenersConfigKey": -1,
                   "rootProcessInstanceKey": -1,
                   "storageOrdinal": 0,
-                  "businessId": ""
+                  "businessId": "",
+                  "displayName": ""
                 }
                 """
       },
@@ -5830,28 +5974,62 @@ final class JsonSerializableToJsonTest {
         (Supplier<CaseRecord>)
             () ->
                 new CaseRecord()
+                    .setCaseKey(124L)
+                    .setState(CaseLifecycleState.ACTIVE)
                     .setProcessInstanceKey(123L)
                     .setProcessDefinitionKey(456L)
                     .setBpmnProcessId("order-process")
                     .setTenantId("tenant-1")
                     .setBusinessId("order-42")
                     .setTitle("Order #42 for ACME")
-                    .addStage("review", CaseStageStatus.ACTIVE)
                     .setStorageOrdinal(1001),
         """
         {
+          "caseKey": 124,
+          "state": "ACTIVE",
           "processInstanceKey": 123,
           "processDefinitionKey": 456,
           "bpmnProcessId": "order-process",
           "tenantId": "tenant-1",
           "businessId": "order-42",
           "title": "Order #42 for ACME",
-          "stages": [
-            {
-              "elementId": "review",
-              "status": "ACTIVE"
-            }
-          ],
+          "storageOrdinal": 1001
+        }
+        """
+      },
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      //////////////////////////////////////// CaseStageRecord ////////////////////////////////////
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      {
+        "CaseStageRecord",
+        (Supplier<CaseStageRecord>)
+            () ->
+                new CaseStageRecord()
+                    .setCaseKey(124L)
+                    .setElementId("review")
+                    .setName("Review")
+                    .setState(CaseStageState.ACTIVE)
+                    .setStart(true)
+                    .setAlternative(false)
+                    .setNextStageIds(List.of("ship", "archive"))
+                    .setProcessInstanceKey(123L)
+                    .setProcessDefinitionKey(456L)
+                    .setBpmnProcessId("order-process")
+                    .setTenantId("tenant-1")
+                    .setStorageOrdinal(1001),
+        """
+        {
+          "caseKey": 124,
+          "elementId": "review",
+          "name": "Review",
+          "state": "ACTIVE",
+          "start": true,
+          "alternative": false,
+          "nextStageIds": ["ship", "archive"],
+          "processInstanceKey": 123,
+          "processDefinitionKey": 456,
+          "bpmnProcessId": "order-process",
+          "tenantId": "tenant-1",
           "storageOrdinal": 1001
         }
         """
@@ -6550,6 +6728,40 @@ final class JsonSerializableToJsonTest {
           "operationReference": -1,
           "batchOperationReference": -1,
           "storageOrdinal": 0
+        }
+        """
+      },
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      ////////////////////////////////// ClusterBehaviorRecord ////////////////////////////////////
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      {
+        "ClusterBehaviorRecord",
+        (Supplier<ClusterBehaviorRecord>)
+            () ->
+                new ClusterBehaviorRecord()
+                    .setClusterBehavior(
+                        ClusterBehavior.ofOrdinals(
+                            new SemanticVersion(8, 11, 0, null, null), 0, 1, 2, 4, 70)),
+        """
+        {
+          "clusterBehavior": {
+            "firstUnsupportedCapability": 3,
+            "capabilityBitmask": [23, 64],
+            "behaviorVersion": "8.11.0"
+          }
+        }
+        """
+      },
+      {
+        "Empty ClusterBehaviorRecord",
+        (Supplier<ClusterBehaviorRecord>) ClusterBehaviorRecord::new,
+        """
+        {
+          "clusterBehavior": {
+            "firstUnsupportedCapability": 0,
+            "capabilityBitmask": [],
+            "behaviorVersion": ""
+          }
         }
         """
       }

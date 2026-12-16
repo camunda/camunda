@@ -14,7 +14,7 @@ import {
   TranslatedErrorInlineNotification,
 } from "src/components/notificationsV2/InlineNotification";
 import useModal, { useEntityModal } from "src/components/modalV2/useModal";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { useQuery } from "@tanstack/react-query";
 import { clusterVariableQueries } from "src/utility/api/cluster-variables/queries";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
@@ -34,6 +34,7 @@ export default function List({ isSaaS }: { isSaaS: boolean }) {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery(clusterVariableQueries.search(pageParams));
 
   const compareClusterVariables = useCallback(
@@ -89,8 +90,15 @@ export default function List({ isSaaS }: { isSaaS: boolean }) {
     reloadWithPolling,
   );
 
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    clusterVariables?.page?.totalItems,
+    isFetching,
+  );
+
   const shouldShowEmptyState =
-    success && !search && !clusterVariables?.items.length;
+    success && !search && !clusterVariables?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader

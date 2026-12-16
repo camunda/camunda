@@ -156,3 +156,12 @@ Do not recreate `sbeTool` or `generateSbe`, and do not put the SBE tool on a run
 classpath. Its newer Agrona dependency must remain isolated from the module runtime.
 
 Implementation: `buildSrc/src/main/kotlin/buildlogic.sbe-conventions.gradle.kts`.
+
+## jacoco-maven-plugin
+
+`buildlogic.jacoco-conventions` (applied by `buildlogic.java-conventions`), opt-in with `-Pjacoco`.
+Version comes from `plugin.version.jacoco`; `qa/` and `zeebe/qa/` modules are skipped as in Maven.
+Reports are written to `build/reports/jacoco/test/`.
+
+Known gaps: only `test` is instrumented (`it` is not), and Optimize's split test tasks
+(`testCoreFeatures`, `testDataLayer`) are not covered either.

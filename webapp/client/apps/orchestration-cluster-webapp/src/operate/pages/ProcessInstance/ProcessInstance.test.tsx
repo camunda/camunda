@@ -155,6 +155,7 @@ describe('<ProcessInstance />', () => {
 
 	afterEach(async () => {
 		await cleanup();
+		vi.useRealTimers();
 		vi.restoreAllMocks();
 		sessionStorage.clear();
 		localStorage.clear();
@@ -166,7 +167,12 @@ describe('<ProcessInstance />', () => {
 			'clientConfig',
 			JSON.stringify(
 				createSystemConfiguration({
-					deployment: {isMultiTenancyEnabled: true, isTenantsApiEnabled: false, maxRequestSize: 0},
+					deployment: {
+						isMultiTenancyEnabled: true,
+						isTenantsApiEnabled: false,
+						isWaitStatesEnabled: true,
+						maxRequestSize: 0,
+					},
 				}),
 			),
 		);
@@ -335,7 +341,7 @@ describe('<ProcessInstance />', () => {
 	it('should redirect to processes and notify when the process instance is not found', async ({worker}) => {
 		worker.use(
 			mockGetProcessInstanceEndpoint({
-				successResponse: HttpResponse.json(createProblemDetails({status: 404}), {status: 404}),
+				successResponse: HttpResponse.json(createProblemDetails({status: 400}), {status: 400}),
 			}),
 		);
 
@@ -355,6 +361,7 @@ describe('<ProcessInstance />', () => {
 	});
 
 	it('should recover from an initial generic instance read error', async ({worker}) => {
+		vi.useFakeTimers();
 		worker.use(
 			mockGetProcessInstanceEndpoint({
 				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
@@ -362,6 +369,7 @@ describe('<ProcessInstance />', () => {
 		);
 
 		const screen = await renderPage();
+		await vi.advanceTimersByTimeAsync(7000);
 		await expect.element(screen.getByRole('heading', {name: 'Something went wrong'})).toBeVisible();
 
 		worker.use(...getProcessInstancePageHandlers());
@@ -372,6 +380,7 @@ describe('<ProcessInstance />', () => {
 	});
 
 	it('should preserve cached instance content after a failed refetch', async ({worker}) => {
+		vi.useFakeTimers();
 		worker.use(...getProcessInstancePageHandlers());
 		const screen = await renderPage();
 		await expect.element(screen.getByTestId('instance-header')).toBeVisible();
@@ -381,7 +390,20 @@ describe('<ProcessInstance />', () => {
 				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
 			}),
 		);
-		await screen.queryClient.invalidateQueries({queryKey: ['processInstance', PROCESS_INSTANCE_ID]});
+		const refetch = screen.queryClient.invalidateQueries({queryKey: ['processInstance', PROCESS_INSTANCE_ID]});
+		let isRefetchSettled = false;
+		void refetch.finally(() => {
+			isRefetchSettled = true;
+		});
+		await expect
+			.poll(
+				async () => {
+					await vi.advanceTimersByTimeAsync(1000);
+					return isRefetchSettled;
+				},
+				{timeout: 15_000},
+			)
+			.toBe(true);
 
 		await expect.element(screen.getByTestId('instance-header')).toBeVisible();
 		await expect.element(screen.getByRole('heading', {name: 'Something went wrong'})).not.toBeInTheDocument();

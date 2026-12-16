@@ -15,6 +15,7 @@ import io.camunda.zeebe.engine.processing.adhocsubprocess.AdHocSubProcessInstruc
 import io.camunda.zeebe.engine.processing.bpmn.BpmnStreamProcessor;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobActivationBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.conditional.ConditionalSubscriptionTriggerProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
@@ -116,7 +117,8 @@ public final class BpmnProcessors {
         transientProcessMessageSubscriptionState,
         clock,
         suspensionMetrics,
-        keyGenerator);
+        keyGenerator,
+        bpmnBehaviors.caseBehavior());
     addBufferedCommandProcessor(writers, typedRecordProcessors, processingState, suspensionMetrics);
 
     final var bpmnStreamProcessor =
@@ -175,7 +177,7 @@ public final class BpmnProcessors {
         cslCheck,
         keyGenerator);
     addProcessInstanceBusinessIdStreamProcessors(
-        typedRecordProcessors, processingState, writers, cslCheck, config);
+        typedRecordProcessors, processingState, writers, bpmnBehaviors, cslCheck, config);
     addProcessInstanceBatchStreamProcessors(typedRecordProcessors, processingState, writers);
     addAdHocSubProcessActivityStreamProcessors(
         typedRecordProcessors, processingState, writers, cslCheck, bpmnBehaviors);
@@ -205,7 +207,8 @@ public final class BpmnProcessors {
       final TransientPendingSubscriptionState transientProcessMessageSubscriptionState,
       final InstantSource clock,
       final SuspensionMetrics suspensionMetrics,
-      final KeyGenerator keyGenerator) {
+      final KeyGenerator keyGenerator,
+      final CaseBehavior caseBehavior) {
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_INSTANCE,
         ProcessInstanceIntent.CANCEL,
@@ -233,7 +236,8 @@ public final class BpmnProcessors {
             processingState.getSuspensionState(),
             processingState.getAsyncRequestState(),
             writers,
-            suspensionMetrics));
+            suspensionMetrics,
+            caseBehavior));
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_INSTANCE,
         ProcessInstanceIntent.SUSPEND,
@@ -259,7 +263,8 @@ public final class BpmnProcessors {
             processingState.getElementInstanceState(),
             processingState.getSuspensionState(),
             suspensionVisitors,
-            suspensionMetrics));
+            suspensionMetrics,
+            caseBehavior));
   }
 
   private static void addBufferedCommandProcessor(
@@ -409,7 +414,11 @@ public final class BpmnProcessors {
             config.isBusinessIdUniquenessEnabled());
     final ProcessInstanceCreationCreateProcessor createProcessor =
         new ProcessInstanceCreationCreateProcessor(
-            keyGenerator, writers, metrics, processInstanceCreationHelper);
+            keyGenerator,
+            writers,
+            metrics,
+            processInstanceCreationHelper,
+            bpmnBehaviors.caseBehavior());
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_INSTANCE_CREATION, ProcessInstanceCreationIntent.CREATE, createProcessor);
 
@@ -417,7 +426,12 @@ public final class BpmnProcessors {
         ValueType.PROCESS_INSTANCE_CREATION,
         ProcessInstanceCreationIntent.CREATE_WITH_AWAITING_RESULT,
         new ProcessInstanceCreationCreateWithAwaitingResultProcessor(
-            keyGenerator, writers, metrics, processInstanceCreationHelper, elementInstanceState));
+            keyGenerator,
+            writers,
+            metrics,
+            processInstanceCreationHelper,
+            bpmnBehaviors.caseBehavior(),
+            elementInstanceState));
   }
 
   private static void addProcessInstanceModificationStreamProcessors(
@@ -468,13 +482,18 @@ public final class BpmnProcessors {
       final TypedRecordProcessors typedRecordProcessors,
       final ProcessingState processingState,
       final Writers writers,
+      final BpmnBehaviors bpmnBehaviors,
       final CslAuthorizationCheck cslCheck,
       final EngineConfiguration config) {
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_INSTANCE_BUSINESS_ID,
         ProcessInstanceBusinessIdIntent.ASSIGN,
         new ProcessInstanceBusinessIdAssignProcessor(
-            writers, processingState, cslCheck, config.isBusinessIdUniquenessEnabled()));
+            writers,
+            processingState,
+            bpmnBehaviors.caseBehavior(),
+            cslCheck,
+            config.isBusinessIdUniquenessEnabled()));
   }
 
   private static void addProcessInstanceBatchStreamProcessors(

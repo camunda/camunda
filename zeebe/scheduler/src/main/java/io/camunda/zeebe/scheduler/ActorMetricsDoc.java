@@ -9,6 +9,7 @@ package io.camunda.zeebe.scheduler;
 
 import io.camunda.zeebe.util.micrometer.ExtendedMeterDocumentation;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
+import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.common.docs.KeyName;
 import io.micrometer.core.instrument.Meter.Type;
 import java.time.Duration;
@@ -38,7 +39,11 @@ public enum ActorMetricsDoc implements ExtendedMeterDocumentation {
 
     @Override
     public KeyName[] getKeyNames() {
-      return new KeyName[] {ActorMetricsKeyName.ACTOR_NAME};
+      return new KeyName[] {
+        ActorMetricsKeyName.SCHEDULER_NAME,
+        ActorMetricsKeyName.ACTOR_NAME,
+        PartitionKeyNames.PHYSICAL_TENANT
+      };
     }
 
     @Override
@@ -68,7 +73,9 @@ public enum ActorMetricsDoc implements ExtendedMeterDocumentation {
 
     @Override
     public KeyName[] getKeyNames() {
-      return new KeyName[] {ActorMetricsKeyName.SUBSCRIPTION_TYPE};
+      return new KeyName[] {
+        ActorMetricsKeyName.SCHEDULER_NAME, ActorMetricsKeyName.SUBSCRIPTION_TYPE
+      };
     }
 
     @Override
@@ -95,7 +102,11 @@ public enum ActorMetricsDoc implements ExtendedMeterDocumentation {
 
     @Override
     public KeyName[] getKeyNames() {
-      return new KeyName[] {ActorMetricsKeyName.ACTOR_NAME};
+      return new KeyName[] {
+        ActorMetricsKeyName.SCHEDULER_NAME,
+        ActorMetricsKeyName.ACTOR_NAME,
+        PartitionKeyNames.PHYSICAL_TENANT
+      };
     }
   },
   /** The length of the job queue for an actor task */
@@ -117,7 +128,11 @@ public enum ActorMetricsDoc implements ExtendedMeterDocumentation {
 
     @Override
     public KeyName[] getKeyNames() {
-      return new KeyName[] {ActorMetricsKeyName.ACTOR_NAME};
+      return new KeyName[] {
+        ActorMetricsKeyName.SCHEDULER_NAME,
+        ActorMetricsKeyName.ACTOR_NAME,
+        PartitionKeyNames.PHYSICAL_TENANT
+      };
     }
   };
 
@@ -127,6 +142,13 @@ public enum ActorMetricsDoc implements ExtendedMeterDocumentation {
       @Override
       public String asString() {
         return "subscriptionType";
+      }
+    },
+    /** The name of the scheduler that runs the actor. */
+    SCHEDULER_NAME {
+      @Override
+      public String asString() {
+        return "scheduler";
       }
     },
     /** The name of the actor */

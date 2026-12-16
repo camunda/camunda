@@ -11,8 +11,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.el.ExpressionLanguageFactory;
 import io.camunda.zeebe.engine.processing.bpmn.clock.ZeebeFeelEngineClock;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableBoundaryEvent;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableMultiInstanceBody;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableProcess;
 import io.camunda.zeebe.engine.processing.deployment.model.transformation.BpmnTransformer;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
@@ -91,12 +93,43 @@ class CatchEventTransformerTest {
         .isEqualTo("undo");
   }
 
+  @Test
+  void shouldMarkCompensationHandlerButNotTheCompensableActivity() {
+    // given
+    final var model = processWithCompensation("", HANDLER_ASSOCIATION);
+
+    // when
+    final var process = transformProcess(model);
+
+    // then
+    assertThat(process.getElementById("undo", ExecutableActivity.class).isCompensationHandler())
+        .isTrue();
+    assertThat(process.getElementById("task", ExecutableActivity.class).isCompensationHandler())
+        .isFalse();
+  }
+
+  @Test
+  void shouldMarkMultiInstanceBodyOfCompensationHandler() {
+    // given
+    final var model = processWithCompensation(MULTI_INSTANCE, HANDLER_ASSOCIATION);
+
+    // when
+    final var boundaryEvent = transformCompensationBoundaryEvent(model);
+
+    // then
+    assertThat(boundaryEvent.getCompensation().getCompensationHandler())
+        .isInstanceOf(ExecutableMultiInstanceBody.class)
+        .matches(ExecutableActivity::isCompensationHandler);
+  }
+
   private ExecutableBoundaryEvent transformCompensationBoundaryEvent(
       final BpmnModelInstance model) {
-    return transformer
-        .transformDefinitions(model)
-        .getFirst()
+    return transformProcess(model)
         .getElementById("compensation-boundary", ExecutableBoundaryEvent.class);
+  }
+
+  private ExecutableProcess transformProcess(final BpmnModelInstance model) {
+    return transformer.transformDefinitions(model).getFirst();
   }
 
   /**

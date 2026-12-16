@@ -13,6 +13,7 @@ import static io.camunda.it.rdbms.exporter.RecordFixtures.NO_PARENT_EXISTS_KEY;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.cluster.PartitionId;
 import io.camunda.cluster.PhysicalTenantIds;
@@ -22,8 +23,15 @@ import io.camunda.db.rdbms.RdbmsServiceFactory;
 import io.camunda.db.rdbms.exception.ExporterPositionMismatchException;
 import io.camunda.db.rdbms.sql.ExporterPositionMapper;
 import io.camunda.db.rdbms.write.RdbmsMapperBundle;
+import io.camunda.db.rdbms.write.RdbmsWriterConfig.HistoryDeletionConfig;
 import io.camunda.db.rdbms.write.domain.ExporterPositionModel;
+import io.camunda.db.rdbms.write.service.HistoryCleanupService;
+import io.camunda.db.rdbms.write.service.HistoryDeletionService;
+import io.camunda.exporter.rdbms.RdbmsExportHandler;
+import io.camunda.exporter.rdbms.RdbmsExporter;
 import io.camunda.exporter.rdbms.RdbmsExporterWrapper;
+import io.camunda.exporter.rdbms.handlers.FormExportHandler;
+import io.camunda.exporter.rdbms.replication.ReplicationControllerFactory;
 import io.camunda.search.entities.AuditLogEntity.AuditLogEntityType;
 import io.camunda.search.entities.AuditLogEntity.AuditLogOperationCategory;
 import io.camunda.search.entities.AuditLogEntity.AuditLogOperationResult;
@@ -32,6 +40,7 @@ import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemEntity;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemState;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.search.entities.BatchOperationType;
+import io.camunda.search.entities.CaseEntity;
 import io.camunda.search.entities.DecisionInstanceEntity.DecisionDefinitionType;
 import io.camunda.search.entities.FlowNodeInstanceEntity;
 import io.camunda.search.entities.FlowNodeInstanceEntity.FlowNodeState;
@@ -60,6 +69,7 @@ import io.camunda.zeebe.broker.exporter.context.ExporterConfiguration;
 import io.camunda.zeebe.broker.exporter.context.ExporterContext;
 import io.camunda.zeebe.exporter.api.ExporterException;
 import io.camunda.zeebe.exporter.test.ExporterTestController;
+import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.record.ImmutableRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
@@ -68,6 +78,8 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AuthorizationIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationChunkIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
 import io.camunda.zeebe.protocol.record.intent.ClusterVariableIntent;
 import io.camunda.zeebe.protocol.record.intent.GroupIntent;
 import io.camunda.zeebe.protocol.record.intent.HistoryDeletionIntent;
@@ -77,6 +89,8 @@ import io.camunda.zeebe.protocol.record.intent.JobMetricsBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.MappingRuleIntent;
 import io.camunda.zeebe.protocol.record.intent.MessageStartEventSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessMessageSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.RoleIntent;
 import io.camunda.zeebe.protocol.record.intent.TenantIntent;
@@ -87,6 +101,9 @@ import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationChunkRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationCreationRecordValue;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
+import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.DecisionEvaluationRecordValue;
 import io.camunda.zeebe.protocol.record.value.GroupRecordValue;
@@ -97,6 +114,7 @@ import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationItemValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableEvaluatedDecisionValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableGroupRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableJobMetricsValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableStatusMetricsValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableUserTaskRecordValue;
 import io.camunda.zeebe.protocol.record.value.JobMetricsBatchRecordValue.StatusMetricsValue;
@@ -115,10 +133,12 @@ import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.deployment.DecisionRecordValue;
 import io.camunda.zeebe.protocol.record.value.deployment.DecisionRequirementsRecordValue;
 import io.camunda.zeebe.protocol.record.value.deployment.Form;
+import io.camunda.zeebe.protocol.record.value.deployment.ImmutableProcess;
 import io.camunda.zeebe.protocol.record.value.deployment.Process;
 import io.camunda.zeebe.test.util.Strings;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.time.OffsetDateTime;
@@ -127,6 +147,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -483,6 +504,73 @@ class RdbmsExporterIT {
   }
 
   @Test
+  public void shouldExportCaseWithStages() {
+    // given - a case with two stages, A leads to B, and the case gets its business id late
+    final long caseKey = nextKey();
+    final long processInstanceKey = nextKey();
+    final List<Record<RecordValue>> records =
+        List.of(
+            FIXTURES.getCaseRecord(
+                CaseIntent.CREATED, caseKey, processInstanceKey, "", CaseLifecycleState.ACTIVE),
+            FIXTURES.getCaseStageRecord(
+                CaseStageIntent.CREATED,
+                caseKey,
+                processInstanceKey,
+                "A",
+                CaseStageState.NOT_STARTED,
+                List.of("B")),
+            FIXTURES.getCaseStageRecord(
+                CaseStageIntent.CREATED,
+                caseKey,
+                processInstanceKey,
+                "B",
+                CaseStageState.NOT_STARTED,
+                List.of()),
+            FIXTURES.getCaseStageRecord(
+                CaseStageIntent.ACTIVATED,
+                caseKey,
+                processInstanceKey,
+                "A",
+                CaseStageState.ACTIVE,
+                List.of("B")),
+            FIXTURES.getCaseRecord(
+                CaseIntent.BUSINESS_ID_ASSIGNED,
+                caseKey,
+                processInstanceKey,
+                "case-business-id",
+                CaseLifecycleState.ACTIVE));
+
+    // when
+    records.forEach(exporter::export);
+
+    // then
+    final var caseReader = rdbmsService.getCaseReader();
+    final var entity = caseReader.getByKey(caseKey, ResourceAccessChecks.disabled());
+    assertThat(entity).isNotNull();
+    assertThat(entity.businessId()).isEqualTo("case-business-id");
+    assertThat(entity.state()).isEqualTo(CaseEntity.CaseState.ACTIVE);
+    assertThat(entity.stages())
+        .extracting(CaseEntity.CaseStageEntity::elementId, CaseEntity.CaseStageEntity::state)
+        .containsExactly(
+            tuple("A", CaseEntity.CaseStageState.ACTIVE),
+            tuple("B", CaseEntity.CaseStageState.NOT_STARTED));
+    assertThat(entity.stages().getFirst().nextStageIds()).containsExactly("B");
+    assertThat(entity.stages().getLast().nextStageIds()).isEmpty();
+
+    // when - the root process instance is deleted
+    final var writers = rdbmsService.createWriter(1L);
+    final var deleted =
+        writers
+            .getCaseWriter()
+            .deleteRootProcessInstanceRelatedData(List.of(processInstanceKey), 100);
+    writers.flush();
+
+    // then - the case was stored with the process instance key as root key
+    assertThat(deleted).isEqualTo(1);
+    assertThat(caseReader.getByKey(caseKey, ResourceAccessChecks.disabled())).isNull();
+  }
+
+  @Test
   public void shouldExportDecisionRequirements() {
     // given
     final var record = FIXTURES.getDecisionRequirementsCreatedRecord();
@@ -828,6 +916,101 @@ class RdbmsExporterIT {
     assertThat(incident2.state()).isEqualTo(IncidentState.RESOLVED);
     assertThat(incident2.processInstanceKey()).isEqualTo(processInstanceKey);
     assertThat(incident2.rootProcessInstanceKey()).isEqualTo(rootProcessInstanceKey);
+  }
+
+  @Test
+  public void shouldKeepStartDateAndIncidentOfProcessInstanceOnMigration() {
+    // given - a running process instance with an open incident
+    final var processInstanceRecord = FIXTURES.getProcessInstanceStartedRecord();
+    final var processInstanceKey =
+        ((ProcessInstanceRecordValue) processInstanceRecord.getValue()).getProcessInstanceKey();
+    exporter.export(processInstanceRecord);
+    final var elementRecord = FIXTURES.getElementActivatingRecord(processInstanceKey);
+    exporter.export(elementRecord);
+    exporter.export(
+        FIXTURES.getIncidentRecord(
+            IncidentIntent.CREATED,
+            nextKey(),
+            processInstanceKey,
+            getProcessInstanceRootProcessInstanceKey(processInstanceRecord),
+            elementRecord.getKey()));
+    final var before =
+        rdbmsService.getProcessInstanceReader().findOne(processInstanceKey).orElseThrow();
+    assertThat(before.hasIncident()).isTrue();
+
+    // when - the instance is migrated to another process definition
+    final long targetProcessDefinitionKey = nextKey();
+    exporter.export(
+        FIXTURES.getElementMigratedRecord(
+            processInstanceRecord, targetProcessDefinitionKey, "target-process", "target-process"));
+
+    // then - the definition changed, but the start date and the open incident are kept
+    final var after =
+        rdbmsService.getProcessInstanceReader().findOne(processInstanceKey).orElseThrow();
+    assertThat(after.processDefinitionKey()).isEqualTo(targetProcessDefinitionKey);
+    assertThat(after.processDefinitionId()).isEqualTo("target-process");
+    assertThat(after.processDefinitionVersion()).isEqualTo(before.processDefinitionVersion() + 1);
+    assertThat(after.hasIncident()).isTrue();
+    assertThat(after.startDate()).isEqualTo(before.startDate());
+  }
+
+  @Test
+  public void shouldKeepStartDateOfElementOnMigration() {
+    // given - an active element
+    final var elementRecord = FIXTURES.getElementActivatingRecord();
+    exporter.export(elementRecord);
+    final var before =
+        rdbmsService.getFlowNodeInstanceReader().findOne(elementRecord.getKey()).orElseThrow();
+
+    // when - the element is migrated to another process definition
+    final long targetProcessDefinitionKey = nextKey();
+    exporter.export(
+        FIXTURES.getElementMigratedRecord(
+            elementRecord, targetProcessDefinitionKey, "target-process", "targetTask"));
+
+    // then - the element points to the target definition, but keeps its start date
+    final var after =
+        rdbmsService.getFlowNodeInstanceReader().findOne(elementRecord.getKey()).orElseThrow();
+    assertThat(after.flowNodeId()).isEqualTo("targetTask");
+    assertThat(after.processDefinitionKey()).isEqualTo(targetProcessDefinitionKey);
+    assertThat(after.processDefinitionId()).isEqualTo("target-process");
+    assertThat(after.state()).isEqualTo(FlowNodeState.ACTIVE);
+    assertThat(after.startDate()).isEqualTo(before.startDate());
+  }
+
+  @Test
+  public void shouldKeepCreationTimeOfIncidentOnMigration() {
+    // given - an open incident on an element of a running process instance
+    final var processInstanceRecord = FIXTURES.getProcessInstanceStartedRecord();
+    final var processInstanceKey =
+        ((ProcessInstanceRecordValue) processInstanceRecord.getValue()).getProcessInstanceKey();
+    exporter.export(processInstanceRecord);
+    final var elementRecord = FIXTURES.getElementActivatingRecord(processInstanceKey);
+    exporter.export(elementRecord);
+    final long incidentKey = nextKey();
+    final var incidentRecord =
+        FIXTURES.getIncidentRecord(
+            IncidentIntent.CREATED,
+            incidentKey,
+            processInstanceKey,
+            getProcessInstanceRootProcessInstanceKey(processInstanceRecord),
+            elementRecord.getKey());
+    exporter.export(incidentRecord);
+    final var before = rdbmsService.getIncidentReader().findOne(incidentKey).orElseThrow();
+
+    // when - the incident is migrated along with its process instance
+    final long targetProcessDefinitionKey = nextKey();
+    exporter.export(
+        FIXTURES.getIncidentMigratedRecord(
+            incidentRecord, targetProcessDefinitionKey, "target-process", "targetTask"));
+
+    // then - the incident points to the target definition, but keeps its creation time
+    final var after = rdbmsService.getIncidentReader().findOne(incidentKey).orElseThrow();
+    assertThat(after.processDefinitionKey()).isEqualTo(targetProcessDefinitionKey);
+    assertThat(after.processDefinitionId()).isEqualTo("target-process");
+    assertThat(after.flowNodeId()).isEqualTo("targetTask");
+    assertThat(after.state()).isEqualTo(IncidentState.ACTIVE);
+    assertThat(after.creationTime()).isEqualTo(before.creationTime());
   }
 
   @Test
@@ -1506,6 +1689,171 @@ class RdbmsExporterIT {
     assertThat(auditLog.operationType()).isEqualTo(AuditLogOperationType.CREATE);
     assertThat(auditLog.result()).isEqualTo(AuditLogOperationResult.SUCCESS);
     assertThat(auditLog.category()).isEqualTo(AuditLogOperationCategory.DEPLOYED_RESOURCES);
+  }
+
+  @Test
+  public void shouldNotQueueFormTwiceWhenLaterHandlerFailsAndRecordIsRetried() {
+    // given - the form handler succeeds, a handler registered after it fails once
+    final var retryController = new ExporterTestController();
+    final var retryConfiguration =
+        new ExporterConfiguration("handler-retry-test", Map.of("queueSize", 0))
+            .instantiate(io.camunda.exporter.rdbms.ExporterConfiguration.class);
+    final var writerConfig =
+        retryConfiguration.createRdbmsWriterConfig(
+            1, DEFAULT_PHYSICAL_TENANT_ID, InstantSource.system());
+    final var rdbmsWriters = rdbmsService.createWriter(writerConfig);
+    final var historyCleanupService =
+        new HistoryCleanupService(
+            writerConfig, rdbmsWriters, rdbmsService.getProcessInstanceReader());
+    final var historyDeletionService =
+        new HistoryDeletionService(
+            rdbmsWriters,
+            rdbmsService.getHistoryDeletionDbReader(),
+            rdbmsService.getProcessInstanceReader(),
+            rdbmsService.getDecisionInstanceReader(),
+            new HistoryDeletionConfig(Duration.ofSeconds(1), Duration.ofMinutes(5), 100, 10_000),
+            InstantSource.system());
+
+    final var failOnce = new AtomicBoolean(true);
+    final RdbmsExportHandler<Form> failingOnceHandler =
+        new RdbmsExportHandler<>() {
+          @Override
+          public boolean canExport(final Record<Form> record) {
+            return true;
+          }
+
+          @Override
+          public void export(final Record<Form> record) {
+            if (failOnce.getAndSet(false)) {
+              throw new IllegalStateException("transient failure of a later handler");
+            }
+          }
+        };
+
+    final var retryExporter =
+        new RdbmsExporter.Builder()
+            .partitionId(1)
+            .physicalTenantId(DEFAULT_PHYSICAL_TENANT_ID)
+            .flushInterval(retryConfiguration.getFlushInterval())
+            .queueSize(0)
+            .rdbmsWriter(rdbmsWriters)
+            .rdbmsSchemaManagerRegistry(rdbmsSchemaManagerRegistry)
+            .historyCleanupService(historyCleanupService)
+            .historyDeletionService(historyDeletionService)
+            .replicationControllerFactory(ReplicationControllerFactory.noop())
+            .withHandler(ValueType.FORM, new FormExportHandler(rdbmsWriters.getFormWriter()))
+            .withHandler(ValueType.FORM, failingOnceHandler)
+            .build();
+    retryExporter.open(retryController);
+
+    try {
+      final var record = FIXTURES.getFormCreatedRecord();
+
+      // when - the first delivery fails in the second handler, the record is redelivered
+      assertThatThrownBy(() -> retryExporter.export(record))
+          .isInstanceOf(IllegalStateException.class);
+      retryExporter.export(record);
+
+      // then - the flush succeeded (no duplicate key) and the form exists
+      final var formKey = ((Form) record.getValue()).getFormKey();
+      assertThat(rdbmsService.getFormReader().findOne(formKey)).isNotEmpty();
+      assertThat(exporterPositionMapper.findOne(1).lastExportedPosition())
+          .isEqualTo(record.getPosition());
+    } finally {
+      retryExporter.close();
+    }
+  }
+
+  @Test
+  public void shouldFillElementNameFromDistributedDeploymentOnOtherPartition() {
+    // given - an exporter on a partition other than the deployment partition; the process
+    // definition is not in the database, as if partition 1 had not flushed it yet
+    final var partitionId = 3;
+    final var otherPartitionController = new ExporterTestController();
+    final var otherPartitionConfiguration =
+        new ExporterConfiguration("other-partition-test", Map.of("queueSize", 0));
+    final var otherPartitionExporter =
+        new RdbmsExporterWrapper(
+            rdbmsServiceFactory,
+            rdbmsSchemaManagerRegistry,
+            Map.of(
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                otherPartitionConfiguration.instantiate(
+                    io.camunda.exporter.rdbms.ExporterConfiguration.class)));
+    otherPartitionExporter.configure(
+        new ExporterContext(
+            null,
+            otherPartitionConfiguration,
+            new PartitionId(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, partitionId),
+            "",
+            null,
+            Mockito.mock(MeterRegistry.class, Mockito.RETURNS_DEEP_STUBS),
+            InstantSource.system()));
+    otherPartitionExporter.open(otherPartitionController);
+
+    try {
+      final var processDefinitionKey = nextKey();
+      final var bpmnProcessId = "distributed-process-" + processDefinitionKey;
+      final var model =
+          Bpmn.createExecutableProcess(bpmnProcessId)
+              .startEvent("start")
+              .serviceTask("task")
+              .name("Distributed task")
+              .zeebeJobType("work")
+              .endEvent()
+              .done();
+      // explicit positions: this exporter runs on its own partition, so the shared fixture
+      // position counter (checked for partition 1 in tearDown) must not advance
+      final var generatedProcess = RecordFixtures.FACTORY.generateRecord(ValueType.PROCESS);
+      final var processRecord =
+          ImmutableRecord.<RecordValue>builder()
+              .from(generatedProcess)
+              .withIntent(ProcessIntent.CREATED)
+              .withPosition(1L)
+              .withPartitionId(partitionId)
+              .withTimestamp(System.currentTimeMillis())
+              .withValue(
+                  ImmutableProcess.builder()
+                      .from((Process) generatedProcess.getValue())
+                      .withProcessDefinitionKey(processDefinitionKey)
+                      .withBpmnProcessId(bpmnProcessId)
+                      .withVersion(1)
+                      .withResource(Bpmn.convertToString(model).getBytes(StandardCharsets.UTF_8))
+                      .build())
+              .build();
+      final var generatedElement =
+          RecordFixtures.FACTORY.generateRecord(ValueType.PROCESS_INSTANCE);
+      final var elementRecord =
+          ImmutableRecord.<RecordValue>builder()
+              .from(generatedElement)
+              .withIntent(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+              .withPosition(2L)
+              .withPartitionId(partitionId)
+              .withTimestamp(System.currentTimeMillis())
+              .withValue(
+                  ImmutableProcessInstanceRecordValue.builder()
+                      .from((ProcessInstanceRecordValue) generatedElement.getValue())
+                      .withProcessDefinitionKey(processDefinitionKey)
+                      .withBpmnProcessId(bpmnProcessId)
+                      .withElementId("task")
+                      .withBpmnElementType(BpmnElementType.SERVICE_TASK)
+                      .withVersion(1)
+                      .withElementInstancePath(List.of(List.of(1L, 2L)))
+                      .build())
+              .build();
+
+      // when - the distributed deployment and then an element of the process are exported
+      otherPartitionExporter.export(processRecord);
+      otherPartitionExporter.export(elementRecord);
+
+      // then - the element got its name, and only the deployment partition writes the definition
+      assertThat(rdbmsService.getFlowNodeInstanceReader().findOne(elementRecord.getKey()))
+          .hasValueSatisfying(
+              element -> assertThat(element.flowNodeName()).isEqualTo("Distributed task"));
+      assertThat(rdbmsService.getProcessDefinitionReader().findOne(processDefinitionKey)).isEmpty();
+    } finally {
+      otherPartitionExporter.close();
+    }
   }
 
   @Test

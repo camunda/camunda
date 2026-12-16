@@ -143,12 +143,34 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload
 
 ---
 # Source: load-test-setup/charts/load-tester/templates/workers.yaml
@@ -289,12 +311,34 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload
 
 ---
 # Source: load-test-setup/charts/load-tester/templates/workers.yaml
@@ -443,12 +487,34 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload
 
 ---
 # Source: load-test-setup/charts/load-tester/templates/workers.yaml
@@ -589,12 +655,34 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload
 
 ---
 # Source: load-test-setup/charts/load-tester/templates/workers.yaml
@@ -735,12 +823,34 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload
 
 ---
 # Source: load-test-setup/charts/load-tester/templates/workers.yaml
@@ -883,9 +993,31 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload

@@ -16,7 +16,9 @@ import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {getClientConfig} from '#/shared/config/getClientConfig';
 import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
 import {latestDefinitionsQuery, selectedDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
+import {ENABLE_PROCESS_DEFINITION_SUSPENSION} from '#/shared/feature-flags';
 import {useDiagramXml} from '../useDiagramXml';
+import {getLatestActiveVersion} from '../getLatestActiveVersion';
 import type {ProcessDefinitionSelection} from './processDefinitionSelection';
 
 type Params = {
@@ -118,6 +120,29 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		return versions.length > 1 || version === undefined ? ['all', ...versions] : versions;
 	}, [areDefinitionsReady, matchingDefinitions, version]);
 
+	const latestActiveVersion = useMemo(() => {
+		const latest = getLatestActiveVersion(matchingDefinitions);
+		return latest !== undefined && matchingDefinitions.some((definition) => definition.version > latest)
+			? latest
+			: undefined;
+	}, [matchingDefinitions]);
+	const getVersionLabel = (item: number) => {
+		const definitions = matchingDefinitions.filter((definition) => definition.version === item);
+		if (definitions.every((definition) => definition.state === 'DELETED')) {
+			return t('operate.operationsLog.filters.deletedVersion', {version: item});
+		}
+		if (!ENABLE_PROCESS_DEFINITION_SUSPENSION) {
+			return String(item);
+		}
+		if (definitions.every((definition) => definition.state === 'SUSPENDED')) {
+			return t('operate.processes.filters.suspendedVersion', {version: item});
+		}
+		if (item === latestActiveVersion) {
+			return t('operate.processes.filters.latestActiveVersion', {version: item});
+		}
+		return String(item);
+	};
+
 	const selectedProcess = useMemo<ProcessItem | null>(() => {
 		const candidates = processItems.filter(
 			(item) =>
@@ -150,6 +175,7 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 			kind: 'error',
 			title: t('operate.processes.diagramPanel.processNotFoundTitle'),
 			isDismissable: true,
+			autoRemove: false,
 		});
 	}, [areDefinitionsReady, areDefinitionsFetching, areDefinitionsPlaceholder, hasMatch, navigate, t]);
 
@@ -250,11 +276,13 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		processItems,
 		selectedProcess,
 		versionNumbers,
+		getVersionLabel,
 		processDefinitionSelection,
 		areDefinitionsReady,
 		areDefinitionsLoading,
 		areDefinitionsError,
 		areDefinitionsFetching,
+		areDefinitionsPlaceholder,
 		selectedDefinitionsError,
 		refetchSelectedDefinitions,
 		selectedDefinitionKey,

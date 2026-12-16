@@ -8,12 +8,15 @@
 package io.camunda.optimize.rest.security.csl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
@@ -34,6 +37,13 @@ class OptimizePublicApiAccessFilterTest {
 
   private final OptimizePublicApiAccessFilter filter =
       OptimizePublicApiAccessFilter.forSelfManaged(authenticationProvider);
+
+  @BeforeEach
+  void useRealHasAuthentication() {
+    // a mock skips default methods; the real hasAuthentication() treats the exception from
+    // getCamundaAuthentication() as "no authentication", as the provider contract says
+    doCallRealMethod().when(authenticationProvider).hasAuthentication();
+  }
 
   @AfterEach
   void clearSecurityContext() {
@@ -116,7 +126,8 @@ class OptimizePublicApiAccessFilterTest {
   void shouldRejectTokenWithoutCamundaAuthentication() throws Exception {
     // given
     authenticate(bearer(null));
-    when(authenticationProvider.getCamundaAuthentication()).thenReturn(null);
+    when(authenticationProvider.getCamundaAuthentication())
+        .thenThrow(new MissingCamundaAuthenticationException("no authentication"));
 
     // when
     final var result = filter(filter, "/api/public/collection");

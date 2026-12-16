@@ -16,5 +16,6 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * to exclude certain fields from the MCP JSON schema while keeping the underlying mapping code
  * intact.
  */
-@JsonIgnoreProperties({"candidateGroup", "candidateUser", "$or", "tenantId"})
+// TODO: expose displayName once the gateway filters by it (camunda/camunda#72340)
+@JsonIgnoreProperties({"candidateGroup", "candidateUser", "$or", "tenantId", "displayName"})
 public interface McpUserTaskFilter {}

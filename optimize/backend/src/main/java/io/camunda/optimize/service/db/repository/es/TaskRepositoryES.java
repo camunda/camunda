@@ -10,7 +10,7 @@ package io.camunda.optimize.service.db.repository.es;
 import static io.camunda.optimize.service.exceptions.ExceptionHelper.safe;
 import static io.camunda.optimize.service.util.mapper.ObjectMapperFactory.OPTIMIZE_MAPPER;
 
-import co.elastic.clients.elasticsearch._types.BulkIndexByScrollFailure;
+import co.elastic.clients.elasticsearch._types.BulkByPaginatedSearchFailure;
 import co.elastic.clients.elasticsearch._types.Conflicts;
 import co.elastic.clients.elasticsearch._types.Script;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
@@ -260,7 +260,7 @@ public class TaskRepositoryES extends TaskRepository {
     }
   }
 
-  private void throwOnFailures(final List<BulkIndexByScrollFailure> failures) {
+  private void throwOnFailures(final List<BulkByPaginatedSearchFailure> failures) {
     if (failures != null && !failures.isEmpty()) {
       final String message =
           "A synchronous delete/update by query task contained failures: " + failures;

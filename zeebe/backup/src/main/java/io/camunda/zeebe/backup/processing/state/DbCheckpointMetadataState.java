@@ -15,6 +15,7 @@ import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.db.impl.DbLong;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
+import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,12 +45,26 @@ public final class DbCheckpointMetadataState {
   /** Adds a new checkpoint entry when marker checkpoints are created. */
   public void addMarkerCheckpoint(
       final long checkpointId, final long checkpointPosition, final long timestamp) {
+    addMarkerCheckpoint(
+        checkpointId, checkpointPosition, timestamp, CheckpointRecord.UNKNOWN_NUMBER_OF_PARTITIONS);
+  }
+
+  /**
+   * Adds a new checkpoint entry when a marker checkpoint is created, recording the number of
+   * partitions the group had then, or {@link CheckpointRecord#UNKNOWN_NUMBER_OF_PARTITIONS}.
+   */
+  public void addMarkerCheckpoint(
+      final long checkpointId,
+      final long checkpointPosition,
+      final long timestamp,
+      final int numberOfPartitions) {
     checkpointIdKey.wrapLong(checkpointId);
     metadataValue.reset();
     metadataValue
         .setCheckpointPosition(checkpointPosition)
         .setCheckpointTimestamp(timestamp)
-        .setCheckpointType(CheckpointType.MARKER);
+        .setCheckpointType(CheckpointType.MARKER)
+        .setNumberOfPartitions(numberOfPartitions);
     checkpointsColumnFamily.insert(checkpointIdKey, metadataValue);
   }
 
@@ -60,13 +75,34 @@ public final class DbCheckpointMetadataState {
       final long checkpointTimestamp,
       final CheckpointType checkpointType,
       final long firstLogPosition) {
+    addBackupCheckpoint(
+        checkpointId,
+        checkpointPosition,
+        checkpointTimestamp,
+        checkpointType,
+        firstLogPosition,
+        false);
+  }
+
+  /**
+   * Adds a new checkpoint entry when a backup is created, recording whether range continuity with
+   * the preceding backup was explicitly established independently of {@code firstLogPosition}.
+   */
+  public void addBackupCheckpoint(
+      final long checkpointId,
+      final long checkpointPosition,
+      final long checkpointTimestamp,
+      final CheckpointType checkpointType,
+      final long firstLogPosition,
+      final boolean contiguous) {
     checkpointIdKey.wrapLong(checkpointId);
     metadataValue.reset();
     metadataValue
         .setCheckpointPosition(checkpointPosition)
         .setCheckpointTimestamp(checkpointTimestamp)
         .setCheckpointType(checkpointType)
-        .setFirstLogPosition(firstLogPosition);
+        .setFirstLogPosition(firstLogPosition)
+        .setContiguous(contiguous);
     checkpointsColumnFamily.insert(checkpointIdKey, metadataValue);
   }
 
@@ -82,19 +118,30 @@ public final class DbCheckpointMetadataState {
     return checkpointsColumnFamily.get(checkpointIdKey);
   }
 
+  /** Point lookup for a single checkpoint entry. */
+  public Optional<Checkpoint> findCheckpoint(final long checkpointId) {
+    return Optional.ofNullable(getCheckpoint(checkpointId))
+        .map(value -> toCheckpoint(checkpointId, value));
+  }
+
   /** Returns all checkpoint entries, ordered by checkpoint ID ascending. */
   public List<Checkpoint> getAllCheckpoints() {
     final var result = new ArrayList<Checkpoint>();
     checkpointsColumnFamily.forEach(
-        (key, value) ->
-            result.add(
-                new Checkpoint(
-                    requireNonNull(value.getCheckpointType(), "checkpoint type"),
-                    key.getValue(),
-                    value.getCheckpointTimestamp(),
-                    value.getCheckpointPosition(),
-                    value.getFirstLogPosition())));
+        (key, value) -> result.add(toCheckpoint(key.getValue(), value)));
     return result;
+  }
+
+  private static Checkpoint toCheckpoint(
+      final long checkpointId, final CheckpointMetadataValue value) {
+    return new Checkpoint(
+        requireNonNull(value.getCheckpointType(), "checkpoint type"),
+        checkpointId,
+        value.getCheckpointTimestamp(),
+        value.getCheckpointPosition(),
+        value.getFirstLogPosition(),
+        value.isContiguous(),
+        value.getNumberOfPartitions());
   }
 
   /** Returns true if no checkpoint entries exist (for migration detection). */

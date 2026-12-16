@@ -81,7 +81,7 @@ runs:
 
     - name: Run ${{ inputs.project_name }} compose
       id: compose_up
-      uses: hoverkraft-tech/compose-action@b659c744ee9bed25aea2307c017ad849bd104433 # v3.2.0
+      uses: hoverkraft-tech/compose-action@a11583f8f7c6a024b6092da4a36014dc1b086505 # v3.2.3
       with:
         compose-file: |
           ${{ inputs.compose_file }}

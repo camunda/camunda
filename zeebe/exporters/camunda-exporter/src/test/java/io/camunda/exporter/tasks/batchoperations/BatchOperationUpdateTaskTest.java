@@ -8,6 +8,7 @@
 package io.camunda.exporter.tasks.batchoperations;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.exporter.tasks.batchoperations.BatchOperationUpdateRepository.DocumentUpdate;
 import io.camunda.exporter.tasks.batchoperations.BatchOperationUpdateRepository.NotFinishedBatchOperation;
@@ -24,6 +25,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
@@ -33,6 +36,7 @@ public class BatchOperationUpdateTaskTest {
   private static final Logger LOGGER = LoggerFactory.getLogger(BatchOperationUpdateTaskTest.class);
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
   private static final int BATCH_SIZE = 100;
+  private static final String INDEX = "test-batch-operation";
   private final TestRepository repository = Mockito.spy(new TestRepository());
   private final BatchOperationUpdateTask task =
       new BatchOperationUpdateTask(repository, BATCH_SIZE, LOGGER, Runnable::run);
@@ -54,7 +58,7 @@ public class BatchOperationUpdateTaskTest {
     // given a completed batch operation whose item query matched nothing, so it has no items and no
     // single operations
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("1", BatchOperationState.COMPLETED, 0));
+        new NotFinishedBatchOperation("1", INDEX, BatchOperationState.COMPLETED, 0));
 
     // when
     final var result = task.execute();
@@ -64,14 +68,56 @@ public class BatchOperationUpdateTaskTest {
         .succeedsWithin(REQUEST_TIMEOUT)
         .asInstanceOf(InstanceOfAssertFactories.type(Integer.class))
         .isEqualTo(1);
-    assertThat(repository.documentUpdates).containsExactly(new DocumentUpdate("1", 0L, 0L, 0L, 0L));
+    assertThat(repository.documentUpdates)
+        .containsExactly(new DocumentUpdate("1", INDEX, 0L, 0L, 0L, 0L));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = BatchOperationState.class,
+      names = {"PARTIALLY_COMPLETED", "FAILED"})
+  void shouldUpdatePartiallyCompletedOrFailedBatchOperationWithoutItemsWithZeroCounts(
+      final BatchOperationState state) {
+    // given a terminal batch operation that has no items, for example because every partition
+    // failed to run the query
+    repository.batchOperations.add(new NotFinishedBatchOperation("1", INDEX, state, 0));
+
+    // when
+    final var result = task.execute();
+
+    // then it is updated like a completed one, which is what sets its end date
+    assertThat(result)
+        .succeedsWithin(REQUEST_TIMEOUT)
+        .asInstanceOf(InstanceOfAssertFactories.type(Integer.class))
+        .isEqualTo(1);
+    assertThat(repository.documentUpdates)
+        .containsExactly(new DocumentUpdate("1", INDEX, 0L, 0L, 0L, 0L));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = BatchOperationState.class,
+      names = {"CREATED", "ACTIVE", "SUSPENDED"})
+  void shouldNotUpdateNonTerminalBatchOperationWithoutItems(final BatchOperationState state) {
+    // given a batch operation that has not finished, so its empty total is not final
+    repository.batchOperations.add(new NotFinishedBatchOperation("1", INDEX, state, 0));
+
+    // when
+    final var result = task.execute();
+
+    // then no zeroed update is written, as it could not set an end date anyway
+    assertThat(result)
+        .succeedsWithin(REQUEST_TIMEOUT)
+        .asInstanceOf(InstanceOfAssertFactories.type(Integer.class))
+        .isEqualTo(0);
+    assertThat(repository.documentUpdates).isEmpty();
   }
 
   @Test
   void shouldNotUpdateRunningBatchOperationWithoutSingleOperations() {
     // given a running batch operation whose single operations are not exported yet
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("1", BatchOperationState.ACTIVE, 5));
+        new NotFinishedBatchOperation("1", INDEX, BatchOperationState.ACTIVE, 5));
 
     // when
     final var result = task.execute();
@@ -89,7 +135,7 @@ public class BatchOperationUpdateTaskTest {
     // given a completed batch operation that had items, but whose single operations left the
     // operation index, for example because they were archived
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("1", BatchOperationState.COMPLETED, 5));
+        new NotFinishedBatchOperation("1", INDEX, BatchOperationState.COMPLETED, 5));
 
     // when
     final var result = task.execute();
@@ -106,13 +152,13 @@ public class BatchOperationUpdateTaskTest {
   void shouldUpdateBatchOperations() {
     // given - when
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("1", BatchOperationState.ACTIVE, 5));
+        new NotFinishedBatchOperation("1", INDEX, BatchOperationState.ACTIVE, 5));
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("2", BatchOperationState.ACTIVE, 6));
+        new NotFinishedBatchOperation("2", INDEX, BatchOperationState.ACTIVE, 6));
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("3", BatchOperationState.COMPLETED, 0));
+        new NotFinishedBatchOperation("3", INDEX, BatchOperationState.COMPLETED, 0));
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("4", BatchOperationState.ACTIVE, 7));
+        new NotFinishedBatchOperation("4", INDEX, BatchOperationState.ACTIVE, 7));
     repository.finishedOperationsCount.add(new OperationsAggData("1", Map.of("COMPLETED", 5L)));
     repository.finishedOperationsCount.add(new OperationsAggData("2", Map.of("COMPLETED", 6L)));
     final var result = task.execute();
@@ -125,9 +171,39 @@ public class BatchOperationUpdateTaskTest {
         .isEqualTo(3);
     assertThat(repository.documentUpdates)
         .containsExactlyInAnyOrder(
-            new DocumentUpdate("1", 5L, 0L, 5L, 5L),
-            new DocumentUpdate("2", 6L, 0L, 6L, 6L),
-            new DocumentUpdate("3", 0L, 0L, 0L, 0L));
+            new DocumentUpdate("1", INDEX, 5L, 0L, 5L, 5L),
+            new DocumentUpdate("2", INDEX, 6L, 0L, 6L, 6L),
+            new DocumentUpdate("3", INDEX, 0L, 0L, 0L, 0L));
+  }
+
+  @Test
+  void shouldUpdateEachBatchOperationInTheIndexItWasFoundIn() {
+    // given - batch operations read from the main index and from ordinal indices, covering both
+    // an update from counted single operations and a finalization without any
+    final var mainIndex = "test-batch-operation_";
+    final var ordinalIndex = "test-batch-operation_ord01001";
+    final var otherOrdinalIndex = "test-batch-operation_ord01002";
+    repository.batchOperations.add(
+        new NotFinishedBatchOperation("1", mainIndex, BatchOperationState.ACTIVE, 5));
+    repository.batchOperations.add(
+        new NotFinishedBatchOperation("2", ordinalIndex, BatchOperationState.ACTIVE, 6));
+    repository.batchOperations.add(
+        new NotFinishedBatchOperation("3", otherOrdinalIndex, BatchOperationState.COMPLETED, 0));
+    repository.finishedOperationsCount.add(new OperationsAggData("1", Map.of("COMPLETED", 5L)));
+    repository.finishedOperationsCount.add(new OperationsAggData("2", Map.of("COMPLETED", 6L)));
+
+    // when
+    final var result = task.execute();
+
+    // then - each update targets the concrete index its batch operation document lives in
+    assertThat(result)
+        .succeedsWithin(REQUEST_TIMEOUT)
+        .asInstanceOf(InstanceOfAssertFactories.type(Integer.class))
+        .isEqualTo(3);
+    assertThat(repository.documentUpdates)
+        .extracting(DocumentUpdate::id, DocumentUpdate::index)
+        .containsExactlyInAnyOrder(
+            tuple("1", mainIndex), tuple("2", ordinalIndex), tuple("3", otherOrdinalIndex));
   }
 
   @Test
@@ -137,7 +213,7 @@ public class BatchOperationUpdateTaskTest {
     final var bounded = new BatchOperationUpdateTask(repository, 25, LOGGER, Runnable::run);
 
     // when
-    bounded.execute().toCompletableFuture().join();
+    assertThat(bounded.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then
     Mockito.verify(repository).getNotFinishedBatchOperations(25, null);
@@ -148,11 +224,11 @@ public class BatchOperationUpdateTaskTest {
     // given - a full page of long running batch operations, and a completed one after them
     final var task = new BatchOperationUpdateTask(repository, 2, LOGGER, Runnable::run);
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("1", BatchOperationState.ACTIVE, 5));
+        new NotFinishedBatchOperation("1", INDEX, BatchOperationState.ACTIVE, 5));
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("2", BatchOperationState.ACTIVE, 5));
+        new NotFinishedBatchOperation("2", INDEX, BatchOperationState.ACTIVE, 5));
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("3", BatchOperationState.COMPLETED, 5));
+        new NotFinishedBatchOperation("3", INDEX, BatchOperationState.COMPLETED, 5));
     repository.finishedOperationsCount.add(new OperationsAggData("1", Map.of("ACTIVE", 5L)));
     repository.finishedOperationsCount.add(new OperationsAggData("2", Map.of("ACTIVE", 5L)));
     repository.finishedOperationsCount.add(new OperationsAggData("3", Map.of("COMPLETED", 5L)));
@@ -178,7 +254,7 @@ public class BatchOperationUpdateTaskTest {
     final var task = new BatchOperationUpdateTask(repository, 2, LOGGER, Runnable::run);
     for (final var id : List.of("1", "2", "3", "4")) {
       repository.batchOperations.add(
-          new NotFinishedBatchOperation(id, BatchOperationState.ACTIVE, 5));
+          new NotFinishedBatchOperation(id, INDEX, BatchOperationState.ACTIVE, 5));
       repository.finishedOperationsCount.add(new OperationsAggData(id, Map.of("ACTIVE", 5L)));
     }
 
@@ -201,7 +277,7 @@ public class BatchOperationUpdateTaskTest {
     // given - a refused write, then an accepted one
     final var task = new BatchOperationUpdateTask(repository, 100, LOGGER, Runnable::run);
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("1", BatchOperationState.ACTIVE, 5));
+        new NotFinishedBatchOperation("1", INDEX, BatchOperationState.ACTIVE, 5));
     repository.finishedOperationsCount.add(new OperationsAggData("1", Map.of("COMPLETED", 5L)));
     Mockito.doReturn(
             CompletableFuture.failedFuture(new BulkRequestTooLargeException("circuit_breaking")))
@@ -209,9 +285,9 @@ public class BatchOperationUpdateTaskTest {
         .bulkUpdate(Mockito.any());
 
     // when
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
     Mockito.doCallRealMethod().when(repository).bulkUpdate(Mockito.any());
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then - the next cycle reads fewer batch operations, so it fans out into a smaller write
     final var reads = ArgumentCaptor.forClass(Integer.class);
@@ -225,18 +301,18 @@ public class BatchOperationUpdateTaskTest {
     // given - one refused cycle, so the read is reduced
     final var task = new BatchOperationUpdateTask(repository, 100, LOGGER, Runnable::run);
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("1", BatchOperationState.ACTIVE, 5));
+        new NotFinishedBatchOperation("1", INDEX, BatchOperationState.ACTIVE, 5));
     repository.finishedOperationsCount.add(new OperationsAggData("1", Map.of("COMPLETED", 5L)));
     Mockito.doReturn(
             CompletableFuture.failedFuture(new BulkRequestTooLargeException("circuit_breaking")))
         .when(repository)
         .bulkUpdate(Mockito.any());
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
 
     // when - the smaller cycle succeeds
     Mockito.doCallRealMethod().when(repository).bulkUpdate(Mockito.any());
-    task.execute().toCompletableFuture().join();
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then - not sticky, since the fan-out depends on which operations the batch holds
     final var reads = ArgumentCaptor.forClass(Integer.class);
@@ -251,7 +327,7 @@ public class BatchOperationUpdateTaskTest {
     final var task = new BatchOperationUpdateTask(repository, 4, LOGGER, Runnable::run);
     for (final var id : List.of("1", "2", "3", "4")) {
       repository.batchOperations.add(
-          new NotFinishedBatchOperation(id, BatchOperationState.ACTIVE, 5));
+          new NotFinishedBatchOperation(id, INDEX, BatchOperationState.ACTIVE, 5));
       repository.finishedOperationsCount.add(new OperationsAggData(id, Map.of("COMPLETED", 5L)));
     }
     final var refused =
@@ -263,11 +339,11 @@ public class BatchOperationUpdateTaskTest {
         .doCallRealMethod()
         .when(repository)
         .bulkUpdate(Mockito.any());
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
 
     // when - the cycle at the reduced read gets its first page through, then is refused again
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then - an accepted page does not restore the read the refused page was sized from
     Mockito.verify(repository).getNotFinishedBatchOperations(4, null);
@@ -280,19 +356,19 @@ public class BatchOperationUpdateTaskTest {
     // given - one refused cycle, so the read is reduced
     final var task = new BatchOperationUpdateTask(repository, 100, LOGGER, Runnable::run);
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("1", BatchOperationState.ACTIVE, 5));
+        new NotFinishedBatchOperation("1", INDEX, BatchOperationState.ACTIVE, 5));
     repository.finishedOperationsCount.add(new OperationsAggData("1", Map.of("COMPLETED", 5L)));
     Mockito.doReturn(
             CompletableFuture.failedFuture(new BulkRequestTooLargeException("circuit_breaking")))
         .when(repository)
         .bulkUpdate(Mockito.any());
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
 
     // when - nothing is left unfinished, so the cycle writes nothing
     Mockito.doCallRealMethod().when(repository).bulkUpdate(Mockito.any());
     repository.batchOperations.clear();
-    task.execute().toCompletableFuture().join();
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then - only a cycle that writes restores the read
     final var reads = ArgumentCaptor.forClass(Integer.class);
@@ -306,20 +382,20 @@ public class BatchOperationUpdateTaskTest {
     // given - one refused cycle, so the read is reduced
     final var task = new BatchOperationUpdateTask(repository, 100, LOGGER, Runnable::run);
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("1", BatchOperationState.ACTIVE, 5));
+        new NotFinishedBatchOperation("1", INDEX, BatchOperationState.ACTIVE, 5));
     repository.finishedOperationsCount.add(new OperationsAggData("1", Map.of("COMPLETED", 5L)));
     Mockito.doReturn(
             CompletableFuture.failedFuture(new BulkRequestTooLargeException("circuit_breaking")))
         .when(repository)
         .bulkUpdate(Mockito.any());
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
 
     // when - the cycle still reads an operation, but none of them can be finalized yet, so the
     // bulk update is empty and never reaches the store
     Mockito.doCallRealMethod().when(repository).bulkUpdate(Mockito.any());
     repository.finishedOperationsCount.clear();
-    task.execute().toCompletableFuture().join();
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then - a cycle that wrote nothing must not restore the read, or the next one rebuilds the
     // same refused write
@@ -334,16 +410,16 @@ public class BatchOperationUpdateTaskTest {
     // given
     final var task = new BatchOperationUpdateTask(repository, 100, LOGGER, Runnable::run);
     repository.batchOperations.add(
-        new NotFinishedBatchOperation("1", BatchOperationState.ACTIVE, 5));
+        new NotFinishedBatchOperation("1", INDEX, BatchOperationState.ACTIVE, 5));
     repository.finishedOperationsCount.add(new OperationsAggData("1", Map.of("COMPLETED", 5L)));
     Mockito.doReturn(CompletableFuture.failedFuture(new RuntimeException("unrelated")))
         .when(repository)
         .bulkUpdate(Mockito.any());
 
     // when
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
     Mockito.doCallRealMethod().when(repository).bulkUpdate(Mockito.any());
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then
     final var reads = ArgumentCaptor.forClass(Integer.class);

@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.converter.ByteArrayHttpMessageConverter;
@@ -66,17 +65,6 @@ public class HttpMessageConverterConfiguration {
       @Qualifier("gatewayRestObjectMapper") final ObjectMapper objectMapper) {
     final PackageSpecificJackson2HttpMessageConverter messageConverter =
         new PackageSpecificJackson2HttpMessageConverter("io.camunda.gateway.protocol.model");
-    messageConverter.setObjectMapper(objectMapper);
-    return messageConverter;
-  }
-
-  @Bean
-  @Order(2)
-  @Profile("operate")
-  public MappingJackson2HttpMessageConverter operateV1MappingJackson2HttpMessageConverter(
-      @Qualifier("operateObjectMapper") final ObjectMapper objectMapper) {
-    final PackageSpecificJackson2HttpMessageConverter messageConverter =
-        new PackageSpecificJackson2HttpMessageConverter("io.camunda.operate");
     messageConverter.setObjectMapper(objectMapper);
     return messageConverter;
   }

@@ -10,10 +10,13 @@ package io.camunda.zeebe.broker.system.partitions;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.cluster.PartitionId;
+import io.camunda.zeebe.backup.upload.UploadProgress;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressBroadcaster;
 import io.camunda.zeebe.broker.exporter.stream.ExporterDirector;
 import io.camunda.zeebe.broker.partitioning.PartitionAdminAccess;
 import io.camunda.zeebe.broker.partitioning.topology.TopologyManager;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
+import io.camunda.zeebe.broker.transport.commandapi.CommandApiService;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
@@ -57,9 +60,19 @@ public interface PartitionContext {
 
   StreamProcessor getStreamProcessor();
 
+  CommandApiService getCommandApiService();
+
   LogStream getLogStream();
 
   ExporterDirector getExporterDirector();
+
+  default UploadProgress getUploadProgress() {
+    return UploadProgress.empty();
+  }
+
+  default UploadProgressBroadcaster getUploadProgressBroadcaster() {
+    return UploadProgressBroadcaster.noop();
+  }
 
   boolean shouldProcess();
 

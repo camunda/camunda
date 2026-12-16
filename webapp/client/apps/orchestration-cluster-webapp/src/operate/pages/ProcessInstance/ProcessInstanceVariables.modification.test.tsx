@@ -98,7 +98,7 @@ async function renderPlannedScope() {
 async function appendToEditor(target: Locator, text: string) {
 	await userEvent.click(target);
 	await expect.poll(() => document.activeElement?.getAttribute('aria-roledescription')).toBe('editor');
-	await userEvent.keyboard(`{End}${text}`);
+	await userEvent.keyboard(`{End}${text}{Escape}`);
 }
 
 async function addNewVariable(screen: Awaited<ReturnType<typeof renderPage>>, name: string, value: string) {

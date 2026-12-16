@@ -10,7 +10,7 @@ package io.camunda.zeebe.engine.processing.identity;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.adapter.MembershipStateAdapter;
-import io.camunda.zeebe.engine.processing.streamprocessor.DistributedTypedRecordProcessor;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.SideEffectWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
@@ -30,7 +30,7 @@ import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
-public class GroupCreateProcessor implements DistributedTypedRecordProcessor<GroupRecord> {
+public class GroupCreateProcessor extends AbstractIdentityCommandProcessor<GroupRecord> {
 
   public static final String GROUP_ALREADY_EXISTS_ERROR_MESSAGE =
       "Expected to create group with ID '%s', but a group with this ID already exists.";
@@ -44,7 +44,7 @@ public class GroupCreateProcessor implements DistributedTypedRecordProcessor<Gro
   private final EntityMembershipsRemover membershipsRemover;
   private final SideEffectWriter sideEffectWriter;
   private final MembershipStateAdapter membershipStateAdapter;
-  private final boolean camundaGroupsEnabled;
+  private final boolean externalGroupsEnabled;
 
   public GroupCreateProcessor(
       final ProcessingState processingState,
@@ -53,7 +53,9 @@ public class GroupCreateProcessor implements DistributedTypedRecordProcessor<Gro
       final Writers writers,
       final CommandDistributionBehavior commandDistributionBehavior,
       final EngineSecurityConfig securityConfig,
-      final MembershipStateAdapter membershipStateAdapter) {
+      final MembershipStateAdapter membershipStateAdapter,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
+    super(policyUpdateBehavior, writers);
     groupState = processingState.getGroupState();
     this.permissionsBehavior = permissionsBehavior;
     this.keyGenerator = keyGenerator;
@@ -64,22 +66,21 @@ public class GroupCreateProcessor implements DistributedTypedRecordProcessor<Gro
     membershipsRemover = new EntityMembershipsRemover(processingState, stateWriter);
     sideEffectWriter = writers.sideEffect();
     this.membershipStateAdapter = membershipStateAdapter;
-    // In groups-claim mode, a group ID can be assigned to roles and tenants without a Camunda
-    // group,
-    // so those memberships are valid and must be kept.
-    camundaGroupsEnabled = securityConfig.getAuthentication().isCamundaGroupsEnabled();
+    // As soon as one provider has a groups claim, a group ID can be assigned to roles and tenants
+    // without a Camunda group, so those memberships are valid and must be kept. This holds even
+    // when another provider has none: isCamundaGroupsEnabled() is true then too.
+    externalGroupsEnabled = securityConfig.getAuthentication().isExternalGroupsEnabled();
   }
 
   @Override
-  public void processNewCommand(final TypedRecord<GroupRecord> command) {
+  protected void processNewIdentityCommand(final TypedRecord<GroupRecord> command) {
     final var isAuthorized =
         permissionsBehavior.isAuthorized(
             command, AuthorizationResourceType.GROUP, PermissionType.CREATE);
 
     if (isAuthorized.isLeft()) {
       final var rejection = isAuthorized.getLeft();
-      rejectionWriter.appendRejection(command, rejection.type(), rejection.reason());
-      responseWriter.writeRejectedResponseOnCommand(command, rejection.type(), rejection.reason());
+      rejectNewCommand(command, rejection.type(), rejection.reason());
       return;
     }
 
@@ -88,9 +89,7 @@ public class GroupCreateProcessor implements DistributedTypedRecordProcessor<Gro
     final var persistedGroup = groupState.get(groupId);
     if (persistedGroup.isPresent()) {
       final var errorMessage = GROUP_ALREADY_EXISTS_ERROR_MESSAGE.formatted(groupId);
-      rejectionWriter.appendRejection(command, RejectionType.ALREADY_EXISTS, errorMessage);
-      responseWriter.writeRejectedResponseOnCommand(
-          command, RejectionType.ALREADY_EXISTS, errorMessage);
+      rejectNewCommand(command, RejectionType.ALREADY_EXISTS, errorMessage);
       return;
     }
 
@@ -127,13 +126,14 @@ public class GroupCreateProcessor implements DistributedTypedRecordProcessor<Gro
   }
 
   /**
-   * Removes the memberships that are still recorded for the ID of the new group. In Camunda-groups
-   * mode, only an existing group can be assigned to a role or tenant, so such memberships can only
-   * be left behind by a deleted group with the same ID, and the new group must not inherit them. In
-   * groups-claim mode, they are assignments of a group from the token and are kept.
+   * Removes the memberships that are still recorded for the ID of the new group. When no provider
+   * has a groups claim, only an existing group can be assigned to a role or tenant, so such
+   * memberships can only be left behind by a deleted group with the same ID, and the new group must
+   * not inherit them. As soon as one provider has a groups claim, they may be assignments of a
+   * group from the token and are kept, because they can't be told apart from leftovers.
    */
   private void removeLeftoverMemberships(final String groupId) {
-    if (camundaGroupsEnabled
+    if (!externalGroupsEnabled
         && membershipsRemover.removeRoleAndTenantMemberships(EntityType.GROUP, groupId)) {
       sideEffectWriter.appendSideEffect(
           () -> {

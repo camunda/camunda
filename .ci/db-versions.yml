@@ -3,7 +3,8 @@
 # Single source of truth for all database versions tested in CI and deployed to SaaS.
 # Versions are specified as Docker image tags. Earlier versions *must* be listed before
 # later versions so that the last entry in each list resolves to the newest supported minor.
-# A trailing `# LTS` comment flags longer upstream support — don't remove that entry early.
+# A trailing `# LTS` comment flags a long-term support release: don't remove that entry
+# early, and the es-os-matrix (search integration tests) covers it besides the min and max.
 #
 # ── Renovate coverage ────────────────────────────────────────────────────────────
 #   A `# renovate:` comment keeps that entry current automatically. Entries without
@@ -25,24 +26,20 @@
 elasticsearch:
   es9:
     # renovate: datasource=docker depName=docker.elastic.co/elasticsearch/elasticsearch
-    - '9.4.5'
-    # renovate: datasource=docker depName=docker.elastic.co/elasticsearch/elasticsearch
-    - &saas '9.5.6'
+    - &saas '9.6.0'
   saas: *saas
 
 opensearch:
   os2:
     # renovate: datasource=docker depName=opensearchproject/opensearch
-    - '2.19.7'
+    - '2.19.8'  # LTS - don't remove before EOL: https://opensearch.org/blog/bridging-the-gap-recapping-the-launch-of-opensearch-long-term-support-lts/
   os3:
     # renovate: datasource=docker depName=opensearchproject/opensearch
     - '3.6.0'  # LTS - don't remove before EOL: https://opensearch.org/blog/bridging-the-gap-recapping-the-launch-of-opensearch-long-term-support-lts/
     # renovate: datasource=docker depName=opensearchproject/opensearch
-    - '3.7.0'
-    # renovate: datasource=docker depName=opensearchproject/opensearch
-    - '3.8.0'
-    # renovate: datasource=docker depName=opensearchproject/opensearch
     - '3.9.0'
+    # renovate: datasource=docker depName=opensearchproject/opensearch
+    - '3.10.1'
 
 # ── RDBMS databases ─────────────────────────────────────────────────────────────
 # Each entry is a Docker image tag representing one supported major version.
@@ -54,6 +51,7 @@ postgresql:
   - "16-alpine"
   - "17-alpine"
   - "18-alpine"
+  - "19-alpine"
 
 mysql:
   - "8.4"
@@ -76,4 +74,4 @@ azure-sql:
 oracle:
   - "21-slim-faststart"
   # renovate: datasource=docker depName=gvenzl/oracle-free versioning=docker
-  - '23.26.3-slim-faststart'
+  - '23.26.4-slim-faststart'

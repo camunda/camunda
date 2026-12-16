@@ -22,7 +22,9 @@ import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListPartsRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.UploadPartCopyRequest;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
@@ -57,6 +59,20 @@ final class SseCKeyInterceptorTest {
 
     // when
     final var modified = (GetObjectRequest) modify(get);
+
+    // then
+    assertThat(modified.sseCustomerAlgorithm()).isEqualTo("AES256");
+    assertThat(modified.sseCustomerKey()).isEqualTo(KEY_BASE64);
+    assertThat(modified.sseCustomerKeyMD5()).isEqualTo(expectedKeyMd5Base64());
+  }
+
+  @Test
+  void shouldAttachSseCHeadersToHeadObjectRequest() {
+    // given
+    final var head = HeadObjectRequest.builder().bucket("bucket").key("key").build();
+
+    // when
+    final var modified = (HeadObjectRequest) modify(head);
 
     // then
     assertThat(modified.sseCustomerAlgorithm()).isEqualTo("AES256");
@@ -105,19 +121,21 @@ final class SseCKeyInterceptorTest {
   }
 
   @Test
-  void shouldFailFastOnCreateMultipartUploadRequest() {
+  void shouldAttachSseCHeadersToCreateMultipartUploadRequest() {
     // given
     final var request = CreateMultipartUploadRequest.builder().bucket("bucket").key("key").build();
 
-    // when - then
-    assertThatThrownBy(() -> modify(request))
-        .isInstanceOf(UnsupportedOperationException.class)
-        .hasMessageContaining("CreateMultipartUploadRequest")
-        .hasMessageContaining("SSE-C");
+    // when
+    final var modified = (CreateMultipartUploadRequest) modify(request);
+
+    // then
+    assertThat(modified.sseCustomerAlgorithm()).isEqualTo("AES256");
+    assertThat(modified.sseCustomerKey()).isEqualTo(KEY_BASE64);
+    assertThat(modified.sseCustomerKeyMD5()).isEqualTo(expectedKeyMd5Base64());
   }
 
   @Test
-  void shouldFailFastOnUploadPartRequest() {
+  void shouldAttachSseCHeadersToUploadPartRequest() {
     // given
     final var request =
         UploadPartRequest.builder()
@@ -127,22 +145,46 @@ final class SseCKeyInterceptorTest {
             .partNumber(1)
             .build();
 
-    // when - then
-    assertThatThrownBy(() -> modify(request))
-        .isInstanceOf(UnsupportedOperationException.class)
-        .hasMessageContaining("UploadPartRequest");
+    // when
+    final var modified = (UploadPartRequest) modify(request);
+
+    // then
+    assertThat(modified.sseCustomerAlgorithm()).isEqualTo("AES256");
+    assertThat(modified.sseCustomerKey()).isEqualTo(KEY_BASE64);
+    assertThat(modified.sseCustomerKeyMD5()).isEqualTo(expectedKeyMd5Base64());
+    assertThat(modified.partNumber()).isOne();
   }
 
   @Test
-  void shouldFailFastOnCompleteMultipartUploadRequest() {
+  void shouldAttachSseCHeadersToCompleteMultipartUploadRequest() {
     // given
     final var request =
         CompleteMultipartUploadRequest.builder().bucket("bucket").key("key").uploadId("id").build();
 
-    // when - then
-    assertThatThrownBy(() -> modify(request))
-        .isInstanceOf(UnsupportedOperationException.class)
-        .hasMessageContaining("CompleteMultipartUploadRequest");
+    // when
+    final var modified = (CompleteMultipartUploadRequest) modify(request);
+
+    // then
+    assertThat(modified.sseCustomerAlgorithm()).isEqualTo("AES256");
+    assertThat(modified.sseCustomerKey()).isEqualTo(KEY_BASE64);
+    assertThat(modified.sseCustomerKeyMD5()).isEqualTo(expectedKeyMd5Base64());
+    assertThat(modified.uploadId()).isEqualTo("id");
+  }
+
+  @Test
+  void shouldAttachSseCHeadersToListPartsRequest() {
+    // given
+    final var request =
+        ListPartsRequest.builder().bucket("bucket").key("key").uploadId("id").build();
+
+    // when
+    final var modified = (ListPartsRequest) modify(request);
+
+    // then
+    assertThat(modified.sseCustomerAlgorithm()).isEqualTo("AES256");
+    assertThat(modified.sseCustomerKey()).isEqualTo(KEY_BASE64);
+    assertThat(modified.sseCustomerKeyMD5()).isEqualTo(expectedKeyMd5Base64());
+    assertThat(modified.uploadId()).isEqualTo("id");
   }
 
   @Test

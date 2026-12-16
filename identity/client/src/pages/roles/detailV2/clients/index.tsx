@@ -10,7 +10,7 @@ import { FC } from "react";
 import { Trash2 } from "@camunda/design-system/icons";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { roleQueries } from "src/utility/api/roles/queries";
 import EntityList from "src/components/entityListV2";
 import { useEntityModal } from "src/components/modalV2";
@@ -34,6 +34,7 @@ const Clients: FC<ClientsProps> = ({ roleId }) => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...roleQueries.clients(roleId, pageParams),
     select: (data) => ({
@@ -41,6 +42,13 @@ const Clients: FC<ClientsProps> = ({ roleId }) => {
       items: data.items.map((client) => ({ ...client, id: client.clientId })),
     }),
   });
+
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    clients?.page?.totalItems,
+    isFetching,
+  );
 
   const assignedClients =
     clients && Array.isArray(clients.items) ? clients.items : [];
@@ -78,7 +86,7 @@ const Clients: FC<ClientsProps> = ({ roleId }) => {
       />
     );
 
-  if (success && assignedClients.length === 0)
+  if (success && !clients?.page?.totalItems)
     return (
       <>
         <TabEmptyState

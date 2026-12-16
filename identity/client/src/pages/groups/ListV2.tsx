@@ -10,7 +10,7 @@ import { FC, useMemo } from "react";
 import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { groupQueries } from "src/utility/api/groups/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
 import EntityList from "src/components/entityListV2";
@@ -21,6 +21,7 @@ import EditModal from "src/pages/groups/modalsV2/EditModal";
 import DeleteModal from "src/pages/groups/modalsV2/DeleteModal";
 import AddModal from "src/pages/groups/modalsV2/AddModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 import type { Group } from "@camunda/camunda-api-zod-schemas/8.10";
 
 const addGroupId = <T extends { items: Group[] }>(data: T) => ({
@@ -39,6 +40,7 @@ const List: FC = () => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...groupQueries.search(pageParams),
     select: addGroupId,
@@ -52,13 +54,29 @@ const List: FC = () => {
     [t],
   );
 
-  const [addGroup, addModal] = useModal(AddModal, noop);
+  const { startPolling } = useListPollingReload(
+    reload,
+    groupSearchResults?.items ?? [],
+    "groupId",
+    groupSearchResults?.page?.totalItems,
+  );
+
+  const [addGroup, addModal] = useModal(AddModal, () => startPolling(1));
   const [updateGroup, editModal] = useEntityModal(EditModal, noop);
-  const [deleteGroup, deleteModal] = useEntityModal(DeleteModal, noop);
+  const [deleteGroup, deleteModal] = useEntityModal(DeleteModal, () =>
+    startPolling(-1),
+  );
   const showDetails = ({ groupId }: Group) => navigate(groupId);
 
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    groupSearchResults?.page?.totalItems,
+    isFetching,
+  );
+
   const shouldShowEmptyState =
-    success && !search && !groupSearchResults?.items.length;
+    success && !search && !groupSearchResults?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader

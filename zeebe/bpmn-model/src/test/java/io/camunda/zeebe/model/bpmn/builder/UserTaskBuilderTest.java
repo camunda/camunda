@@ -23,6 +23,7 @@ import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.model.bpmn.instance.ExtensionElements;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAssignmentDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeDisplayNameDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeFormDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebePriorityDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeTaskSchedule;
@@ -324,6 +325,65 @@ class UserTaskBuilderTest {
         .hasSize(1)
         .extracting(ZeebePriorityDefinition::getPriority)
         .containsExactly(priority);
+  }
+
+  @Test
+  void shouldSetDisplayNameOnZeebeUserTask() {
+    // when
+    final BpmnModelInstance instance =
+        Bpmn.createExecutableProcess("process")
+            .startEvent()
+            .userTask("userTask1", task -> task.zeebeUserTask().zeebeDisplayName("Review order"))
+            .endEvent()
+            .done();
+
+    // then
+    assertThat(displayNameDefinitions(instance, "userTask1"))
+        .extracting(ZeebeDisplayNameDefinition::getDisplayName)
+        .containsExactly("Review order");
+  }
+
+  @Test
+  void shouldSetDisplayNameExpressionOnZeebeUserTask() {
+    // when
+    final BpmnModelInstance instance =
+        Bpmn.createExecutableProcess("process")
+            .startEvent()
+            .userTask(
+                "userTask1", task -> task.zeebeUserTask().zeebeDisplayNameExpression("orderId"))
+            .endEvent()
+            .done();
+
+    // then
+    assertThat(displayNameDefinitions(instance, "userTask1"))
+        .extracting(ZeebeDisplayNameDefinition::getDisplayName)
+        .containsExactly("=orderId");
+  }
+
+  @Test
+  void shouldKeepASingleDisplayNameDefinitionWhenSetTwice() {
+    // when
+    final BpmnModelInstance instance =
+        Bpmn.createExecutableProcess("process")
+            .startEvent()
+            .userTask(
+                "userTask1",
+                task -> task.zeebeUserTask().zeebeDisplayName("first").zeebeDisplayName("second"))
+            .endEvent()
+            .done();
+
+    // then
+    assertThat(displayNameDefinitions(instance, "userTask1"))
+        .extracting(ZeebeDisplayNameDefinition::getDisplayName)
+        .containsExactly("second");
+  }
+
+  private static Collection<ZeebeDisplayNameDefinition> displayNameDefinitions(
+      final BpmnModelInstance instance, final String userTaskId) {
+    final ModelElementInstance userTask = instance.getModelElementById(userTaskId);
+    final ExtensionElements extensionElements =
+        (ExtensionElements) userTask.getUniqueChildElementByType(ExtensionElements.class);
+    return extensionElements.getChildElementsByType(ZeebeDisplayNameDefinition.class);
   }
 
   @Test

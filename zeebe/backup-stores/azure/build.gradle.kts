@@ -21,12 +21,13 @@ dependencies {
   api(libs.com.fasterxml.jackson.core.jackson.databind)
   implementation(project(":camunda-cluster"))
   implementation(libs.org.slf4j.slf4j.api)
+  implementation(libs.org.jspecify.jspecify)
   testImplementation(project(":zeebe-backup-testkit"))
   testImplementation(projectArtifact(":zeebe-backup-testkit", ArtifactKind.TESTS))
   testImplementation(project(":zeebe-protocol"))
+  testImplementation(project(":zeebe-test-util"))
   testImplementation(libs.org.mockito.mockito.core)
   testImplementation(libs.org.mockito.mockito.junit.jupiter)
-  testImplementation(libs.org.testcontainers.testcontainers)
   testImplementation(libs.org.testcontainers.testcontainers.junit.jupiter)
 }
 

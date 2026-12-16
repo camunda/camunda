@@ -9,6 +9,7 @@ package io.camunda.zeebe.broker.system.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.broker.system.configuration.engine.EngineCfg;
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.GlobalListenerConfiguration;
 import java.time.Duration;
@@ -99,6 +100,21 @@ final class EngineCfgTest {
         .isEqualTo(EngineConfiguration.InputMappingMode.COMBINED);
     assertThat(configuration.getOutputMappingMode())
         .isEqualTo(EngineConfiguration.OutputMappingMode.COMBINED);
+    assertThat(configuration.getDeploymentCacheTtl())
+        .isEqualTo(EngineConfiguration.DEFAULT_DEPLOYMENT_CACHE_TTL);
+  }
+
+  @Test
+  void shouldSetDeploymentCacheTtl() {
+    // given
+    final var engineCfg = new EngineCfg();
+    engineCfg.getCaches().setDeploymentCacheTtl(Duration.ofMinutes(5));
+
+    // when
+    final var configuration = engineCfg.createEngineConfiguration();
+
+    // then
+    assertThat(configuration.getDeploymentCacheTtl()).isEqualTo(Duration.ofMinutes(5));
   }
 
   @Test
@@ -143,6 +159,8 @@ final class EngineCfgTest {
     assertThat(configuration.isCandidateGroupNameResolution()).isFalse();
     assertThat(configuration.isArchiverlessEnabled()).isTrue();
     assertThat(configuration.getFixedStorageOrdinals()).containsExactly(1001, 1002);
+    assertThat(configuration.isHubManaged()).isTrue();
+    assertThat(configuration.getHubTarget()).isEqualTo("hub-target-a");
   }
 
   void assertListenerCfg(

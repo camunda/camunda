@@ -10,6 +10,7 @@ package io.camunda.zeebe.gateway.rest.controller.authentication;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -29,6 +30,7 @@ import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.authz.AuthorizationResourceMatcher;
 import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import io.camunda.security.api.model.user.CamundaUserDTO;
 import io.camunda.security.core.port.in.CamundaUserPort;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
@@ -68,6 +70,9 @@ public class AuthenticationControllerTest extends RestControllerTest {
 
   @BeforeEach
   void setUpAuthorizationServices() {
+    // a mock skips default methods; the real hasAuthentication() treats the exception from
+    // getCamundaAuthentication() as "no authentication", as the provider contract says
+    doCallRealMethod().when(authenticationProvider).hasAuthentication();
     when(serviceRegistry.authorizationServices(any())).thenReturn(authorizationServices);
     securityProperties.getAuthorizations().setEnabled(true);
     securityProperties.getAuthentication().setUnprotectedApi(false);
@@ -181,7 +186,8 @@ public class AuthenticationControllerTest extends RestControllerTest {
   void getCurrentUserShouldReturnUnauthorizedWhenNoAuthenticationIsResolvedOnUnprotectedApi() {
     // given
     securityProperties.getAuthentication().setUnprotectedApi(true);
-    when(authenticationProvider.getCamundaAuthentication()).thenReturn(null);
+    when(authenticationProvider.getCamundaAuthentication())
+        .thenThrow(new MissingCamundaAuthenticationException("no authentication"));
 
     // when / then
     webClient
@@ -396,7 +402,8 @@ public class AuthenticationControllerTest extends RestControllerTest {
   void
       searchOwnAuthorizationsShouldReturnUnauthorizedWhenNoAuthenticationIsResolvedOnProtectedApi() {
     // given
-    when(authenticationProvider.getCamundaAuthentication()).thenReturn(null);
+    when(authenticationProvider.getCamundaAuthentication())
+        .thenThrow(new MissingCamundaAuthenticationException("no authentication"));
 
     // when / then
     webClient

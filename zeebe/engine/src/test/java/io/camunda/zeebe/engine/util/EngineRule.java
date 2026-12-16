@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.util;
 import static io.camunda.zeebe.test.util.record.RecordingExporter.jobRecords;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
@@ -18,6 +19,7 @@ import io.camunda.security.configuration.EngineSecurityConfigurations;
 import io.camunda.zeebe.db.DbKey;
 import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.engine.EngineConfiguration;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.engine.processing.EngineProcessors;
 import io.camunda.zeebe.engine.processing.message.command.SubscriptionCommandSender;
 import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
@@ -35,6 +37,7 @@ import io.camunda.zeebe.engine.util.client.AgentInstanceClient;
 import io.camunda.zeebe.engine.util.client.AuthorizationClient;
 import io.camunda.zeebe.engine.util.client.BatchOperationClient;
 import io.camunda.zeebe.engine.util.client.ClockClient;
+import io.camunda.zeebe.engine.util.client.ClusterBehaviorClient;
 import io.camunda.zeebe.engine.util.client.ClusterVariableClient;
 import io.camunda.zeebe.engine.util.client.ConditionalEvaluationClient;
 import io.camunda.zeebe.engine.util.client.DecisionEvaluationClient;
@@ -52,6 +55,7 @@ import io.camunda.zeebe.engine.util.client.JobMetricsBatchClient;
 import io.camunda.zeebe.engine.util.client.MappingRuleClient;
 import io.camunda.zeebe.engine.util.client.MessageCorrelationClient;
 import io.camunda.zeebe.engine.util.client.ProbeClient;
+import io.camunda.zeebe.engine.util.client.ProcessDefinitionSuspensionClient;
 import io.camunda.zeebe.engine.util.client.ProcessInstanceClient;
 import io.camunda.zeebe.engine.util.client.PublishMessageClient;
 import io.camunda.zeebe.engine.util.client.ResourceDeletionClient;
@@ -73,6 +77,7 @@ import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.intent.AuthorizationIntent;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 import io.camunda.zeebe.protocol.record.intent.IdentitySetupIntent;
@@ -141,6 +146,7 @@ public final class EngineRule extends ExternalResource {
   private JobStreamer jobStreamer = JobStreamer.noop();
   private ProbeNotifier probeNotifier = ProbeNotifier.noop();
   private SecretStoreRegistry secretStoreRegistry = new SecretStoreRegistry(Map.of());
+  private FanoutFactory hubFanoutFactory = FanoutFactories.NOT_CONNECTED;
 
   private final FeatureFlags featureFlags = FeatureFlags.createDefaultForTests();
   private ArrayList<TestInterPartitionCommandSender> interPartitionCommandSenders;
@@ -308,6 +314,12 @@ public final class EngineRule extends ExternalResource {
     return this;
   }
 
+  /** The fan-out client that a hub-managed partition 1 reads the feed of Hub with. */
+  public EngineRule withHubFanoutFactory(final FanoutFactory hubFanoutFactory) {
+    this.hubFanoutFactory = hubFanoutFactory;
+    return this;
+  }
+
   public EngineRule withEngineConfig(final Consumer<EngineConfiguration> modifier) {
     engineConfigModifier = engineConfigModifier.andThen(modifier);
     return this;
@@ -413,7 +425,8 @@ public final class EngineRule extends ExternalResource {
                         probeNotifier,
                         searchClientsProxy,
                         brokerRequestAuthorizationConverter,
-                        secretStoreRegistry)
+                        secretStoreRegistry,
+                        hubFanoutFactory)
                     .withListener(
                         new ProcessingExporterTransistor(
                             environmentRule.getLogStream(partitionId)));
@@ -605,6 +618,10 @@ public final class EngineRule extends ExternalResource {
 
   public ResourceDeletionClient resourceDeletion() {
     return new ResourceDeletionClient(environmentRule);
+  }
+
+  public ProcessDefinitionSuspensionClient processDefinitionSuspension() {
+    return new ProcessDefinitionSuspensionClient(environmentRule);
   }
 
   public ResourceFetchClient resourceFetch() {
@@ -815,6 +832,25 @@ public final class EngineRule extends ExternalResource {
                     .isGreaterThanOrEqualTo(recordPosition));
   }
 
+  /**
+   * Waits for the state transaction that produced an exported event. The event is visible in the
+   * log before the processor necessarily commits that transaction to RocksDB.
+   */
+  public void awaitStateCommitFor(final Record<?> event) {
+    assertThat(event.getRecordType()).isEqualTo(RecordType.EVENT);
+    final long sourcePosition = event.getSourceRecordPosition();
+    assertThat(sourcePosition).as("event must have a source command").isNotNegative();
+
+    final var processor = getStreamProcessor(event.getPartitionId());
+    Awaitility.await(
+            "state commit for %s at position %d on partition %d"
+                .formatted(event.getIntent(), event.getPosition(), event.getPartitionId()))
+        .untilAsserted(
+            () ->
+                assertThat(processor.getLastProcessedPositionAsync().join())
+                    .isGreaterThanOrEqualTo(sourcePosition));
+  }
+
   public boolean hasReachedEnd() {
     return getStreamProcessor(PARTITION_ID).hasProcessingReachedTheEnd().join();
   }
@@ -842,6 +878,10 @@ public final class EngineRule extends ExternalResource {
           "Cannot intercept inter-partition commands before the engine is started");
     }
     interPartitionCommandSenders.forEach(sender -> sender.intercept(interceptor));
+  }
+
+  public ClusterBehaviorClient clusterBehavior() {
+    return new ClusterBehaviorClient(environmentRule);
   }
 
   public ClockClient clock() {

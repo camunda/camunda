@@ -11,6 +11,7 @@ import io.camunda.zeebe.broker.client.api.RequestDispatchStrategy;
 import io.camunda.zeebe.broker.client.api.dto.BrokerExecuteCommand;
 import io.camunda.zeebe.gateway.impl.broker.PublishMessageDispatchStrategy;
 import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageCorrelationRecord;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.MessageCorrelationIntent;
@@ -23,22 +24,24 @@ public final class BrokerCorrelateMessageRequest
 
   private final MessageCorrelationRecord requestDto = new MessageCorrelationRecord();
   private final PublishMessageDispatchStrategy dispatchStrategy;
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
 
   public BrokerCorrelateMessageRequest(final String messageName, final String correlationKey) {
-    this(messageName, correlationKey, VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+    this(messageName, correlationKey, VariableNameLimits.DEFAULT);
   }
 
   public BrokerCorrelateMessageRequest(
-      final String messageName, final String correlationKey, final int maxVariableNameLength) {
+      final String messageName,
+      final String correlationKey,
+      final VariableNameLimits variableNameLimits) {
     super(ValueType.MESSAGE_CORRELATION, MessageCorrelationIntent.CORRELATE);
     requestDto.setName(messageName).setCorrelationKey(correlationKey);
     dispatchStrategy = new PublishMessageDispatchStrategy(correlationKey);
-    this.maxVariableNameLength = maxVariableNameLength;
+    this.variableNameLimits = variableNameLimits;
   }
 
   public BrokerCorrelateMessageRequest setVariables(final DirectBuffer variables) {
-    VariableNameLengthValidator.validateVariableNameLength(variables, maxVariableNameLength);
+    VariableNameLengthValidator.validateVariableNameLength(variables, variableNameLimits);
     requestDto.setVariables(variables);
     return this;
   }

@@ -11,6 +11,7 @@ import static io.camunda.it.util.TestHelper.deployProcessAndWaitForIt;
 import static io.camunda.it.util.TestHelper.startProcessInstance;
 import static io.camunda.it.util.TestHelper.waitForBatchOperationCompleted;
 import static io.camunda.it.util.TestHelper.waitForBatchOperationWithCorrectTotalCount;
+import static io.camunda.it.util.TestHelper.waitForProcessDefinitionState;
 import static io.camunda.it.util.TestHelper.waitForProcessInstance;
 import static io.camunda.it.util.TestHelper.waitForProcessInstancesToBeSuspended;
 import static io.camunda.it.util.TestHelper.waitForProcessInstancesToStart;
@@ -19,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.command.ProblemException;
+import io.camunda.client.api.search.enums.ProcessDefinitionState;
 import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.camunda.client.api.search.response.ProcessInstance;
 import io.camunda.qa.util.multidb.CamundaMultiDBExtension;
@@ -225,6 +227,89 @@ public class BatchOperationSuspendResumeProcessInstanceIT {
     assertThat(getState(otherKey)).isEqualTo(ProcessInstanceState.SUSPENDED);
   }
 
+  @Test
+  void shouldSuspendAllInstancesOfGivenVersionsIncludingDrainingAndCalled() {
+    // given - root instances on a draining v1 and an active v2, and an instance of v2 called from
+    // another process
+    final var scenario = startInstancesOnDrainingAndActiveVersion();
+
+    // when - the filter written when suspending a process definition with its running instances
+    final var batchOperationKey =
+        camundaClient
+            .newCreateBatchOperationCommand()
+            .processInstanceSuspend()
+            .filter(
+                f ->
+                    f.processDefinitionKey(
+                        k -> k.in(scenario.drainingVersionKey(), scenario.activeVersionKey())))
+            .send()
+            .join()
+            .getBatchOperationKey();
+
+    // then - every instance of the given versions is suspended, however it was started
+    waitForBatchOperationWithCorrectTotalCount(camundaClient, batchOperationKey, 3);
+    waitForBatchOperationCompleted(camundaClient, batchOperationKey, 3, 0);
+    waitForProcessInstancesToBeSuspended(
+        camundaClient,
+        f ->
+            f.processInstanceKey(
+                k ->
+                    k.in(
+                        scenario.drainingVersionRootKey(),
+                        scenario.activeVersionRootKey(),
+                        scenario.calledInstanceKey())),
+        3);
+    assertThat(getState(scenario.callingRootKey())).isEqualTo(ProcessInstanceState.ACTIVE);
+  }
+
+  @Test
+  void shouldResumeAllInstancesOfGivenVersionsIncludingDrainingAndCalled() {
+    // given - root instances on a draining v1 and an active v2, an instance of v2 called from
+    // another process, and the calling root, all suspended
+    final var scenario = startInstancesOnDrainingAndActiveVersion();
+    final var instanceKeys =
+        List.of(
+            scenario.drainingVersionRootKey(),
+            scenario.activeVersionRootKey(),
+            scenario.calledInstanceKey(),
+            scenario.callingRootKey());
+    instanceKeys.forEach(key -> camundaClient.newSuspendProcessInstanceCommand(key).send().join());
+    waitForProcessInstancesToBeSuspended(
+        camundaClient, f -> f.processInstanceKey(k -> k.in(instanceKeys)), 4);
+
+    // when - the filter written when resuming a process definition with its running instances
+    final var batchOperationKey =
+        camundaClient
+            .newCreateBatchOperationCommand()
+            .processInstanceResume()
+            .filter(
+                f ->
+                    f.processDefinitionKey(
+                        k -> k.in(scenario.drainingVersionKey(), scenario.activeVersionKey())))
+            .send()
+            .join()
+            .getBatchOperationKey();
+
+    // then - every instance of the given versions is resumed, the calling root is not
+    waitForBatchOperationWithCorrectTotalCount(camundaClient, batchOperationKey, 3);
+    waitForBatchOperationCompleted(camundaClient, batchOperationKey, 3, 0);
+    waitForProcessInstance(
+        camundaClient,
+        f ->
+            f.processInstanceKey(
+                k ->
+                    k.in(
+                        scenario.drainingVersionRootKey(),
+                        scenario.activeVersionRootKey(),
+                        scenario.calledInstanceKey())),
+        instances ->
+            assertThat(instances)
+                .hasSize(3)
+                .extracting(ProcessInstance::getState)
+                .containsOnly(ProcessInstanceState.ACTIVE));
+    assertThat(getState(scenario.callingRootKey())).isEqualTo(ProcessInstanceState.SUSPENDED);
+  }
+
   private static ProcessInstanceState getState(final long processInstanceKey) {
     return camundaClient.newProcessInstanceGetRequest(processInstanceKey).send().join().getState();
   }
@@ -291,6 +376,101 @@ public class BatchOperationSuspendResumeProcessInstanceIT {
     waitForProcessInstancesToStart(camundaClient, f -> f.processInstanceKey(processInstanceKey), 1);
     return processInstanceKey;
   }
+
+  private static VersionsScenario startInstancesOnDrainingAndActiveVersion() {
+    final var processId = Strings.newRandomValidBpmnId();
+    final var parentProcessId = Strings.newRandomValidBpmnId();
+    final var jobType = Strings.newRandomValidBpmnId();
+
+    final long drainingVersionKey =
+        deployProcessAndWaitForIt(
+                camundaClient,
+                Bpmn.createExecutableProcess(processId)
+                    .startEvent()
+                    .serviceTask("task1", t -> t.zeebeJobType(jobType))
+                    .endEvent()
+                    .done(),
+                processId + ".bpmn")
+            .getProcessDefinitionKey();
+    final long drainingVersionRootKey =
+        startProcessInstance(camundaClient, processId).getProcessInstanceKey();
+
+    final long activeVersionKey =
+        deployProcessAndWaitForIt(
+                camundaClient,
+                Bpmn.createExecutableProcess(processId)
+                    .startEvent()
+                    .serviceTask("task2", t -> t.zeebeJobType(jobType))
+                    .endEvent()
+                    .done(),
+                processId + ".bpmn")
+            .getProcessDefinitionKey();
+    final long activeVersionRootKey =
+        startProcessInstance(camundaClient, processId).getProcessInstanceKey();
+
+    deployProcessAndWaitForIt(
+        camundaClient,
+        Bpmn.createExecutableProcess(parentProcessId)
+            .startEvent()
+            .callActivity("call", c -> c.zeebeProcessId(processId))
+            .endEvent()
+            .done(),
+        parentProcessId + ".bpmn");
+    final long parentKey =
+        startProcessInstance(camundaClient, parentProcessId).getProcessInstanceKey();
+
+    final var childKey = new AtomicLong();
+    Awaitility.await("all process instances are exported to the search index")
+        .atMost(CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY)
+        .ignoreExceptions()
+        .untilAsserted(
+            () -> {
+              assertThat(
+                      camundaClient
+                          .newProcessInstanceSearchRequest()
+                          .filter(
+                              f ->
+                                  f.processInstanceKey(
+                                      k -> k.in(drainingVersionRootKey, activeVersionRootKey)))
+                          .send()
+                          .join()
+                          .items())
+                  .hasSize(2);
+              final var children =
+                  camundaClient
+                      .newProcessInstanceSearchRequest()
+                      .filter(f -> f.parentProcessInstanceKey(parentKey))
+                      .send()
+                      .join()
+                      .items();
+              assertThat(children)
+                  .singleElement()
+                  .extracting(ProcessInstance::getProcessDefinitionKey)
+                  .isEqualTo(activeVersionKey);
+              childKey.set(children.getFirst().getProcessInstanceKey());
+            });
+
+    // v1 still has a running instance, so deleting it moves it to DRAINING instead of removing it
+    camundaClient.newDeleteResourceCommand(drainingVersionKey).deleteHistory(false).send().join();
+    waitForProcessDefinitionState(
+        camundaClient, drainingVersionKey, ProcessDefinitionState.DRAINING);
+
+    return new VersionsScenario(
+        drainingVersionKey,
+        activeVersionKey,
+        drainingVersionRootKey,
+        activeVersionRootKey,
+        childKey.get(),
+        parentKey);
+  }
+
+  private record VersionsScenario(
+      long drainingVersionKey,
+      long activeVersionKey,
+      long drainingVersionRootKey,
+      long activeVersionRootKey,
+      long calledInstanceKey,
+      long callingRootKey) {}
 
   private record ParentChildScenario(
       String childProcessId, long parentKey, long childKey, long unrelatedRootKey) {}

@@ -12,6 +12,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClass.Predicates;
+import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
@@ -26,6 +27,7 @@ import io.camunda.security.core.port.in.AuthorizationCheckPort;
 import io.camunda.zeebe.engine.processing.identity.PermissionsBehavior;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
 import io.camunda.zeebe.engine.processing.job.behaviour.JobUpdateBehaviour;
+import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionBehavior;
 import io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceCreationHelper;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.usertask.processors.UserTaskAuthorizationCheck;
@@ -52,9 +54,9 @@ public class AuthorizationArchTest {
 
   /**
    * We need to verify these classes explicitly as they are not a TypedRecordProcessor. These
-   * classes take care of authorization checks for job and user task processors. By making sure we
-   * call the isAuthorized method on these classes, in combination with the other rule we can ensure
-   * authorization checks are performed.
+   * classes take care of authorization checks for job, user task and process definition suspension
+   * processors. By making sure we call the isAuthorized method on these classes, in combination
+   * with the other rule we can ensure authorization checks are performed.
    */
   @ArchTest()
   public static final ArchRule DELEGATED_CLASSES_CHECK_AUTHORIZATION =
@@ -65,10 +67,12 @@ public class AuthorizationArchTest {
       @Override
       public boolean test(final JavaClass javaClass) {
         return Predicates.implement(TypedRecordProcessor.class)
-            // Not all processors use the TypedRecordProcessor interface. We also need to check the
-            // UserTaskCommandProcessor interface.
-            .or(Predicates.implement(UserTaskCommandProcessor.class))
-            .test(javaClass);
+                // Not all processors use the TypedRecordProcessor interface. We also need to
+                // check the UserTaskCommandProcessor interface.
+                .or(Predicates.implement(UserTaskCommandProcessor.class))
+                .test(javaClass)
+            // An abstract processor is never registered; its subclasses are checked instead.
+            && !javaClass.getModifiers().contains(JavaModifier.ABSTRACT);
       }
     };
   }
@@ -132,6 +136,9 @@ public class AuthorizationArchTest {
                     "isAuthorized",
                     TypedRecord.class,
                     DeployedProcess.class))
+            .or(
+                ArchConditions.callMethod(
+                    ProcessDefinitionSuspensionBehavior.class, "findVersions", TypedRecord.class))
             .or(
                 ArchConditions.callMethod(
                     AuthorizationCheckPort.class,
@@ -230,6 +237,7 @@ public class AuthorizationArchTest {
         return Predicates.assignableFrom(JobUpdateBehaviour.class)
             .or(Predicates.assignableFrom(PermissionsBehavior.class))
             .or(Predicates.assignableFrom(UserTaskAuthorizationCheck.class))
+            .or(Predicates.assignableFrom(ProcessDefinitionSuspensionBehavior.class))
             .test(javaClass);
       }
     };

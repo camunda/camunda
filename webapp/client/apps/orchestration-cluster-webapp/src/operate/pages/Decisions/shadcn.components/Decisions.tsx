@@ -15,6 +15,7 @@ import {Heading, PageLayout, Separator} from '@camunda/design-system';
 import {FilterSidebar} from '#/operate/shared/FilterSidebar/shadcn.components/FilterSidebar';
 import {ResizablePanel, SplitDirection} from '#/operate/shared/ResizablePanel/shadcn.components/ResizablePanel';
 import {AutoSubmit} from '#/operate/shared/AutoSubmit/AutoSubmit';
+import {stripUnparseableDateTimeBounds} from '#/operate/shared/DateTimeRangePickerField/shadcn.components/dateTimeRangeBounds';
 import type {DecisionsSearch} from '../decisionsFilter';
 import type {OptionalFilter, OptionalFilterValues} from '../optionalFilters';
 import {OptionalFiltersFormGroup} from './OptionalFiltersFormGroup';
@@ -88,19 +89,20 @@ const Decisions: React.FC<Props> = ({search}) => {
 				</Heading>
 				<Form<FilterFormValues>
 					onSubmit={(values) => {
+						const sanitizedValues = stripUnparseableDateTimeBounds(values, ['evaluationDateFrom', 'evaluationDateTo']);
 						void navigate({
 							to: '.',
 							search: (prev) => ({
 								...prev,
-								...((values.tenantId || undefined) !== prev.tenantId
+								...((sanitizedValues.tenantId || undefined) !== prev.tenantId
 									? {decisionDefinitionId: undefined, decisionDefinitionVersion: undefined}
 									: {}),
-								tenantId: values.tenantId || undefined,
-								decisionEvaluationInstanceKey: values.decisionEvaluationInstanceKey || undefined,
-								processInstanceKey: values.processInstanceKey || undefined,
-								businessId: values.businessId || undefined,
-								evaluationDateFrom: values.evaluationDateFrom || undefined,
-								evaluationDateTo: values.evaluationDateTo || undefined,
+								tenantId: sanitizedValues.tenantId || undefined,
+								decisionEvaluationInstanceKey: sanitizedValues.decisionEvaluationInstanceKey || undefined,
+								processInstanceKey: sanitizedValues.processInstanceKey || undefined,
+								businessId: sanitizedValues.businessId || undefined,
+								evaluationDateFrom: sanitizedValues.evaluationDateFrom || undefined,
+								evaluationDateTo: sanitizedValues.evaluationDateTo || undefined,
 							}),
 						});
 					}}

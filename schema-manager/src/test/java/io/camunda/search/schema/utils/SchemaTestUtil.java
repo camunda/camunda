@@ -46,7 +46,7 @@ public final class SchemaTestUtil {
     new RetryDecorator(config.schemaManager().getRetry())
         .withRetryOnException(e -> !(e instanceof IncompatibleVersionException))
         // initializeSchema does not declare any exception, but it may still sneaky-throw, and only
-        // io.github.resilience4j.retry.Retry.decorateCheckedRunnable retries those
+        // decorateCheckedRunnable retries those
         .decorateCheckedRunnable("init schema", schemaManager::startupOnce);
   }
 

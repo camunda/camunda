@@ -94,6 +94,7 @@ openApiGenerate {
       "AgentDefinitionKeyFilterProperty" to "BasicStringFilterProperty",
       "AuditLogEntityKeyFilterProperty" to "BasicStringFilterProperty",
       "AuditLogKeyFilterProperty" to "BasicStringFilterProperty",
+      "CaseKeyFilterProperty" to "BasicStringFilterProperty",
       "DecisionDefinitionKeyFilterProperty" to "BasicStringFilterProperty",
       "DecisionEvaluationInstanceKeyFilterProperty" to "BasicStringFilterProperty",
       "DecisionEvaluationKeyFilterProperty" to "BasicStringFilterProperty",

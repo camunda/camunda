@@ -81,6 +81,7 @@ import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.SegmentInfo;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
+import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.util.CheckedRunnable;
 import io.camunda.zeebe.util.exception.UnrecoverableException;
@@ -166,6 +167,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private final int snapshotChunkSize;
 
   private boolean ongoingTransition = false;
+  // Raft thread only. Never reset: it lives as long as this context.
+  private boolean campaigningDisallowed = false;
   // Keeps track of snapshot replication to notify new listeners about missed events
   private MissedSnapshotReplicationEvents missedSnapshotReplicationEvents =
       MissedSnapshotReplicationEvents.NONE;
@@ -238,7 +241,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
     // Open the snapshot store.
     persistedSnapshotStore = storage.getPersistedSnapshotStore();
-    persistedSnapshotStore.addSnapshotListener(this::onNewPersistedSnapshot);
+    persistedSnapshotStore.addSnapshotListener(new SnapshotStoreListener());
     // Update the current snapshot because the listener only notifies when a new snapshot is
     // created.
     persistedSnapshotStore
@@ -320,10 +323,6 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
           MDC.put(RAFT_ROLE_KEY, Role.INACTIVE.name());
         });
     return context;
-  }
-
-  private void onNewPersistedSnapshot(final PersistedSnapshot persistedSnapshot) {
-    threadContext.execute(this::updateCurrentSnapshot);
   }
 
   private void onUncaughtException(final Throwable error) {
@@ -740,6 +739,18 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       return;
     }
 
+    // A demotion takes effect on the member type when its configuration entry is appended, while
+    // the role changes only when it commits. In between, a poll or a timeout-now would make a
+    // member
+    // that has lost its vote a candidate, so every path to the candidate role is checked here.
+    if (role == Role.CANDIDATE && cluster.getLocalMember().getType() != RaftMember.Type.ACTIVE) {
+      LOGGER.warn(
+          "Expected to transition to CANDIDATE with an ACTIVE local member, but it is {}; staying {}",
+          cluster.getLocalMember().getType(),
+          this.role.role());
+      return;
+    }
+
     LOGGER.info(
         "Transitioning to {}: term={}, lastFlushedIdx={}, commitIdx={}",
         role,
@@ -799,6 +810,35 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   public MeterRegistry getMeterRegistry() {
     return meterRegistry;
+  }
+
+  /**
+   * Whether this node may start elections. Must be read on the Raft thread. A node that may not
+   * campaign still grants votes and polls.
+   */
+  public boolean isCampaigningDisallowed() {
+    return campaigningDisallowed;
+  }
+
+  /**
+   * Permanently prevents this node from starting elections until the context is closed. Unlike
+   * {@link #transition(Role)} this does not step down a leader, the caller is responsible for that.
+   * A candidate falls back to follower.
+   *
+   * @return a future that completes once the flag is set, on the Raft thread
+   */
+  public CompletableFuture<Void> disallowCampaigning() {
+    return CompletableFuture.runAsync(
+        () -> {
+          if (!campaigningDisallowed) {
+            LOGGER.info("This node will not campaign for leadership anymore");
+          }
+          campaigningDisallowed = true;
+          if (role.role() == Role.CANDIDATE) {
+            transition(Role.FOLLOWER);
+          }
+        },
+        threadContext);
   }
 
   private void startTransition() {
@@ -1472,6 +1512,19 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     NONE,
     STARTED,
     COMPLETED
+  }
+
+  private final class SnapshotStoreListener implements PersistedSnapshotListener {
+
+    @Override
+    public void onNewSnapshot(final PersistedSnapshot newPersistedSnapshot) {
+      threadContext.execute(RaftContext.this::updateCurrentSnapshot);
+    }
+
+    @Override
+    public void onCompactionBoundChanged() {
+      threadContext.execute(() -> logCompactor.compactFromSnapshots(persistedSnapshotStore));
+    }
   }
 
   /** Commit listener is active only until the server is ready */

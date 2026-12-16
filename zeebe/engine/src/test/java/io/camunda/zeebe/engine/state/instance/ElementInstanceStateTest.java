@@ -107,6 +107,76 @@ public final class ElementInstanceStateTest {
   }
 
   @Test
+  public void shouldReturnInstanceState() {
+    // given
+    elementInstanceState.newInstance(
+        100, createProcessInstanceRecord(), ProcessInstanceIntent.ELEMENT_ACTIVATED);
+
+    // when
+    final var state = elementInstanceState.getInstanceState(100);
+
+    // then
+    assertThat(state).isEqualTo(ProcessInstanceIntent.ELEMENT_ACTIVATED);
+  }
+
+  @Test
+  public void shouldReturnUpdatedInstanceState() {
+    // given
+    elementInstanceState.newInstance(
+        100, createProcessInstanceRecord(), ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    elementInstanceState.updateInstance(
+        100, instance -> instance.setState(ProcessInstanceIntent.ELEMENT_COMPLETING));
+
+    // when
+    final var state = elementInstanceState.getInstanceState(100);
+
+    // then
+    assertThat(state).isEqualTo(ProcessInstanceIntent.ELEMENT_COMPLETING);
+  }
+
+  @Test
+  public void shouldReturnNullStateForMissingInstance() {
+    // given - one instance that was removed, one that never existed
+    elementInstanceState.newInstance(
+        100, createProcessInstanceRecord(), ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    elementInstanceState.removeInstance(100);
+
+    // when - then
+    assertThat(elementInstanceState.getInstanceState(100)).isNull();
+    assertThat(elementInstanceState.getInstanceState(999)).isNull();
+  }
+
+  @Test
+  public void shouldReturnNullStateForNoInstanceKey() {
+    // given - a row stored under -1, which a real lookup would find
+    elementInstanceState.newInstance(
+        -1, createProcessInstanceRecord(), ProcessInstanceIntent.ELEMENT_ACTIVATED);
+
+    // when
+    final var state = elementInstanceState.getInstanceState(-1L);
+
+    // then - null despite the stored row means the lookup was skipped
+    assertThat(state).isNull();
+  }
+
+  @Test
+  public void shouldNotChangePreviouslyReadInstanceWhenReadingState() {
+    // given
+    elementInstanceState.newInstance(
+        100, createProcessInstanceRecord(), ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    elementInstanceState.newInstance(
+        101, createProcessInstanceRecord(), ProcessInstanceIntent.ELEMENT_COMPLETING);
+    final ElementInstance instance = elementInstanceState.getInstance(100);
+
+    // when
+    elementInstanceState.getInstanceState(101);
+
+    // then
+    assertThat(instance.getKey()).isEqualTo(100);
+    assertThat(instance.getState()).isEqualTo(ProcessInstanceIntent.ELEMENT_ACTIVATED);
+  }
+
+  @Test
   public void shouldFindChildInstance() {
     // given
     final ProcessInstanceRecord processInstanceRecord = createProcessInstanceRecord();
@@ -697,5 +767,86 @@ public final class ElementInstanceStateTest {
 
     // when/then - should not throw
     elementInstanceState.removeRuntimeInstructions(processInstanceKey);
+  }
+
+  @Test
+  public void shouldReturnStubbedCallActivityProcessIds() {
+    // given
+    final long processInstanceKey = 100L;
+    elementInstanceState.addRuntimeInstructionsWithProcessIds(
+        processInstanceKey,
+        List.of(
+            new ProcessInstanceCreationRuntimeInstruction()
+                .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                .setBpmnProcessIds(List.of("child-a", "child-b"))));
+
+    // when
+    final var processIds =
+        elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey);
+
+    // then
+    assertThat(processIds).containsExactly("child-a", "child-b");
+  }
+
+  @Test
+  public void shouldReturnNoStubbedCallActivityProcessIdsForOtherInstructionsOrNoEntry() {
+    // given
+    final long processInstanceKey = 100L;
+    elementInstanceState.addRuntimeInstructions(
+        processInstanceKey,
+        List.of(
+            new ProcessInstanceCreationRuntimeInstruction()
+                .setType(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
+                .setAfterElementId("taskA")));
+
+    // when/then
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
+        .isEmpty();
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(999L)).isEmpty();
+  }
+
+  @Test
+  public void shouldRemoveStubbedCallActivityProcessIdsWithRuntimeInstructions() {
+    // given
+    final long processInstanceKey = 100L;
+    elementInstanceState.addRuntimeInstructionsWithProcessIds(
+        processInstanceKey,
+        List.of(
+            new ProcessInstanceCreationRuntimeInstruction()
+                .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                .setBpmnProcessIds(List.of("child-a"))));
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
+        .containsExactly("child-a");
+
+    // when
+    elementInstanceState.removeRuntimeInstructions(processInstanceKey);
+
+    // then
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
+        .isEmpty();
+  }
+
+  @Test
+  public void shouldNotReturnStubInstructionForElementLookup() {
+    // given
+    final long processInstanceKey = 100L;
+    elementInstanceState.addRuntimeInstructionsWithProcessIds(
+        processInstanceKey,
+        List.of(
+            new ProcessInstanceCreationRuntimeInstruction()
+                .setType(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
+                .setAfterElementId("taskA"),
+            new ProcessInstanceCreationRuntimeInstruction()
+                .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                .setBpmnProcessIds(List.of("child-a"))));
+
+    // when/then
+    assertThat(elementInstanceState.getRuntimeInstructionsForElementId(processInstanceKey, "taskA"))
+        .extracting(RuntimeInstructionValue::getType)
+        .containsExactly(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
+    assertThat(elementInstanceState.getRuntimeInstructionsForElementId(processInstanceKey, ""))
+        .isEmpty();
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
+        .containsExactly("child-a");
   }
 }

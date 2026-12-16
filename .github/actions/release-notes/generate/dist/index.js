@@ -534,6 +534,9 @@ async function run() {
         core.warning(oversizedBodyWarning);
     (0, node_fs_1.mkdirSync)(input.outputDir, { recursive: true }); // writeFileSync doesn't create the dir; recursive for a nested output-dir too
     (0, node_fs_1.writeFileSync)(`${input.outputDir}/CHANGELOG-${input.targetVersion}.md`, result.fullAsset);
+    // The same text as the customer-body output, as a file: up to 125,000 characters is too
+    // close to the 128 KiB limit on a single environment variable to pass through `env:`.
+    (0, node_fs_1.writeFileSync)(`${input.outputDir}/release-body.md`, result.customerBody);
     (0, node_fs_1.writeFileSync)(`${input.outputDir}/changelog.json`, JSON.stringify(result.changelogJson, null, 2));
     (0, node_fs_1.writeFileSync)(`${input.outputDir}/labels.json`, JSON.stringify(result.labelsJson, null, 2));
     (0, node_fs_1.writeFileSync)(`${input.outputDir}/audit.json`, JSON.stringify(result.auditJson, null, 2));
@@ -644,8 +647,8 @@ exports.summary = new Summary();
 
 
 /**
- * Shared GitHub REST plumbing for the three fetch-based adapters (resolver,
- * comment, labels): one definition of auth/headers/retry, previously copied
+ * Shared GitHub REST plumbing for the fetch-based adapters (resolver, review,
+ * labels): one definition of auth/headers/retry, previously copied
  * into each. Stays octokit-free — a handful of endpoints, not a client.
  *
  * `retryableStatus`/`backoffMs`/`MAX_RETRIES` are also reused by resolve/index.ts
@@ -685,17 +688,19 @@ async function retryableStatus(res) {
         return false;
     }
 }
-/** The server's own wait, when it names one, else exponential backoff. */
-function backoffMs(res, attempt) {
+/** The server's own wait, when it names one (capped at `retryAfterCapMs`), else
+ *  exponential backoff. */
+function backoffMs(res, attempt, retryAfterCapMs = MAX_RETRY_AFTER_MS) {
     const header = res?.headers.get('retry-after') ?? null;
     const seconds = header === null ? NaN : Number(header);
     if (Number.isFinite(seconds) && seconds >= 0)
-        return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+        return Math.min(seconds * 1000, retryAfterCapMs);
     return 2 ** attempt * 1000;
 }
 /** `fetch` with backoff on a throttled or transient failure. Never retries a
- *  non-throttle failure (bare 403, 404) — the caller sees those immediately. */
-async function fetchWithRetry(url, init, sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms))) {
+ *  non-throttle failure (bare 403, 404) — the caller sees those immediately.
+ *  A `sleepImpl` that throws ends the retries with its error. */
+async function fetchWithRetry(url, init, sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), { minRateLimitWaitMs = 0, retryAfterCapMs = MAX_RETRY_AFTER_MS } = {}) {
     for (let attempt = 0;; attempt++) {
         let res;
         try {
@@ -716,7 +721,9 @@ async function fetchWithRetry(url, init, sleepImpl = (ms) => new Promise((resolv
         if (attempt >= exports.MAX_RETRIES - 1) {
             throw new Error(`GitHub API kept returning HTTP ${res.status} past ${exports.MAX_RETRIES} attempts (${url}).`);
         }
-        await sleepImpl(backoffMs(res, attempt));
+        const unnamedRateLimit = (res.status === 403 || res.status === 429) && res.headers.get('retry-after') === null;
+        const wait = backoffMs(res, attempt, retryAfterCapMs);
+        await sleepImpl(unnamedRateLimit ? Math.max(wait, minRateLimitWaitMs) : wait);
     }
 }
 /** `fetchWithRetry` plus the body read — a truncated/empty body is retried
@@ -738,9 +745,11 @@ async function fetchJsonWithRetry(url, init, sleepImpl = (ms) => new Promise((re
         }
     }
 }
-/** Auth + content-negotiation headers for the plain `GITHUB_TOKEN` every
- *  caller passes in — never a privileged token (this action resolves from
- *  the PR head on `pull_request`). Pass `json: true` for a JSON body. */
+/** Auth + content-negotiation headers for the token the caller passes in.
+ *  The gate and the generator pass the plain `GITHUB_TOKEN` and must never get
+ *  a privileged one (the gate resolves from the PR head on `pull_request`);
+ *  only a real apply, run from the release workflow, gets a token that can
+ *  write labels. Pass `json: true` for a JSON body. */
 function githubHeaders(token, opts = {}) {
     const headers = {
         authorization: `Bearer ${token}`,
@@ -792,6 +801,17 @@ const OWNER_REPO = String.raw `([A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*)`;
 const SHORTHAND = new RegExp(KW + `(?:${OWNER_REPO})?#(\\d+)`, 'gi');
 // Full GitHub URLs: ".../owner/repo/issues/12" or ".../pull/12".
 const URL = new RegExp(KW + String.raw `https?:\/\/github\.com\/${OWNER_REPO}\/(?:issues|pull)\/(\d+)`, 'gi');
+/** "Backport of #N" is a marker however it is phrased ("Manual backport of",
+ *  "This is a manual backport of"), except in prose ABOUT a backport: right
+ *  after "the" ("the backport of #N", "the 8.8 backport of #N") or a negation
+ *  ("not a backport of #N", "isn't a ..."), on the same line, with at most
+ *  one token between — one not ending a clause, so "Fixes the flake. Backport
+ *  of #N" is still a marker. */
+const PROSE_BEFORE_BACKPORT = /(?:\bthe|\bnot\s+a|\bisn['’]t\s+a)(?:\s+\S*[^\s.,;:!?])?\s*$/i;
+function isProse(text, index) {
+    const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+    return PROSE_BEFORE_BACKPORT.test(text.slice(lineStart, index));
+}
 function kindOf(keyword) {
     if (keyword && BACKPORT.test(keyword))
         return 'backport';
@@ -821,9 +841,15 @@ function parseRefs(text) {
         if (seen.has(match.index))
             return;
         seen.add(match.index);
-        const keyword = match[1] ? match[1].toLowerCase().replace(/\s+/g, ' ') : null;
+        let keyword = match[1] ? match[1].toLowerCase().replace(/\s+/g, ' ') : null;
+        let raw = match[0].trim();
+        if (keyword !== null && BACKPORT.test(keyword) && isProse(text, match.index)) {
+            // Demoted to the bare ref it would be without the keyword.
+            keyword = null;
+            raw = raw.slice(match[1].length).replace(/^[\s:]+/, '');
+        }
         refs.push({
-            raw: match[0].trim(),
+            raw,
             number: Number(num),
             repo: repo ?? null,
             keyword,
@@ -886,12 +912,50 @@ async function attributeDirectly(resolver, body, closingIssuesReferences, author
     const legacyRefs = needsLegacyScan ? await resolver.resolveRefs((0, parser_1.parseRefs)(body).filter((ref) => ref.keyword !== null)) : [];
     return (0, attribution_1.decideAttribution)({ optOut, sectionRefs, closingIssuesReferences, legacyRefs });
 }
+/**
+ * The backport's OWN closing refs, decided by the same chain as a direct PR
+ * but restricted to closing keywords: a human adds `closes #N` to a backport
+ * for a branch-specific issue, whereas backport-action copies the original's
+ * refs in as `relates to`, template noise included — so `relates to` and bare
+ * `#N` here stay ignored. Section first, so a manual backport's
+ * `## Related issues` reads as `section`; a bot body has no section, so its
+ * hand-added keywords read as `legacyBodyScan`.
+ */
+async function attributeOwnClosing(resolver, body) {
+    const closing = (refs) => refs.filter((ref) => ref.kind === 'closing');
+    const section = (0, parser_1.extractSection)(body);
+    const sectionRefs = section ? await resolver.resolveRefs(closing((0, parser_1.parseRefs)(section))) : [];
+    const legacyRefs = (0, attribution_1.hasEligibleRefs)(sectionRefs) ? [] : await resolver.resolveRefs(closing((0, parser_1.parseRefs)(body)));
+    return (0, attribution_1.decideAttribution)({ optOut: false, sectionRefs, closingIssuesReferences: [], legacyRefs });
+}
+/** The original's decision plus the issues the backport closes itself. When
+ *  the original yields no issue (unlinked, dead refs, or opted out) but the
+ *  backport closes one, the backport's own decision stands in for it, and
+ *  `fromBackport` says so. A dead closing ref on the backport is reported
+ *  either way. */
+function combineHop(original, own) {
+    const reasons = [...original.reasons, ...own.reasons];
+    if (own.issueNumbers.length === 0)
+        return { decision: { ...original, deliveryPath: 'backportHop', reasons }, fromBackport: false };
+    if (original.issueNumbers.length === 0)
+        return { decision: { ...own, deliveryPath: 'backportHop', reasons }, fromBackport: true };
+    return {
+        decision: {
+            ...original,
+            issueNumbers: [...new Set([...original.issueNumbers, ...own.issueNumbers])],
+            deliveryPath: 'backportHop',
+            reasons,
+        },
+        fromBackport: false,
+    };
+}
 /** The trigger for the bot-link exemption. Mirrors the gate's own
  *  failing-link outcomes, not just "nothing found". */
 const UNRESOLVED_SOURCES = new Set(['unattributed', 'resolutionFailed']);
 /** Direct scan, then the backport hop, then bot link exemption last — an
  *  exempt bot that did link a real issue keeps it. See GENERATOR.md § 3 for
- *  why the hop always trusts the original over the backport's own body. */
+ *  why the hop trusts the original over the backport's own body, save for
+ *  the backport's own closing keywords. */
 async function attributePr(resolver, pr, original) {
     let decision = await attributeDirectly(resolver, pr.body, pr.closingIssuesReferences, pr.authorLogin);
     let mergedAt = pr.mergedAt;
@@ -899,8 +963,11 @@ async function attributePr(resolver, pr, original) {
         const originalPull = await original(); // null for an ordinary PR — costs nothing
         if (originalPull) {
             const originalDecision = await attributeDirectly(resolver, originalPull.body, [], originalPull.authorLogin);
-            decision = { ...originalDecision, deliveryPath: 'backportHop' };
-            mergedAt = originalPull.mergedAt ?? pr.mergedAt;
+            const hop = combineHop(originalDecision, await attributeOwnClosing(resolver, pr.body));
+            decision = hop.decision;
+            // The anomaly keys on the PR the decision came FROM.
+            if (!hop.fromBackport)
+                mergedAt = originalPull.mergedAt ?? pr.mergedAt;
         }
     }
     if (UNRESOLVED_SOURCES.has(decision.source) && (0, title_1.isLinkExemptAuthor)(pr.authorLogin)) {
@@ -2165,7 +2232,7 @@ exports.HEADER_MAX = 120;
 // `type` + optional `(scope)` + optional `!` + `: ` + subject. Mirrors the
 // conventional-commit header shape config-conventional parses.
 const HEADER = /^(?<type>[^\s():!]+)(?<scope>\([^)]*\))?!?:[ ](?<subject>.+)$/;
-/** Wraps a title fragment before it goes into the sticky comment — the gate
+/** Wraps a title fragment before it goes into the review body — the gate
  *  posts with a write token, so a raw `@mention` would notify via the bot. */
 function code(value) {
     return `\`${(value ?? '').replace(/`/g, '')}\``;

@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 
-import {initBoard, mergeTargets, render, setRow} from './board.mjs';
+import {initBoard, mergeTargets, render, renderPostMerge, setRow} from './board.mjs';
 import {cellForArtifact} from './cells.mjs';
 import {final, next} from './decide.mjs';
 import {pick} from './pick.mjs';
@@ -123,6 +123,70 @@ test('should skip a test under cooldown and keep hits a green baseline did not r
   assert.deepEqual(cooling, []);
   assert.equal(cooledDown.length, 1, 'a stale verified_at no longer discounts nightly hits');
   assert.equal(cooledDown[0].score, 2);
+});
+
+test('should re-pick a merged fix the nightlies caught flaking again after one night', () => {
+  // given a single re-flake: below the floor a fresh candidate has to clear
+  const dir = nightlyDir([
+    {version: '8.9', cell: 'e2e-v2', runId: '1', createdAt: '2026-11-01T00:00:00Z', tests: [passed]},
+    {version: '8.9', cell: 'e2e-v2', runId: '2', createdAt: '2026-11-02T00:00:00Z', tests: [flaky]},
+  ]);
+  const fp = fingerprint('8.9', FILE, TITLE);
+  const reflaked = {verdict: 're-flaked', nightlies: 4, flaked: 1};
+
+  // when
+  const fresh = pick({reportsDir: dir, now: '2026-11-10T00:00:00Z'});
+  const regressed = pick({
+    reportsDir: dir,
+    ledger: {[fp]: {last_action: 'open_pr', post_merge: reflaked}},
+    now: '2026-11-10T00:00:00Z',
+  });
+  // The agent has already acted on the regression: a run that did not
+  // reproduce it owns the entry now, and its cooldown is not ours to ignore.
+  const acted = pick({
+    reportsDir: dir,
+    ledger: {[fp]: {last_action: 'not_reproduced', post_merge: reflaked}},
+    now: '2026-11-10T00:00:00Z',
+  });
+
+  // then
+  assert.deepEqual(fresh, [], 'one flaky night is not enough on its own');
+  assert.equal(regressed.length, 1);
+  assert.equal(regressed[0].score, 1);
+  assert.equal(regressed[0].regression, true);
+  assert.deepEqual(acted, []);
+});
+
+test('should rank a regression ahead of a louder fresh flake', () => {
+  // given
+  const other = {file: 'tests/operate/filters.spec.ts', title: 'Filter by error'};
+  const dir = nightlyDir([
+    {version: '8.9', cell: 'e2e-v2', runId: '1', createdAt: '2026-11-01T00:00:00Z', tests: [passed]},
+    {version: '8.9', cell: 'e2e-v2', runId: '2', createdAt: '2026-11-02T00:00:00Z', tests: [flaky]},
+    {version: 'main', cell: 'e2e', runId: '3', createdAt: '2026-11-01T00:00:00Z', tests: [passed], opts: other},
+    {version: 'main', cell: 'e2e', runId: '4', createdAt: '2026-11-02T00:00:00Z', tests: [flaky], opts: other},
+    {version: 'main', cell: 'e2e', runId: '5', createdAt: '2026-11-03T00:00:00Z', tests: [flaky], opts: other},
+    {version: 'main', cell: 'e2e', runId: '6', createdAt: '2026-11-04T00:00:00Z', tests: [flaky], opts: other},
+  ]);
+  const fp = fingerprint('8.9', FILE, TITLE);
+
+  // when
+  const candidates = pick({
+    reportsDir: dir,
+    ledger: {
+      [fp]: {last_action: 'open_pr', post_merge: {verdict: 're-flaked'}},
+    },
+    now: '2026-11-10T00:00:00Z',
+  });
+
+  // then
+  assert.deepEqual(
+    candidates.map((c) => [c.version, c.score, c.regression]),
+    [
+      ['8.9', 1, true],
+      ['main', 3, false],
+    ],
+  );
 });
 
 test('should not count an interrupted nightly run as a failure', () => {
@@ -532,6 +596,19 @@ test('should replace only the row of the test that finished', () => {
   assert.match(text, /\*1\/2 run\(s\) resolved\*/);
 });
 
+test('should report a run whose fix landed on the target branch first as resolved, not as a fix', () => {
+  const board = setRow(initBoard({targets: [targets[0]], date: '2026-11-12'}), {
+    fp: 'aaaa1111',
+    status: 'superseded',
+    detail: 'the same change is already on stable/8.10',
+  });
+  const text = render(board);
+  assert.match(text, /:no_entry_sign: 1 skipped/);
+  assert.match(text, /superseded — the same change landed on the target branch first/);
+  assert.match(text, /\*1\/1 run\(s\) resolved\*/);
+  assert.doesNotMatch(text, /fixed/);
+});
+
 test('should report a fix that only cleared the threshold without claiming it is fixed outright', () => {
   const board = setRow(initBoard({targets: [targets[0]], date: '2026-11-12'}), {
     fp: 'aaaa1111',
@@ -560,6 +637,28 @@ test('should call out a target that never reached a verdict', () => {
   assert.match(text, /• 8\.10 `tests\/operate\/operations\.spec\.ts` — baseline produced no score \(<https:\/\/run\/1\|run>\)/);
   // A row with no detail of its own still says what happened.
   assert.match(text, /• 8\.9 .* — the run failed before any verdict/);
+});
+
+test('should name the triage owner the fix PRs are assigned to', () => {
+  const board = initBoard({targets, date: '2026-11-12', owner: 'U09K8RGKEQ5'});
+  // Rendered from the stored board, so the line survives every rewrite a
+  // dispatched run makes.
+  assert.match(render(board), /:bust_in_silhouette: Owner: <@U09K8RGKEQ5>/);
+  assert.match(
+    render(setRow(board, {fp: 'aaaa1111', status: 'open_pr', rate: 100})),
+    /:bust_in_silhouette: Owner: <@U09K8RGKEQ5>/,
+  );
+  // A roster that could not be read leaves the board without the line rather
+  // than with an empty mention.
+  assert.doesNotMatch(render(initBoard({targets, date: '2026-11-12'})), /Owner:/);
+});
+
+test('should keep the owner the board was posted with when a later pick merges into it', () => {
+  const board = initBoard({targets: [targets[0]], date: '2026-11-12', owner: 'U09K8RGKEQ5'});
+  assert.equal(mergeTargets(board, [targets[1]], undefined, 'UOTHER').owner, 'U09K8RGKEQ5');
+  // ...but a board posted before the owner line existed can still gain one.
+  const {owner, ...legacy} = board;
+  assert.equal(mergeTargets(legacy, [targets[1]], undefined, 'UOTHER').owner, 'UOTHER');
 });
 
 test('should ignore a verdict for a test the board does not carry', () => {
@@ -1064,7 +1163,7 @@ test('the board names every unsettled fix and sums up the ones that held', () =>
   });
 
   // when
-  const text = render(board, {now: new Date('2026-11-17T06:00:00Z')});
+  const text = renderPostMerge(board);
 
   // then
   assert.match(text, /Merged fixes — 5 under watch/);
@@ -1081,6 +1180,19 @@ test('the board names every unsettled fix and sums up the ones that held', () =>
     'the nights behind the count are what makes it worth reading',
   );
   assert.match(text, /1 of them merged before the report window starts/);
+  assert.doesNotMatch(
+    render(board, {now: new Date('2026-11-17T06:00:00Z')}),
+    /Merged fixes/,
+    'the board message carries the day\'s own runs; the merged fixes go in the thread',
+  );
+});
+
+test('there is no merged-fixes reply to post before anything has merged', () => {
+  // given
+  const board = initBoard({targets: [], date: '2026-11-17'});
+
+  // when / then
+  assert.equal(renderPostMerge(board), '');
 });
 
 test('a second pick in a day replaces the post-merge verdicts it carries', () => {

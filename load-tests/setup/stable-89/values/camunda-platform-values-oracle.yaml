@@ -33,7 +33,7 @@ orchestration:
       emptyDir: {}
   initContainers:
     - name: fetch-jdbc-drivers
-      image: alpine:3.24
+      image: alpine:3.25
       imagePullPolicy: Always
       command:
         - sh

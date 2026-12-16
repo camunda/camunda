@@ -31,5 +31,7 @@ public interface UserTaskSort extends SearchRequestSort<UserTaskSort> {
 
   UserTaskSort name();
 
+  UserTaskSort displayName();
+
   UserTaskSort businessId();
 }

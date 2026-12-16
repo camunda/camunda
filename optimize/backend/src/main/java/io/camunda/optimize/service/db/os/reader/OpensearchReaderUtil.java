@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.service.db.os.reader;
 
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
 import io.camunda.optimize.service.db.os.client.sync.OpenSearchDocumentOperations;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
@@ -14,15 +15,19 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.opensearch.client.json.JsonData;
+import org.opensearch.client.opensearch._types.SortOrder;
 import org.opensearch.client.opensearch._types.aggregations.Aggregate;
 import org.opensearch.client.opensearch._types.aggregations.Buckets;
 import org.opensearch.client.opensearch._types.aggregations.MultiBucketAggregateBase;
 import org.opensearch.client.opensearch._types.aggregations.StringTermsBucket;
+import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.core.SearchResponse;
 import org.opensearch.client.opensearch.core.get.GetResult;
@@ -33,6 +38,37 @@ import org.slf4j.Logger;
 public class OpensearchReaderUtil {
 
   private static final Logger LOG = org.slf4j.LoggerFactory.getLogger(OpensearchReaderUtil.class);
+
+  @SuppressWarnings("unchecked")
+  public static <T> Page<T> searchPage(
+      final OptimizeOpenSearchClient osClient,
+      final String indexName,
+      final Query query,
+      final List<String> sortFields,
+      final int offset,
+      final int limit,
+      final Function<Map<String, Object>, T> toDto,
+      final String errorMessage) {
+    final SearchRequest.Builder request =
+        new SearchRequest.Builder().index(indexName).query(query).from(offset).size(limit);
+    sortFields.forEach(
+        field -> request.sort(o -> o.field(f -> f.field(field).order(SortOrder.Asc))));
+    final SearchResponse<Map> response = osClient.search(request, Map.class, errorMessage);
+    final List<T> items =
+        response.hits().hits().stream()
+            .map(Hit::source)
+            .filter(Objects::nonNull)
+            .map(source -> toDto.apply((Map<String, Object>) source))
+            .toList();
+    final var total = response.hits().total();
+    return new Page<>(
+        offset,
+        limit,
+        total == null ? items.size() : total.value(),
+        sortFields.getFirst(),
+        io.camunda.optimize.dto.optimize.query.sorting.SortOrder.ASC,
+        items);
+  }
 
   public static <T> List<T> extractResponseValues(final SearchResponse<T> searchResponse) {
     return Optional.ofNullable(searchResponse)

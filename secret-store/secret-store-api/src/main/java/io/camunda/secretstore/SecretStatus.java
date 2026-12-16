@@ -12,7 +12,11 @@ package io.camunda.secretstore;
  * secret as {@link #ACTIVE}.
  */
 public enum SecretStatus {
-  /** The secret can be used. */
+  /**
+   * The store does not report the secret as disabled, expired or not yet active. This does not
+   * guarantee that its value resolves: an empty value, or a container field that is not a string,
+   * still fails to resolve.
+   */
   ACTIVE,
   /** The secret was switched off in the store. */
   DISABLED,

@@ -64,6 +64,7 @@ import org.testcontainers.containers.output.OutputFrame;
  * <p>The same scenario is parameterized across all supported secondary storage implementations
  * (RDBMS, Elasticsearch, and OpenSearch) to avoid duplicated test logic.
  */
+@Tag("container")
 abstract class SecondaryStorageRollingUpdateIT {
 
   private static final Logger LOGGER =

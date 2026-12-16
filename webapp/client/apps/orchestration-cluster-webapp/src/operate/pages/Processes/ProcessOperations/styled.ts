@@ -7,10 +7,18 @@
  */
 
 import styled from 'styled-components';
+import {Tag} from '@carbon/react';
 import {DeleteButtonContainer as BaseDeleteButtonContainer} from '#/operate/shared/DeleteDefinition/styled';
 
 const DeleteButtonContainer = styled(BaseDeleteButtonContainer)`
 	gap: var(--cds-spacing-03);
 `;
 
-export {DeleteButtonContainer};
+const SuspendedTag = styled(Tag)`
+	&& {
+		background-color: var(--cds-support-warning);
+		color: #000000;
+	}
+`;
+
+export {DeleteButtonContainer, SuspendedTag};

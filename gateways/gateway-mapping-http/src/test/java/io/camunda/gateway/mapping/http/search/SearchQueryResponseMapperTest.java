@@ -16,6 +16,9 @@ import io.camunda.gateway.protocol.model.BatchOperationItemResponse.StateEnum;
 import io.camunda.gateway.protocol.model.BatchOperationResponse;
 import io.camunda.gateway.protocol.model.BatchOperationStateEnum;
 import io.camunda.gateway.protocol.model.BatchOperationTypeEnum;
+import io.camunda.gateway.protocol.model.CaseStageResult;
+import io.camunda.gateway.protocol.model.CaseStageStateEnum;
+import io.camunda.gateway.protocol.model.CaseStateEnum;
 import io.camunda.gateway.protocol.model.ClusterVariableKindEnum;
 import io.camunda.gateway.protocol.model.ConditionWaitStateDetails;
 import io.camunda.gateway.protocol.model.IncidentErrorTypeEnum;
@@ -24,6 +27,7 @@ import io.camunda.gateway.protocol.model.JobListenerEventTypeEnum;
 import io.camunda.gateway.protocol.model.JobSearchQueryResult;
 import io.camunda.gateway.protocol.model.JobWaitStateDetails;
 import io.camunda.gateway.protocol.model.ProcessInstanceWaitStateStatisticsResult;
+import io.camunda.gateway.protocol.model.VariableSearchResult;
 import io.camunda.search.entities.AgentDefinitionEntity;
 import io.camunda.search.entities.AgentInstanceEntity;
 import io.camunda.search.entities.AgentInstanceHistoryEntity;
@@ -44,6 +48,10 @@ import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemEntity;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemState;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.search.entities.BatchOperationType;
+import io.camunda.search.entities.CaseEntity;
+import io.camunda.search.entities.CaseEntity.CaseStageEntity;
+import io.camunda.search.entities.CaseEntity.CaseStageState;
+import io.camunda.search.entities.CaseEntity.CaseState;
 import io.camunda.search.entities.ClusterVariableEntity;
 import io.camunda.search.entities.ClusterVariableEntity.MetadataEntry;
 import io.camunda.search.entities.ClusterVariableKind;
@@ -87,6 +95,8 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class SearchQueryResponseMapperTest {
 
@@ -438,7 +448,8 @@ class SearchQueryResponseMapperTest {
             null, // customHeaders
             50, // priority
             null, // tags
-            false); // suspended
+            false, // suspended
+            null); // displayName
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -446,6 +457,168 @@ class SearchQueryResponseMapperTest {
     // then
     assertThat(response.getRootProcessInstanceKey()).isEqualTo("999");
     assertThat(response.getBusinessId()).isEqualTo("business-1");
+  }
+
+  @Test
+  void shouldMapVariablesOfUserTaskAsPreviews() {
+    // given
+    final var truncated =
+        new VariableEntity(
+            1L,
+            "orderId",
+            "\"preview",
+            "\"preview and the rest\"",
+            true,
+            111L,
+            456L,
+            null,
+            null,
+            "tenant");
+    final var complete =
+        new VariableEntity(
+            2L, "amount", "42", null, false, 456L, 456L, 999L, "processId", "tenant");
+    final var entity = userTaskEntity().withVariables(List.of(truncated, complete));
+
+    // when
+    final var response = SearchQueryResponseMapper.toUserTask(entity);
+
+    // then
+    assertThat(response.getVariables())
+        .extracting(
+            VariableSearchResult::getVariableKey,
+            VariableSearchResult::getName,
+            VariableSearchResult::getValue,
+            VariableSearchResult::getIsTruncated,
+            VariableSearchResult::getScopeKey,
+            VariableSearchResult::getProcessInstanceKey,
+            VariableSearchResult::getRootProcessInstanceKey,
+            VariableSearchResult::getTenantId)
+        .containsExactly(
+            tuple("1", "orderId", "\"preview", true, "111", "456", null, "tenant"),
+            tuple("2", "amount", "42", false, "456", "456", "999", "tenant"));
+  }
+
+  @Test
+  void shouldMapUserTaskWithoutVariablesToEmptyVariables() {
+    // given
+    final var entity = userTaskEntity();
+
+    // when
+    final var response = SearchQueryResponseMapper.toUserTask(entity);
+
+    // then
+    assertThat(response.getVariables()).isEmpty();
+  }
+
+  private static UserTaskEntity userTaskEntity() {
+    return new UserTaskEntity(
+        123L, // userTaskKey
+        "userTask1", // elementId
+        "User Task", // name
+        "processId", // processDefinitionId
+        "Process Name", // processName
+        OffsetDateTime.now(), // creationDate
+        null, // completionDate
+        null, // assignee
+        UserTaskState.CREATED, // state
+        null, // formKey
+        789L, // processDefinitionKey
+        456L, // processInstanceKey
+        999L, // rootProcessInstanceKey
+        null, // businessId
+        111L, // elementInstanceKey
+        "tenant", // tenantId
+        null, // dueDate
+        null, // followUpDate
+        null, // candidateGroups
+        null, // candidateUsers
+        null, // externalFormReference
+        1, // processDefinitionVersion
+        null, // customHeaders
+        50, // priority
+        null, // tags
+        false, // suspended
+        null); // displayName
+  }
+
+  @Test
+  void shouldMapDisplayNameForUserTask() {
+    // given
+    final var entity =
+        new UserTaskEntity(
+            123L, // userTaskKey
+            "userTask1", // elementId
+            "User Task", // name
+            "processId", // processDefinitionId
+            "Process Name", // processName
+            OffsetDateTime.now(), // creationDate
+            null, // completionDate
+            null, // assignee
+            UserTaskState.CREATED, // state
+            null, // formKey
+            789L, // processDefinitionKey
+            456L, // processInstanceKey
+            999L, // rootProcessInstanceKey
+            "business-1", // businessId
+            111L, // elementInstanceKey
+            "tenant", // tenantId
+            null, // dueDate
+            null, // followUpDate
+            null, // candidateGroups
+            null, // candidateUsers
+            null, // externalFormReference
+            1, // processDefinitionVersion
+            null, // customHeaders
+            50, // priority
+            null, // tags
+            false, // suspended
+            "Review loan for Alice"); // displayName
+
+    // when
+    final var response = SearchQueryResponseMapper.toUserTask(entity);
+
+    // then
+    assertThat(response.getDisplayName()).isEqualTo("Review loan for Alice");
+  }
+
+  @Test
+  void shouldMapMissingDisplayNameForUserTaskToNull() {
+    // given
+    final var entity =
+        new UserTaskEntity(
+            123L, // userTaskKey
+            "userTask1", // elementId
+            "User Task", // name
+            "processId", // processDefinitionId
+            "Process Name", // processName
+            OffsetDateTime.now(), // creationDate
+            null, // completionDate
+            null, // assignee
+            UserTaskState.CREATED, // state
+            null, // formKey
+            789L, // processDefinitionKey
+            456L, // processInstanceKey
+            999L, // rootProcessInstanceKey
+            "business-1", // businessId
+            111L, // elementInstanceKey
+            "tenant", // tenantId
+            null, // dueDate
+            null, // followUpDate
+            null, // candidateGroups
+            null, // candidateUsers
+            null, // externalFormReference
+            1, // processDefinitionVersion
+            null, // customHeaders
+            50, // priority
+            null, // tags
+            false, // suspended
+            null); // displayName
+
+    // when
+    final var response = SearchQueryResponseMapper.toUserTask(entity);
+
+    // then
+    assertThat(response.getDisplayName()).isNull();
   }
 
   @Test
@@ -1155,7 +1328,8 @@ class SearchQueryResponseMapperTest {
             null, // customHeaders
             50, // priority
             null, // tags
-            false); // suspended
+            false, // suspended
+            null); // displayName
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -1194,7 +1368,8 @@ class SearchQueryResponseMapperTest {
             null, // customHeaders
             50, // priority
             null, // tags
-            true); // suspended
+            true, // suspended
+            null); // displayName
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -1233,7 +1408,8 @@ class SearchQueryResponseMapperTest {
             null, // customHeaders
             50, // priority
             null, // tags
-            false); // suspended
+            false, // suspended
+            null); // displayName
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -1558,6 +1734,71 @@ class SearchQueryResponseMapperTest {
           .isNotNull()
           .isEqualTo(JobListenerEventTypeEnum.fromValue(type.name()));
     }
+  }
+
+  @ParameterizedTest
+  @EnumSource(JobKind.class)
+  void shouldMapAllJobKindsToJobSearchResult(final JobKind jobKind) {
+    // given
+    final JobEntity job =
+        new JobEntity.Builder()
+            .jobKey(1L)
+            .type("job")
+            .worker("worker")
+            .state(JobState.CREATED)
+            .kind(jobKind)
+            .listenerEventType(ListenerEventType.UNSPECIFIED)
+            .retries(1)
+            .hasFailedWithRetriesLeft(false)
+            .processDefinitionId("p1")
+            .processDefinitionKey(1L)
+            .processInstanceKey(2L)
+            .elementId("e1")
+            .elementInstanceKey(3L)
+            .tenantId("default")
+            .creationTime(OffsetDateTime.now())
+            .lastUpdateTime(OffsetDateTime.now())
+            .build();
+    final SearchQueryResult<JobEntity> result =
+        new SearchQueryResult<>(1, false, List.of(job), null, null);
+
+    // when
+    final JobSearchQueryResult response =
+        SearchQueryResponseMapper.toJobSearchQueryResponse(result);
+
+    // then
+    assertThat(response.getItems())
+        .singleElement()
+        .satisfies(item -> assertThat(item.getKind().getValue()).isEqualTo(jobKind.name()));
+  }
+
+  @ParameterizedTest
+  @EnumSource(JobKind.class)
+  void shouldMapAllJobKindsToWaitStateJobDetails(final JobKind jobKind) {
+    // given
+    final var jobDetails =
+        new WaitStateJobDetails(111L, "job-type", jobKind, ListenerEventType.UNSPECIFIED, 3);
+    final var entity =
+        new WaitStateEntity.Builder()
+            .waitStateKey(111L)
+            .processInstanceKey(789L)
+            .elementInstanceKey(111L)
+            .elementId("serviceTask")
+            .elementType(FlowNodeType.SERVICE_TASK)
+            .rootProcessInstanceKey(999L)
+            .bpmnProcessId("process1")
+            .details(jobDetails)
+            .tenantId("default")
+            .build();
+
+    // when
+    final var result =
+        SearchQueryResponseMapper.toElementInstanceWaitStateQueryResult(
+            new SearchQueryResult<>(1, false, List.of(entity), null, null));
+
+    // then
+    final var responseDetails = (JobWaitStateDetails) result.getItems().getFirst().getDetails();
+    assertThat(responseDetails.getJobKind().getValue()).isEqualTo(jobKind.name());
   }
 
   @Test
@@ -2280,6 +2521,71 @@ class SearchQueryResponseMapperTest {
       assertThat(result.getLimits().getMaxModelCalls()).isEqualTo(-1);
       assertThat(result.getLimits().getMaxToolCalls()).isEqualTo(-1);
       assertThat(result.getSystemPrompt()).isEmpty();
+    }
+  }
+
+  @Nested
+  class CaseMapping {
+
+    @Test
+    void shouldMapCaseEntityWithStages() {
+      // given
+      final var entity =
+          new CaseEntity(
+              2251799813685251L,
+              2251799813685249L,
+              "loan-case",
+              "<default>",
+              "B-1",
+              "Loan for Alice",
+              CaseState.SUSPENDED,
+              List.of(
+                  new CaseStageEntity(
+                      2251799813685251L,
+                      "stage-a",
+                      "Stage A",
+                      true,
+                      false,
+                      CaseStageState.ACTIVE,
+                      List.of("stage-b")),
+                  new CaseStageEntity(
+                      2251799813685251L,
+                      "stage-b",
+                      "Stage B",
+                      false,
+                      true,
+                      CaseStageState.NOT_STARTED,
+                      List.of())));
+
+      // when
+      final var result = SearchQueryResponseMapper.toCaseResult(entity);
+
+      // then
+      assertThat(result.getCaseKey()).isEqualTo("2251799813685251");
+      assertThat(result.getProcessInstanceKey()).isEqualTo("2251799813685249");
+      assertThat(result.getProcessDefinitionId()).isEqualTo("loan-case");
+      assertThat(result.getTenantId()).isEqualTo("<default>");
+      assertThat(result.getBusinessId()).isEqualTo("B-1");
+      assertThat(result.getTitle()).isEqualTo("Loan for Alice");
+      assertThat(result.getState()).isEqualTo(CaseStateEnum.SUSPENDED);
+      assertThat(result.getStages())
+          .containsExactly(
+              CaseStageResult.Builder.create()
+                  .elementId("stage-a")
+                  .name("Stage A")
+                  .start(true)
+                  .alternative(false)
+                  .state(CaseStageStateEnum.ACTIVE)
+                  .nextStageIds(List.of("stage-b"))
+                  .build(),
+              CaseStageResult.Builder.create()
+                  .elementId("stage-b")
+                  .name("Stage B")
+                  .start(false)
+                  .alternative(true)
+                  .state(CaseStageStateEnum.NOT_STARTED)
+                  .nextStageIds(List.of())
+                  .build());
     }
   }
 }

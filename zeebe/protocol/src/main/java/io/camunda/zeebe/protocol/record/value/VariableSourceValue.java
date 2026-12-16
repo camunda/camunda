@@ -28,9 +28,39 @@ import org.immutables.value.Value;
 public interface VariableSourceValue extends RecordValue {
 
   /**
-   * @return the source of the variable operation. This is used to distinguish between variable
-   *     operations that are triggered by the API and those that are triggered by other sources
-   *     (e.g., internal operations).
+   * @return the type of the variable operation, which tells what wrote the value. See {@link
+   *     VariableOperationType} for all types.
    */
   VariableOperationType getType();
+
+  /**
+   * @return the key of the element instance that caused the variable operation, or {@code -1} if
+   *     the operation has no causing element. For example, this is the job's element instance for a
+   *     job completion. This is not the scope of the variable, see {@link
+   *     VariableRecordValue#getElementInstanceKey()}.
+   */
+  @Value.Default
+  default long getElementInstanceKey() {
+    return -1L;
+  }
+
+  /**
+   * @return the id of the element that caused the variable operation, or an empty string if the
+   *     operation has no causing element.
+   */
+  @Value.Default
+  default String getElementId() {
+    return "";
+  }
+
+  /**
+   * @return the zero-based index of the list item that this write fills, or {@code -1} if it fills
+   *     no item. The engine sets it when an inner instance completes and fills its item of a
+   *     multi-instance output collection, and when an ad-hoc sub-process appends an item to its
+   *     output collection. The variable value still holds the whole list.
+   */
+  @Value.Default
+  default int getItemIndex() {
+    return -1;
+  }
 }

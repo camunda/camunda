@@ -40,7 +40,7 @@ use in webapp tests.
 ### `@camunda/lint-config`
 
 ESLint and Prettier configuration for the Camunda
-frontends outside this workspace, such as `operate/client` and
+frontends outside this workspace, such as
 `identity/client`. The workspace itself lints with oxlint
 (`webapp/client/oxlint.config.ts`). Consumers
 compose only the eslint variants they need (`base`, `typescript`,
@@ -71,7 +71,7 @@ contract, adoption steps, and publishing.
 
 ### `@camunda/orchestration-cluster-webapp`
 
-The unified React webapp that contains Tasklist and is replacing the legacy Operate and Admin
-frontends. See
+The unified React webapp that contains Operate and Tasklist and is replacing the legacy Admin
+frontend. See
 [Orchestration cluster webapp](./orchestration-cluster-webapp.md) for
 the full introduction.
