@@ -92,7 +92,32 @@ describe("test.user-task-search-variables.js k6 test script", () => {
     assert.equal(seconds(scenarios.clients_8.startTime), 60 + 3 * 30 + 120);
   });
 
+  it("should run the clients phase without variables, under other names, when CLIENTS_VARIABLES is false", () => {
+    // given
+    const env = { CLIENTS: "4:256", CLIENTS_VARIABLES: "false" };
+
+    // when
+    const scenarios = script.buildScenarios(script.readSettings(env));
+
+    // then: the single phases are unchanged, the clients phases search the limit pool plainly.
+    assert.equal(scenarios.single_limit.exec, "searchLimit");
+    assert.deepEqual(
+      Object.entries(scenarios)
+        .filter(([name]) => name.startsWith("plain_clients_"))
+        .map(([name, s]) => [name, s.exec, s.vus]),
+      [
+        ["plain_clients_4", "searchLimitPlain", 4],
+        ["plain_clients_256", "searchLimitPlain", 256],
+      ],
+    );
+    assert.equal(scenarios.clients_4, undefined);
+  });
+
   it("should reject invalid settings", () => {
+    assert.throws(
+      () => script.readSettings({ CLIENTS_VARIABLES: "no" }),
+      /Invalid CLIENTS_VARIABLES/,
+    );
     assert.throws(() => script.parseClientLevels("4,16"), /Invalid CLIENTS/);
     assert.throws(() => script.parseClientLevels("0:4"), /Invalid CLIENTS/);
     assert.throws(() => script.parseDuration("15"), /Invalid duration/);
@@ -234,5 +259,19 @@ describe("test.user-task-search-variables.js k6 test script", () => {
     assert.equal(probe.body.includeVariables, undefined);
     assert.equal(probe.body.page.limit, 50);
     assert.equal(probe.body.filter.processDefinitionId, "k6-ut-vars-realistic");
+  });
+
+  it("should search the same limit pages without variables in the plain clients search", () => {
+    // given
+    mock.method(Math, "random", () => 0);
+
+    // when
+    script.searchLimitPlain({ realisticTasks: 10000, limitTasks: 2000 });
+
+    // then
+    const [plain] = sentRequests();
+    assert.equal(plain.body.filter.processDefinitionId, "k6-ut-vars-limit");
+    assert.equal(plain.body.includeVariables, undefined);
+    assert.deepEqual(plain.body.page, { from: 0, limit: 100 });
   });
 });

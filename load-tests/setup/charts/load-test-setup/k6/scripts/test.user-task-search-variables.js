@@ -20,7 +20,9 @@
  *    variables (`single_plain`), 100 realistic tasks x 10 names (`single_realistic`), 100 limit
  *    tasks x 10 names (`single_limit`).
  * 3. clients, 45 to 90: 4, 16, then 64 clients pulling 100 limit tasks x 10 names without pause,
- *    15 minutes each (`clients_4`, `clients_16`, `clients_64`).
+ *    15 minutes each (`clients_4`, `clients_16`, `clients_64`). With CLIENTS_VARIABLES=false they
+ *    pull the same pages without `includeVariables` (`plain_clients_4`, ...): the control that
+ *    tells what the variables cost, and with more CLIENTS where the plain search starts to break.
  * 4. recovery, from 90 until the load test ends: only the probe runs.
  *
  * The probe (`probe`) is the "other search" of a task list: 50 realistic tasks without variables,
@@ -36,6 +38,7 @@
  * * QUIET (15m), SINGLE (10m), PLATEAU (15m): phase durations, as `<number><s|m|h>`.
  * * CLIENTS (4:16:64): client counts of the clients phase, separated by colons (commas need
  *   escaping in Helm `--set`).
+ * * CLIENTS_VARIABLES (true): `false` makes the clients phase search without `includeVariables`.
  * * PROBE_RATE (1): probe requests per second.
  * * SETUP_TIMEOUT (60m): how long setup may take to create the pools and wait for the export.
  */
@@ -119,6 +122,15 @@ function parsePoolSize(env, name, fallback) {
   return size;
 }
 
+/* Parse a `true` or `false` setting. */
+function parseBoolean(env, name, fallback) {
+  const text = env[name] || fallback;
+  if (text !== "true" && text !== "false") {
+    throw new Error(`Invalid ${name} "${text}": expected true or false`);
+  }
+  return text === "true";
+}
+
 export function readSettings(env) {
   return {
     realisticTasks: parsePoolSize(env, "REALISTIC_TASKS", "10000"),
@@ -127,6 +139,7 @@ export function readSettings(env) {
     single: parseDuration(env.SINGLE || "10m"),
     plateau: parseDuration(env.PLATEAU || "15m"),
     clients: parseClientLevels(env.CLIENTS || "4:16:64"),
+    clientsVariables: parseBoolean(env, "CLIENTS_VARIABLES", "true"),
     probeRate: Number(env.PROBE_RATE || "1"),
     setupTimeout: env.SETUP_TIMEOUT || "60m",
   };
@@ -151,8 +164,8 @@ export function buildScenarios(settings) {
     ["single_realistic", "searchRealistic", 1, settings.single],
     ["single_limit", "searchLimit", 1, settings.single],
     ...settings.clients.map((vus) => [
-      `clients_${vus}`,
-      "searchLimit",
+      `${settings.clientsVariables ? "clients" : "plain_clients"}_${vus}`,
+      settings.clientsVariables ? "searchLimit" : "searchLimitPlain",
       vus,
       settings.plateau,
     ]),
@@ -409,6 +422,10 @@ export function searchRealistic(data) {
 
 export function searchLimit(data) {
   search(LIMIT, data.limitTasks, PAGE_SIZE, LIMIT_NAMES);
+}
+
+export function searchLimitPlain(data) {
+  search(LIMIT, data.limitTasks, PAGE_SIZE);
 }
 
 export function probe(data) {
