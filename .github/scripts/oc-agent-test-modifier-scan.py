@@ -181,7 +181,8 @@ def main():
     if len(sys.argv) != 3 or sys.argv[2] not in ("forbid", "skip"):
         sys.exit("usage: oc-agent-test-modifier-scan.py <patch> <forbid|skip>")
     with open(sys.argv[1], encoding="utf-8", errors="replace") as f:
-        runs, configure_files = added_runs(f.read())
+        # U+FEFF is whitespace in JavaScript but not to Python's \s.
+        runs, configure_files = added_runs(f.read().replace("\ufeff", " "))
 
     line_skips = norm_skips = 0
     retries_files = set()
