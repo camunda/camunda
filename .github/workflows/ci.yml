@@ -129,6 +129,15 @@ jobs:
       - name: Check workflows with the conftest policies
         run: |
           conftest test --rego-version v0 -o github --policy .github .github/workflows/*.y*ml
+      - name: Check reusable workflow calls
+        env:
+          CONFTEST_POLICY: .github/conftest/dispatch-call-types
+          CONFTEST_NAMESPACE: dispatch_call_types
+          CONFTEST_OUTPUT: github
+          CONFTEST_COMBINE: true # check all the input files together
+        run: |
+          conftest verify
+          conftest test .github/workflows/*.y*ml
       - name: Observe build status
         if: always()
         continue-on-error: true
