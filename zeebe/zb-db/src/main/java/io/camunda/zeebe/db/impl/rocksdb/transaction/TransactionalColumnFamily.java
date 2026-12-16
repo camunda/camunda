@@ -110,7 +110,7 @@ class TransactionalColumnFamily<
       ensureInOpenTransaction(
           transaction -> {
             columnFamilyContext.writeKey(key);
-            columnFamilyContext.writeValue(value);
+            final var valueLength = columnFamilyContext.writeValue(value);
             assertKeyExists(transaction);
             assertForeignKeysExist(transaction, key, value);
             transaction.put(
@@ -118,7 +118,7 @@ class TransactionalColumnFamily<
                 columnFamilyContext.getKeyBufferArray(),
                 columnFamilyContext.getKeyLength(),
                 columnFamilyContext.getValueBufferArray(),
-                value.getLength());
+                valueLength);
           });
     }
   }
@@ -129,14 +129,14 @@ class TransactionalColumnFamily<
       ensureInOpenTransaction(
           transaction -> {
             columnFamilyContext.writeKey(key);
-            columnFamilyContext.writeValue(value);
+            final var valueLength = columnFamilyContext.writeValue(value);
             assertForeignKeysExist(transaction, key, value);
             transaction.put(
                 transactionDb.getDefaultNativeHandle(),
                 columnFamilyContext.getKeyBufferArray(),
                 columnFamilyContext.getKeyLength(),
                 columnFamilyContext.getValueBufferArray(),
-                value.getLength());
+                valueLength);
           });
     }
   }
