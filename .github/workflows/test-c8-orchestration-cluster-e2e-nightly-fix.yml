@@ -96,21 +96,13 @@ jobs:
                        | select(.displayTitle | startswith($prefix))]
                   | length'
 
-          # The budget bounds a STALLED queue, not a busy one. Measured from
-          # this run's own start it would not serialize three runs queued
-          # together: the third would give up while the second was still
-          # legitimately working. It is therefore reset on every observed
-          # departure, so the gate only gives up when nothing ahead of it has
-          # finished for a full budget — longer than a fix agent's own
-          # 100-minute ceiling. The job's timeout-minutes is the hard cap on
-          # total waiting; exceeding it fails the gate rather than releasing a
-          # still-blocked agent.
-          stall_budget=$(( 150 * 60 ))
-          deadline=$(( $(date +%s) + stall_budget ))
-          prev_ahead=""
+          # No release on a deadline: a run ahead may still be publishing, and
+          # its agent and verify jobs alone take up to 200 minutes. The job's
+          # timeout-minutes caps the wait, and hitting it fails the gate, so
+          # `prepare` and everything after it are skipped.
           self_started=""
 
-          while [ "$(date +%s)" -lt "$deadline" ]; do
+          while true; do
             # Read once: this attempt's own start, which the queue is ordered on.
             # While it is unreadable `ahead` stays empty, which the retry branch
             # below already treats as a reason to wait rather than proceed.
@@ -145,16 +137,10 @@ jobs:
               echo "queue clear for ${VERSION}"
               exit 0
             else
-              if [ -n "$prev_ahead" ] && [ "$ahead" -lt "$prev_ahead" ]; then
-                deadline=$(( $(date +%s) + stall_budget ))
-              fi
-              prev_ahead="$ahead"
               echo "waiting: ${ahead} older ${VERSION} agent(s) still running"
             fi
             sleep 60
           done
-
-          echo "::warning::serialize gate saw no older ${VERSION} agent finish for 150m — proceeding anyway. The prepare job's open-PR check is still a guard against duplicates, it is just no longer race-free."
 
       - name: Resolve target branch
         if: false
