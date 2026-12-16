@@ -27,6 +27,9 @@ import io.atomix.raft.protocol.TestRaftServerProtocol;
 import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.log.entry.ConfigurationEntry;
+import io.atomix.raft.storage.log.entry.InitialEntry;
+import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
@@ -417,6 +420,108 @@ final class RaftStartWithoutConfigurationTest {
 
   private static RaftMember member(final MemberId id, final Type type, final long incarnation) {
     return new DefaultRaftMember(id, type, Instant.now(), incarnation);
+  }
+
+  @Test
+  void shouldNotVoteAfterARestartWhoseLogHasAnOlderConfigurationWithAnEarlierLifeAsVoter()
+      throws Exception {
+    // given a server that started without data and was made passive of its incarnation by a
+    // configuration that is not committed yet
+    final var server = startWithoutConfiguration(INCARNATION);
+    configure(
+        configuration(
+            List.of(
+                member(id1, Type.PASSIVE, INCARNATION),
+                member(id2, Type.ACTIVE, 0),
+                member(sender, Type.ACTIVE, 0))));
+    Awaitility.await().until(() -> server.getRole() == Role.PASSIVE);
+    stop(server);
+    // and the leader had replicated the entries before that configuration, among them an older
+    // configuration in which an earlier life (incarnation 5) of the member is a voter
+    try (final var meta = storage(id1).openMetaStore();
+        final var log = storage(id1).openLog(meta, null)) {
+      log.append(new RaftLogEntry(1, new InitialEntry()));
+      log.append(
+          new RaftLogEntry(
+              1,
+              new ConfigurationEntry(
+                  Instant.now().toEpochMilli(),
+                  List.of(
+                      member(id1, Type.ACTIVE, 5),
+                      member(id2, Type.ACTIVE, 0),
+                      member(sender, Type.ACTIVE, 0)))));
+      log.flush();
+    }
+
+    // when it restarts, again without data as far as its caller knows
+    final var restarted = startWithoutConfiguration(INCARNATION + 1);
+
+    // then it must not be a voter, as it has no record of the votes of its earlier life
+    final var vote =
+        protocolFactory
+            .newServerProtocol(sender)
+            .vote(
+                id1,
+                VoteRequest.builder()
+                    .withTerm(3)
+                    .withCandidate(sender)
+                    .withLastLogIndex(10)
+                    .withLastLogTerm(3)
+                    .build())
+            .orTimeout(10, TimeUnit.SECONDS)
+            .join();
+    org.assertj.core.api.SoftAssertions.assertSoftly(
+        softly -> {
+          softly
+              .assertThat(restarted.getContext().getLocalIncarnation())
+              .describedAs("incarnation after restart")
+              .isNotEqualTo(5);
+          softly
+              .assertThat(restarted.getRole())
+              .describedAs("role after restart")
+              .isNotEqualTo(Role.FOLLOWER);
+          softly.assertThat(vote.voted()).describedAs("vote granted").isFalse();
+        });
+  }
+
+  @Test
+  void shouldKeepItsIncarnationWhenTheStoredConfigurationDoesNotHaveIt() {
+    // given a directory whose stored configuration no longer has the member, as it was removed
+    try (final var meta = storage(id1).openMetaStore()) {
+      meta.storeConfiguration(
+          new io.atomix.raft.storage.system.Configuration(
+              9,
+              3,
+              Instant.now().toEpochMilli(),
+              List.of(member(id2, Type.ACTIVE, 0), member(sender, Type.ACTIVE, 0))));
+    }
+
+    // when it starts without a configuration
+    final var server = startWithoutConfiguration(INCARNATION);
+
+    // then it has the given incarnation, and checks a configuration like a server without one
+    final var response =
+        configure(
+            ConfigureRequest.builder()
+                .withTerm(4)
+                .withLeader(id2)
+                .withIndex(12)
+                .withConfigurationTerm(4)
+                .withTime(Instant.now().toEpochMilli())
+                .withNewMembers(
+                    List.of(
+                        member(id1, Type.ACTIVE, 5),
+                        member(id2, Type.ACTIVE, 0),
+                        member(sender, Type.ACTIVE, 0)))
+                .build());
+    org.assertj.core.api.SoftAssertions.assertSoftly(
+        softly -> {
+          softly
+              .assertThat(server.getContext().getLocalIncarnation())
+              .describedAs("incarnation")
+              .isEqualTo(INCARNATION);
+          softly.assertThat(response.status()).describedAs("configure").isEqualTo(Status.ERROR);
+        });
   }
 
   private RaftServer startWithoutConfiguration(final long incarnation) {
