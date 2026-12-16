@@ -5,51 +5,51 @@ The problem
 -----------
 Two workflows are involved:
 
-- `deploy.yml` is a reusable workflow. It declares typed inputs:
+- `publish.yml` is a reusable workflow. It declares typed inputs:
 
       on:
         workflow_call:
           inputs:
-            ttl: {type: number}
-            use-pgbouncer: {type: boolean}
+            retries: {type: number}
+            dry-run: {type: boolean}
 
-- `load-test.yml` is the workflow that people start. It has both a
+- `release.yml` is the workflow that people start. It has both a
   `workflow_dispatch` and a `workflow_call` trigger, and passes its own inputs
-  to `deploy.yml`:
+  to `publish.yml`:
 
       on:
         workflow_dispatch:
           inputs:
-            ttl: {type: number}
+            retries: {type: number}
         workflow_call:
           inputs:
-            ttl: {type: number}
-            use-pgbouncer: {type: boolean}
+            retries: {type: number}
+            dry-run: {type: boolean}
 
       jobs:
-        deploy:
-          uses: ./.github/workflows/deploy.yml
+        publish:
+          uses: ./.github/workflows/publish.yml
           with:
-            ttl: ${{ inputs.ttl }}
-            use-pgbouncer: ${{ inputs.use-pgbouncer }}
+            retries: ${{ inputs.retries }}
+            dry-run: ${{ inputs.dry-run }}
 
-When another workflow calls `load-test.yml`, its inputs keep their types and
+When another workflow calls `release.yml`, its inputs keep their types and
 the run works.
 
-When someone starts `load-test.yml` manually (workflow_dispatch), the run of
-`load-test.yml` fails before any of its jobs starts. GitHub checks the `with:`
-values of the `deploy` job against the input types of `deploy.yml`, and reports
-"Unexpected value" errors. `deploy.yml` does not run. The two values are wrong
-for these reasons:
+When someone starts `release.yml` manually (workflow_dispatch), the run of
+`release.yml` fails before any of its jobs starts. GitHub checks the `with:`
+values of the `publish` job against the input types of `publish.yml`, and
+reports "Unexpected value" errors. `publish.yml` does not run. The two values
+are wrong for these reasons:
 
-1. `inputs.ttl` is a string. In the `inputs` context of a workflow_dispatch run,
-   only boolean inputs are booleans; all other types, including number, are
-   strings. The number input `ttl` of `deploy.yml` rejects a string.
-2. `inputs.use-pgbouncer` is empty. It is declared for workflow_call only, so a
-   workflow_dispatch run does not set it. The boolean input `use-pgbouncer` of
-   `deploy.yml` rejects an empty string.
+1. `inputs.retries` is a string. In the `inputs` context of a workflow_dispatch
+   run, only boolean inputs are booleans; all other types, including number,
+   are strings. The number input `retries` of `publish.yml` rejects a string.
+2. `inputs.dry-run` is empty. It is declared for workflow_call only, so a
+   workflow_dispatch run does not set it. The boolean input `dry-run` of
+   `publish.yml` rejects an empty string.
 
-The script reports these values in `load-test.yml`, where the fix goes.
+The script reports these values in `release.yml`, where the fix goes.
 
 actionlint does not report this: it types a workflow_dispatch number input as a
 number. See https://github.com/orgs/community/discussions/67182.
@@ -61,7 +61,7 @@ reusable workflow found in the same checkout, for each `with:` value:
 
 - The callee input must be a number or a boolean. String inputs accept anything.
 - The value must be a bare `${{ inputs.<name> }}`. Any other expression, such as
-  `${{ fromJSON(inputs.ttl) }}` or `${{ inputs.flag || false }}`, is accepted:
+  `${{ fromJSON(inputs.retries) }}` or `${{ inputs.dry-run || false }}`, is accepted:
   the script assumes it converts the value.
 
 The value is then reported if one of these is true:
@@ -101,7 +101,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 TYPED_INPUTS = ("number", "boolean")
 
 # A `with:` value that is only a reference to an input of the caller,
-# for example `${{ inputs.ttl }}`. Captures the input name.
+# for example `${{ inputs.retries }}`. Captures the input name.
 BARE_INPUT = re.compile(r"^\s*\$\{\{\s*inputs\.(?P<name>[\w-]+)\s*\}\}\s*$")
 
 # The `uses:` value of a job that calls a reusable workflow, either local
@@ -117,7 +117,7 @@ WORKFLOW_USES = re.compile(
 
 
 class Input(BaseModel):
-    """One input of a trigger, for example `on.workflow_dispatch.inputs.ttl`."""
+    """One input of a trigger, for example `on.workflow_dispatch.inputs.retries`."""
 
     # GitHub uses string when an input has no `type:`.
     type: str = "string"
