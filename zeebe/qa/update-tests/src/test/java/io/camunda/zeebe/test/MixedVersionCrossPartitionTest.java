@@ -171,9 +171,9 @@ final class MixedVersionCrossPartitionTest {
     updateBroker(broker, id, version);
     // updateBroker pins the cluster layout of pre-8.8 images to a single partition
     broker
-        .withEnv("ZEEBE_BROKER_CLUSTER_PARTITIONS_COUNT", String.valueOf(PARTITION_COUNT))
+        .withEnv("ZEEBE_BROKER_CLUSTER_PARTITIONSCOUNT", String.valueOf(PARTITION_COUNT))
         .withEnv("ZEEBE_BROKER_CLUSTER_REPLICATIONFACTOR", "1")
-        .withEnv("ZEEBE_BROKER_CLUSTER_CLUSTER_SIZE", String.valueOf(BROKER_COUNT));
+        .withEnv("ZEEBE_BROKER_CLUSTER_CLUSTERSIZE", String.valueOf(BROKER_COUNT));
   }
 
   private void restartWithVersion(final int brokerId, final String version) {
