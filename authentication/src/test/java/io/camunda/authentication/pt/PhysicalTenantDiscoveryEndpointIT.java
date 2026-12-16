@@ -57,9 +57,12 @@ class PhysicalTenantDiscoveryEndpointIT {
     "camunda.security.authentication.oidc.redirect-uri={baseUrl}/sso-callback",
   };
 
-  /** A tenant with its own named registration, advertised, next to the root one. */
+  /**
+   * A tenant with its own named registration, advertised. As startup validation demands, the
+   * non-default tenant selects its providers with {@code providers.assigned}.
+   */
   private static final String[] TENANT_ADVERTISED = {
-    "camunda.physical-tenants.tenanta.security.authentication.method=oidc",
+    "camunda.physical-tenants.tenanta.security.authentication.providers.assigned[0]=cli",
     "camunda.physical-tenants.tenanta.security.authentication.providers.oidc.cli.type=public",
     "camunda.physical-tenants.tenanta.security.authentication.providers.oidc.cli.advertise=true",
     "camunda.physical-tenants.tenanta.security.authentication.providers.oidc.cli.client-id=tenanta-client",
@@ -69,11 +72,6 @@ class PhysicalTenantDiscoveryEndpointIT {
     "camunda.physical-tenants.tenanta.security.authentication.providers.oidc.cli.jwk-set-uri=https://tenanta.example.com/jwks",
     "camunda.physical-tenants.tenanta.security.authentication.providers.oidc.cli.redirect-uri={baseUrl}/sso-callback",
     "camunda.physical-tenants.tenanta.security.authentication.providers.oidc.cli.scope=openid offline_access",
-  };
-
-  /** Narrows the tenant to its own registration, so it no longer inherits the root one. */
-  private static final String[] TENANT_ASSIGNED = {
-    "camunda.physical-tenants.tenanta.security.authentication.providers.assigned[0]=cli",
   };
 
   @Test
@@ -93,7 +91,7 @@ class PhysicalTenantDiscoveryEndpointIT {
 
   @Test
   void shouldServeTheOwnDocumentOfAPhysicalTenantWithItsOwnAdvertisedRegistration() {
-    runnerWith(ROOT_ADVERTISED, TENANT_ADVERTISED, TENANT_ASSIGNED)
+    runnerWith(ROOT_ADVERTISED, TENANT_ADVERTISED)
         .run(
             ctx -> {
               // when
@@ -112,14 +110,19 @@ class PhysicalTenantDiscoveryEndpointIT {
   }
 
   @Test
-  void shouldAdvertiseTheRootRegistrationInAPhysicalTenantThatInheritsIt() {
-    runnerWith(ROOT_ADVERTISED, TENANT_ADVERTISED)
+  void shouldAdvertiseTheRootRegistrationInAPhysicalTenantThatAssignsIt() {
+    // given the tenant assigns the root default slot besides its own registration
+    final String[] assignRoot = {
+      "camunda.physical-tenants.tenanta.security.authentication.providers.assigned[0]=oidc",
+      "camunda.physical-tenants.tenanta.security.authentication.providers.assigned[1]=cli",
+    };
+    runnerWith(ROOT_ADVERTISED, TENANT_ADVERTISED, assignRoot)
         .run(
             ctx -> {
-              // when the tenant does not narrow its providers
+              // when
               final var response = get(ctx, "", "/physical-tenants/tenanta" + DOCUMENT);
 
-              // then its configuration is the root providers plus its own, as for the login
+              // then both registrations are advertised, as both serve the login of the tenant
               assertThat(clientIds(response))
                   .containsExactlyInAnyOrder("root-client", "tenanta-client");
             });
@@ -140,6 +143,7 @@ class PhysicalTenantDiscoveryEndpointIT {
       "camunda.security.authentication.providers.oidc.cli.redirect-uri={baseUrl}/sso-callback",
     };
     final String[] tenantOverlay = {
+      "camunda.physical-tenants.tenanta.security.authentication.providers.assigned[0]=cli",
       "camunda.physical-tenants.tenanta.security.authentication.providers.oidc.cli.advertise=true",
     };
 
@@ -160,7 +164,7 @@ class PhysicalTenantDiscoveryEndpointIT {
 
   @Test
   void shouldKeepTheRootDocumentApartFromTheDocumentOfAPhysicalTenant() {
-    runnerWith(ROOT_ADVERTISED, TENANT_ADVERTISED, TENANT_ASSIGNED)
+    runnerWith(ROOT_ADVERTISED, TENANT_ADVERTISED)
         .run(
             ctx -> {
               // when
@@ -189,7 +193,7 @@ class PhysicalTenantDiscoveryEndpointIT {
 
   @Test
   void shouldServeTheDocumentsBelowTheServletContextPath() {
-    runnerWith(ROOT_ADVERTISED, TENANT_ADVERTISED, TENANT_ASSIGNED)
+    runnerWith(ROOT_ADVERTISED, TENANT_ADVERTISED)
         .run(
             ctx -> {
               // when

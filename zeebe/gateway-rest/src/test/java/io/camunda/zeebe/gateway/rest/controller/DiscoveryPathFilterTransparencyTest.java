@@ -85,6 +85,9 @@ class DiscoveryPathFilterTransparencyTest {
     request.setServletPath(path);
     final var response = new MockHttpServletResponse();
     final var chain = new MockFilterChain();
+    // the tenant is stamped before the other filters run, as in the servlet chain of the cluster
+    new PhysicalTenantFilter()
+        .doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
 
     // when
     filter.doFilter(request, response, chain);
