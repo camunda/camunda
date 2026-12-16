@@ -552,3 +552,33 @@ def test_built_in_aliases_and_writes_through_info_helpers_are_refused(tmp_path, 
 ])
 def test_plain_built_in_calls_and_unrelated_helpers_pass(tmp_path, added):
     assert scan(tmp_path, added) == 0
+
+
+@pytest.mark.parametrize("added", [
+    "process.env.DATABASE = 'RDBMS';",
+    "process.env['DATABASE'] ??= 'RDBMS';",
+    "delete process.env.DATABASE;",
+    "const env = process.env; env.DATABASE = 'RDBMS';",
+    "const e = process['env'];",
+    "function f(p) { p.env.DATABASE = 'RDBMS'; } f(process);",
+])
+def test_a_shared_module_writing_the_environment_is_refused(tmp_path, added):
+    # A spec that imports utils/constants.ts and skips on DATABASE never
+    # changes, so the write itself must be refused.
+    assert scan(tmp_path, added, path="utils/constants.ts") == 1
+
+
+def test_a_callback_reading_its_arguments_object_is_refused(tmp_path):
+    added = ("test('example', async function ({page}) { const ctx = arguments[1]; "
+             "const omit = ctx['SKIP'.toLowerCase()]; omit.call(ctx); });")
+    assert scan(tmp_path, added) == 1
+
+
+@pytest.mark.parametrize("added", [
+    "const env = {...process.env, A: '1'};",
+    "const url = process.env.BASE_URL ?? 'http://localhost:8080';",
+    "if (process.env.DATABASE === 'RDBMS') { mode = 'rdbms'; }",
+    "async function search(process: string) { await input.fill(process); }",
+])
+def test_reading_the_environment_passes(tmp_path, added):
+    assert scan(tmp_path, added, path="utils/constants.ts") == 0

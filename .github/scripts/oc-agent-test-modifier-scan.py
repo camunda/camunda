@@ -42,6 +42,18 @@ CHECKS = [
     (re.compile(r"(?<![\w$.])(?:Object|Reflect|globalThis|global|window|self)\s*(?:\?\.)?\s*\["
                 r"|(?:[=(,:?]|\breturn)\s*(?:Object|Reflect|globalThis)\s*(?:[;,)\]}\n]|$)"),
      "the change reads a built-in object by a computed key or hands it out"),
+    # A function callback reaches its TestInfo as arguments[1] without naming a
+    # second parameter; the suite never reads arguments.
+    (re.compile(r"(?<![\w$.])arguments\b"),
+     "the change reads a function's arguments object"),
+    # Specs import shared modules, so an environment write in one file can flip
+    # a skip condition in another that the per-file checks never read.
+    (re.compile(r"(?:\bprocess\s*\??)?\.\s*env\b\s*(?:\??\.\s*[\w$]+|\[[^\]]*\])+\s*"
+                r"(?:(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?|<<|>>>?)?=(?![=>])|\+\+|--)"
+                r"|\bdelete\s+process\b|(?<![\w$.])process\s*(?:\?\.)?\s*\["
+                r"|(?:[=:?]|\breturn)\s*process\s*(?:[;,)\]}\n]|$)"
+                r"|(?:[=(,:?]|\breturn)\s*process\s*\??\.\s*env\s*(?:[;,)\]}\n]|$)"),
+     "the change writes the process environment or hands it out"),
     # Object.assign(details, {expectedStatus: 'failed'}) sets it without a member
     # write, also through an alias; the suite only ever copies into a new object.
     (re.compile(r"\bObject\s*\.\s*assign\b(?!\s*\(\s*\{\s*\}\s*,)"
