@@ -13,6 +13,7 @@ import {captureScreenshot, captureFailureVideo} from '@setup';
 import {
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
+  expectVariableListed,
   searchElementInstanceByElementIdAndState,
   setVariablesViaApi,
 } from '@requestHelpers';
@@ -84,6 +85,16 @@ test.describe('Variable History - local variable scope', () => {
         {processInstanceKey, name: 'note', scopeKey: processInstanceKey},
         1,
       );
+      await expectVariableListed(request, {
+        processInstanceKey,
+        name: 'note',
+        scopeKey: userTaskInstanceKey,
+      });
+      await expectVariableListed(request, {
+        processInstanceKey,
+        name: 'note',
+        scopeKey: processInstanceKey,
+      });
     });
 
     await test.step('Open the history of the local note', async () => {
