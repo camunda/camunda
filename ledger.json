@@ -1124,5 +1124,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/49734400708",
     "updated_at": "2026-12-16T06:30:47Z",
     "cooldown_until": "2026-12-19T06:30:47Z"
+  },
+  "e988edda": {
+    "version": "main",
+    "file": "tests/operate/processInstanceHistory.spec.ts",
+    "titlePath": [
+      "Process Instance History",
+      "Verify history of instance with an incident"
+    ],
+    "last_action": "delete_branch",
+    "last_reason": "iter2 85% vs baseline 95% (+-10pp); needs at least +5pp",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/49734431942",
+    "updated_at": "2026-12-16T08:05:08Z",
+    "cooldown_until": "2026-12-23T08:05:08Z"
   }
 }
