@@ -69,7 +69,7 @@ CHECKS = [
      "the change adds a configure() call"),
     (re.compile(r"\b(?:Reflect|Proxy)\b|\b(?:eval|Function)\s*\("),
      "the change uses reflection or eval, which can reach a test modifier"),
-    (re.compile(r"\bObject\s*\.\s*(?:getOwnProperty\w*|getPrototypeOf|setPrototypeOf|definePropert\w*)\b"
+    (re.compile(r"\bObject\s*\.\s*(?:getOwnProperty\w*|getPrototypeOf|setPrototypeOf|definePropert\w*|create\w*)\b"
                 r"|__(?:lookup|define)[GS]etter__|__proto__|\bglobalThis\b"),
      "the change uses a property-descriptor API, which can reach a test modifier"),
     # Object.entries/keys/values are common on plain data; on a test object they
@@ -150,7 +150,23 @@ def spells_modifier(text):
         # A backslash before any other character drops out: 's\\kip' is 'skip'.
         joined = "".join(re.sub(r"\\(.)", r"\1", part[1:-1])
                          for part in re.findall(LITERAL, m.group(0)))
-        if joined in MODIFIER_NAMES:
+        if joined in MODIFIER_NAMES or joined == "expectedStatus":
+            return True
+    return False
+
+
+# A fixture callback's second parameter is its TestInfo, whatever it is named:
+# test('t', async ({page}, details) => ...). A computed write through it can
+# set expectedStatus, so the name is treated like testInfo.
+INFO_PARAM = re.compile(r"\(\s*\{[^{}]*\}\s*(?::[^,()]*)?,\s*([A-Za-z_$][\w$]*)\s*(?::[^()]*)?\)\s*(?:=>|\{)")
+# A test status written through a computed key, on whatever object.
+STATUS_WRITE = re.compile(r"\]\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?)?=(?!=)\s*(['\"`])"
+                          r"(?:passed|failed|timedOut|skipped|interrupted)\1")
+
+
+def info_alias_indexed(text):
+    for name in set(INFO_PARAM.findall(text)):
+        if re.search(r"(?<![\w$.])" + re.escape(name) + r"[\s)!]*\[", text):
             return True
     return False
 
@@ -354,6 +370,9 @@ def main():
                 if pattern.search(text):
                     print(reason)
                     sys.exit(1)
+            if info_alias_indexed(text) or STATUS_WRITE.search(text):
+                print("the change writes a computed member of a test's info")
+                sys.exit(1)
             if spells_modifier(text):
                 print("the change spells a test modifier name in a string")
                 sys.exit(1)
