@@ -39,8 +39,18 @@ final, and its sequence is not tried again.
 
 ### Modes
 
-Each physical tenant runs in one of two modes. The modes are not mixed, and switching a running
-physical tenant from one mode to the other is not covered.
+Each physical tenant runs in one of two modes. The modes are not mixed. For now, the mode is a
+feature flag, and nothing about it is stored. The settings:
+
+- `camunda.hub.managed`: the flag for every physical tenant.
+- `camunda.physical-tenants.<id>.hub.managed`: the flag for one physical tenant.
+- `camunda.physical-tenants.<id>.hub.target`: the name of the physical tenant in the feed of Hub.
+- `camunda.hub.target`: the target for every physical tenant; use it only with one hub-managed one.
+- `camunda.hub.base-url`: where Hub is, for the whole cluster.
+- `camunda.hub.fanout.poll-wait`: how long a poll waits on Hub for the next event.
+- `camunda.hub.fanout.backoff`: how long to wait before polling again after a failed poll.
+
+Every hub-managed physical tenant needs its own target; there is no default.
 
 |      Mode       |                                       Who writes identity data                                       | Policy version of the data |
 |-----------------|------------------------------------------------------------------------------------------------------|----------------------------|
