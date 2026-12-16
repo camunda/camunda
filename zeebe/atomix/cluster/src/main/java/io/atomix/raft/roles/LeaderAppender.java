@@ -216,13 +216,14 @@ final class LeaderAppender {
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
     request.stampIncarnation(raft.getLocalIncarnation());
+    final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .append(member.getMember().memberId(), request)
         .whenCompleteAsync(
             (response, sendError) -> {
               final var error =
                   raft.responseError(member.getMember().memberId(), response, sendError);
-              if (open) {
+              if (isCurrent(member, incarnation)) {
                 // Complete the append to the member.
                 final long appendLatency = System.currentTimeMillis() - timestamp;
                 metrics.appendComplete(appendLatency, member.getMember().memberId().id());
@@ -241,6 +242,15 @@ final class LeaderAppender {
     if (!request.entries().isEmpty() && hasMoreEntries(member)) {
       appendEntries(member);
     }
+  }
+
+  /**
+   * Whether a request to the member completes for the member context as it is now. The context was
+   * reset when it followed another incarnation of the member, so a request to the previous one must
+   * not change what the context tracks, such as the requests in flight or the snapshot progress.
+   */
+  private boolean isCurrent(final RaftMemberContext member, final long incarnation) {
+    return open && member.getMember().incarnation() == incarnation;
   }
 
   /** Succeeds an attempt to contact a member. */
@@ -336,13 +346,14 @@ final class LeaderAppender {
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
     request.stampIncarnation(raft.getLocalIncarnation());
+    final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .configure(member.getMember().memberId(), request)
         .whenCompleteAsync(
             (response, sendError) -> {
               final var error =
                   raft.responseError(member.getMember().memberId(), response, sendError);
-              if (open) {
+              if (isCurrent(member, incarnation)) {
                 // Complete the configure to the member.
                 member.completeConfigure();
 
@@ -502,13 +513,14 @@ final class LeaderAppender {
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
     request.stampIncarnation(raft.getLocalIncarnation());
+    final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .install(member.getMember().memberId(), request)
         .whenCompleteAsync(
             (response, sendError) -> {
               final var error =
                   raft.responseError(member.getMember().memberId(), response, sendError);
-              if (open) {
+              if (isCurrent(member, incarnation)) {
                 // Complete the install to the member.
                 member.completeInstall();
 
