@@ -1921,7 +1921,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       # HeroDevs NES artifacts (e.g. spring-boot-dependencies on stable) are private and served from
-      # Nexus, so the snapshot resolution needs authenticated access via the nexus.camunda.cloud mirror.
+      # Nexus, so the snapshot resolution needs authenticated access via the nexus.camunda.cloud mirror,
+      # using the monorepo's read-only Nexus account.
       - name: Import secrets
         id: secrets
         uses: ./.github/actions/vault-action-with-retry
@@ -1932,19 +1933,19 @@ jobs:
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/github.com/organizations/camunda NEXUS_USR;
-            secret/data/github.com/organizations/camunda NEXUS_PSW;
+            secret/data/products/camunda/ci/nexus USER | NEXUS_MIRROR_USER;
+            secret/data/products/camunda/ci/nexus PASSWORD | NEXUS_MIRROR_PASSWORD;
       - name: Configure Maven credentials
         uses: s4u/maven-settings-action@894661b3ddae382f1ae8edbeab60987e08cf0788 # v4.0.0
         with:
           githubServer: false
           servers: |
             [{
-              "id": "camunda-nexus",
-              "username": "${{ fromJSON(steps.secrets.outputs.secrets).NEXUS_USR }}",
-              "password": "${{ fromJSON(steps.secrets.outputs.secrets).NEXUS_PSW }}"
+              "id": "nexus-mirror",
+              "username": "${{ fromJSON(steps.secrets.outputs.secrets).NEXUS_MIRROR_USER }}",
+              "password": "${{ fromJSON(steps.secrets.outputs.secrets).NEXUS_MIRROR_PASSWORD }}"
             }]
-          mirrors: '[{"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "camunda-nexus", "mirrorOf": "*", "name": "camunda Nexus"}]'
+          mirrors: '[{"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "nexus-mirror", "mirrorOf": "*", "name": "camunda Nexus"}]'
       - name: Submit Maven dependency snapshot
         id: submit
         uses: advanced-security/maven-dependency-submission-action@b275d12641ac2d2108b2cbb7598b154ad2f2cee8 # v5.0.0
@@ -2559,20 +2560,20 @@ jobs:
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/github.com/organizations/camunda NEXUS_USR;
-            secret/data/github.com/organizations/camunda NEXUS_PSW;
+            secret/data/products/camunda/ci/nexus USER | NEXUS_MIRROR_USER;
+            secret/data/products/camunda/ci/nexus PASSWORD | NEXUS_MIRROR_PASSWORD;
       - name: Check time since last snapshot deploy
         if: steps.deploy-check.outputs.deploy == 'true'
         id: snapshot-gate
         env:
-          NEXUS_USR: ${{ fromJSON(steps.nexus-secrets.outputs.secrets || '{}').NEXUS_USR }}
-          NEXUS_PSW: ${{ fromJSON(steps.nexus-secrets.outputs.secrets || '{}').NEXUS_PSW }}
+          NEXUS_MIRROR_USER: ${{ fromJSON(steps.nexus-secrets.outputs.secrets || '{}').NEXUS_MIRROR_USER }}
+          NEXUS_MIRROR_PASSWORD: ${{ fromJSON(steps.nexus-secrets.outputs.secrets || '{}').NEXUS_MIRROR_PASSWORD }}
           MIN_INTERVAL_HOURS: '3'
           MARKER_ARTIFACT: io/camunda/zeebe-protocol
         run: |
           version="$(grep -m1 '<version>' pom.xml | sed -E 's|.*<version>([^<]+)</version>.*|\1|')"
           url="https://repository.nexus.camunda.cloud/content/groups/internal/${MARKER_ARTIFACT}/${version}/maven-metadata.xml"
-          stamp=$(curl -sf --retry 3 --retry-all-errors -u "${NEXUS_USR}:${NEXUS_PSW}" "${url}" \
+          stamp=$(curl -sf --retry 3 --retry-all-errors -u "${NEXUS_MIRROR_USER}:${NEXUS_MIRROR_PASSWORD}" "${url}" \
                   | sed -n 's:.*<lastUpdated>\([0-9]\{14\}\)</lastUpdated>.*:\1:p' | head -n 1) || true
           if [[ -z "${stamp}" ]]; then
             echo "::warning::No lastUpdated at ${url}; deploying without debounce."
