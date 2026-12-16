@@ -150,6 +150,9 @@ public final class IndexCopier {
             // index, and a HOLD outlives the Job: wait for it, then decide again
             LOG.warn("{} is red, waiting for it before deciding that a human has to look", source);
             ops.awaitGreen(source);
+            // the copy may have lost a replica in the same outage, and it must be green again
+            // before the source can go
+            copyWasGreen = false;
             continue;
           }
           throw hold(source, Objects.requireNonNull(resume.holdReason()));

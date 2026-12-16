@@ -156,9 +156,11 @@ public final class PrepareExecutor {
             .collect(Collectors.toSet());
     return markers.copies().stream()
         .filter(c -> c.marker() == null && !toCopy.contains(TmpCopy.sourceName(c.name())))
-        .map(c ->
-            ReasonCode.UNKNOWN_INDEX.with(
-                c.name() + " has no readable marker and its source is not a pre-8 index to copy"))
+        .map(
+            c ->
+                ReasonCode.UNKNOWN_INDEX.with(
+                    c.name()
+                        + " has no readable marker and its source is not a pre-8 index to copy"))
         .toList();
   }
 
