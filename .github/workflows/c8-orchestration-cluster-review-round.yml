@@ -659,6 +659,11 @@ jobs:
             [ -n "$entry" ] || entry='{}'
             verdict=$(jq -r '.verdict // ""' <<< "$entry")
             body=$(jq -r '.body // ""' <<< "$entry")
+            # As for the nightly PR text: a zero-width space after each @ (no
+            # notification), after each # before a digit (no issue reference),
+            # and inside a closing keyword before a link.
+            body=$(printf '%s' "$body" | sed -E 's/@([A-Za-z0-9_-])/@\xe2\x80\x8b\1/g; s/#([0-9])/#\xe2\x80\x8b\1/g
+              s/\b(close|fix|resolve)([sd]?|e[sd])(:?[[:space:]]+https?:)/\1\xe2\x80\x8b\2\3/gI')
 
             case "$verdict" in
               accepted|rejected|left_open) ;;

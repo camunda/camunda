@@ -1307,13 +1307,10 @@ jobs:
               unverified)
                 gh pr edit "$pr_num" --repo "$REPO" --add-label "unverified" --remove-label "verified" 2>/dev/null || true
                 ;;
-              partial)
-                # Each change passed alone on the clean base, but the PR's
-                # changes were not run together. Keep its labels as they were.
-                ;;
               *)
-                # not-reproduced / skipped: make sure no stale verified or
-                # unverified label lingers from a previous run of the same PR.
+                # partial (each change passed alone, but the PR's changes were
+                # not run together), not-reproduced or skipped: no stale
+                # verified or unverified label from an earlier run may linger.
                 gh pr edit "$pr_num" --repo "$REPO" --remove-label "verified" --remove-label "unverified" 2>/dev/null || true
                 ;;
             esac

@@ -127,9 +127,14 @@ run_family() {
   pattern=$(jq -r '[.[].test_name | gsub("(?<c>[.*+?^${}()|\\[\\]\\\\/])"; "\\\(.c)")] | join("|")' <<< "$tests_json")
   case "$(jq -r 'first.family' <<< "$tests_json")" in
     stateless) v2_stateless=true; projects=(--project=request-validation-tests) ;;
-    api) projects=(--project=api-tests --project=api-tests-subset) ;;
-    *) projects=(--project=chromium --project=chromium-subset) ;;
+    api) projects=(--project=api-tests) ;;
+    *) projects=(--project=chromium) ;;
   esac
+  # A subset project is not on every branch (stable/8.7 has no api-tests-subset), and
+  # Playwright aborts on a project its config does not define.
+  if grep -qE "name: *['\"]${projects[0]#--project=}-subset['\"]" "$suite/playwright.config.ts"; then
+    projects+=("${projects[0]}-subset")
+  fi
   for name in LOCAL_TEST CAMUNDA_AUTH_STRATEGY CAMUNDA_BASIC_AUTH_USERNAME CAMUNDA_BASIC_AUTH_PASSWORD \
               INCLUDE_SLACK_REPORTER VERSION; do
     [ -z "${!name+set}" ] || env_args+=(--env "${name}=${!name}")
