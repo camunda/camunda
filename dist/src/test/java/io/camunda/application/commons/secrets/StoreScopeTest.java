@@ -15,6 +15,7 @@ import io.camunda.configuration.Secrets.AzureKeyVaultStore;
 import io.camunda.configuration.Secrets.EnvStore;
 import io.camunda.configuration.Secrets.FileStore;
 import io.camunda.configuration.Secrets.GcpSecretManagerStore;
+import io.camunda.configuration.Secrets.HashiCorpVaultStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -412,6 +413,94 @@ class StoreScopeTest {
   private static EnvStore env(final String prefix) {
     final var store = new EnvStore();
     store.setPrefix(prefix);
+    return store;
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "-",
+      value = {
+        // same server, namespace and mount: nested prefixes overlap
+        "https://vault.example.com:8200, -, secret, camunda/, https://vault.example.com:8200, -, secret, camunda/internal/, true",
+        // case of the host and an explicit default port don't make two servers
+        "https://Vault.example.com, -, secret, camunda/, https://vault.example.com:443, -, secret, camunda/, true",
+        "https://vault.example.com:8200, -, secret, camunda/, https://other.example.com:8200, -, secret, camunda/, false",
+        // a reverse proxy can route paths of one host to different Vaults
+        "https://proxy.example.com/team-a, -, secret, camunda/, https://proxy.example.com/team-b, -, secret, camunda/, false",
+        "https://proxy.example.com/team-a, -, secret, camunda/, https://proxy.example.com/team-a/, -, secret, camunda/, true",
+        "https://proxy.example.com/team-a, -, secret, camunda/, https://proxy.example.com, -, secret, camunda/, false",
+        "https://vault.example.com:8200, team-a, secret, camunda/, https://vault.example.com:8200, team-b, secret, camunda/, false",
+        "https://vault.example.com:8200, -, secret, camunda/, https://vault.example.com:8200, -, kv, camunda/, false",
+        "https://vault.example.com:8200, -, secret, jobs/, https://vault.example.com:8200, -, secret, config/, false",
+        // Vault paths are case-sensitive
+        "https://vault.example.com:8200, -, secret, Camunda/, https://vault.example.com:8200, -, secret, camunda/, false",
+        // Vault also accepts a namespace in the request path: namespace team + mount kv is mount
+        // team/kv
+        "https://vault.example.com:8200, team, kv, camunda/, https://vault.example.com:8200, -, team/kv, camunda/, true",
+        "https://vault.example.com:8200, team/a, kv, camunda/, https://vault.example.com:8200, team, a/kv, camunda/, true",
+        "https://vault.example.com:8200, team, kv, camunda/, https://vault.example.com:8200, -, kv, camunda/, false"
+      })
+  void shouldTellHashiCorpVaultStoresApartByServerNamespaceMountAndPath(
+      final String firstAddress,
+      final String firstNamespace,
+      final String firstMount,
+      final String firstPrefix,
+      final String secondAddress,
+      final String secondNamespace,
+      final String secondMount,
+      final String secondPrefix,
+      final boolean overlaps) {
+    // given
+    final var first =
+        StoreScope.of(hashicorpVault(firstAddress, firstNamespace, firstMount, firstPrefix));
+    final var second =
+        StoreScope.of(hashicorpVault(secondAddress, secondNamespace, secondMount, secondPrefix));
+
+    // when
+    final var result = first.overlaps(second);
+
+    // then
+    assertThat(result).isEqualTo(overlaps);
+  }
+
+  @Test
+  void shouldOverlapWhenAHashiCorpVaultContainerLiesBelowTheOthersPrefix() {
+    // given
+    final var container = hashicorpVault("https://vault.example.com", null, "secret", "camunda/");
+    container.setContainerPath("all-secrets");
+    final var prefix = hashicorpVault("https://vault.example.com", null, "secret", "camunda/");
+
+    // when
+    final var result = StoreScope.of(container).overlaps(StoreScope.of(prefix));
+
+    // then
+    assertThat(result).isTrue();
+  }
+
+  @Test
+  void shouldNotOverlapWhenAHashiCorpVaultContainerLiesOutsideTheOthersPrefix() {
+    // given
+    final var container = hashicorpVault("https://vault.example.com", null, "secret", "camunda/");
+    container.setContainerPath("all-secrets");
+    final var prefix = hashicorpVault("https://vault.example.com", null, "secret", "jobs/");
+
+    // when
+    final var result = StoreScope.of(container).overlaps(StoreScope.of(prefix));
+
+    // then
+    assertThat(result).isFalse();
+  }
+
+  private static HashiCorpVaultStore hashicorpVault(
+      final String address,
+      final @org.jspecify.annotations.Nullable String namespace,
+      final String mount,
+      final String pathPrefix) {
+    final var store = new HashiCorpVaultStore();
+    store.setAddress(address);
+    store.setNamespace(namespace);
+    store.setMount(mount);
+    store.setPathPrefix(pathPrefix);
     return store;
   }
 }

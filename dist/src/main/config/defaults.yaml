@@ -2079,6 +2079,73 @@ camunda: # Type: io.camunda.configuration.Camunda
         # Credentials chain — mirroring how {@link AwsSecretsManagerStore#region} is resolved for AWS. If set
         # it must not be blank.
         project-id: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_GCP_PROJECTID
+      
+      hashicorp-vault: # Type: io.camunda.configuration.Secrets$HashiCorpVaultStore  
+        # Base URL of the HashiCorp Vault or OpenBao server, such as `https://vault.example.com:8200`.
+        # Required, with no default. Must be an absolute `https` URL, or `http` with {@link #allowInsecure},
+        # without user info, a query or a fragment. A path is allowed, for a server behind a reverse proxy,
+        # without empty, `.` or `..` segments.
+        address: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_ADDRESS
+        # Allow a plain `http` address, for local development only: tokens and secrets then cross the network
+        # unencrypted, and startup logs a warning. Defaults to `false`.
+        allow-insecure: false # Type: Boolean, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_ALLOWINSECURE
+        # How the store signs in: `kubernetes` (with the pod's service account token), `approle`, or `token`
+        # (for development and testing). Required, with no default. A credential source of another method
+        # (`secret-id-*` or `token-*`), including one a physical tenant inherits, is refused at startup. A
+        # physical tenant cannot unset a value it inherits, so tenants can only use another method than the
+        # root's when the root sets no credential source (for example with `kubernetes`); otherwise, set the
+        # method and its credential source per tenant instead of at the root. A tenant that switches method
+        # also inherits the root's `auth-mount`, so it must override `auth-mount` too.
+        auth-method: null # Type: io.camunda.configuration.Secrets$HashiCorpVaultStore$AuthMethod, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_AUTHMETHOD
+        # Mount path of the auth method. The same rules as {@link #mount}. Not set by default, so the method's
+        # conventional path is used: `kubernetes`, `approle` or `token`. A physical tenant inherits the root's
+        # value even when it sets another `auth-method`, so a tenant that switches method must set its own
+        # `auth-mount` when the root sets one.
+        auth-mount: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_AUTHMOUNT
+        # A PEM file with the CA certificates to trust for {@link #address}, instead of the JVM's. Not set by
+        # default, so the JVM's are used.
+        ca-bundle-path: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_CABUNDLEPATH
+        # Upper bound on connecting to Vault and on waiting for each answer's headers; reading an answer's
+        # body is not bounded. The background secret resolution calls the store from an IO-bound actor thread
+        # shared with every partition's exporter, so a long call there stalls exporting broker-wide
+        # (camunda/camunda#62869). Must be positive. Defaults to 5 seconds.
+        call-timeout: null # Type: Duration, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_CALLTIMEOUT
+        # Opt-in: when set, every reference is a field of this one entry, under {@link #pathPrefix}, instead
+        # of its own entry. The same rules as {@link #mount}. Not set by default.
+        container-path: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_CONTAINERPATH
+        # Field read from each entry when every reference is its own entry. Must not be blank. Defaults to
+        # `value`.
+        field: "value" # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_FIELD
+        # Kubernetes: the file holding the service account token. Not set by default, so the token Kubernetes
+        # mounts into the pod is used.
+        jwt-path: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_JWTPATH
+        # Version of the KV secrets engine at {@link #mount}: `1` or `2`. Defaults to 2.
+        kv-version: 2 # Type: Integer, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_KVVERSION
+        # Mount path of the KV secrets engine, such as `secret` or `kv/team-a`. Must not start or end with
+        # `/`, or contain empty, `.` or `..` segments, `?` or `#`. Defaults to `secret`.
+        mount: "secret" # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_MOUNT
+        # HashiCorp Vault Enterprise or OpenBao namespace, such as `team-a`, sent with every call, signing in
+        # included. Must not be blank, start or end with `/`, or contain empty, `.` or `..` segments, when
+        # set. Not set by default.
+        namespace: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_NAMESPACE
+        # Path inside the mount under which every entry lives, such as `camunda/`. The same rules as {@link
+        # #mount}, except that it may end with `/`. Not set by default, so entries live at the root of the
+        # mount. Two physical tenants may use the same location; each then needs its own Vault role and policy
+        # to keep their secrets apart, and must override both {@link #role} and its credential source, or it
+        # signs in with the identity it inherits.
+        path-prefix: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_PATHPREFIX
+        # Kubernetes: the Vault role to sign in as. AppRole: the `role_id`. Required for both.
+        role: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_ROLE
+        # AppRole: the environment variable holding the `secret_id`. Exactly one of this and {@link
+        # #secretIdFile} is required.
+        secret-id-env: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_SECRETIDENV
+        # AppRole: the file holding the `secret_id`. Exactly one of this and {@link #secretIdEnv} is required.
+        secret-id-file: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_SECRETIDFILE
+        # Token sign-in: the environment variable holding the token. Exactly one of this and {@link
+        # #tokenFile} is required.
+        token-env: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_TOKENENV
+        # Token sign-in: the file holding the token. Exactly one of this and {@link #tokenEnv} is required.
+        token-file: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_TOKENFILE
     
     # How many sequential backend calls a store whose cost scales with call count (`namesPerCall()` less
     # than the request size) may issue at once, bounded by a semaphore shared by every such store the
@@ -2119,6 +2186,11 @@ camunda: # Type: io.camunda.configuration.Camunda
       env: null # Type: Map<String,io.camunda.configuration.Secrets$EnvStore>, Env: CAMUNDA_SECRETS_STORES_ENV
       file: null # Type: Map<String,io.camunda.configuration.Secrets$FileStore>, Env: CAMUNDA_SECRETS_STORES_FILE
       gcp: null # Type: Map<String,io.camunda.configuration.Secrets$GcpSecretManagerStore>, Env: CAMUNDA_SECRETS_STORES_GCP
+      # HashiCorp Vault (or OpenBao) stores reading a KV secrets engine, keyed by store id; the only
+      # supported id is `default`. Only one store per physical tenant is supported, across all store types.
+      # Credentials are never set here, only the file or environment variable they are read from. Empty by
+      # default, so no HashiCorp Vault store is configured.
+      hashicorp-vault: null # Type: Map<String,io.camunda.configuration.Secrets$HashiCorpVaultStore>, Env: CAMUNDA_SECRETS_STORES_HASHICORPVAULT
   
   security: # Type: io.camunda.configuration.Security  
     authentication: # Type: io.camunda.security.api.model.config.AuthenticationConfiguration  
