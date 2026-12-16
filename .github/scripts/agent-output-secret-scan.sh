@@ -65,10 +65,13 @@ for file in "$@"; do
   [[ -f "$file" ]] || continue
   # A JSON file is also scanned decoded: its readers print the strings, and
   # an escape such as \u0073 hides a credential from the raw bytes.
+  # --stream yields every member as parsed, so a value overwritten by a later
+  # duplicate key is still scanned; the uploaded file keeps both.
   views=("$file")
   n=$((n + 1))
   decoded="${value_dir}/decoded.${n}"
-  if jq -r '.. | (strings, (objects | keys[]))' "$file" > "$decoded" 2>/dev/null; then
+  if jq -r --stream '(.[0][] | strings), (select(length == 2) | .[1] | strings)' \
+    "$file" > "$decoded" 2>/dev/null; then
     views+=("$decoded")
   elif [[ "$file" == *.json ]]; then
     # A lenient reader could still decode what jq refused.
