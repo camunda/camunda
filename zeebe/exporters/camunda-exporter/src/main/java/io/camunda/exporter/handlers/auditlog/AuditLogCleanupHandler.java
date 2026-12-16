@@ -18,7 +18,9 @@ import io.camunda.zeebe.exporter.common.auditlog.transformers.AuditLogTransforme
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.util.VisibleForTesting;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public class AuditLogCleanupHandler<R extends RecordValue>
     extends AbstractAuditLogHandler<AuditLogCleanupEntity, R> {
 
