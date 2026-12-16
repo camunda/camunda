@@ -268,8 +268,9 @@ public class DefaultRaftServer implements RaftServer {
                 "Expected to start server %s without sharing the storage directory %s with a server that is not shut down, but there is one"
                     .formatted(name(), context.getStorage().directory()));
         // it never took the requests of the server that runs, and releases what it opened
+        // without writing over what the running server stored
         stopped = true;
-        CompletableFuture.runAsync(context::close, context.getThreadContext())
+        CompletableFuture.runAsync(context::closeWithoutWritingStorage, context.getThreadContext())
             .whenComplete((closed, error) -> openFutureRef.get().completeExceptionally(rejection));
       } else {
         if (registerHandlers) {

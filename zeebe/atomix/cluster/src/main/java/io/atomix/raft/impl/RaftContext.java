@@ -1045,6 +1045,17 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     }
   }
 
+  /**
+   * Closes the server without writing to its storage directory. For a server that was not allowed
+   * to start because another server runs on the directory: the metadata it read when it was created
+   * is older than what the running server has stored since, and closing the log and the metastore
+   * would write it back.
+   */
+  public void closeWithoutWritingStorage() {
+    meta.discardWrites();
+    close();
+  }
+
   @Override
   public void close() {
     LOGGER.debug(
