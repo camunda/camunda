@@ -13,6 +13,7 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.EngineRule.ResetRecordingExporterTestWatcherMode;
 import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.AuthorizationRecord;
+import io.camunda.zeebe.protocol.impl.record.value.authorization.IdentitySetupRecord;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.MappingRuleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.RoleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.group.GroupRecord;
@@ -22,6 +23,7 @@ import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.AuthorizationIntent;
 import io.camunda.zeebe.protocol.record.intent.GroupIntent;
+import io.camunda.zeebe.protocol.record.intent.IdentitySetupIntent;
 import io.camunda.zeebe.protocol.record.intent.MappingRuleIntent;
 import io.camunda.zeebe.protocol.record.intent.RoleIntent;
 import io.camunda.zeebe.protocol.record.intent.TenantIntent;
@@ -105,7 +107,14 @@ public final class HubManagedIdentityCommandRejectionTest {
             () -> command().authorization(AuthorizationIntent.UPDATE, authorization())),
         hub(
             AuthorizationIntent.DELETE,
-            () -> command().authorization(AuthorizationIntent.DELETE, authorization())));
+            () -> command().authorization(AuthorizationIntent.DELETE, authorization())),
+        hub(
+            IdentitySetupIntent.INITIALIZE,
+            () ->
+                command()
+                    .identitySetup(
+                        IdentitySetupIntent.INITIALIZE,
+                        new IdentitySetupRecord().setDefaultTenant(tenant()))));
   }
 
   @Test

@@ -19,6 +19,7 @@ import io.camunda.zeebe.engine.processing.identity.initialize.GroupConfigurer;
 import io.camunda.zeebe.engine.processing.identity.initialize.IdentitySetupInitializer;
 import io.camunda.zeebe.engine.processing.identity.initialize.RoleConfigurer;
 import io.camunda.zeebe.engine.processing.identity.initialize.TenantConfigurer;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -31,7 +32,8 @@ public final class IdentitySetupProcessors {
       final TypedRecordProcessors typedRecordProcessors,
       final Writers writers,
       final EngineSecurityConfig securityConfig,
-      final EngineConfiguration config) {
+      final EngineConfiguration config,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     final IdentifierValidator identifierValidator =
         new IdentifierValidator(
             securityConfig.getIdValidationPattern(), securityConfig.getGroupIdValidationPattern());
@@ -39,7 +41,7 @@ public final class IdentitySetupProcessors {
         .onCommand(
             ValueType.IDENTITY_SETUP,
             IdentitySetupIntent.INITIALIZE,
-            new IdentitySetupInitializeProcessor(writers, keyGenerator))
+            new IdentitySetupInitializeProcessor(writers, keyGenerator, policyUpdateBehavior))
         .withListener(
             new IdentitySetupInitializer(
                 securityConfig,
