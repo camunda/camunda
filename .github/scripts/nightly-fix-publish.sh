@@ -269,11 +269,16 @@ if [ "${#fix_ids[@]}" -gt 0 ]; then
     # A PR reopened by triage can be behind its base. Only a fast-forward to
     # the base (never main) is taken: the reject-updates-using-merge-commit
     # check fails a PR that carries a merge commit.
-    if git -C "$repo" merge -q --ff-only "$BASE_SHA" >&2; then
+    if ! git -C "$repo" merge -q --ff-only "$BASE_SHA" >&2; then
+      echo "::warning::${REUSE_BRANCH} and ${TARGET_REF} have diverged; opening a new PR instead"
+    # A reviewer may have marked the reused PR ready; new agent changes must
+    # land on a draft, so a PR that cannot be returned to draft is not reused.
+    elif [ "$(gh api "repos/${REPO}/pulls/${REUSE_PR}" --jq .draft 2>/dev/null)" = true ] \
+         || gh pr ready "$REUSE_PR" --repo "$REPO" --undo >&2; then
       reused=true
       branch="$REUSE_BRANCH"
     else
-      echo "::warning::${REUSE_BRANCH} and ${TARGET_REF} have diverged; opening a new PR instead"
+      echo "::warning::could not return #${REUSE_PR} to draft; opening a new PR instead"
     fi
   fi
   if [ "$reused" != true ]; then
