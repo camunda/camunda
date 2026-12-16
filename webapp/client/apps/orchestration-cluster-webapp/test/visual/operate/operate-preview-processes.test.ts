@@ -153,7 +153,7 @@ test('should match the instances table snapshot with a selected instance and the
 		.click({force: true});
 
 	await expect(page.getByText('1 instance selected')).toBeVisible();
-	await expect(page.getByRole('toolbar', {name: 'Bulk actions'})).toHaveScreenshot('bulk-actions-bar.png');
+	await expect(page.getByRole('group', {name: 'Bulk actions'})).toHaveScreenshot('bulk-actions-bar.png');
 	await expect(operatePreviewProcessesPage.instancesTableScrollContainer).toHaveScreenshot();
 });
 

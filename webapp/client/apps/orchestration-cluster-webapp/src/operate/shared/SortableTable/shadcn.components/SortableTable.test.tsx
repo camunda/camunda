@@ -350,7 +350,7 @@ describe('<SortableTable />', () => {
 			const screen = await renderWithBatchActions();
 
 			// then
-			await expect.element(screen.getByRole('toolbar', {name: 'Bulk actions'})).toBeVisible();
+			await expect.element(screen.getByRole('group', {name: 'Bulk actions'})).toBeVisible();
 			await expect.element(screen.getByText('12 items selected')).toBeVisible();
 			await expect.element(screen.getByRole('button', {name: 'Delete'})).toBeVisible();
 		});
@@ -361,7 +361,7 @@ describe('<SortableTable />', () => {
 
 			// then
 			await expect.element(screen.getByRole('table', {name: 'Process instances'})).toBeVisible();
-			await expect.element(screen.getByRole('toolbar', {name: 'Bulk actions'})).not.toBeInTheDocument();
+			await expect.element(screen.getByRole('group', {name: 'Bulk actions'})).not.toBeInTheDocument();
 		});
 
 		it('should call the action when it is clicked', async () => {
@@ -557,7 +557,7 @@ describe('<SortableTable />', () => {
 			const screen = await renderWithBatchActions({checkIsRowSelected: () => false, selectedCount: 5});
 
 			// then
-			await expect.element(screen.getByRole('toolbar', {name: 'Bulk actions'})).toBeVisible();
+			await expect.element(screen.getByRole('group', {name: 'Bulk actions'})).toBeVisible();
 		});
 	});
 
