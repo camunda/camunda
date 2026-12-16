@@ -7,13 +7,15 @@
  */
 
 import {useCallback, useEffect, useId, useRef} from 'react';
-import {useTranslation} from 'react-i18next';
-import {Alert, Badge, Button, EmptyState, Heading, IconButton, StatusIcon} from '@camunda/design-system';
+import {Trans, useTranslation} from 'react-i18next';
+import {Alert, Badge, Button, EmptyState, Heading, IconButton, InlineCode, StatusIcon} from '@camunda/design-system';
 import {ArrowLeft, Filter, Lock, X} from '@camunda/design-system/icons';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
 import {useVariableHistory} from '../useVariableHistory';
 import {useVariableHistoryFilterFocus} from '../useVariableHistoryFilterFocus';
 import {VariableHistoryTable} from './VariableHistoryTable';
+import {VariableHistoryCurrentValue} from './VariableHistoryCurrentValue';
+import {VariablesForm} from './VariablesForm';
 
 const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	const {t} = useTranslation();
@@ -73,30 +75,40 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 						tabIndex={-1}
 						className="break-words focus:outline-none focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
 					>
-						{t('operate.processInstance.variableHistory.heading', {name: history.name})}
+						<Trans
+							i18nKey="operate.processInstance.variableHistory.heading"
+							components={{code: <InlineCode>{history.name}</InlineCode>}}
+						/>
 					</Heading>
+					{history.scopeLabel !== undefined && (
+						<Badge variant="neutral" className="max-w-52 min-w-0">
+							<span className="truncate" title={history.scopeLabel}>
+								{history.scopeLabel}
+							</span>
+						</Badge>
+					)}
 					{history.countLabel !== null && (
 						<p className="ms-auto text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
 					)}
 				</div>
-				<dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-					{history.scopeLabel !== undefined && (
-						<div className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-2">
-							<dt className="text-neutral-foreground-subtle">{t('operate.processInstance.variableHistory.scope')}</dt>
-							<dd className="m-0 wrap-anywhere">{history.scopeLabel}</dd>
-						</div>
-					)}
-					{history.currentValue !== undefined && (
-						<div className="grid min-w-0 grow basis-56 grid-cols-[max-content_minmax(0,1fr)] gap-x-2">
-							<dt className="text-neutral-foreground-subtle">
-								{t('operate.processInstance.variableHistory.currentValue')}
-							</dt>
-							<dd className="m-0 min-w-0">
-								<span className="block truncate font-mono text-xs leading-5">{history.currentValue}</span>
-							</dd>
-						</div>
-					)}
-				</dl>
+				{history.currentVariable !== undefined && (
+					<VariablesForm scopeKey={history.currentVariable.scopeKey}>
+						<dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+							<div className="grid min-w-0 grow basis-56 grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-2">
+								<dt className="text-neutral-foreground-subtle">
+									{t('operate.processInstance.variableHistory.currentValue')}
+								</dt>
+								<dd className="m-0 min-w-0">
+									<VariableHistoryCurrentValue
+										variable={history.currentVariable}
+										canEdit={history.canEditCurrentVariable}
+										forbiddenInfo={history.forbiddenInfo}
+									/>
+								</dd>
+							</div>
+						</dl>
+					</VariablesForm>
+				)}
 				<span
 					role="status"
 					aria-label={t('operate.processInstance.variableHistory.currentValue')}

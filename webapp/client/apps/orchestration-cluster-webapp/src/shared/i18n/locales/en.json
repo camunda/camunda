@@ -2338,9 +2338,8 @@
 				},
 				"variableHistory": {
 					"viewHistory": "View history of {{name}}",
-					"heading": "History of {{name}}",
+					"heading": "History of <code/>",
 					"back": "Back to variables",
-					"scope": "Scope",
 					"scopeGlobal": "Global",
 					"scopeLocal": "Local · {{element}}",
 					"currentValue": "Current value",
@@ -2348,13 +2347,12 @@
 					"columns": {
 						"element": "Element",
 						"actor": "Actor",
-						"operation": "Operation",
 						"value": "Value",
 						"time": "Time"
 					},
-					"count_one": "{{loaded}} of {{count}} change",
-					"count_other": "{{loaded}} of {{count}} changes",
-					"countLowerBound": "{{loaded}} of {{count}}+ changes",
+					"count_one": "{{count}} change",
+					"count_other": "{{count}} changes",
+					"countLowerBound": "{{count}}+ changes",
 					"filterByElement": "Show only changes at {{element}}",
 					"filteredBy": "Filtered by: {{element}}",
 					"removeElementFilter": "Remove filter: {{element}}",
@@ -2442,7 +2440,8 @@
 					"entryError": "Couldn't load this change",
 					"entryForbidden": "You don't have permission to view this change",
 					"meta": {
-						"elementInstanceKey": "Element instance key"
+						"elementInstanceKey": "Element instance key",
+						"operation": "Operation"
 					}
 				}
 			},

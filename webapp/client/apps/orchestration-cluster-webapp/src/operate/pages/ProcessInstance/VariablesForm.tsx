@@ -24,16 +24,15 @@ import {hasScopeVariable} from './hasScopeVariable';
 import {VariablesFormContent} from './VariablesFormContent';
 import type {VariableFormValues} from './variableFormValues';
 
-type Props = {
-	scopeKey: string;
-	status: 'loading' | 'empty' | 'variables';
-};
+type Props = {scopeKey: string} & (
+	{status: 'loading' | 'empty' | 'variables'; children?: never} | {status?: never; children: React.ReactNode}
+);
 
 const triggerValidation: Mutator<VariableFormValues> = ([fieldName], state, {changeValue}) => {
 	changeValue(state, fieldName, (value) => value);
 };
 
-const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
+const VariablesForm: React.FC<Props> = ({scopeKey, status, children}) => {
 	const {t} = useTranslation();
 	const queryClient = useQueryClient();
 	const {processInstanceId} = useProcessInstancePage();
@@ -47,7 +46,13 @@ const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
 		<Form<VariableFormValues>
 			mutators={{...arrayMutators, triggerValidation}}
 			initialValues={initialValues}
-			render={({handleSubmit}) => <VariablesFormContent onSubmit={handleSubmit} scopeKey={scopeKey} status={status} />}
+			render={({handleSubmit}) =>
+				status === undefined ? (
+					children
+				) : (
+					<VariablesFormContent onSubmit={handleSubmit} scopeKey={scopeKey} status={status} />
+				)
+			}
 			onSubmit={async ({name, value}, form) => {
 				const {initialValues: submittedInitialValues} = form.getState();
 

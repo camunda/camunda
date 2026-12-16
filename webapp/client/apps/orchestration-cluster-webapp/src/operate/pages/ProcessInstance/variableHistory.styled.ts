@@ -61,6 +61,14 @@ const Title = styled.h3`
 	}
 `;
 
+const InlineCode = styled.code`
+	padding: var(--cds-spacing-01) var(--cds-spacing-02);
+	border-radius: 4px;
+	background-color: var(--cds-layer-accent-01);
+	font-family: var(--cds-code-01-font-family);
+	font-size: 0.85em;
+`;
+
 const Facts = styled.dl`
 	display: flex;
 	flex-wrap: wrap;
@@ -70,6 +78,7 @@ const Facts = styled.dl`
 	> div {
 		display: grid;
 		grid-template-columns: max-content minmax(0, 1fr);
+		align-items: center;
 		column-gap: var(--cds-spacing-03);
 		min-width: 0;
 		overflow-wrap: anywhere;
@@ -147,12 +156,23 @@ const ScrollContainer = styled.div`
 		overflow-wrap: anywhere;
 	}
 
-	tr[data-parent-row] td:nth-child(5) {
+	tr[data-parent-row] td:nth-child(4) {
 		min-width: 10rem;
 	}
 
 	tr[data-parent-row] td:last-child {
 		white-space: nowrap;
+	}
+`;
+
+const CurrentValue = styled.div`
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--cds-spacing-03);
+
+	> :last-child {
+		margin-block: calc(-1 * var(--cds-spacing-02));
 	}
 `;
 
@@ -301,6 +321,7 @@ export {
 	BackButton,
 	HeadingRow,
 	Title,
+	InlineCode,
 	Facts,
 	Count,
 	HeaderNote,
@@ -308,6 +329,7 @@ export {
 	FilterControls,
 	FilterChip,
 	ScrollContainer,
+	CurrentValue,
 	ValuePreview,
 	ValueCellPreview,
 	ElementButton,

@@ -24,7 +24,6 @@ import type {BusinessObjects} from 'bpmn-js/lib/NavigatedViewer';
 import {InfiniteScroller} from '#/operate/shared/InfiniteScroller/InfiniteScroller';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {getVariableHistoryActor} from './getVariableHistoryActor';
-import {getVariableOperationLabel} from './getVariableOperationLabel';
 import {useVariableHistoryViewState} from './useVariableHistoryViewState';
 import {VariableHistoryEntryDetails} from './VariableHistoryEntryDetails';
 import {getVariableHistoryElementId} from './getVariableHistoryElementId';
@@ -92,7 +91,6 @@ const VariableHistoryTable: React.FC<Props> = ({
 							</TableHeader>
 							<TableHeader>{t('operate.processInstance.variableHistory.columns.element')}</TableHeader>
 							<TableHeader>{t('operate.processInstance.variableHistory.columns.actor')}</TableHeader>
-							<TableHeader>{t('operate.processInstance.variableHistory.columns.operation')}</TableHeader>
 							<TableHeader>{t('operate.processInstance.variableHistory.columns.value')}</TableHeader>
 							<TableHeader isSortable isSortHeader sortDirection={order} aria-label={sortLabel} onClick={onSort}>
 								{t('operate.processInstance.variableHistory.columns.time')}
@@ -140,7 +138,6 @@ const VariableHistoryTable: React.FC<Props> = ({
 													{actor.typeLabel !== actor.name && <SecondaryLine>{actor.typeLabel}</SecondaryLine>}
 												</ActorLines>
 											</TableCell>
-											<TableCell>{getVariableOperationLabel(t, item.variableOperationType)}</TableCell>
 											<TableCell>
 												<ValueCellPreview>{item.value}</ValueCellPreview>
 											</TableCell>
@@ -152,7 +149,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 											</TableCell>
 										</TableExpandRow>
 										{isExpanded && (
-											<TableExpandedRow id={detailId} colSpan={6}>
+											<TableExpandedRow id={detailId} colSpan={5}>
 												<VariableHistoryEntryDetails
 													item={item}
 													items={items}

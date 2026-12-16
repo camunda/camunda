@@ -352,9 +352,9 @@ for (const [view, documentsRole, selectedAttribute] of [
 					},
 				);
 
-				for (const [key, focusedButton] of [
-					['Tab', 'Show only changes at Review invoice'],
-					['Shift+Tab', 'Back to variables'],
+				for (const [key, headerTabStops, focusedButton] of [
+					['Tab', ['Open', 'Edit variable order'], 'Show only changes at Review invoice'],
+					['Shift+Tab', [], 'Back to variables'],
 				] as const) {
 					historyTest(
 						`should keep focus on ${focusedButton} when the notice updates and disappears`,
@@ -376,12 +376,16 @@ for (const [view, documentsRole, selectedAttribute] of [
 							await expect(table).toHaveAccessibleDescription(gapHeading);
 							await expect(focusedControl).toBeVisible();
 							await expect(page.getByRole('heading', {name: 'History of order'})).toBeFocused();
+							for (const tabStop of headerTabStops) {
+								await page.keyboard.press(key);
+								await expect(page.getByRole('button', {name: tabStop, exact: true})).toBeFocused();
+							}
 							await page.keyboard.press(key);
 							await expect(focusedControl).toBeFocused();
 
 							network.use(historyPage(changes));
 							await page.clock.fastForward(5_000);
-							await expect(page.getByText('50 of 50 changes')).toBeVisible();
+							await expect(page.getByText('50 changes')).toBeVisible();
 							await expect(table).toHaveAccessibleDescription(gapHeading);
 							await expect(focusedControl).toBeFocused();
 
@@ -389,7 +393,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 							network.use(historyPage([latest, ...changes.slice(0, -1)], 51, 'next'));
 							await page.clock.fastForward(5_000);
 
-							await expect(page.getByText('50 of 51 changes')).toBeVisible();
+							await expect(page.getByText('51 changes')).toBeVisible();
 							await expect(gapNotice).toHaveCount(0);
 							await expect(focusedControl).toBeFocused();
 							await expect(table).toHaveAccessibleDescription('');
@@ -578,18 +582,18 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await openHistory();
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				const firstChange = table.getByRole('row').nth(1);
-				await expect(firstChange).toContainText('Variables set');
+				await expect(firstChange).toContainText('"paid…');
 				network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 				const sort = table.getByRole('button', {name: 'Sort by time, currently latest first'});
 				await sort.click();
 
 				await expectAfterRetries(page.getByText("Couldn't sort the changes. Showing the previous order."));
 				await expect(sort).toBeFocused();
-				await expect(firstChange).toContainText('Variables set');
+				await expect(firstChange).toContainText('"paid…');
 				network.use(historyPage([created, updated]));
 				await page.getByRole('button', {name: 'Try again'}).click();
 
-				await expect(firstChange).toContainText('Instance created');
+				await expect(firstChange).toContainText('"new"');
 				await expect(table.getByRole('button', {name: 'Sort by time, currently oldest first'})).toBeVisible();
 			},
 		);
@@ -642,7 +646,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 					oldFullValue({successResponse: HttpResponse.json({...oldest, value: '{"amount":9007199254740992}'})}),
 				);
 				await openHistory();
-				await expect(page.getByText('50 of 51 changes')).toBeVisible();
+				await expect(page.getByText('51 changes')).toBeVisible();
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				network.use(boundaryLookupFailure);
 				await table.getByRole('button', {name: 'Sort by time, currently latest first'}).click();
@@ -781,7 +785,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 				const table = page.getByRole('table', {name: 'Changes of order-filtered', exact: true});
 				await expect(page.getByRole('button', {name: 'Remove filter: review-task'})).toBeVisible();
-				await expect(page.getByText('2 of 2 changes', {exact: true})).toBeVisible();
+				await expect(page.getByText('2 changes', {exact: true})).toBeVisible();
 				await expect(table.getByText(parentInput.value, {exact: true})).toHaveCount(0);
 				await expect(table.getByRole('button', {name: 'Collapse change'})).toHaveCount(0);
 				const filteredRow = table.getByRole('row').filter({hasText: filteredReviewUpdate.value}).first();
@@ -829,7 +833,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await retry.first().click();
 				await expect(retry).toHaveCount(1);
 				await retry.click();
-				await expect(page.getByRole('cell', {name: 'Instance created'})).toBeVisible();
+				await expect(page.getByRole('cell', {name: '"new"'})).toBeVisible();
 				await expect(page.getByText(variable.value, {exact: true})).toBeVisible();
 
 				network.use(
@@ -838,7 +842,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				);
 				await page.clock.fastForward(5_000);
 				await expect(page.getByText('"shipped"', {exact: true})).toBeVisible();
-				await expect(page.getByText('2 of 2 changes')).toBeVisible();
+				await expect(page.getByText('2 changes')).toBeVisible();
 			},
 		);
 
@@ -859,8 +863,8 @@ for (const [view, documentsRole, selectedAttribute] of [
 				network.use(historyPage([created]));
 				await page.getByRole('button', {name: 'Try again'}).click();
 
-				await expect(page.getByText('1 of 1 change')).toBeVisible();
-				await expect(page.getByRole('cell', {name: 'Instance created'})).toBeVisible();
+				await expect(page.getByText('1 change')).toBeVisible();
+				await expect(page.getByRole('cell', {name: '"new"'})).toBeVisible();
 			},
 		);
 
@@ -872,7 +876,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const panel = page.getByRole('region', {name: 'History of order'});
 				const status = panel.getByRole('status', {name: 'Current value'});
 				await expect(status).toHaveText('Loading variable value');
-				await expect(page.getByRole('cell', {name: 'Instance created'})).toBeVisible();
+				await expect(page.getByRole('cell', {name: '"new"'})).toBeVisible();
 				await expectAfterRetries(page.getByText("Couldn't load the current variable"));
 
 				network.use(mockGetVariableEndpoint({successResponse: HttpResponse.json(variable)}));
@@ -893,7 +897,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				network.use(mockFullValue({successResponse: new HttpResponse(null, {status: 500}), delay: 500}));
 				await openHistory();
 				const table = page.getByRole('table', {name: 'Changes of order'});
-				const createdRow = table.getByRole('row').filter({hasText: 'Instance created'});
+				const createdRow = table.getByRole('row').filter({hasText: '"new"'});
 				await createdRow.getByRole('button', {name: 'Expand change'}).click();
 				const previous = table.getByRole('group', {name: 'Previous value'});
 				const next = table.getByRole('group', {name: 'New value'});
@@ -909,11 +913,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await fullValue.getByRole('button', {name: 'Close'}).first().click();
 				await createdRow.getByRole('button', {name: 'Collapse change'}).click();
 
-				await table
-					.getByRole('row')
-					.filter({hasText: 'Variables set'})
-					.getByRole('button', {name: 'Expand change'})
-					.click();
+				await table.getByRole('row').filter({hasText: '"paid…'}).getByRole('button', {name: 'Expand change'}).click();
 				await expect(table.getByText('Loading change')).toBeVisible();
 				await expectAfterRetries(table.getByText("Couldn't load this change"));
 
@@ -948,11 +948,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await expect(fullDiff).toBeVisible();
 				await fullDiff.getByRole('button', {name: 'Close'}).first().click();
 				await expect(openFullDiffButton).toBeFocused();
-				await table
-					.getByRole('row')
-					.filter({hasText: 'Variables set'})
-					.getByRole('button', {name: 'Collapse change'})
-					.click();
+				await table.getByRole('row').filter({hasText: '"paid…'}).getByRole('button', {name: 'Collapse change'}).click();
 				const sortButton = table.getByRole('button', {name: /Sort by time,/});
 				await sortButton.click();
 				await expect(sortButton).toBeFocused();
@@ -983,7 +979,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				await table
 					.getByRole('row')
-					.filter({hasText: 'Variables set'})
+					.filter({hasText: '9007199254740993'})
 					.first()
 					.getByRole('button', {name: 'Expand change'})
 					.click();
@@ -1028,7 +1024,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				await table
 					.getByRole('row')
-					.filter({hasText: 'Variables set'})
+					.filter({hasText: '9007199254740993'})
 					.first()
 					.getByRole('button', {name: 'Expand change'})
 					.click();
@@ -1071,7 +1067,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				await table
 					.getByRole('row')
-					.filter({hasText: 'Variables set'})
+					.filter({hasText: '9007199254740993'})
 					.first()
 					.getByRole('button', {name: 'Expand change'})
 					.click();
@@ -1096,7 +1092,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				network.use(historyPage(changes, 51, 'next'));
 				await openHistory();
 				const table = page.getByRole('table', {name: 'Changes of order'});
-				await expect(page.getByText('50 of 51 changes')).toBeVisible();
+				await expect(page.getByText('51 changes')).toBeVisible();
 				network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 				await table.getByText('value 51', {exact: true}).scrollIntoViewIfNeeded();
 
@@ -1104,8 +1100,256 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await expect(table.getByText('value 51', {exact: true})).toBeVisible();
 				network.use(historyPage([created], 51));
 				await page.getByRole('button', {name: 'Try again'}).click();
-				await expect(page.getByText('51 of 51 changes')).toBeVisible();
-				await expect(table.getByRole('cell', {name: 'Instance created'})).toBeVisible();
+				await expect(page.getByText('51 changes')).toBeVisible();
+				await expect(table.getByRole('cell', {name: '"new"'})).toBeVisible();
+			},
+		);
+
+		historyTest('should show the operation of a change in its details', async ({openHistory, page}) => {
+			await openHistory();
+			const table = page.getByRole('table', {name: 'Changes of order'});
+			await table.getByRole('row').filter({hasText: '"new"'}).getByRole('button', {name: 'Expand change'}).click();
+
+			await expect(table.getByText('Operation', {exact: true})).toBeVisible();
+			await expect(table.getByText('Instance created', {exact: true})).toBeVisible();
+		});
+
+		historyTest('should show the variable name as code in the heading', async ({openHistory, page}) => {
+			await openHistory();
+
+			await expect(page.getByRole('heading', {name: 'History of order'}).getByRole('code')).toHaveText('order');
+		});
+
+		historyTest(
+			'should show a local scope next to the heading with its full element name',
+			async ({network, openHistory, page}) => {
+				network.use(
+					mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(collapsedSubprocessXml)}),
+					mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(collapsedSubprocessElementInstance)}),
+					mockGetVariableEndpoint({
+						successResponse: HttpResponse.json({
+							...variable,
+							scopeKey: collapsedSubprocessElementInstance.elementInstanceKey,
+						}),
+					}),
+				);
+				await openHistory();
+
+				await expect(page.getByTitle('Local · fill form', {exact: true})).toBeVisible();
+			},
+		);
+
+		historyTest('should open the full current value from the header', async ({openHistory, page}) => {
+			await openHistory();
+			const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+			await header.getByRole('button', {name: 'Open', exact: true}).click();
+
+			await expect(page.getByRole('dialog', {name: 'Full value of order'})).toBeVisible();
+		});
+
+		historyTest(
+			'should edit the current value of a running instance from the header',
+			async ({network, openHistory, page}) => {
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+				);
+				await openHistory();
+				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+				await header.getByRole('button', {name: 'Edit'}).click();
+
+				await expect(header.getByRole('button', {name: 'Exit'})).toBeVisible();
+				await expect(header.getByRole('button', {name: 'Save'})).toBeVisible();
+			},
+		);
+
+		historyTest(
+			'should save the edited current value to the scope of the variable',
+			async ({network, openHistory, page}) => {
+				const scopeKey = collapsedSubprocessElementInstance.elementInstanceKey;
+				const localVariable = {...variable, value: '100', scopeKey};
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+					mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(collapsedSubprocessXml)}),
+					mockGetElementInstanceEndpoint({
+						successResponse: HttpResponse.json({...collapsedSubprocessElementInstance, state: 'ACTIVE'}),
+					}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json(localVariable)}),
+				);
+				await openHistory();
+				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+				await header.getByRole('button', {name: 'Edit'}).click();
+				await header.getByText('100', {exact: true}).click();
+				await expect
+					.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-roledescription')))
+					.toBe('editor');
+				await page.keyboard.press('End');
+				await page.keyboard.type('1');
+				network.use(
+					http.put(endpoints.updateElementInstanceVariables.getUrl({elementInstanceKey: scopeKey}), () => {
+						return new HttpResponse(null, {status: 204});
+					}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json({...localVariable, value: '1001'})}),
+				);
+				await header.getByRole('button', {name: 'Save'}).click();
+
+				await expect(page.getByText('Variable updated')).toBeVisible();
+				await expect(header.getByText('1001', {exact: true})).toBeVisible();
+			},
+		);
+
+		historyTest('should not offer editing the current value of a completed instance', async ({openHistory, page}) => {
+			await openHistory();
+			const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+
+			await expect(header.getByRole('button', {name: 'Open', exact: true})).toBeVisible();
+			await expect(header.getByRole('button', {name: 'Edit'})).toHaveCount(0);
+		});
+
+		historyTest(
+			'should keep editing a global variable after selecting a completed element from history',
+			async ({network, openHistory, page}) => {
+				const elementInstanceKey = '2251799813685392';
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+					mockGetElementInstanceEndpoint({
+						successResponse: HttpResponse.json(
+							createElementInstance({elementId: 'task-1', elementInstanceKey, state: 'COMPLETED'}),
+						),
+					}),
+					historyPage([{...updated, elementId: 'task-1', elementInstanceKey}, created]),
+				);
+				await openHistory();
+				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+				await expect(header.getByRole('button', {name: 'Edit'})).toBeVisible();
+				await page
+					.getByRole('table', {name: 'Changes of order'})
+					.getByRole('button', {name: 'Review invoice', exact: true})
+					.click();
+
+				await expect(page).toHaveURL(({searchParams}) => searchParams.has('elementInstanceKey'));
+				await expect(header.getByRole('button', {name: 'Edit'})).toBeVisible();
+			},
+		);
+
+		historyTest(
+			'should not offer editing a local variable whose scope is no longer active',
+			async ({network, openHistory, page}) => {
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+					mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(collapsedSubprocessXml)}),
+					mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(collapsedSubprocessElementInstance)}),
+					mockGetVariableEndpoint({
+						successResponse: HttpResponse.json({
+							...variable,
+							scopeKey: collapsedSubprocessElementInstance.elementInstanceKey,
+						}),
+					}),
+				);
+				await openHistory();
+				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+
+				await expect(header.getByText('Local · fill form', {exact: true})).toBeVisible();
+				await expect(header.getByRole('button', {name: 'Open', exact: true})).toBeVisible();
+				await expect(header.getByRole('button', {name: 'Edit'})).toHaveCount(0);
+			},
+		);
+
+		historyTest(
+			'should stop offering edit when the scope of a local variable completes',
+			async ({network, openHistory, page}) => {
+				await page.clock.install();
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+					mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(collapsedSubprocessXml)}),
+					mockGetElementInstanceEndpoint({
+						successResponse: HttpResponse.json({...collapsedSubprocessElementInstance, state: 'ACTIVE'}),
+					}),
+					mockGetVariableEndpoint({
+						successResponse: HttpResponse.json({
+							...variable,
+							scopeKey: collapsedSubprocessElementInstance.elementInstanceKey,
+						}),
+					}),
+				);
+				await openHistory();
+				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+				await expect(header.getByRole('button', {name: 'Edit'})).toBeVisible();
+
+				network.use(
+					mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(collapsedSubprocessElementInstance)}),
+				);
+				await page.clock.fastForward(5_000);
+
+				await expect(header.getByRole('button', {name: 'Open', exact: true})).toBeVisible();
+				await expect(header.getByRole('button', {name: 'Edit'})).toHaveCount(0);
+			},
+		);
+
+		historyTest(
+			'should close the full value being edited when the scope of a local variable completes',
+			async ({network, openHistory, page}) => {
+				await page.clock.install();
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+					mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(collapsedSubprocessXml)}),
+					mockGetElementInstanceEndpoint({
+						successResponse: HttpResponse.json({...collapsedSubprocessElementInstance, state: 'ACTIVE'}),
+					}),
+					mockGetVariableEndpoint({
+						successResponse: HttpResponse.json({
+							...variable,
+							scopeKey: collapsedSubprocessElementInstance.elementInstanceKey,
+						}),
+					}),
+				);
+				await openHistory();
+				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+				await header.getByRole('button', {name: 'Open', exact: true}).click();
+				await page.getByRole('dialog', {name: 'Full value of order'}).getByRole('button', {name: 'Edit'}).click();
+				const editDialog = page.getByRole('dialog', {name: 'Edit Variable "order"'});
+				await expect(editDialog.getByRole('button', {name: 'Apply'})).toBeVisible();
+
+				network.use(
+					mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(collapsedSubprocessElementInstance)}),
+				);
+				await page.clock.fastForward(5_000);
+
+				await expect(editDialog).toHaveCount(0);
+				await expect(header.getByRole('button', {name: 'Edit'})).toHaveCount(0);
+			},
+		);
+
+		historyTest(
+			'should explain a missing permission when opening the full current value',
+			async ({network, openHistory, page}) => {
+				await page.clock.install();
+				await openHistory();
+				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+				await expect(header.getByRole('button', {name: 'Open', exact: true})).toBeVisible();
+
+				network.use(mockGetVariableEndpoint({successResponse: new HttpResponse(null, {status: 403})}));
+				await page.clock.fastForward(6_000);
+				await header.getByRole('button', {name: 'Open', exact: true}).click();
+
+				const notification =
+					view === 'Carbon' ? page.getByRole('status') : page.getByRole('region', {name: /^Notifications/});
+				await expect(notification.getByText("You don't have permission to view the current variable")).toBeVisible();
+				await expect(
+					notification.getByText('Ask your admin for the Read process instance permission on My Process.'),
+				).toBeVisible();
+				await expect(page.getByText('Failed to fetch full order')).toHaveCount(0);
 			},
 		);
 
@@ -1156,7 +1400,7 @@ carbonRemountTest.describe('Carbon variable history remount', () => {
 		async ({openHistory, page}) => {
 			await openHistory();
 			const table = page.getByRole('table', {name: 'Changes of order'});
-			const updatedRow = table.getByRole('row').filter({hasText: 'Variables set'});
+			const updatedRow = table.getByRole('row').filter({hasText: '"paid…'});
 			await updatedRow.getByRole('button', {name: 'Expand change'}).click();
 			await expect(updatedRow.getByRole('button', {name: 'Collapse change'})).toBeVisible();
 
@@ -1166,7 +1410,7 @@ carbonRemountTest.describe('Carbon variable history remount', () => {
 			const remountedRow = page
 				.getByRole('table', {name: 'Changes of order'})
 				.getByRole('row')
-				.filter({hasText: 'Variables set'});
+				.filter({hasText: '"paid…'});
 			await expect(remountedRow.getByRole('button', {name: 'Collapse change'})).toBeVisible();
 			await page.getByRole('button', {name: 'Back to variables'}).click();
 			await page.getByRole('button', {name: 'View history of order'}).click();

@@ -35,7 +35,7 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({title, children, onClose
 				}
 			}}
 		>
-			<DialogContent size="lg">
+			<DialogContent size="full">
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
 				</DialogHeader>

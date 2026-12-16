@@ -2326,9 +2326,8 @@
 				},
 				"variableHistory": {
 					"viewHistory": "Verlauf von {{name}} anzeigen",
-					"heading": "Verlauf von {{name}}",
+					"heading": "Verlauf von <code/>",
 					"back": "Zurück zu den Variablen",
-					"scope": "Gültigkeitsbereich",
 					"scopeGlobal": "Global",
 					"scopeLocal": "Lokal · {{element}}",
 					"currentValue": "Aktueller Wert",
@@ -2336,13 +2335,12 @@
 					"columns": {
 						"element": "Element",
 						"actor": "Akteur",
-						"operation": "Vorgang",
 						"value": "Wert",
 						"time": "Zeit"
 					},
-					"count_one": "{{loaded}} von {{count}} Änderung",
-					"count_other": "{{loaded}} von {{count}} Änderungen",
-					"countLowerBound": "{{loaded}} von {{count}}+ Änderungen",
+					"count_one": "{{count}} Änderung",
+					"count_other": "{{count}} Änderungen",
+					"countLowerBound": "{{count}}+ Änderungen",
 					"filterByElement": "Nur Änderungen bei {{element}} anzeigen",
 					"filteredBy": "Gefiltert nach: {{element}}",
 					"removeElementFilter": "Filter entfernen: {{element}}",
@@ -2430,7 +2428,8 @@
 					"entryError": "Wir konnten diese Änderung nicht laden",
 					"entryForbidden": "Sie haben keine Berechtigung, diese Änderung anzuzeigen",
 					"meta": {
-						"elementInstanceKey": "Elementinstanzschlüssel"
+						"elementInstanceKey": "Elementinstanzschlüssel",
+						"operation": "Vorgang"
 					}
 				}
 			},

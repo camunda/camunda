@@ -2329,9 +2329,8 @@
 				},
 				"variableHistory": {
 					"viewHistory": "Afficher l'historique de {{name}}",
-					"heading": "Historique de {{name}}",
+					"heading": "Historique de <code/>",
 					"back": "Retour aux variables",
-					"scope": "Portée",
 					"scopeGlobal": "Globale",
 					"scopeLocal": "Locale · {{element}}",
 					"currentValue": "Valeur actuelle",
@@ -2339,13 +2338,12 @@
 					"columns": {
 						"element": "Élément",
 						"actor": "Acteur",
-						"operation": "Opération",
 						"value": "Valeur",
 						"time": "Heure"
 					},
-					"count_one": "{{loaded}} sur {{count}} modification",
-					"count_other": "{{loaded}} sur {{count}} modifications",
-					"countLowerBound": "{{loaded}} sur {{count}}+ modifications",
+					"count_one": "{{count}} modification",
+					"count_other": "{{count}} modifications",
+					"countLowerBound": "{{count}}+ modifications",
 					"filterByElement": "Afficher uniquement les modifications dans {{element}}",
 					"filteredBy": "Filtré par : {{element}}",
 					"removeElementFilter": "Supprimer le filtre : {{element}}",
@@ -2433,7 +2431,8 @@
 					"entryError": "Nous n'avons pas pu charger cette modification",
 					"entryForbidden": "Vous n'avez pas l'autorisation d'afficher cette modification",
 					"meta": {
-						"elementInstanceKey": "Clé d'instance d'élément"
+						"elementInstanceKey": "Clé d'instance d'élément",
+						"operation": "Opération"
 					}
 				}
 			},
