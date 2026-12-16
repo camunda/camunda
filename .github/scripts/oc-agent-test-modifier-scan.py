@@ -70,8 +70,9 @@ CHECKS = [
     # A default export, or a default import from the suite's own files or from
     # Playwright, hands the test object out under any name. The suite's only
     # default export is its config; its default imports of test keep the name.
+    # `it` is refused here because the value rule below cannot track it.
     (re.compile(r"\bexport\s+default\b(?!\s*defineConfig\s*\()|\bmodule\.exports\b|\bexports\.[\w$]+\s*="
-                r"|\bimport\s+(?:type\s+)?(?!(?:" + NAMES + r")\b)[A-Za-z_$][\w$]*\s*(?:,[^;]*?)?"
+                r"|\bimport\s+(?:type\s+)?(?!(?:test|describe)\b)[A-Za-z_$][\w$]*\s*(?:,[^;]*?)?"
                 r"\bfrom\s*(['\"`])(?:\.|@playwright/)"),
      "the change adds a default export or import"),
     (re.compile(r"(['\"`])(?:skip|fixme|only|fail)\1"),
@@ -180,16 +181,45 @@ STATUS_WRITE = re.compile(r"\]\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?)?=(?!=)\s*(['\"
 # A test object handed out as a value: returned, passed as an argument, put in
 # an object, or the result of a ternary or logical expression. Its holder can
 # then be indexed by a key no rule sees. Checked before normalise(), which
-# drops the parentheses around a lone test name. `it` is left out: it is also
-# a common parameter name, and the suite imports test.
+# drops the parentheses around a lone test name. A derived object such as
+# test.extend() counts too. `it` is left out: it is also a common parameter
+# name, and the suite imports test.
 TEST_VALUE = re.compile(
     r"(?:\breturn\s+|=>\s*|[(,?:\[]\s*|\|\|\s*|&&\s*|\?\?\s*)\(?\s*(?:test|describe)"
-    r"\s*(?:\)\s*)?(?:\s(?:as|satisfies)\s[^,;)\]}]*)?[,;)\]}\n]"
+    r"(?:\s*\.\s*extend\b"
+    r"|(?:\s*\.\s*(?:describe|serial|parallel|step)\b)*"
+    r"\s*(?:\)\s*)?(?:\s(?:as|satisfies)\s[^,;)\]}]*)?(?:[,;)\]}\n]|$))"
     r"|\{[^{}]*\b(?:test|describe)\s*[,}]")
 # import {test, expect} from '...' and export {test} name test without handing it
 # out under another name; a renaming `as` is refused by its own rule.
 IMPORT_FROM = re.compile(r"\b(?:import|export)\b[^;'\"`]*?\bfrom\s*(['\"`])[^'\"`\n]*\1"
                          r"|\bexport\s*\{[^{}]*\}")
+
+
+CAST_ONLY = re.compile(r"\s*(?:typeof\s+)?[\w$.]+(?:\s+(?:as|satisfies)\s[^()]*)?\s*")
+
+
+def call_result_indexed(text):
+    """A call's result, bare or inside a cast, read by a computed key.
+
+    The returned object can be a test object, and the key a modifier built at
+    run time. A cast of a plain name, as the suite writes, is allowed."""
+    for m in re.finditer(r"\)\s*\[\s*(?![\d'\"`\]])", text):
+        depth, i = 0, m.start()
+        while i >= 0:
+            depth += {")": 1, "(": -1}.get(text[i], 0)
+            if depth == 0:
+                break
+            i -= 1
+        if i < 0:
+            return True
+        before = text[:i].rstrip()
+        called = re.search(r"[\w$)\]]$", before) and not re.search(
+            r"(?<![\w$.])(?:keyof|typeof|delete|void|return|await|in|of|case|new)$", before)
+        if not called and CAST_ONLY.fullmatch(text[i + 1:m.start()]):
+            continue
+        return True
+    return False
 
 
 def info_alias_indexed(text):
@@ -409,6 +439,10 @@ def main():
         if any(TEST_VALUE.search(IMPORT_FROM.sub(" ", t))
                for t in (strip_comments(raw), strip_comments_naive(raw))):
             print("the change hands a test object out as a value")
+            sys.exit(1)
+        if any(call_result_indexed(t)
+               for t in (strip_comments(raw), strip_comments_naive(raw))):
+            print("the change reads a call's result by a computed key")
             sys.exit(1)
         variants = [normalise(raw), normalise(strip_comments(raw)),
                     normalise(strip_comments_naive(raw))]

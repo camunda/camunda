@@ -217,3 +217,34 @@ def test_a_job_variable_in_an_api_test_passes(tmp_path):
         " expect(job.jobKey).toBeDefined();\n"
     )
     assert scan_patch(tmp_path, body) == 0
+
+
+def test_semicolon_free_test_value_before_unchanged_line_is_refused(tmp_path):
+    body = (
+        "@@ -1,2 +1,3 @@\n"
+        " const request = ctx;\n"
+        "+const pick = () => test\n"
+        " const other = 1;\n"
+    )
+    assert scan_patch(tmp_path, body) == 1
+
+
+@pytest.mark.parametrize("added", [
+    "import it from '@playwright/test';",
+    "const factory = () => test.extend({});",
+    "const holder = {run: test.extend({})};",
+    "const omit = factory()[name];",
+    "const omit = (pick() as unknown as Record<string, typeof test>)[key];",
+])
+def test_derived_test_objects_and_call_result_indexing_are_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+@pytest.mark.parametrize("added", [
+    "const v = (obj as Record<string, unknown>)[f];",
+    "delete (body as any)[r];",
+    "const first = rows()[0];",
+    "items.forEach((it) => it.id);",
+])
+def test_casts_numeric_reads_and_it_parameters_pass(tmp_path, added):
+    assert scan(tmp_path, added) == 0
