@@ -13,6 +13,10 @@
  * value in {@code field}. When {@code containerPath} is set, every reference is instead a field of
  * one entry, {@code <mount>/<pathPrefix><containerPath>}.
  *
+ * <p>The store reaches Vault only with its own settings: it never falls back to the host's {@code
+ * VAULT_ADDR}, {@code VAULT_TOKEN} or {@code ~/.vault-token}, see {@link
+ * io.camunda.secretstore.hashicorpvault.HashiCorpVaultClients}.
+ *
  * <p>See {@link io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig} for every setting
  * and its default.
  */

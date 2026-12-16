@@ -8,17 +8,23 @@
 package io.camunda.secretstore.hashicorpvault;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.secretstore.SecretErrorCode;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig.AuthMethod;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 final class HashiCorpVaultSecretStoreTest {
 
   private static final String ADDRESS = "https://vault.example.com:8200";
+
+  @TempDir private Path tempDir;
 
   @Test
   void shouldFanOutOneNamePerCallWhenEveryReferenceIsItsOwnEntry() {
@@ -59,6 +65,38 @@ final class HashiCorpVaultSecretStoreTest {
                           failed ->
                               assertThat(failed.code()).isEqualTo(SecretErrorCode.NOT_FOUND)));
       assertThat(store.list()).isEmpty();
+    }
+  }
+
+  @Test
+  void shouldRefuseToBuildWithACaBundleWithNoCertificate() throws Exception {
+    // given
+    final var empty = Files.writeString(tempDir.resolve("empty.pem"), "");
+
+    // when
+    assertThatThrownBy(() -> HashiCorpVaultSecretStore.fromConfig(config(null, empty.toString())))
+        // then
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("caBundlePath");
+  }
+
+  @Test
+  void shouldStopCallingVaultOnceClosed() throws Exception {
+    // given
+    try (final var vault = StubVault.http()) {
+      final var clients =
+          new HashiCorpVaultClients(
+              HashiCorpVaultStoreConfig.of(vault.address("http"), AuthMethod.TOKEN));
+      final var store = new HashiCorpVaultSecretStore(new OneByOneSecretResolver(), clients);
+      final var client = clients.create("store-token");
+
+      // when
+      store.close();
+
+      // then
+      assertThatThrownBy(() -> client.logical().read(clients.fullPath("api-key")))
+          .isInstanceOf(Exception.class);
+      assertThat(vault.requests()).isEmpty();
     }
   }
 

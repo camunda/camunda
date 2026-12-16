@@ -27,6 +27,10 @@
       <groupId>org.jspecify</groupId>
       <artifactId>jspecify</artifactId>
     </dependency>
+    <dependency>
+      <groupId>io.github.jopenlibs</groupId>
+      <artifactId>vault-java-driver</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>org.junit.jupiter</groupId>
@@ -44,5 +48,23 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- The host settings the driver would fall back to; HashiCorpVaultClientsTest proves
+               the store ignores them. Mirrored by the test task in build.gradle.kts. -->
+          <environmentVariables>
+            <VAULT_ADDR>http://127.0.0.1:9</VAULT_ADDR>
+            <VAULT_TOKEN>host-vault-token</VAULT_TOKEN>
+            <VAULT_SSL_CERT>/nonexistent/host-vault-ca.pem</VAULT_SSL_CERT>
+          </environmentVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 
 </project>

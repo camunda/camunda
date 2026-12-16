@@ -12,6 +12,8 @@ internal fun VersionCatalogBuilder.catalogSecurityLibraries() {
     .versionRef("com-nimbusds-nimbus-jose-jwt")
   library("com-nimbusds-oauth2-oidc-sdk", "com.nimbusds", "oauth2-oidc-sdk")
     .versionRef("com-nimbusds-oauth2-oidc-sdk")
+  library("io-github-jopenlibs-vault-java-driver", "io.github.jopenlibs", "vault-java-driver")
+    .versionRef("vault-java-driver")
   library("com-unboundid-unboundid-ldapsdk", "com.unboundid", "unboundid-ldapsdk")
     .versionRef("com-unboundid-unboundid-ldapsdk")
   library("io-camunda-identity-sdk", "io.camunda", "identity-sdk").versionRef("identity")

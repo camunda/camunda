@@ -19,7 +19,8 @@ import java.util.Set;
  * <p>How a reference is looked up is delegated to one {@link HashiCorpVaultSecretResolver}, chosen
  * once at construction from {@link HashiCorpVaultStoreConfig#containerPath()}: {@link
  * OneByOneSecretResolver} (one entry per reference) or {@link ContainerSecretResolver} (every
- * reference is a field of one entry).
+ * reference is a field of one entry). Every call to Vault goes through the store's one {@link
+ * HashiCorpVaultClients}, closed with the store.
  *
  * <p>Signing in and reading Vault are not implemented yet (camunda/camunda#67230,
  * camunda/camunda#67231): until then {@link #resolve} reports every name as not found and {@link
@@ -30,18 +31,26 @@ import java.util.Set;
 public final class HashiCorpVaultSecretStore implements SecretStore {
 
   private final HashiCorpVaultSecretResolver resolver;
+  private final HashiCorpVaultClients clients;
 
-  HashiCorpVaultSecretStore(final HashiCorpVaultSecretResolver resolver) {
+  HashiCorpVaultSecretStore(
+      final HashiCorpVaultSecretResolver resolver, final HashiCorpVaultClients clients) {
     this.resolver = resolver;
+    this.clients = clients;
   }
 
-  /** Builds a store from configuration, with the resolver its container path setting selects. */
+  /**
+   * Builds a store from configuration, with the resolver its container path setting selects.
+   *
+   * @throws IllegalArgumentException if {@code caBundlePath} is set but cannot be read or holds no
+   *     certificate
+   */
   public static HashiCorpVaultSecretStore fromConfig(final HashiCorpVaultStoreConfig config) {
     final HashiCorpVaultSecretResolver resolver =
         config.containerPath() != null
             ? new ContainerSecretResolver()
             : new OneByOneSecretResolver();
-    return new HashiCorpVaultSecretStore(resolver);
+    return new HashiCorpVaultSecretStore(resolver, new HashiCorpVaultClients(config));
   }
 
   @Override
@@ -57,5 +66,10 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
   @Override
   public int namesPerCall() {
     return resolver.namesPerCall();
+  }
+
+  @Override
+  public void close() {
+    clients.close();
   }
 }
