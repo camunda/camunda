@@ -250,64 +250,15 @@ public final class ClusterInspector {
     return new MarkerScan(marked, copies);
   }
 
-  /**
-   * A marker without the source's name or the baselines is not ours; {@code migrate} deletes it.
-   * Anything malformed counts as not ours too, so {@code prepare} reports instead of crashing.
-   */
+  /** Null when the marker is not ours or malformed; {@code migrate} deletes such a copy. */
   static TmpCopy.@Nullable Marker parseMarker(final JsonData json) {
-    final Map<?, ?> map;
+    final Map<?, ?> entry;
     try {
-      map = json.to(Map.class);
+      entry = json.to(Map.class);
     } catch (final RuntimeException e) {
       return null;
     }
-    final var name = map.get(TmpCopy.Marker.SOURCE_NAME);
-    final var baselines = map.get(TmpCopy.Marker.BASELINES);
-    if (!(name instanceof final String sourceName)
-        || !(baselines instanceof final Map<?, ?> shards)) {
-      return null;
-    }
-    final var parsed = new HashMap<String, Long>();
-    for (final var shard : shards.entrySet()) {
-      if (!(shard.getValue() instanceof final Number seqNo)) {
-        return null;
-      }
-      parsed.put(String.valueOf(shard.getKey()), seqNo.longValue());
-    }
-    return new TmpCopy.Marker(
-        sourceName,
-        parsed,
-        Boolean.TRUE.equals(map.get(TmpCopy.Marker.COPY_COMPLETE)),
-        Boolean.TRUE.equals(map.get(TmpCopy.Marker.SWAP_STARTED)),
-        parseRecorded(map));
-  }
-
-  /** Null when the marker lacks any of it, as the marker of a copy that is not complete does. */
-  private static TmpCopy.@Nullable Recorded parseRecorded(final Map<?, ?> marker) {
-    final var docCount = marker.get(TmpCopy.Marker.DOC_COUNT);
-    final var aliases = stringKeyed(marker.get(TmpCopy.Marker.ALIASES));
-    final var blocks = stringKeyed(marker.get(TmpCopy.Marker.BLOCKS));
-    final var lifecycle = stringKeyed(marker.get(TmpCopy.Marker.LIFECYCLE));
-    if (!(docCount instanceof final Number count)
-        || aliases == null
-        || blocks == null
-        || lifecycle == null) {
-      return null;
-    }
-    final var blockSettings = new HashMap<String, String>();
-    blocks.forEach((key, value) -> blockSettings.put(key, String.valueOf(value)));
-    final var lifecycleSettings = new HashMap<String, String>();
-    lifecycle.forEach((key, value) -> lifecycleSettings.put(key, String.valueOf(value)));
-    return new TmpCopy.Recorded(count.longValue(), aliases, blockSettings, lifecycleSettings);
-  }
-
-  private static @Nullable Map<String, Object> stringKeyed(final @Nullable Object value) {
-    if (!(value instanceof final Map<?, ?> map)) {
-      return null;
-    }
-    final var copy = new HashMap<String, Object>();
-    map.forEach((key, entry) -> copy.put(String.valueOf(key), entry));
-    return copy;
+    return TmpCopy.Marker.parse(entry);
   }
 
   /**

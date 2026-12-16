@@ -7,6 +7,7 @@
  */
 package io.camunda.migration.es9.model;
 
+import java.util.HashMap;
 import java.util.Map;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -64,6 +65,76 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
         final boolean copyComplete,
         final boolean swapStarted) {
       this(sourceName, baselines, copyComplete, swapStarted, null);
+    }
+
+    /**
+     * The marker as it is read back from {@code _meta}. A marker without the source's name or the
+     * baselines is not ours, and neither is a malformed one, so that the caller reports it instead
+     * of crashing..
+     */
+    public static @Nullable Marker parse(final Map<?, ?> markerMap) {
+      final var name = markerMap.get(SOURCE_NAME);
+      final var baselines = markerMap.get(BASELINES);
+      if (!(name instanceof final String sourceName)
+          || !(baselines instanceof final Map<?, ?> shards)) {
+        return null;
+      }
+      final var parsed = new HashMap<String, Long>();
+      for (final var shard : shards.entrySet()) {
+        if (!(shard.getValue() instanceof final Number seqNo)) {
+          return null;
+        }
+        parsed.put(String.valueOf(shard.getKey()), seqNo.longValue());
+      }
+      return new Marker(
+          sourceName,
+          parsed,
+          Boolean.TRUE.equals(markerMap.get(COPY_COMPLETE)),
+          Boolean.TRUE.equals(markerMap.get(SWAP_STARTED)),
+          parseRecorded(markerMap));
+    }
+
+    /** The map that {@link #parse} reads back, to be written to {@code _meta}. */
+    public Map<String, Object> toMap() {
+      final var map = new HashMap<String, Object>();
+      map.put(SOURCE_NAME, sourceName);
+      map.put(BASELINES, baselines);
+      map.put(COPY_COMPLETE, copyComplete);
+      map.put(SWAP_STARTED, swapStarted);
+      if (recorded != null) {
+        map.put(DOC_COUNT, recorded.docCount());
+        map.put(ALIASES, recorded.aliases());
+        map.put(BLOCKS, recorded.blocks());
+        map.put(LIFECYCLE, recorded.lifecycle());
+      }
+      return map;
+    }
+
+    private static @Nullable Recorded parseRecorded(final Map<?, ?> markerMap) {
+      final var docCount = markerMap.get(DOC_COUNT);
+      final var aliases = stringKeyed(markerMap.get(ALIASES));
+      final var blocks = stringKeyed(markerMap.get(BLOCKS));
+      final var lifecycle = stringKeyed(markerMap.get(LIFECYCLE));
+      if (!(docCount instanceof final Number count)
+          || aliases == null
+          || blocks == null
+          || lifecycle == null) {
+        return null;
+      }
+      final var blockSettings = new HashMap<String, String>();
+      blocks.forEach((key, value) -> blockSettings.put(key, String.valueOf(value)));
+      final var lifecycleSettings = new HashMap<String, String>();
+      lifecycle.forEach((key, value) -> lifecycleSettings.put(key, String.valueOf(value)));
+      return new Recorded(count.longValue(), aliases, blockSettings, lifecycleSettings);
+    }
+
+    private static @Nullable Map<String, Object> stringKeyed(final @Nullable Object value) {
+      if (!(value instanceof final Map<?, ?> map)) {
+        return null;
+      }
+      final var copy = new HashMap<String, Object>();
+      map.forEach((key, entry) -> copy.put(String.valueOf(key), entry));
+      return copy;
     }
   }
 
