@@ -211,7 +211,8 @@ class ConfigurationSecretRefresherTest {
 
       // then
       await().atMost(TIMEOUT).untilAsserted(() -> assertThat(attemptsByRun).hasSizeGreaterThan(1));
-      assertThat(attemptsByRun.subList(0, 2)).containsExactly(1, 2);
+      // a copy, as the refresher keeps running: a view of the live list fails once it changes
+      assertThat(List.copyOf(attemptsByRun).subList(0, 2)).containsExactly(1, 2);
     }
   }
 
