@@ -39,6 +39,9 @@
 		"prettier": "3.10.2"
 	},
 	"overrides": {
+		"@kubb/adapter-oas@5.41.5": {
+			"api-ref-bundler": "0.5.1"
+		},
 		"monaco-editor": {
 			"dompurify": "3.5.0"
 		}

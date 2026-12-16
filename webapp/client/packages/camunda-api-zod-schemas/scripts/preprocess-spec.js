@@ -24,9 +24,6 @@
  *    some of them with Unicode property escapes that do not work without the `u` flag.
  * 4. `PATCHES`: targeted fixes for Kubb output issues in single schemas. Each patch explains why it is
  *    necessary. Spec errors are fixed in the spec yaml itself, not here.
- * 5. `registerExternalSchemas`: give each schema a name in the entry document. Otherwise Kubb's
- *    bundler can inline it at its first use and generate imports like `0Schema` for later references
- *    to `JobWaitStateDetails/allOf/0` instead of `BaseWaitStateDetails`.
  */
 
 import fs from 'node:fs/promises';
@@ -263,26 +260,6 @@ function applyPatches(files) {
 }
 
 /**
- * @param {SpecFiles} files
- */
-function registerExternalSchemas(files) {
-	const root = files.get('rest-api.yaml');
-	if (!root) {
-		throw new Error('Missing OpenAPI entry document: rest-api.yaml');
-	}
-	root.components ??= {};
-	root.components.schemas ??= {};
-	for (const [fileName, document] of files) {
-		if (document === root) {
-			continue;
-		}
-		for (const name of Object.keys(document.components?.schemas ?? {})) {
-			root.components.schemas[name] ??= {$ref: `${fileName}#/components/schemas/${name}`};
-		}
-	}
-}
-
-/**
  * Reads every YAML file in `inputDir`, applies the rewrites, and writes the result to `outputDir`.
  * @param {string} inputDir
  * @param {string} outputDir
@@ -306,7 +283,6 @@ async function preprocessSpec(inputDir, outputDir) {
 		patterns += rewrite(document, removePattern);
 	}
 	const patched = applyPatches(files);
-	registerExternalSchemas(files);
 
 	await fs.rm(outputDir, {recursive: true, force: true});
 	await fs.mkdir(outputDir, {recursive: true});
