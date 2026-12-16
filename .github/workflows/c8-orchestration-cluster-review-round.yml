@@ -487,6 +487,8 @@ jobs:
           fail() { echo "::error::$1"; echo "applied=false" >> "$GITHUB_OUTPUT"; echo "error=$1" >> "$GITHUB_OUTPUT"; exit 0; }
 
           mapfile -t entries < <(git apply --numstat "$patch" | cut -f3)
+          # --numstat names only a rename's or copy's destination: judge its source too.
+          mapfile -t -O "${#entries[@]}" entries < <(sed -nE 's/^(rename|copy) from //p' "$patch")
           [ "${#entries[@]}" -gt 0 ] || fail "the patch lists no files"
           # git C-quotes a path with unusual bytes, and the rename split below
           # is word-splitting, so a quoted or whitespace-carrying path would be

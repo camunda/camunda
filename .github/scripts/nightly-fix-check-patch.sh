@@ -31,6 +31,8 @@ allowed="^${suite}/(tests|pages|utils|resources|v2-stateless-tests)/|^${suite}/(
 tool_config='(^|/)(\.[^/]*|package\.(json5?|ya?ml)|[^/]*\.config\.[cm]?[jt]s|[^/]*\.[cm]?js)$'
 
 mapfile -t entries < <(git apply --numstat "$patch" 2>/dev/null | cut -f3)
+# --numstat names only a rename's or copy's destination: judge its source too.
+mapfile -t -O "${#entries[@]}" entries < <(sed -nE 's/^(rename|copy) from //p' "$patch")
 [ "${#entries[@]}" -gt 0 ] || refuse "the patch does not parse or lists no files"
 for entry in "${entries[@]}"; do
   case "$entry" in

@@ -284,7 +284,14 @@ jobs:
           # clean runner.
           git -C pr add -A 2>/dev/null || true
           git -C pr diff --cached --no-ext-diff --no-textconv > "$out/review.patch" 2>/dev/null || : > "$out/review.patch"
-          cp /tmp/review-response.json "$out/response.json" 2>/dev/null || echo '{}' > "$out/response.json"
+          # /tmp is shared with the sandbox user, who could plant a symlink to a
+          # runner-only file there: only a regular file is copied.
+          src=/tmp/review-response.json
+          if [ -f "$src" ] && [ ! -L "$src" ]; then
+            cp --no-dereference "$src" "$out/response.json" || echo '{}' > "$out/response.json"
+          else
+            echo '{}' > "$out/response.json"
+          fi
           echo "patch bytes: $(wc -c < "$out/review.patch")"
 
       # The artifact is public, so a credential in it must stop the upload here,
