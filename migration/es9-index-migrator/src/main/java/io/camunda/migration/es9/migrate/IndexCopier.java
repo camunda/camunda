@@ -123,9 +123,9 @@ public final class IndexCopier {
             LOG.warn(
                 "the marker of the copy of {} lacks what the clone needs, deleting it", source);
             deleter.deleteIndex(TmpCopy.tmpName(source));
-          } else {
-            return withRedo(source, () -> continueAfterCopy(source, marker));
+            continue;
           }
+          return withRedo(source, () -> continueAfterCopy(source, marker));
         }
         case SWAP_IF_UNCHANGED -> {
           return swapIfUnchanged(source, Objects.requireNonNull(state.marker()));
@@ -134,7 +134,9 @@ public final class IndexCopier {
           return rollForward(source, Objects.requireNonNull(state.marker()));
         }
         case FINISH_CLONE -> {
-          return continueClone(source);
+          LOG.info("finishing the clone of {}", source);
+          finishClone(source, TmpCopy.tmpName(source));
+          return true;
         }
         case DONE -> {
           return true;
@@ -145,17 +147,16 @@ public final class IndexCopier {
         }
         case DELETE_COPY -> deleter.deleteIndex(TmpCopy.tmpName(source));
         case HOLD -> {
-          if (inspector.isRed(source)) {
-            // a source that is red after a node restart is not evidence of a write or of a new
-            // index, and a HOLD outlives the Job: wait for it, then decide again
-            LOG.warn("{} is red, waiting for it before deciding that a human has to look", source);
-            ops.awaitGreen(source);
-            // the copy may have lost a replica in the same outage, and it must be green again
-            // before the source can go
-            copyWasGreen = false;
-            continue;
+          if (!inspector.isRed(source)) {
+            throw hold(source, Objects.requireNonNull(resume.holdReason()));
           }
-          throw hold(source, Objects.requireNonNull(resume.holdReason()));
+          // a source that is red after a node restart is not evidence of a write or of a new
+          // index, and a HOLD outlives the Job: wait for it, then decide again
+          LOG.warn("{} is red, waiting for it before deciding that a human has to look", source);
+          ops.awaitGreen(source);
+          // the copy may have lost a replica in the same outage, and it must be green again
+          // before the source can go
+          copyWasGreen = false;
         }
         default -> throw new IllegalStateException("unhandled: " + resume);
       }
@@ -202,7 +203,10 @@ public final class IndexCopier {
         withMeta(
             original.mappings(), marked(tmp, original.meta, baselines, Progress.CREATED, null)));
     LOG.info("created {} without replicas", tmp);
-    return fromTheReindex(source, original, baselines, false);
+    // the baselines count unrefreshed writes, which the reindex cannot read
+    ops.refresh(source);
+    ops.reindex(source, tmp, fence::check);
+    return afterReindex(source, original, baselines);
   }
 
   /**
@@ -213,7 +217,11 @@ public final class IndexCopier {
   private boolean continueReindex(final String source, final TmpCopy.Marker marker)
       throws IOException {
     LOG.info("continuing the copy of {} at the reindex", source);
-    return fromTheReindex(source, new Original(source, ops.read(source)), marker.baselines(), true);
+    final var original = new Original(source, ops.read(source));
+    // the baselines count unrefreshed writes, which the reindex cannot read
+    ops.refresh(source);
+    resumeReindex(source, TmpCopy.tmpName(source), marker.baselines());
+    return afterReindex(source, original, marker.baselines());
   }
 
   /** Continues after a pod died once the copy was complete, before the swap began. */
@@ -239,16 +247,27 @@ public final class IndexCopier {
   private boolean swapIfUnchanged(final String source, final TmpCopy.Marker marker)
       throws IOException {
     final var tmp = TmpCopy.tmpName(source);
-    final var recorded = marker.recorded();
-    if (recorded == null) {
-      throw hold(source, ReasonCode.UNRECOVERABLE_SWAP);
-    }
+    final var recorded = recordedOrHold(source, marker);
     if (verificationFailed(source, tmp, marker.baselines())) {
       throw hold(source, ReasonCode.SWAP_CONFLICT);
     }
     LOG.info("continuing the swap of {}, it is what {} was made of", source, tmp);
-    swap(source, tmp, new Original(tmp, ops.read(tmp)).replicas(), recorded);
+    swap(source, tmp, replicasOf(tmp), recorded);
     return true;
+  }
+
+  /** A marker without what the clone needs cannot be rolled on, so a human has to look. */
+  private TmpCopy.Recorded recordedOrHold(final String source, final TmpCopy.Marker marker)
+      throws IOException {
+    final var recorded = marker.recorded();
+    if (recorded == null) {
+      throw hold(source, ReasonCode.UNRECOVERABLE_SWAP);
+    }
+    return recorded;
+  }
+
+  private int replicasOf(final String index) throws IOException {
+    return new Original(index, ops.read(index)).replicas();
   }
 
   private static Map<String, JsonData> withoutMarker(final Map<String, JsonData> meta) {
@@ -257,21 +276,11 @@ public final class IndexCopier {
     return copy;
   }
 
-  private boolean fromTheReindex(
-      final String source,
-      final Original original,
-      final Map<String, Long> baselines,
-      final boolean resuming)
+  /** From a finished reindex: verifies the copy, gives it its replicas and swaps it in. */
+  private boolean afterReindex(
+      final String source, final Original original, final Map<String, Long> baselines)
       throws IOException {
     final var tmp = TmpCopy.tmpName(source);
-    // the baselines count unrefreshed writes, which the reindex cannot read
-    ops.refresh(source);
-    if (resuming) {
-      resumeReindex(source, tmp, baselines);
-    } else {
-      ops.reindex(source, tmp, fence::check);
-    }
-
     if (verificationFailed(source, tmp, baselines)) {
       LOG.warn("deleting {}, the copy of {} did not verify after the reindex", tmp, source);
       deleter.deleteIndex(tmp);
@@ -340,26 +349,16 @@ public final class IndexCopier {
     LOG.info("rewrote {} as an ES 8 index", source);
   }
 
-  /** Continues after a pod died during the clone or right after it */
-  private boolean continueClone(final String source) throws IOException {
-    LOG.info("finishing the clone of {}", source);
-    finishClone(source, TmpCopy.tmpName(source));
-    return true;
-  }
-
   /**
    * Continues after a pod died once the source was deleted, or replaced by a new empty index. The
    * copy is all that is left of the data, and the marker holds what the clone needs.
    */
   private boolean rollForward(final String source, final TmpCopy.Marker marker) throws IOException {
-    final var recorded = marker.recorded();
-    if (recorded == null) {
-      throw hold(source, ReasonCode.UNRECOVERABLE_SWAP);
-    }
+    final var recorded = recordedOrHold(source, marker);
     final var tmp = TmpCopy.tmpName(source);
     LOG.info("rolling the swap of {} forward from {}", source, tmp);
     // deleting a source that is gone is a no-op, and a new empty one has to go before the clone
-    swap(source, tmp, new Original(tmp, ops.read(tmp)).replicas(), recorded);
+    swap(source, tmp, replicasOf(tmp), recorded);
     return true;
   }
 
@@ -399,10 +398,10 @@ public final class IndexCopier {
         sourceCount,
         tmpCount,
         changed);
-    return failsVerification(sourceCount, tmpCount, changed);
+    return differsFromSource(sourceCount, tmpCount, changed);
   }
 
-  static boolean failsVerification(
+  static boolean differsFromSource(
       final long sourceCount, final long tmpCount, final boolean changed) {
     return changed || sourceCount != tmpCount;
   }
