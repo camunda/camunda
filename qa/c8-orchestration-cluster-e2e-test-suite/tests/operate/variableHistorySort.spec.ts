@@ -13,6 +13,7 @@ import {captureScreenshot, captureFailureVideo} from '@setup';
 import {
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
+  expectVariableListed,
   setVariablesViaApi,
 } from '@requestHelpers';
 
@@ -59,6 +60,7 @@ test.describe('Variable History - order, sort and count', () => {
         {processInstanceKey, name: 'amount'},
         4,
       );
+      await expectVariableListed(request, {processInstanceKey, name: 'amount'});
     });
 
     await test.step('Open the history: latest first', async () => {
