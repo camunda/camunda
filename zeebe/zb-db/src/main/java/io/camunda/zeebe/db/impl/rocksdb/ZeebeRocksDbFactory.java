@@ -247,10 +247,18 @@ public final class ZeebeRocksDbFactory<
 
     // to extract our column family type (used as prefix) and seek faster
     props.setProperty("prefix_extractor", "rocksdb.FixedPrefix." + Long.BYTES);
-    final var memtablePrefixFilterMemory = 0.15;
+    // Only logical column family IDs enter the default filter, not individual keys.
+    // Preserve the old sizing if the user configures either the filter or the buffer.
+    final var overrides = rocksDbConfiguration.getColumnFamilyOptions();
+    final boolean customSizing =
+        overrides.containsKey("prefix_extractor")
+            || overrides.containsKey("memtable_whole_key_filtering")
+            || overrides.containsKey("memtable_prefix_bloom_size_ratio")
+            || overrides.containsKey("write_buffer_size");
+    final var previousBloomRatio = 0.15;
+    final var bloomRatio = customSizing ? previousBloomRatio : 0.005;
     props.setProperty(
-        "memtable_prefix_bloom_size_ratio",
-        RocksDbOptionsFormatter.format(memtablePrefixFilterMemory));
+        "memtable_prefix_bloom_size_ratio", RocksDbOptionsFormatter.format(bloomRatio));
 
     // memtables
     // merge at least 3 memtables per L0 file, otherwise all memtables are flushed as individual
@@ -262,10 +270,13 @@ public final class ZeebeRocksDbFactory<
     final var maxWriteBuffers = rocksDbConfiguration.getMaxWriteBufferNumber();
     props.setProperty("max_write_buffer_number", RocksDbOptionsFormatter.format(maxWriteBuffers));
 
+    // Keep the existing 15% budget headroom. RocksDB allocates the Bloom filter inside the
+    // memtable arena, so shrink the buffer proportionally to keep roughly the same space for
+    // entries. Otherwise scans have to skip more tombstones between flushes.
+    final var previousBufferSize =
+        ((double) memory.writeBufferBudgetPerPartition() / maxWriteBuffers) * 0.85;
     final var writeBufferSize =
-        Math.round(
-            ((double) memory.writeBufferBudgetPerPartition() / maxWriteBuffers)
-                * (1 - memtablePrefixFilterMemory));
+        Math.round(previousBufferSize * ((1 - previousBloomRatio) / (1 - bloomRatio)));
 
     props.setProperty("write_buffer_size", RocksDbOptionsFormatter.format(writeBufferSize));
 
