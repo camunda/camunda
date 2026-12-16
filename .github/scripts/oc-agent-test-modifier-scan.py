@@ -30,8 +30,10 @@ LINE_SKIP = re.compile(r"\b" + OBJ + CHAIN + r"\.skip\b")
 CHECKS = [
     (re.compile(r"\\u[0-9A-Fa-f{]|\\x[0-9A-Fa-f]{2}"),
      "the change uses a unicode or hex escape, which can spell an identifier"),
-    # Setting a test's expected status marks a failure as expected without a modifier.
-    (re.compile(r"\.\s*expectedStatus\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?|<<|>>>?)?=(?!=)"),
+    # Setting a test's expected status marks a failure as expected without a modifier,
+    # also through wrapping parentheses, a non-null assertion or a type cast.
+    (re.compile(r"\.\s*expectedStatus(?:\s*\)|\s*!(?!=)|\s+(?:as|satisfies)\s+[^=();]*?(?=\s*\)))*"
+                r"\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?|<<|>>>?)?=(?!=)"),
      "the change sets a test's expectedStatus"),
     (re.compile(r"\b" + OBJ + CHAIN + r"\.(?:fixme|only|fail)\b"),
      "the change adds test.fixme, test.fail or .only"),
