@@ -746,7 +746,11 @@ jobs:
             if [ "$MOVED" != false ] && [ "$resolve" = true ]; then
               body="${body}"$'\n\n'"**Left open:** the branch changed after this review, so this answer may not fit it."
               resolve=false
-              [ "$verdict" = rejected ] && rejected=$(( rejected - 1 ))
+              case "$verdict" in
+                accepted) accepted=$(( accepted - 1 )) ;;
+                rejected) rejected=$(( rejected - 1 )) ;;
+              esac
+              verdict=left_open
               left_open=$(( left_open + 1 ))
             fi
             body="${body}"$'\n\n'"${SIGNATURE}"
