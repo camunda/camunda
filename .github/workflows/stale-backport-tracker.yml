@@ -83,15 +83,10 @@ jobs:
       # The schedule posts to #top-monorepo-ci (channel ID from Vault). A manual run posts only to the
       # channel typed in, and only when "Post results to Slack" is on.
       slack_channel_id: ${{ inputs.slack_channel_id || '' }}
-      # TEMPORARY (testing): the push trigger behaves like the schedule (notifications on, channel from
-      # Vault), but it is always a dry run, so nothing is written. Restore to
-      # `github.event_name == 'schedule'` in the three lines below, together with the cron.
-      slack_channel_id_vault_key: ${{ (github.event_name == 'schedule' || github.event_name == 'push') && 'SLACK_TOPMONOREPOCI_CHANNEL_ID' || '' }}
-      notify_slack: ${{ github.event_name == 'schedule' || github.event_name == 'push' || (inputs.notify_slack && inputs.slack_channel_id != '') }}
-      notify_github: ${{ github.event_name == 'schedule' || github.event_name == 'push' || inputs.notify_github }}
-      # TEMPORARY (testing): the push trigger is always a dry run. Restore to
-      # `github.event_name == 'workflow_dispatch' && inputs.dry_run` with the cron.
-      dry_run: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+      slack_channel_id_vault_key: ${{ github.event_name == 'schedule' && 'SLACK_TOPMONOREPOCI_CHANNEL_ID' || '' }}
+      notify_slack: ${{ github.event_name == 'schedule' || (inputs.notify_slack && inputs.slack_channel_id != '') }}
+      notify_github: ${{ github.event_name == 'schedule' || inputs.notify_github }}
+      dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
       report_title: Stale Backport PRs
       pin_report: true
       target_branch: ${{ inputs.target_branch || '' }}
