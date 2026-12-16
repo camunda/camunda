@@ -196,6 +196,13 @@ final class FakeProbePartitions implements BrokerClient {
   }
 
   @Override
+  public void subscribeJobActivationCancellation(
+      final String topic, final Object subscriber, final Consumer<String> handler) {}
+
+  @Override
+  public void broadcastJobActivationCancellation(final String topic, final String payload) {}
+
+  @Override
   public Collection<ActorFuture<Void>> start() {
     return List.of();
   }

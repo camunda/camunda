@@ -262,6 +262,23 @@ components:
       minLength: 1
       example: "550e8400-e29b-41d4-a716-446655440000"
 
+    WorkerInstanceId:
+      description: |
+        An opaque identifier that a job worker generates when it starts, distinct from the
+        `worker` name. The worker sends it on each job activation request and passes the same
+        value to cancel its pending job activations when it closes. Use a value that others
+        can't guess, such as a random UUID.
+      type: string
+      format: WorkerInstanceId
+      x-semantic-type: WorkerInstanceId
+      x-semantic-client-minted: true
+      minLength: 1
+      maxLength: 64
+      # Opaque client-generated value. Restricted to a URL- and log-safe alphabet that fits UUIDs,
+      # and bounded because gateways keep cancelled values in memory for a short time.
+      pattern: ^[A-Za-z0-9._:\-]{1,64}$
+      example: "3f1c2a7e-9b4d-4c8e-a6f0-2d5b8e7c1a94"
+
     ## Filters
 
     ElementIdFilterProperty:

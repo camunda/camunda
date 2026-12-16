@@ -509,6 +509,13 @@ final class RequestRetryHandlerTest {
     @Override
     public void subscribeJobAvailableNotification(
         final String topic, final Object subscriber, final Consumer<String> handler) {}
+
+    @Override
+    public void subscribeJobActivationCancellation(
+        final String topic, final Object subscriber, final Consumer<String> handler) {}
+
+    @Override
+    public void broadcastJobActivationCancellation(final String topic, final String payload) {}
   }
 
   private static class TestBrokerRequest extends BrokerExecuteCommand<String> {

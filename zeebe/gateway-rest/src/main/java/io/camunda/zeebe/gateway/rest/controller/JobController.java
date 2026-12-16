@@ -19,6 +19,7 @@ import io.camunda.gateway.mapping.http.search.SearchQueryRequestMapper;
 import io.camunda.gateway.mapping.http.search.SearchQueryResponseMapper;
 import io.camunda.gateway.protocol.model.CamundaProblemDetail;
 import io.camunda.gateway.protocol.model.GlobalJobStatisticsQueryResult;
+import io.camunda.gateway.protocol.model.JobActivationCancellationRequest;
 import io.camunda.gateway.protocol.model.JobActivationRequest;
 import io.camunda.gateway.protocol.model.JobActivationResult;
 import io.camunda.gateway.protocol.model.JobBatchUpdateRequest;
@@ -98,6 +99,16 @@ public class JobController {
                 RestErrorMapper::mapProblemToCompletedResponse,
                 r -> activateJobs(physicalTenantId, r)),
         -1L);
+  }
+
+  @CamundaPostMapping(path = "/activation/cancellation")
+  public ResponseEntity<Object> cancelJobActivations(
+      @PhysicalTenantId final String physicalTenantId,
+      @RequestBody final JobActivationCancellationRequest cancellationRequest) {
+    return RequestMapper.toJobActivationCancellationRequest(cancellationRequest)
+        .fold(
+            RestErrorMapper::mapProblemToResponse,
+            workerInstanceId -> cancelJobActivations(physicalTenantId, workerInstanceId));
   }
 
   @CamundaPostMapping(path = "/{jobKey}/failure")
@@ -244,6 +255,19 @@ public class JobController {
                 failJobRequest.variables(),
                 failJobRequest.jobLeaseToken(),
                 authenticationProvider.getCamundaAuthentication()));
+  }
+
+  private ResponseEntity<Object> cancelJobActivations(
+      final String physicalTenantId, final String workerInstanceId) {
+    try {
+      serviceRegistry
+          .jobServices(physicalTenantId)
+          .cancelJobActivations(
+              workerInstanceId, authenticationProvider.getCamundaAuthentication());
+      return ResponseEntity.noContent().build();
+    } catch (final Exception e) {
+      return mapErrorToResponse(e);
+    }
   }
 
   private CompletableFuture<ResponseEntity<Object>> errorJob(

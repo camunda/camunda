@@ -38,6 +38,7 @@ import io.camunda.zeebe.gateway.impl.broker.request.BrokerThrowErrorRequest;
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerUpdateJobRequest;
 import io.camunda.zeebe.gateway.impl.job.ActivateJobsHandler;
 import io.camunda.zeebe.gateway.impl.job.ResponseObserver;
+import io.camunda.zeebe.gateway.impl.job.WorkerInstance;
 import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationCreationRecord;
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationJobUpdatePlan;
@@ -49,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 public final class JobServices<T> extends SearchQueryService<JobServices<T>, JobQuery, JobEntity> {
 
@@ -108,13 +110,43 @@ public final class JobServices<T> extends SearchQueryService<JobServices<T>, Job
             .setTimeout(request.timeout())
             .setWorker(request.worker())
             .setVariables(request.fetchVariable())
-            .setWithLease(request.withLease());
+            .setWithLease(request.withLease())
+            .setWorkerInstance(toWorkerInstance(request.workerInstanceId(), authentication));
     // Apply the full mutator set (authorization AND, for physical-tenant-scoped services, the
     // partition group) so job activation round-robins over the tenant's partition group. The
     // handler reads brokerRequest.getPartitionGroup() when selecting partitions.
     applyBrokerRequestMutators(brokerRequest, authentication);
     activateJobsHandler.activateJobs(
         brokerRequest, responseObserver, cancelationHandlerConsumer, request.requestTimeout());
+  }
+
+  /**
+   * Completes the open activation requests of the worker instance with the given id, on all
+   * gateways. Only requests sent by the same principal match. Fire and forget: the caller can't
+   * tell whether any request matched.
+   */
+  public void cancelJobActivations(
+      final String workerInstanceId, final CamundaAuthentication authentication) {
+    activateJobsHandler.cancelJobActivations(
+        getPhysicalTenantId(), toWorkerInstance(workerInstanceId, authentication));
+  }
+
+  private static @Nullable WorkerInstance toWorkerInstance(
+      final @Nullable String workerInstanceId, final CamundaAuthentication authentication) {
+    if (workerInstanceId == null) {
+      return null;
+    }
+    return new WorkerInstance(workerInstanceId, principalOf(authentication));
+  }
+
+  private static String principalOf(final CamundaAuthentication authentication) {
+    if (authentication.authenticatedUsername() != null) {
+      return "user:" + authentication.authenticatedUsername();
+    }
+    if (authentication.authenticatedClientId() != null) {
+      return "client:" + authentication.authenticatedClientId();
+    }
+    return "anonymous";
   }
 
   public CompletableFuture<JobRecord> failJob(
@@ -288,7 +320,8 @@ public final class JobServices<T> extends SearchQueryService<JobServices<T>, Job
       String worker,
       List<String> fetchVariable,
       long requestTimeout,
-      boolean withLease) {}
+      boolean withLease,
+      @Nullable String workerInstanceId) {}
 
   public record UpdateJobChangeset(Integer retries, Long timeout, Integer priority) {}
 
