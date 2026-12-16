@@ -21,7 +21,7 @@ CPT shows this between test cases. A worker of the previous test case leaves a p
 ## Decision
 
 **D1. A closing REST job worker asks the cluster to cancel its pending long polls.**
-When a worker closes, it stops polling and then sends one best-effort cancel request through the REST API. A failed cancel never fails the close. gRPC workers don't send it, because HTTP/2 stream cancellation already reaches the gateway.
+When a worker closes, it stops polling and then sends one best-effort cancel request through the REST API. A failed cancel never fails the close. gRPC workers don't send it: grpc-java turns the HTTP/2 stream reset into a server-side cancellation. The REST path has no equivalent today: the gateway serves HTTP/1.1, plain-HTTP clients never negotiate HTTP/2, and Tomcat's async requests don't report a reset of an idle request (#48999, #66027).
 
 **D2. Each worker identifies its polls with a `workerInstanceId` that it generates.**
 When it starts, the worker generates a random, unguessable id, which is different from the user-visible `worker` name. It sends the id as a body property on every activation request and on the cancel. The body property follows the API style. A client only connects to a cluster of the same or a newer version, so older clusters never receive the property.
