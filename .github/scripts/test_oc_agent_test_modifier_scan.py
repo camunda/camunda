@@ -278,3 +278,32 @@ def test_changing_an_unrelated_binding_next_to_a_skip_passes(tmp_path):
         "     test.skip(partitions < 2, 'needs two partitions');\n"
     )
     assert scan_patch(tmp_path, body) == 0
+
+
+@pytest.mark.parametrize("added", [
+    "import {publicTest as check} from '../fixtures'; const s = check[key];",
+    "const s = publicTest[key];",
+    "run(publicTest);",
+    "import {createRequire} from 'node:module';",
+    "const load = createRequire(here); const pw = load('@playwright/test');",
+])
+def test_other_test_names_and_runtime_loaders_are_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+def test_a_file_alias_of_test_read_by_a_computed_key_is_refused(tmp_path):
+    body = (
+        "@@ -1,2 +1,3 @@\n"
+        " import {test as base, expect} from '@playwright/test';\n"
+        "+const pick = base[name];\n"
+        " const other = 1;\n"
+    )
+    assert scan_patch(tmp_path, body) == 1
+
+
+@pytest.mark.parametrize("added", [
+    "await this.page.goto(base);",
+    "const scriptDir = path.dirname(fileURLToPath(import.meta.url));",
+])
+def test_an_unrelated_base_variable_and_import_meta_pass(tmp_path, added):
+    assert scan(tmp_path, added) == 0

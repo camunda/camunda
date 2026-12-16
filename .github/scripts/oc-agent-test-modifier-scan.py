@@ -67,6 +67,11 @@ CHECKS = [
                 r"|\brequire\s*\((?!\s*(['\"`])(?:node:[\w/]+|fs|path|os|crypto|util|dotenv)\2\s*\))"
                 r"|\bimport\s*\((?![^()]*\)\s*\.\s*[A-Z])"),
      "the change imports a module as a namespace or at run time"),
+    # A loader made at run time, such as createRequire from node:module, loads
+    # Playwright under a name no rule tracks.
+    (re.compile(r"\bcreateRequire\b|(['\"`])(?:node:)?module\1|\bmodule\s*\.\s*(?:require|constructor)\b"
+                r"|\bprocess\s*\.\s*(?:mainModule|binding|dlopen)\b"),
+     "the change makes a module loader at run time"),
     # A default export, or a default import from the suite's own files or from
     # Playwright, hands the test object out under any name. The suite's only
     # default export is its config; its default imports of test keep the name.
@@ -307,6 +312,50 @@ def condition_binding_changed(patch):
     return False
 
 
+# Test objects the suite exports under other names; a file can add its own
+# aliases, as fixtures.ts imports test as base.
+EXPORTED_TEST_NAMES = {"test", "describe", "publicTest"}
+
+
+def test_bindings(path, patch_lines):
+    """The names that hold a test object in one file, after the change: the
+    exported ones, renaming imports of them, and objects extended from them."""
+    source = "\n".join(patch_lines)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            source += "\n" + f.read()
+    except (OSError, TypeError):
+        pass
+    source = strip_comments(source)
+    names = set(EXPORTED_TEST_NAMES)
+    while True:
+        found = set(names)
+        for group in re.findall(r"\bimport\s*(?:type\s*)?\{([^{}]*)\}", source):
+            for x, y in re.findall(r"([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)", group):
+                if x in names:
+                    found.add(y)
+        for y, x in re.findall(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*"
+                               r"([A-Za-z_$][\w$]*)\s*\.\s*extend\b", source):
+            if x in names:
+                found.add(y)
+        if found == names:
+            return names
+        names = found
+
+
+def binding_misused(text, names):
+    """A test object, under any of its names, read by a computed key, handed
+    out as a value or re-bound."""
+    n = "|".join(sorted(map(re.escape, names)))
+    return bool(
+        re.search(r"(?<![\w$.])(?:" + n + r")\s*(?:!\s*)?(?:\)\s*)?\[\s*(?![\d\]])", text)
+        or re.search(r"\(\s*(?:" + n + r")\s+(?:as|satisfies)\s[^()]*\)\s*\[", text)
+        or re.search(r"(?:\breturn\s+|=>\s*|[(,?:\[=]\s*|\|\|\s*|&&\s*|\?\?\s*)\(?\s*"
+                     r"(?<![\w$.])(?:" + n + r")\s*(?:\)\s*)?(?:\s(?:as|satisfies)\s[^,;)\]}]*)?"
+                     r"(?:[,;)\]}\n]|$)", text)
+        or re.search(r"\{[^{}]*(?<![\w$.])(?:" + n + r")\s*[,}]", text))
+
+
 def info_alias_indexed(text):
     for name in set(INFO_PARAM.findall(text)):
         if re.search(r"(?<![\w$.])" + re.escape(name) + r"[\s)!]*\[", text):
@@ -514,7 +563,19 @@ def main():
     line_skips = norm_skips = 0
     job_fail = foreign_job = foreign_worker = False
     retries_files = set()
+    file_lines, cur_path, in_hunk = {}, None, False
+    for line in patch_text.split("\n"):
+        if line.startswith("diff --git "):
+            cur_path, in_hunk = line, False
+        elif line.startswith("@@ "):
+            in_hunk = True
+        elif in_hunk and line[:1] in (" ", "+"):
+            file_lines.setdefault(cur_path, []).append(line[1:])
+    bindings = {}
     for path, run in runs:
+        if path not in bindings:
+            m = re.match(r"diff --git a/\S+ b/(\S+)", path or "")
+            bindings[path] = test_bindings(m.group(1) if m else None, file_lines.get(path, []))
         line_skips += sum(len(LINE_SKIP.findall(line)) for line in run)
         # \r, U+2028 and U+2029 end a line in JavaScript.
         raw = re.sub("[\r\u2028\u2029]", "\n", "\n".join(run))
@@ -528,6 +589,10 @@ def main():
         if any(call_result_indexed(t)
                for t in (strip_comments(raw), strip_comments_naive(raw))):
             print("the change reads a call's result by a computed key")
+            sys.exit(1)
+        if any(binding_misused(IMPORT_FROM.sub(" ", t), bindings[path])
+               for t in (strip_comments(raw), strip_comments_naive(raw))):
+            print("the change reads a test object by a computed key or hands it out as a value")
             sys.exit(1)
         if any(cast_written(t) for t in (strip_comments(raw), strip_comments_naive(raw))):
             print("the change writes a computed member of a cast or parenthesised expression")
