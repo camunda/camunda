@@ -471,12 +471,21 @@ def non_ascii_identifier(text):
 
 def derived_names(source, names):
     """Names declared from an expression that mentions a test object, such as
-    const check = (() => base.extend({}))(): handed to another file, the
-    object keeps its modifiers under a name that file does not track."""
+    const check = (() => base.extend({}))(), or functions that return one:
+    handed to another file, the object keeps its modifiers under a name that
+    file does not track."""
     n = "|".join(sorted(map(re.escape, names)))
     found = set()
     for m in re.finditer(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\b[^=;]*?=(?![=>])([^;]*)", source):
         if re.search(r"(?<![\w$.])(?:" + n + r")\b", m.group(2)):
+            found.add(m.group(1))
+    returned = re.compile(r"\breturn\s*\(?\s*(?:" + n + r")\b(?!\s*\??\.\s*(?!extend\b)[\w$])")
+    for m in re.finditer(r"\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)\s*\([^)]*\)[^{]*\{", source):
+        depth, i = 1, m.end()
+        while i < len(source) and depth:
+            depth += {"{": 1, "}": -1}.get(source[i], 0)
+            i += 1
+        if returned.search(source[m.end():i]):
             found.add(m.group(1))
     return found
 
@@ -490,7 +499,8 @@ def exports_renamed(text, names):
     return bool(re.search(r"\bexport\s*(?:type\s*)?\{[^{}]*(?<![\w$.])(?:" + n + r")\s+as\s", text)
                 or re.search(r"\bexport\s+default\s+\(?\s*(?:" + n + r")\b", text)
                 or (local and (
-                    re.search(r"\bexport\s+(?:declare\s+)?(?:const|let|var)\s+(?:" + local + r")\b", text)
+                    re.search(r"\bexport\s+(?:declare\s+)?(?:(?:const|let|var)\s+|(?:default\s+)?"
+                              r"(?:async\s+)?function\s*\*?\s*)(?:" + local + r")\b", text)
                     or re.search(r"\bexport\s*(?:type\s*)?\{[^{}]*(?<![\w$.])(?:" + local
                                  + r")\s*(?:[,}]|\bas\b)", text))))
 

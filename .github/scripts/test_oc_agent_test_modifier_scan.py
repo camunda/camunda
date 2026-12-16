@@ -524,6 +524,8 @@ def test_non_ascii_text_in_strings_and_comments_passes(tmp_path):
 @pytest.mark.parametrize("added", [
     "export const check = (() => base.extend({}))();",
     "const check = (() => base.extend({}))();\nexport {check};",
+    "export function createCheck() { return base.extend({}); }",
+    "function createCheck() { return base; }\nexport {createCheck};",
 ])
 def test_exporting_an_object_derived_from_a_test_object_is_refused(tmp_path, added):
     root = tmp_path / "target"
@@ -582,3 +584,13 @@ def test_a_callback_reading_its_arguments_object_is_refused(tmp_path):
 ])
 def test_reading_the_environment_passes(tmp_path, added):
     assert scan(tmp_path, added, path="utils/constants.ts") == 0
+
+
+def test_exporting_a_helper_that_returns_a_step_result_passes(tmp_path):
+    root = tmp_path / "target"
+    (root / "fixtures").mkdir(parents=True)
+    (root / "fixtures" / "index.ts").write_text(FIXTURES_SOURCE, encoding="utf-8")
+    body = ("@@ -1,2 +1,3 @@\n import {test as base} from '@playwright/test';\n"
+            " export const test = base.extend({});\n"
+            "+export async function open(page) { return test.step('open', () => page.goto('/')); }\n")
+    assert scan_with_root(tmp_path, root, body, path="fixtures/index.ts") == 0
