@@ -40,7 +40,7 @@ case "$tool" in
     ;;
   prettier)
     [ "$#" -gt 0 ] || usage
-    run npx --no-install prettier --config .prettierrc --no-editorconfig --write -- "$@"
+    run /usr/local/bin/oc-agent-eslint --prettier "$@"
     ;;
   eslint)
     [ "$#" -gt 0 ] || usage
