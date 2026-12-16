@@ -70,7 +70,7 @@ final class RaftJournalReaderAdapterTest {
   }
 
   @Test
-  void shouldChargeColdReadsOnceTheyReachOneChunkAndCacheDistanceAcrossEntries() throws Exception {
+  void shouldChargeColdReadsOnlyAtPacingBoundariesAndCacheDistanceAcrossEntries() throws Exception {
     // given - three cold 40 KB entries; two of them exceed one 64 KiB chunk
     final var raftReader = coldReader(1_000_000L, 40_000, 40_000, 40_000);
     final var limiter = mock(BackupReadRateLimiter.class);
@@ -82,32 +82,37 @@ final class RaftJournalReaderAdapterTest {
       verify(limiter, never()).acquire(anyLong());
 
       adapter.next();
+      verify(limiter, never()).acquire(anyLong());
+      adapter.settlePacing();
       verify(limiter).acquire(80_000L);
 
       adapter.next();
+      adapter.settlePacing();
+      verify(limiter).acquire(40_000L);
     }
-    verify(limiter, times(1)).acquire(anyLong());
+    verify(limiter, times(2)).acquire(anyLong());
     verify(raftReader, times(1)).bytesUntilEnd();
   }
 
   @Test
-  void shouldNeverChargeHotTailReadsAndDropColdRemainderOnEnteringHotTail() throws Exception {
+  void shouldChargeOnlyColdReadsEvenAfterEnteringHotTail() throws Exception {
     // given - 200 KB to the tail with a 100 KB hot tail: three cold reads, then hot reads
     final var raftReader = coldReader(200_000L, 40_000, 40_000, 40_000, 40_000, 40_000);
     final var limiter = mock(BackupReadRateLimiter.class);
     when(limiter.isUnlimited()).thenReturn(false);
 
     try (final var adapter = new RaftJournalReaderAdapter(raftReader, limiter, 100_000L)) {
-      // when - two cold reads reach a chunk, the third leaves a 40 KB remainder
+      // when - three cold reads followed by two hot reads
       adapter.next();
       adapter.next();
       adapter.next();
-      // ...which the following hot reads drop instead of charging or adding to
       adapter.next();
       adapter.next();
 
+      adapter.settlePacing();
+
       // then
-      verify(limiter).acquire(80_000L);
+      verify(limiter).acquire(120_000L);
       verify(limiter, times(1)).acquire(anyLong());
     }
   }
@@ -136,7 +141,7 @@ final class RaftJournalReaderAdapterTest {
   @Test
   void shouldChargeAlternatingColdEntriesAcrossLookaheadRewinds(@TempDir final File dir)
       throws Exception {
-    // given - no single scan between rewinds reaches the 64 KiB charge threshold
+    // given - alternating application and initial entries
     final var registry = new SimpleMeterRegistry();
     try (final var log =
         RaftLog.builder(registry)
@@ -167,7 +172,10 @@ final class RaftJournalReaderAdapterTest {
           bytes += adapter.next().size();
         }
 
-        // then - the sixth application read crosses the threshold
+        verify(limiter, never()).acquire(anyLong());
+        adapter.settlePacing();
+
+        // then
         verify(limiter).acquire(bytes);
       }
     } finally {
@@ -246,7 +254,10 @@ final class RaftJournalReaderAdapterTest {
         assertThat(record.serializedRecord().byteArray()).isNull();
         assertThat(record.data().byteArray()).isNull();
 
-        // then - the whole entry is charged in one call, before the next read
+        verify(limiter, never()).acquire(anyLong());
+        adapter.settlePacing();
+
+        // then - the whole entry is charged in one call
         verify(limiter).acquire(record.size());
         assertThat(record.size()).isGreaterThan(payloadSize);
       }

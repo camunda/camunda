@@ -441,6 +441,7 @@ public final class LogUploader {
       reader.seek(heldFromIndex);
       heldBytes = Math.max(lagBytes, reader.bytesUntilEnd());
     }
+    PacedJournalReader.settlePacing(reader);
     metrics.recordLag(lagBytes, heldBytes, oldestPendingTimestamp);
   }
 
@@ -596,6 +597,7 @@ public final class LogUploader {
     long latestPosition = -1L;
     while (nextIndex <= index && hasEntryAt(reader, nextIndex)) {
       final var records = raftEntryReader.read(reader.next().data()).records();
+      PacedJournalReader.settlePacing(reader);
       for (var record = records.next(); record != null; record = records.next()) {
         if (record.position() > position) {
           return false;

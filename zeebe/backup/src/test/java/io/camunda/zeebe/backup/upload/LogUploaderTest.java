@@ -58,6 +58,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -265,6 +266,84 @@ final class LogUploaderTest {
           });
       for (final var upload : uploads) {
         assertThat(upload.get(5, TimeUnit.SECONDS).footer().indices().last()).isEqualTo(2);
+      }
+    }
+  }
+
+  @Test
+  void shouldLetHotUploadFinishWhileBothColdReadersPayForMidFrameLookahead() throws Exception {
+    // given - C=1, two frames of two records each. Entry 2 triggers a scan through entry 4.
+    final var journal = FakeJournal.withApplications(1, 1);
+    journal.appendInitial(2);
+    journal.appendApplications(3, 4);
+    final int frameBytes = BackupSegmentWriter.ENTRY_HEADER_LENGTH + journal.entrySize(1) + 1;
+    final var paused = new CountDownLatch(2);
+    final var resume = new CompletableFuture<Void>();
+    class ColdReader extends ForwardingJournalReader implements PacedJournalReader {
+      private final List<Integer> charges = new ArrayList<>();
+      private int pending;
+
+      ColdReader() {
+        super(journal.openReader());
+      }
+
+      @Override
+      public JournalRecord next() {
+        final var record = super.next();
+        pending += record.serializedRecord().capacity();
+        return record;
+      }
+
+      @Override
+      public void settlePacing() {
+        charges.add(pending);
+        pending = 0;
+        if (charges.size() == 2) {
+          paused.countDown();
+          resume.join();
+        }
+      }
+    }
+    try (final var compressor = singleWorkerCompressor("pacing-");
+        final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      final var readers = List.of(new ColdReader(), new ColdReader());
+      final var uploads = new ArrayList<Future<BackupSegmentUploader.UploadedSegment>>();
+      try {
+        for (final var reader : readers) {
+          final var cold =
+              new BackupSegmentUploader(
+                  new InMemoryObjectStore(),
+                  compressor,
+                  dir,
+                  Options.DEFAULT.withMaxFrameBytes(frameBytes));
+          uploads.add(
+              executor.submit(
+                  () -> cold.upload(reader, 1, 4, LOG_ID, HISTORY_ID, OptionalLong.empty())));
+        }
+        assertThat(paused.await(5, TimeUnit.SECONDS)).isTrue();
+
+        // when / then - the hot upload still has a frame permit
+        final var hot =
+            new BackupSegmentUploader(new InMemoryObjectStore(), compressor, dir, Options.DEFAULT);
+        assertThat(
+                executor.submit(
+                    () ->
+                        hot.upload(
+                            journal.openReader(), 1, 1, LOG_ID, HISTORY_ID, OptionalLong.empty())))
+            .succeedsWithin(Duration.ofSeconds(5));
+      } finally {
+        resume.complete(null);
+      }
+      for (final var upload : uploads) {
+        assertThat(upload).succeedsWithin(Duration.ofSeconds(5));
+      }
+      // Charge the scan and replay, including the last record before the reader closes.
+      for (final var reader : readers) {
+        assertThat(reader.charges)
+            .containsExactly(
+                journal.entrySize(1),
+                2 * (journal.entrySize(2) + journal.entrySize(3)) + journal.entrySize(4),
+                journal.entrySize(4));
       }
     }
   }

@@ -100,6 +100,7 @@ final class BackupSegmentUploader {
         final var writer = BackupSegmentWriter.open(staging, logId, historyId, writerOptions)) {
       final var footer = writeFrames(new ObjectEntries(reader, firstIndex, targetIndex), writer);
       final String key = BackupSegmentKey.random(logId, historyId, footer.indices().last()).key();
+      PacedJournalReader.settlePacing(reader);
       staging.uploadTo(objectStore, key);
       return new UploadedSegment(key, footer, staging.size());
     }
@@ -108,11 +109,13 @@ final class BackupSegmentUploader {
   private BackupSegmentFooter writeFrames(
       final ObjectEntries entries, final BackupSegmentWriter writer) throws IOException {
     while (true) {
-      // Borrow the first record before reserving heap: cold reads and lookahead can block.
+      // Borrow the first record and pay for cold reads (including prior lookahead) before
+      // reserving heap. Reads inside the frame only accumulate debt.
       final var first = entries.next();
       if (first == null) {
         return compressor.compress(writer::finish);
       }
+      PacedJournalReader.settlePacing(entries.reader);
       final var footer = compressor.withRawFrameBuffer(() -> writeFrame(entries, first, writer));
       if (footer != null) {
         return footer;

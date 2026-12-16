@@ -10,7 +10,7 @@ package io.camunda.zeebe.broker.backup.upload;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLogReader;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
-import io.camunda.zeebe.backup.common.RateLimitedInputStream;
+import io.camunda.zeebe.backup.upload.PacedJournalReader;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import java.io.InterruptedIOException;
@@ -31,17 +31,14 @@ import org.agrona.DirectBuffer;
  * cached and decremented as entries are read, refreshing on seeks and every {@value
  * #DISTANCE_REFRESH_BYTES} bytes read rather than measuring journal segments on every entry.
  *
- * <p>Only {@link #next()} is charged, after the entry was read: cold bytes accumulate and are
- * charged once they reach {@value #COLD_CHARGE_CHUNK_BYTES} bytes. The uncharged remainder, always
- * below one chunk, survives seeks so repeated lookahead rewinds cannot evade the limiter. It is
- * dropped on entering the hot tail or on {@link #close()}. Seeks read and verify the records they
- * pass from the nearest journal index entry without charging them, so every ASQN they index or
- * position on is checksummed; the distance probe measures the journal without reading records.
+ * <p>Cold bytes from {@link #next()} accumulate across seeks and hot reads until the uploader calls
+ * {@link #settlePacing()} outside the raw frame permit. Seeks read and verify the records they pass
+ * from the nearest journal index entry without charging them, so every ASQN they index or position
+ * on is checksummed; the distance probe measures the journal without reading records.
  */
-public final class RaftJournalReaderAdapter implements JournalReader {
+public final class RaftJournalReaderAdapter implements PacedJournalReader {
 
   static final long DEFAULT_HOT_TAIL_BYTES = 32L * 1024 * 1024;
-  static final int COLD_CHARGE_CHUNK_BYTES = RateLimitedInputStream.MAX_BYTES_PER_READ;
   static final long DISTANCE_REFRESH_BYTES = 4L * 1024 * 1024;
 
   private final RaftLogReader reader;
@@ -157,11 +154,7 @@ public final class RaftJournalReaderAdapter implements JournalReader {
       cachedBytesUntilEnd = remainingBytes();
       bytesReadSinceRefresh = 0L;
     }
-    final boolean cold = cachedBytesUntilEnd > hotTailBytes;
-    if (!cold) {
-      pendingColdBytes = 0L;
-    }
-    return cold;
+    return cachedBytesUntilEnd > hotTailBytes;
   }
 
   private long remainingBytes() {
@@ -176,9 +169,6 @@ public final class RaftJournalReaderAdapter implements JournalReader {
     bytesReadSinceRefresh += entryBytes;
     if (cold) {
       pendingColdBytes += entryBytes;
-      if (pendingColdBytes >= COLD_CHARGE_CHUNK_BYTES) {
-        flushColdCharge();
-      }
     }
   }
 
@@ -187,7 +177,11 @@ public final class RaftJournalReaderAdapter implements JournalReader {
     bytesReadSinceRefresh = 0L;
   }
 
-  private void flushColdCharge() {
+  @Override
+  public void settlePacing() {
+    if (pendingColdBytes == 0L) {
+      return;
+    }
     final long toCharge = pendingColdBytes;
     pendingColdBytes = 0L;
     try {
