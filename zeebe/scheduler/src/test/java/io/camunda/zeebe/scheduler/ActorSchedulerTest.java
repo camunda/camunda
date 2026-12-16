@@ -13,9 +13,13 @@ import static org.awaitility.Awaitility.await;
 
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -105,6 +109,36 @@ final class ActorSchedulerTest {
           .hasMessageContaining("no-io");
       assertThat(sut.submitActor(testActor, SchedulingHints.cpuBound()))
           .succeedsWithin(Duration.ofSeconds(5));
+    }
+  }
+
+  @Test
+  void shouldAcceptOnlyOneConcurrentSubmissionOfTheSameActor() throws Exception {
+    // given
+    try (final var scheduler = ActorScheduler.newActorScheduler().build();
+        final var executor = Executors.newFixedThreadPool(2)) {
+      scheduler.start();
+      final var actor = new TestActor();
+      final var barrier = new CyclicBarrier(2);
+      final Callable<Boolean> submit =
+          () -> {
+            barrier.await(5, TimeUnit.SECONDS);
+            try {
+              scheduler.submitActor(actor);
+              return true;
+            } catch (final IllegalStateException e) {
+              assertThat(e).hasMessage("ActorTask cannot be scheduled again!");
+              return false;
+            }
+          };
+
+      // when
+      final var first = executor.submit(submit);
+      final var second = executor.submit(submit);
+
+      // then
+      assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(true, false);
+      assertThat(actor.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
     }
   }
 
