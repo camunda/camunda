@@ -323,4 +323,32 @@ describe('<InstancesTable /> (design system)', () => {
 		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 1'})).toBeChecked();
 		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 2'})).toBeChecked();
 	});
+
+	it('should keep the remaining rows selected when a refresh drops an excluded row', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+		worker.use(
+			mockInstances([
+				createProcessInstance({processInstanceKey: 'A'}),
+				createProcessInstance({processInstanceKey: 'B'}),
+				createProcessInstance({processInstanceKey: 'C'}),
+			]),
+		);
+		const screen = await renderInstancesTable();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance C'})).toBeVisible();
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select all instances'}));
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance A'}));
+
+		worker.use(
+			mockInstances([
+				createProcessInstance({processInstanceKey: 'B'}),
+				createProcessInstance({processInstanceKey: 'C'}),
+			]),
+		);
+		await vi.advanceTimersByTimeAsync(5000);
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance A'})).not.toBeInTheDocument();
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance B'}));
+
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance B'})).not.toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance C'})).toBeChecked();
+	});
 });

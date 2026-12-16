@@ -35,7 +35,7 @@ function useProcessInstancesSelection(
 	const filterIdentity = JSON.stringify(filter ?? null);
 	const [identity, setIdentity] = useState(filterIdentity);
 	const [retained, setRetained] = useState<SelectedInstance[]>([]);
-	const selection = useInstancesSelection(totalCount, hasMoreTotalItems);
+	const selection = useInstancesSelection(totalCount);
 	const mode = selection.isAllSelected ? 'ALL' : selection.excludedIds.length > 0 ? 'EXCLUDE' : 'INCLUDE';
 	const selected =
 		mode === 'INCLUDE'

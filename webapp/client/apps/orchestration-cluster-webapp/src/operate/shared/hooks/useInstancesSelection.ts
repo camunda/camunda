@@ -23,7 +23,7 @@ const DEFAULT_STATE: SelectionState = {selectedIds: [], mode: 'INCLUDE'};
  * loaded (ALL). Ported from the legacy `InstancesSelection` MobX store — the tri-state
  * algorithm is generic application logic, not MobX-specific, so it is preserved 1:1 as a hook.
  */
-function useInstancesSelection(totalCount: number, hasMoreTotalItems: boolean) {
+function useInstancesSelection(totalCount: number) {
 	const [state, setState] = useState<SelectionState>(DEFAULT_STATE);
 	const {selectedIds, mode} = state;
 
@@ -60,15 +60,12 @@ function useInstancesSelection(totalCount: number, hasMoreTotalItems: boolean) {
 					if (mode === 'INCLUDE' && selectedIds.length === totalCount && totalCount !== 0) {
 						return {selectedIds: [], mode: 'ALL'};
 					}
-					if (mode === 'EXCLUDE' && !hasMoreTotalItems && selectedIds.length === totalCount && totalCount !== 0) {
-						return DEFAULT_STATE;
-					}
 				}
 
 				return {selectedIds, mode};
 			});
 		},
-		[totalCount, hasMoreTotalItems],
+		[totalCount],
 	);
 
 	const isAllSelected = mode === 'ALL';
