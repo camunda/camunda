@@ -22,7 +22,8 @@ const PROCESS_ID = 'variable_history_operate_process';
 test.describe('Variable History - earlier changes not recorded', () => {
   // eslint-disable-next-line playwright/no-skipped-test
   test.skip(
-    process.env.DATABASE === 'RDBMS',
+    // CI passes RDBMS; the local Compose overlay uses rdbms-postgres.
+    /^rdbms/i.test(process.env.DATABASE ?? ''),
     'Reading the variable history from RDBMS is not implemented yet: camunda/pdp-3517-variable-trace#158',
   );
 
