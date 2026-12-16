@@ -213,6 +213,15 @@ def strip_comments(text):
     return "".join(out)
 
 
+def strip_comments_naive(text):
+    """Drop comments without tracking quotes.
+
+    strip_comments() cannot tell a regex literal such as /'/ from a string,
+    so a quote inside one would hide a later comment from it.
+    """
+    return re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?(?:\*/|$)", " ", text, flags=re.S))
+
+
 def normalise(text):
     text = re.sub(r"\[\s*(['\"`])([A-Za-z_$][\w$]*)\1\s*\]", r".\2", text)
     text = re.sub(r"\(\s*(" + NAMES + r"|testInfo)\s*(?:as\s+\w+\s*)?\)", r"\1", text)
@@ -313,7 +322,8 @@ def main():
         if DANGLING.search(strip_comments(raw)) or run[0] == ".":
             print("the change leaves a member access open across an unchanged line")
             sys.exit(1)
-        variants = [normalise(raw), normalise(strip_comments(raw))]
+        variants = [normalise(raw), normalise(strip_comments(raw)),
+                    normalise(strip_comments_naive(raw))]
         for text in variants:
             for pattern, reason in CHECKS:
                 if pattern.search(text):

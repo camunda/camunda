@@ -59,6 +59,8 @@ def scan(tmp_path, added, mode="forbid", path="tests/a.spec.ts"):
         "test.describe.configure?.({retries: 100});",
         "test.info().expectedStatus = 'failed';",
         "test.info().expectedStatus &&= 'failed';",
+        "const quote = /'/; test./* marker */skip('example', async () => {});",
+        "const quote = /\"/; test./* marker */fixme('example', async () => {});",
         "test.info().expectedStatus ??= 'failed';",
         "test.info().expectedStatus += '';",
         "const t = test.extend({}); const k = 'SKIP'.toLowerCase(); const omit = (t as unknown as Record<string, typeof test>)[k]; omit('e', async () => {});",
