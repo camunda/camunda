@@ -7,7 +7,7 @@
  */
 package io.camunda.exporter.query;
 
-public record LongValue(long value) implements Value<Long> {
+record LongValue(long value) implements Value<Long> {
   @Override
   public co.elastic.clients.elasticsearch._types.FieldValue toElasticsearchFieldValue() {
     return co.elastic.clients.elasticsearch._types.FieldValue.of(value);
