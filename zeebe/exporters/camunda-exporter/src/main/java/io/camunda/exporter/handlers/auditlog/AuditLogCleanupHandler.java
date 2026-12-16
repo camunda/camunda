@@ -53,12 +53,10 @@ public class AuditLogCleanupHandler<R extends RecordValue>
 
   @Override
   public boolean handlesRecord(final Record<R> record) {
-    if (super.handlesRecord(record) && transformer.triggersCleanUp(record)) {
-      // archiving of decision instances is done by the StandaloneDecisionArchiverJob
-      final AuditLogEntityType auditLogEntityType = AuditLogEntry.getEntityType(record);
-      return auditLogEntityType != AuditLogEntityType.DECISION;
-    }
-    return false;
+    return transformer.triggersCleanUp(record)
+        // archiving of decision instances is done by the StandaloneDecisionArchiverJob
+        && AuditLogEntry.getEntityType(record) != AuditLogEntityType.DECISION
+        && super.handlesRecord(record);
   }
 
   @Override
