@@ -58,6 +58,9 @@ def scan(tmp_path, added, mode="forbid", path="tests/a.spec.ts"):
         "const t = test.extend({}); const omit = t['s\\kip']; omit('e', async () => {});",
         "test.describe.configure?.({retries: 100});",
         "test.info().expectedStatus = 'failed';",
+        "const t = test.extend({}); const k = 'SKIP'.toLowerCase(); const omit = (t as unknown as Record<string, typeof test>)[k]; omit('e', async () => {});",
+        "const omit = (test as unknown as Record<string, typeof test>)[k];",
+        "const omit = (<any>test)[k];",
         "testInfo['expected' + 'Status'] = 'failed';",
         # An unchanged job.fail() later in the file would mark this test as expected to fail.
         "import {test} from '@playwright/test'; job = test.info();",

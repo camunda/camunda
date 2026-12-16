@@ -73,6 +73,13 @@ CHECKS = [
     (re.compile(r"\bObject\s*\.\s*(?:entries|keys|values|assign)\s*\(?\s*(?:" + NAMES
                 + r"|testInfo)\b"),
      "the change enumerates a test object's members"),
+    # A name bound to a test object's member, or to the object behind a type
+    # cast, can then be indexed by a key no pattern here sees.
+    (re.compile(r"=\s*\(?\s*(?:<[^>]*>\s*)?(?:" + NAMES + r"|testInfo)\s*(?:\.|\s(?:as|satisfies)\b)"),
+     "the change binds a value taken from a test object"),
+    (re.compile(r"\(\s*(?:<[^>]*>\s*)?(?:" + NAMES + r"|testInfo)\s+(?:as|satisfies)\b"
+                r"|\(\s*<[^>]*>\s*(?:" + NAMES + r"|testInfo)\b"),
+     "the change casts a test object"),
     # An unchanged job.fail() becomes Playwright's expected-failure marker
     # once job is bound to a test object.
     (re.compile(r"(?:(?<![\w$.])job\s*(?::[^=;\n]*)?=(?![=>])|:\s*job\b[^;\n]*?=(?![=>]))"
