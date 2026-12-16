@@ -35,7 +35,6 @@ import io.camunda.webapps.schema.entities.incident.IncidentState;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import io.camunda.webapps.schema.entities.operation.OperationState;
 import io.camunda.webapps.schema.entities.operation.OperationType;
-import io.camunda.webapps.schema.entities.post.PostImporterActionType;
 import io.camunda.zeebe.exporter.api.ExporterException;
 import java.util.Arrays;
 import java.util.Collection;
@@ -425,22 +424,9 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
   }
 
   private Query createPendingIncidentsBatchQuery(final IncidentQueueState queueState) {
-    final var positionQ =
-        QueryBuilders.range(
-            r ->
-                r.longNumber(
-                    n ->
-                        n.field(PostImporterQueueTemplate.POSITION)
-                            .gt(queueState.fromPosition())
-                            .lte(exportedPosition.getAsLong())));
-    final var typeQ =
-        QueryBuilders.term(
-            t ->
-                t.field(PostImporterQueueTemplate.ACTION_TYPE)
-                    .value(PostImporterActionType.INCIDENT.name()));
-    final var partitionQ =
-        QueryBuilders.term(t -> t.field(PostImporterQueueTemplate.PARTITION_ID).value(partitionId));
-    return QueryBuilders.bool(b -> b.must(positionQ, typeQ, partitionQ));
+    return IncidentUpdateTaskQueries.createPendingIncidentsBatchQuery(
+            partitionId, queueState, exportedPosition.getAsLong())
+        .toElasticsearchQuery();
   }
 
   private PendingIncidentUpdateBatch createPendingIncidentBatch(

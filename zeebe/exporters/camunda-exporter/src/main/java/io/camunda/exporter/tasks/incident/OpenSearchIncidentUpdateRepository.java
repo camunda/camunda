@@ -17,7 +17,6 @@ import io.camunda.webapps.schema.entities.incident.IncidentState;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import io.camunda.webapps.schema.entities.operation.OperationState;
 import io.camunda.webapps.schema.entities.operation.OperationType;
-import io.camunda.webapps.schema.entities.post.PostImporterActionType;
 import io.camunda.zeebe.exporter.api.ExporterException;
 import java.io.IOException;
 import java.util.Arrays;
@@ -34,7 +33,6 @@ import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.WillCloseWhenClosed;
-import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
 import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.Refresh;
@@ -476,26 +474,9 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
   }
 
   private Query createPendingIncidentsBatchQuery(final IncidentQueueState queueState) {
-    final var positionQ =
-        QueryBuilders.range()
-            .field(PostImporterQueueTemplate.POSITION)
-            .gt(JsonData.of(queueState.fromPosition()))
-            .lte(JsonData.of(exportedPosition.getAsLong()))
-            .build()
-            .toQuery();
-    final var typeQ =
-        QueryBuilders.term()
-            .field(PostImporterQueueTemplate.ACTION_TYPE)
-            .value(FieldValue.of(PostImporterActionType.INCIDENT.name()))
-            .build()
-            .toQuery();
-    final var partitionQ =
-        QueryBuilders.term()
-            .field(PostImporterQueueTemplate.PARTITION_ID)
-            .value(v -> v.longValue(partitionId))
-            .build()
-            .toQuery();
-    return QueryBuilders.bool().must(positionQ, typeQ, partitionQ).build().toQuery();
+    return IncidentUpdateTaskQueries.createPendingIncidentsBatchQuery(
+            partitionId, queueState, exportedPosition.getAsLong())
+        .toOpenSearchQuery();
   }
 
   private PendingIncidentUpdateBatch createPendingIncidentBatch(
