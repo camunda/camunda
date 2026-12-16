@@ -152,7 +152,8 @@ final class ZeebeRocksDbPreviousMinorIT {
             Map.of(
                 "scan.entries", expectedEntries,
                 "prefixSeek.entries", expectedEntries,
-                "get.entries", expectedEntries));
+                "get.entries", expectedEntries,
+                "checksum.verified", "true"));
   }
 
   private static void write(

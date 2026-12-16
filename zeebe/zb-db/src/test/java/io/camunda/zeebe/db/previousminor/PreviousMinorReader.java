@@ -118,6 +118,8 @@ public final class PreviousMinorReader {
         System.out.println(
             "prefixSeek.entries=" + prefixSeeks(db, handle, seed, entriesPerFamily, families));
         System.out.println("get.entries=" + gets(db, handle, seed, entriesPerFamily, families));
+        db.verifyChecksum();
+        System.out.println("checksum.verified=true");
       } finally {
         handles.forEach(ColumnFamilyHandle::close);
       }
