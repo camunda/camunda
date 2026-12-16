@@ -38,6 +38,10 @@ record LongRange(String field, Long gte, Long gt, Long lte, Long lt)
 
   @Override
   public QueryExpr build() {
+    if (gte == null && gt == null && lte == null && lt == null) {
+      throw new IllegalArgumentException(
+          "longRange must have at least one of gte, gt, lte, or lt set");
+    }
     return this;
   }
 
