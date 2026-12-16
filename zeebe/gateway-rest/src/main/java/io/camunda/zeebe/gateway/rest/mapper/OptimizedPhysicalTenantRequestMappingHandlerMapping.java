@@ -103,9 +103,8 @@ public class OptimizedPhysicalTenantRequestMappingHandlerMapping
   @Override
   protected @Nullable RequestMappingInfo getMatchingMapping(
       final RequestMappingInfo mapping, final HttpServletRequest request) {
-    // On an index miss Spring scans the registry, checking media types before paths. Reject
-    // unrelated routes cheaply for every request, not only tenant-prefixed ones, since
-    // unprefixed dynamic routes (e.g. /v2/jobs/{key}/completion) also fall back to a scan.
+    // Spring checks media types before paths. Reject unrelated candidates
+    // cheaply, both within an indexed bucket and during fallback scans.
     if (mapping.getMethodsCondition().getMatchingCondition(request) == null) {
       return null;
     }
