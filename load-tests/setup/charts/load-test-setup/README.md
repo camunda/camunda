@@ -150,8 +150,9 @@ Use the [`load-tester` subchart](../../../load-tester/README.md) instead for:
   - deploys `k6/data/small_decision.dmn` and evaluates it through `/v2/decision-definitions/evaluation` at 5 req/s
 * `data-read`: reads data through the search APIs, so it needs a secondary
   storage. It is disabled when read benchmarks are off (for
-  `secondary_storage=none` and when the `perform-read-benchmarks` workflow
-  input is false). Also disabled for 8.7, which does not have the
+  `secondary_storage=none`, or with `--set global.performReadBenchmarks=false
+  --set k6.tests.data-read.enabled=false` in the `load-test-load` workflow
+  input). Also disabled for 8.7, which does not have the
   `/v2/process-definitions/search` endpoint (`k6_data_read_supported=false` in
   `stable-87/Makefile`).
 * `probes`, off by default: loads `POST /v2/probes` against the 2-second target

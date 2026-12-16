@@ -97,21 +97,11 @@ on:
         type: boolean
         required: false
         default: false
-      enable-optimize-report-metrics:
-        description: 'Deprecated, no longer used: Enable the load-tester Optimize report-evaluation meter (requires Optimize backend)'
-        type: boolean
-        required: false
-        default: false
       build-frontend:
         description: 'Build frontend assets as part of the load test image build'
         type: boolean
         required: false
         default: false
-      perform-read-benchmarks:
-        description: 'Deprecated, no longer used: Run continuous read benchmarks on secondary storage (may affect exporter performance)'
-        type: boolean
-        required: false
-        default: true
       ttl:
         description: '── Lifecycle & advanced ──────────── Days before the namespace is auto-deleted'
         type: number
@@ -187,11 +177,6 @@ on:
         default: ""
         type: string
         required: false
-      perform-read-benchmarks:
-        description: 'Deprecated, no longer used: Perform continuous read benchmarks on secondary storage. This may influence the exporter performance as it puts more load on the secondary database. The metrics are available in the Data-Layer dashboard.'
-        type: boolean
-        required: false
-        default: true
       stable-vms:
         description: 'Deploy to non-spot VMs'
         type: boolean
@@ -224,11 +209,6 @@ on:
         default: ""
       use-pgbouncer:
         description: 'Route PostgreSQL traffic through a PgBouncer pooler (only with secondary-storage-type postgresql)'
-        type: boolean
-        required: false
-        default: false
-      enable-optimize-report-metrics:
-        description: 'Deprecated, no longer used: Enable the load-tester Optimize report-evaluation meter (requires Optimize backend)'
         type: boolean
         required: false
         default: false
@@ -281,7 +261,6 @@ env:
   ENABLE_CHAOS: ${{ inputs.enable-chaos }}
   DUAL_REGION: ${{ inputs.dual-region }}
   ENABLE_OPTIMIZE: ${{ inputs.enable-optimize }}
-  ENABLE_OPTIMIZE_METRICS: ${{ inputs.enable-optimize-report-metrics }}
   HELM_CHART: camunda-platform-8.10
   IDENTITY_TAG: ${{ inputs.identity-tag }}
   LOAD_TEST_LOAD: ${{ inputs.load-test-load }}
@@ -289,7 +268,6 @@ env:
   NAME: ${{ inputs.name }}
   OPTIMIZE_TAG: ${{ inputs.optimize-tag }}
   ORCHESTRATION_TAG: ${{ inputs.orchestration-tag }}
-  PERFORM_READ_BENCHMARKS: ${{ inputs.perform-read-benchmarks }}
   PHYSICAL_TENANT_COUNT: ${{ inputs.physical-tenant-count }}
   PHYSICAL_TENANT_PROFILES: ${{ inputs.physical-tenant-profiles }}
   USE_PGBOUNCER: ${{ inputs.use-pgbouncer }}
@@ -344,14 +322,12 @@ jobs:
           | TTL (days) | \`${TTL}\` |
           | Stable VMs | \`${STABLE_VMS}\` |
           | Enable Optimize | \`${ENABLE_OPTIMIZE}\` |
-          | Enable Optimize report metrics | \`${ENABLE_OPTIMIZE_METRICS}\` |
           | Enable chaos | \`${ENABLE_CHAOS}\` |
           | Physical tenant count | \`${PHYSICAL_TENANT_COUNT}\` |
           | Dual region | \`${DUAL_REGION}\` |
           | Physical tenant profiles | \`${PHYSICAL_TENANT_PROFILES}\` |
           | PgBouncer | \`${USE_PGBOUNCER}\` |
           | Build frontend | \`${BUILD_FRONTEND}\` |
-          | Perform read benchmarks | \`${PERFORM_READ_BENCHMARKS}\` |
           | Optimize tag | \`${OPTIMIZE_TAG:-—}\` |
           | Identity tag | \`${IDENTITY_TAG:-—}\` |
           | Connectors tag | \`${CONNECTORS_TAG:-—}\` |
