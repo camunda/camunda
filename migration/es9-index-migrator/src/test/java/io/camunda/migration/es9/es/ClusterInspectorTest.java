@@ -22,6 +22,7 @@ import co.elastic.clients.elasticsearch.indices.stats.ShardSequenceNumber;
 import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.List;
@@ -77,105 +78,21 @@ final class ClusterInspectorTest {
   }
 
   @Test
-  void shouldReadTheProgressOfAMarker() {
-    // given
-    final var mapper = new JacksonJsonpMapper();
-    final var marker =
-        JsonData.of(
-            Map.of(
-                "source_name",
-                "source",
-                "baselines",
-                Map.of("0", 5, "1", 7),
-                "copy_complete",
-                true,
-                "swap_started",
-                false),
-            mapper);
-
-    // when
-    final var parsed = ClusterInspector.parseMarker(marker);
-
-    // then
-    assertThat(parsed).isNotNull();
-    assertThat(parsed.sourceName()).isEqualTo("source");
-    assertThat(parsed.baselines()).containsExactlyInAnyOrderEntriesOf(Map.of("0", 5L, "1", 7L));
-    assertThat(parsed.copyComplete()).isTrue();
-    assertThat(parsed.swapStarted()).isFalse();
-  }
-
-  @Test
-  void shouldTreatAMarkerWithoutProgressAsNotStarted() {
+  void shouldReadAMarkerFromTheMappingOfAnIndex() {
     // given
     final var marker =
         JsonData.of(
             Map.of("source_name", "source", "baselines", Map.of("0", 5)), new JacksonJsonpMapper());
 
-    // when
-    final var parsed = ClusterInspector.parseMarker(marker);
-
-    // then
-    assertThat(parsed).isNotNull();
-    assertThat(parsed.copyComplete()).isFalse();
-    assertThat(parsed.swapStarted()).isFalse();
+    // when / then
+    assertThat(ClusterInspector.parseMarker(marker))
+        .isEqualTo(new TmpCopy.Marker("source", Map.of("0", 5L), false, false));
   }
 
   @Test
-  void shouldReadWhatTheCopyRecordedForTheClone() {
+  void shouldNotAcceptAMarkerThatIsNotAnObject() {
     // given
-    final var marker =
-        JsonData.of(
-            Map.of(
-                "source_name",
-                "source",
-                "baselines",
-                Map.of("0", 5),
-                "copy_complete",
-                true,
-                "doc_count",
-                20,
-                "aliases",
-                Map.of("alias", Map.of("is_hidden", true)),
-                "blocks",
-                Map.of("index.blocks.read_only_allow_delete", "true"),
-                "lifecycle",
-                Map.of("index.lifecycle.name", "policy")),
-            new JacksonJsonpMapper());
-
-    // when
-    final var parsed = ClusterInspector.parseMarker(marker);
-
-    // then
-    assertThat(parsed).isNotNull();
-    assertThat(parsed.recorded()).isNotNull();
-    assertThat(parsed.recorded().docCount()).isEqualTo(20);
-    assertThat(parsed.recorded().aliases()).containsOnlyKeys("alias");
-    assertThat(parsed.recorded().blocks())
-        .containsExactlyEntriesOf(Map.of("index.blocks.read_only_allow_delete", "true"));
-    assertThat(parsed.recorded().lifecycle())
-        .containsExactlyEntriesOf(Map.of("index.lifecycle.name", "policy"));
-  }
-
-  @Test
-  void shouldReadNothingRecordedFromAMarkerThatLacksIt() {
-    // given
-    final var marker =
-        JsonData.of(
-            Map.of("source_name", "source", "baselines", Map.of("0", 5), "doc_count", 20),
-            new JacksonJsonpMapper());
-
-    // when
-    final var parsed = ClusterInspector.parseMarker(marker);
-
-    // then
-    assertThat(parsed).isNotNull();
-    assertThat(parsed.recorded()).isNull();
-  }
-
-  @Test
-  void shouldNotAcceptAMarkerWithoutBaselines() {
-    // given
-    final var marker = JsonData.of(Map.of("source_name", "source"), new JacksonJsonpMapper());
+    final var marker = JsonData.of("not an object", new JacksonJsonpMapper());
 
     // when / then
     assertThat(ClusterInspector.parseMarker(marker)).isNull();
