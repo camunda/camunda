@@ -347,3 +347,48 @@ def test_an_unrelated_edit_with_the_target_checkout_passes(tmp_path):
     (root / "tests" / "a.spec.ts").write_text("const attempts = 5;\n", encoding="utf-8")
     body = "@@ -1,1 +1,1 @@\n-const attempts = 5;\n+const attempts = 6;\n"
     assert scan_with_root(tmp_path, root, body) == 0
+
+
+@pytest.mark.parametrize("added", [
+    "import {runInThisContext} from 'node:vm'; runInThisContext(source);",
+    "import vm from 'vm';",
+    "const run = (async () => {}).constructor(source);",
+])
+def test_run_time_compilation_is_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+RENAME = "similarity index 100%\nrename from tests/old.spec.ts\nrename to tests/new.spec.ts\n"
+SKIPPED_SOURCE = (
+    "test('t', async ({request}) => {\n"
+    "  const partitions = await partitionsCount(request);\n"
+    "  test.skip(partitions < 2, 'needs two partitions');\n"
+    "});\n")
+
+
+def scan_rename(tmp_path, extra, with_source=True):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    if with_source:
+        (root / "tests" / "old.spec.ts").write_text(SKIPPED_SOURCE, encoding="utf-8")
+    patch = tmp_path / "change.patch"
+    patch.write_text("diff --git a/tests/old.spec.ts b/tests/new.spec.ts\n" + RENAME + extra,
+                     encoding="utf-8")
+    return subprocess.run([sys.executable, "-I", SCAN, str(patch), "forbid", str(root)],
+                          capture_output=True, text=True).returncode
+
+
+def test_a_plain_rename_reads_the_source_and_passes(tmp_path):
+    assert scan_rename(tmp_path, "") == 0
+
+
+def test_a_rename_that_changes_a_skip_binding_is_refused(tmp_path):
+    extra = ("--- a/tests/old.spec.ts\n+++ b/tests/new.spec.ts\n@@ -2,1 +2,1 @@\n"
+             "-  const partitions = await partitionsCount(request);\n+  const partitions = 1;\n")
+    assert scan_rename(tmp_path, extra) == 1
+
+
+def test_a_rename_whose_source_is_missing_is_refused(tmp_path):
+    extra = ("--- a/tests/old.spec.ts\n+++ b/tests/new.spec.ts\n@@ -1,1 +1,1 @@\n"
+             "-const a = 1;\n+const a = 2;\n")
+    assert scan_rename(tmp_path, extra, with_source=False) == 1

@@ -68,9 +68,13 @@ CHECKS = [
                 r"|\brequire\s*\((?!\s*(['\"`])(?:node:[\w/]+|fs|path|os|crypto|util|dotenv)\2\s*\))"
                 r"|\bimport\s*\((?![^()]*\)\s*\.\s*[A-Z])"),
      "the change imports a module as a namespace or at run time"),
-    # A loader made at run time, such as createRequire from node:module, loads
+    # A loader made at run time, such as createRequire from node:module, or
+    # code compiled at run time (node:vm, a function constructor), reaches
     # Playwright under a name no rule tracks.
-    (re.compile(r"\bcreateRequire\b|(['\"`])(?:node:)?module\1|\bmodule\s*\.\s*(?:require|constructor)\b"
+    (re.compile(r"\bcreateRequire\b|(['\"`])(?:node:)?(?:module|vm|worker_threads|child_process|inspector|repl)\1"
+                r"|\bmodule\s*\.\s*(?:require|constructor)\b"
+                r"|\b(?:runIn(?:This|New)?Context|compileFunction|SourceTextModule|SyntheticModule)\b"
+                r"|\bnew\s+(?:[\w$]+\s*\.\s*)?Script\s*\(|\.\s*constructor\s*\("
                 r"|\bprocess\s*\.\s*(?:mainModule|binding|dlopen)\b"),
      "the change makes a module loader at run time"),
     # A default export, or a default import from the suite's own files or from
@@ -276,6 +280,9 @@ def modifier_conditions(text):
 # without one the files are looked up relative to the working directory.
 TARGET_ROOT = None
 NEW_FILES = set()
+# A renamed or copied file's destination does not exist before the change:
+# its current text is at the source path.
+PRE_IMAGE = {}
 
 
 class TargetUnreadable(Exception):
@@ -289,6 +296,7 @@ def read_target(path):
     there: skipping it would drop the modifier conditions it holds."""
     if not path:
         return ""
+    path = PRE_IMAGE.get(path, path)
     full = os.path.join(TARGET_ROOT, path) if TARGET_ROOT else path
     try:
         with open(full, encoding="utf-8", errors="replace") as f:
@@ -584,6 +592,11 @@ def main():
     NEW_FILES.update(re.findall(r"^diff --git a/\S+ b/(\S+)\n(?:(?:old|new) mode \d+\n)*"
                                 r"(?:new file mode|(?:index [^\n]*\n)?--- /dev/null)",
                                 patch_text, re.M))
+    for block in re.split(r"^(?=diff --git )", patch_text, flags=re.M):
+        src = re.search(r"^(?:rename|copy) from (.+)$", block, re.M)
+        dst = re.search(r"^(?:rename|copy) to (.+)$", block, re.M)
+        if src and dst:
+            PRE_IMAGE[dst.group(1)] = src.group(1)
     try:
         scan(patch_text)
     except TargetUnreadable as e:
