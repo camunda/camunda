@@ -216,7 +216,7 @@ final class RaftStartWithoutConfigurationTest {
   }
 
   @Test
-  void shouldAcceptAConfigurationWithItAsPassiveOfItsOwnIncarnationAndKeepItAfterARestart() {
+  void shouldAcceptAConfigurationWithItAsPassiveOfItsOwnIncarnationAndStoreItOnlyOnceCommitted() {
     // given
     final var server = startWithoutConfiguration(INCARNATION);
 
@@ -226,28 +226,19 @@ final class RaftStartWithoutConfigurationTest {
             configuration(
                 List.of(member(id1, Type.PASSIVE, INCARNATION), member(id2, Type.ACTIVE, 0))));
 
-    // then the server is passive, and the configuration is stored
+    // then the server is passive, but does not store a configuration that may be replaced
     assertThat(response.status()).isEqualTo(Status.OK);
     Awaitility.await("the server is passive")
         .atMost(Duration.ofSeconds(10))
         .until(() -> server.getRole() == Role.PASSIVE);
     assertThat(onRaftThread(server, () -> server.getContext().getMetaStore().loadConfiguration()))
-        .isNotNull()
-        .satisfies(
-            stored ->
-                assertThat(stored.newMembers())
-                    .extracting(RaftMember::memberId, RaftMember::getType, RaftMember::incarnation)
-                    .containsExactlyInAnyOrder(
-                        org.assertj.core.api.Assertions.tuple(id1, Type.PASSIVE, INCARNATION),
-                        org.assertj.core.api.Assertions.tuple(id2, Type.ACTIVE, 0L)));
+        .isNull();
 
-    // and after a restart, it starts from the stored configuration, as passive of its incarnation
+    // and after a restart, it is again a server without a configuration, of the given incarnation
     stop(server);
     final var restarted = startWithoutConfiguration(INCARNATION + 1);
-    Awaitility.await("the restarted server is passive")
-        .atMost(Duration.ofSeconds(10))
-        .until(() -> restarted.getRole() == Role.PASSIVE);
-    assertThat(restarted.getContext().getLocalIncarnation()).isEqualTo(INCARNATION);
+    assertStillWithoutConfiguration(restarted);
+    assertThat(restarted.getContext().getLocalIncarnation()).isEqualTo(INCARNATION + 1);
   }
 
   @Test
