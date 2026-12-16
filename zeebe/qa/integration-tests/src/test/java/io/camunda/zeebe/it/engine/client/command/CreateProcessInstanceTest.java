@@ -24,6 +24,7 @@ import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
@@ -507,6 +508,49 @@ public final class CreateProcessInstanceTest {
             ProcessInstanceRecordValue::getElementId)
         .describedAs("Expect that the process is terminated after the task completes")
         .contains(tuple(BpmnElementType.PROCESS, testProcessId));
+  }
+
+  @Test
+  public void shouldCreateWithStubCallActivitiesInstruction(final TestInfo testInfo) {
+    // given
+    final var testProcessId = "process-" + testInfo.getTestMethod().get().getName();
+    final var processDefinitionKey =
+        resourcesHelper.deployProcess(
+            Bpmn.createExecutableProcess(testProcessId).startEvent().endEvent().done(), true);
+
+    // when
+    final var instance =
+        getCommand(client, true)
+            .processDefinitionKey(processDefinitionKey)
+            .stubCallActivities("child-a")
+            .send()
+            .join();
+
+    // then
+    final var processInstanceKey = instance.getProcessInstanceKey();
+
+    final var createdRecord =
+        RecordingExporter.processInstanceCreationRecords()
+            .withIntent(ProcessInstanceCreationIntent.CREATED)
+            .withInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(createdRecord.getValue().getRuntimeInstructions())
+        .singleElement()
+        .satisfies(
+            instruction -> {
+              assertThat(instruction.getType())
+                  .isEqualTo(RuntimeInstructionType.STUB_CALL_ACTIVITIES);
+              assertThat(instruction.getBpmnProcessIds()).containsExactly("child-a");
+            });
+
+    assertThat(
+            RecordingExporter.processInstanceRecords()
+                .withProcessInstanceKey(processInstanceKey)
+                .withIntent(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .describedAs("Expect that the process instance completes")
+        .isTrue();
   }
 
   private CreateProcessInstanceCommandStep1 getCommand(
