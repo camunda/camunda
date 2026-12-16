@@ -156,9 +156,8 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
               // steps down on its own when the commit fails, so there is nothing more to do here.
               return;
             }
-            final var currentMembers = raft.getCluster().getConfiguration().newMembers();
             ongoingReconfigurationRequestFuture = new CompletableFuture<>();
-            leaveJointConsensus(currentMembers, raft.getCluster().getConfiguration());
+            leaveJointConsensus();
           },
           raft.getThreadContext());
     }
@@ -396,7 +395,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
         .whenComplete(
             (jointConsensusIndex, jointConsensusError) -> {
               if (jointConsensusError == null) {
-                leaveJointConsensus(updatedMembers, configuration);
+                leaveJointConsensus();
               } else {
                 ongoingReconfigurationRequestFuture.complete(
                     logResponse(
@@ -560,8 +559,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                 .build()));
   }
 
-  private void leaveJointConsensus(
-      final Collection<RaftMember> updatedMembers, final Configuration configuration) {
+  private void leaveJointConsensus() {
     if (!isRunning() || !raft.isRunning()) {
       // This runs deferred - from the completion of the joint configuration's commit or from a
       // task scheduled in start() - so the role may have stopped or the server may have shut down
@@ -582,30 +580,33 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     // phase. Every leader that ends a joint phase does this, also one that did not start it.
     final var joint = raft.getCluster().getConfiguration();
     final var fenced = withLeavingMembersFenced(joint);
-    configure(updatedMembers, List.of(), fenced, joint.membershipVersion())
-        .whenComplete(
-            (leftJointConsensusIndex, leftJointConsensusError) -> {
-              if (leftJointConsensusError == null) {
-                ongoingReconfigurationRequestFuture.complete(
-                    logResponse(
-                        ReconfigureResponse.builder()
-                            .withStatus(Status.OK)
-                            .withIndex(leftJointConsensusIndex)
-                            .withTerm(configuration.term())
-                            .withTime(configuration.time())
-                            .withMembers(updatedMembers)
-                            .withFenced(fenced)
-                            .withMembershipVersion(joint.membershipVersion())
-                            .build()));
-              } else {
-                ongoingReconfigurationRequestFuture.complete(
-                    logResponse(
-                        ReconfigureResponse.builder()
-                            .withStatus(Status.ERROR)
-                            .withError(Type.PROTOCOL_ERROR, leftJointConsensusError.getMessage())
-                            .build()));
-              }
-            });
+    final var commit = configure(joint.newMembers(), List.of(), fenced, joint.membershipVersion());
+    // The requester uses the returned term and index for its next change. Both must identify
+    // the final entry, even if another leader appended the joint entry.
+    final var configuration = raft.getCluster().getConfiguration();
+    commit.whenComplete(
+        (leftJointConsensusIndex, leftJointConsensusError) -> {
+          if (leftJointConsensusError == null) {
+            ongoingReconfigurationRequestFuture.complete(
+                logResponse(
+                    ReconfigureResponse.builder()
+                        .withStatus(Status.OK)
+                        .withIndex(leftJointConsensusIndex)
+                        .withTerm(configuration.term())
+                        .withTime(configuration.time())
+                        .withMembers(configuration.newMembers())
+                        .withFenced(configuration.fenced())
+                        .withMembershipVersion(configuration.membershipVersion())
+                        .build()));
+          } else {
+            ongoingReconfigurationRequestFuture.complete(
+                logResponse(
+                    ReconfigureResponse.builder()
+                        .withStatus(Status.ERROR)
+                        .withError(Type.PROTOCOL_ERROR, leftJointConsensusError.getMessage())
+                        .build()));
+          }
+        });
   }
 
   /**

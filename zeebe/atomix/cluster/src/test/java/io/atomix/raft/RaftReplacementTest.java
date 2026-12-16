@@ -68,6 +68,102 @@ final class RaftReplacementTest {
   @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
   @TempDir private Path tmp;
 
+  @Test
+  void shouldAnswerWithTheFenceListOfTheConfigurationThatEndsTheJointPhase() {
+    // given a cluster of three voters
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var leaving = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var staying = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+
+    // when a change removes a voter
+    final var response =
+        reconfigure(
+            leader,
+            List.of(member(idOf(leader), Type.ACTIVE, 0L), member(staying, Type.ACTIVE, 0L)),
+            List.of(),
+            1L);
+
+    // then the response describes the configuration at its index, which fences the removed voter
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(response.index()).isEqualTo(configurationOf(leader).index());
+    assertThat(response.fenced()).containsExactlyElementsOf(configurationOf(leader).fenced());
+  }
+
+  @Test
+  void shouldAcceptTheNextChangeBuiltFromTheResponseOfARemoval() {
+    // given a new leader whose term differs from the last configuration's term
+    final var cluster = startCluster(true, ID1, ID2, ID3, ID4);
+    final var first = awaitLeader(cluster);
+    stop(first);
+    cluster.remove(first);
+    final var leader = awaitLeader(cluster);
+    assertThat(leader.getTerm()).isGreaterThan(configurationOf(leader).term());
+    final var staying = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+    final var demoted = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var removal =
+        reconfigure(
+            leader,
+            List.of(
+                member(idOf(leader), Type.ACTIVE, 0L),
+                member(staying, Type.ACTIVE, 0L),
+                member(demoted, Type.ACTIVE, 0L)),
+            List.of(),
+            1L);
+    assertThat(removal.status()).isEqualTo(Status.OK);
+    assertThat(removal.term()).isEqualTo(configurationOf(leader).term());
+    assertThat(removal.timestamp()).isEqualTo(configurationOf(leader).time());
+
+    // when the requester makes its next change from what the response told it
+    final var next =
+        protocolFactory
+            .newServerProtocol(MemberId.from("test-client-" + System.nanoTime()))
+            .reconfigure(
+                idOf(leader),
+                ReconfigureRequest.builder()
+                    .withIndex(removal.index())
+                    .withTerm(removal.term())
+                    .withMembers(
+                        List.of(
+                            member(idOf(leader), Type.ACTIVE, 0L),
+                            member(staying, Type.ACTIVE, 0L),
+                            member(demoted, Type.PASSIVE, 0L)))
+                    .withFenced(removal.fenced())
+                    .withMembershipVersion(removal.membershipVersion())
+                    .from(idOf(leader).id())
+                    .build())
+            .orTimeout(30, TimeUnit.SECONDS)
+            .join();
+
+    // then it is accepted
+    assertThat(next.status()).describedAs("error %s", next.error()).isEqualTo(Status.OK);
+  }
+
+  @Test
+  void shouldAnswerAChangeOfADataPartitionWithTheIndexAndTermOfItsFinalEntry() {
+    // given a data partition whose leader has another term than the last configuration
+    final var cluster = startCluster(false, ID1, ID2, ID3, ID4);
+    final var first = awaitLeader(cluster);
+    stop(first);
+    cluster.remove(first);
+    final var leader = awaitLeader(cluster);
+    assertThat(leader.getTerm()).isGreaterThan(configurationOf(leader).term());
+
+    // when a change removes the stopped voter
+    final var response =
+        reconfigure(
+            leader,
+            cluster.stream().map(server -> member(idOf(server), Type.ACTIVE, 0L)).toList(),
+            List.of(),
+            0L);
+
+    // then the index and term identify the final entry, which the next change builds on
+    assertThat(response.status()).describedAs("%s", response.error()).isEqualTo(Status.OK);
+    assertThat(configurationOf(leader).requiresJointConsensus()).isFalse();
+    assertThat(response.index()).isEqualTo(configurationOf(leader).index());
+    assertThat(response.term()).isEqualTo(configurationOf(leader).term());
+  }
+
   @AfterEach
   void cleanup() {
     for (final var server : servers) {
