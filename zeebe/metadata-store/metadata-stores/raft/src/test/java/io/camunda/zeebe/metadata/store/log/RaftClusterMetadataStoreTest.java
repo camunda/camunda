@@ -14,6 +14,7 @@ import io.atomix.cluster.MemberId;
 import io.camunda.zeebe.metadata.store.api.ClusterMetadataStoreException.NamespaceNotFoundException;
 import io.camunda.zeebe.metadata.store.api.ClusterMetadataStoreException.ViewStalledException;
 import io.camunda.zeebe.metadata.store.api.KeyEvent;
+import io.camunda.zeebe.metadata.store.api.KeyValue;
 import io.camunda.zeebe.metadata.store.api.Namespace;
 import io.camunda.zeebe.metadata.store.api.StoreKey;
 import io.camunda.zeebe.metadata.store.api.StoreValue;
@@ -24,10 +25,12 @@ import io.camunda.zeebe.metadata.store.impl.state.Entry.NamespaceEntry;
 import io.camunda.zeebe.metadata.store.impl.state.Entry.Operation;
 import io.camunda.zeebe.metadata.store.log.routing.FakeCluster;
 import io.camunda.zeebe.metadata.store.log.routing.WriteRequestSender;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -154,6 +157,41 @@ final class RaftClusterMetadataStoreTest {
     // then the change applied in between is seen by the read, as the watch was registered after it
     assertThat(listener.events).isEmpty();
     assertThat(read.join()).hasValueSatisfying(kv -> assertThat(kv.current()).isEqualTo(ONE));
+  }
+
+  @Test
+  void shouldNotLoseAChangeBetweenAWatchAndTheReadAfterItWhenBothAreMadeOnTheActor() {
+    // given a replayed machine
+    log.append(create(CONFIG));
+    log.commitAll();
+    final var machine = new MetaStoreStateMachine(log);
+    scheduler.submitActor(machine);
+    scheduler.workUntilDone();
+    final var store = new RaftClusterMetadataStore(machine, sender());
+    final var listener = new RecordingListener();
+    final List<ActorFuture<Optional<KeyValue>>> reads = new ArrayList<>();
+
+    // when code on the machine's actor watches a key, a change of it is committed, and the key is
+    // read; the commit is announced on the actor, so its apply is queued between the two
+    store
+        .exists(CONFIG)
+        .onComplete(
+            (ignored, error) -> {
+              store.watch(StoreKey.of(CONFIG, "a"), listener, Runnable::run);
+              log.commit(log.append(change(CONFIG, new Operation.Put("a", ONE))));
+              reads.add(store.get(StoreKey.of(CONFIG, "a")));
+            },
+            Runnable::run);
+    scheduler.workUntilDone();
+
+    // then the read ran after the watch's registration, so it sees the change the watch missed
+    assertThat(listener.events).isEmpty();
+    assertThat(reads)
+        .singleElement()
+        .satisfies(
+            read ->
+                assertThat(read.join())
+                    .hasValueSatisfying(kv -> assertThat(kv.current()).isEqualTo(ONE)));
   }
 
   private static Entry create(final Namespace namespace) {

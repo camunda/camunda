@@ -149,7 +149,8 @@ public final class MetaStoreStateMachine extends Actor {
       failClosed(future);
       return future;
     }
-    actor.run(
+    // not run: called from the actor, run puts the read in front of a watch registered just before
+    actor.submit(
         () -> {
           final var reason = stalled;
           if (reason != null) {
