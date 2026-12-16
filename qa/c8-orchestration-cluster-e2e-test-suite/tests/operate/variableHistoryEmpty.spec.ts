@@ -79,6 +79,7 @@ test.describe('Variable History - empty history', () => {
       await operateVariableHistoryPage.gotoProcessInstance(processInstanceKey);
       await operateVariableHistoryPage.openHistory('total');
       await expect(operateVariableHistoryPage.emptyHeading).toBeVisible();
+      await expect(operateVariableHistoryPage.emptyDescription).toBeVisible();
       await expect(operateVariableHistoryPage.emptyDescription).toHaveText(
         EMPTY_DESCRIPTION,
       );
