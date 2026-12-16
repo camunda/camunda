@@ -85,6 +85,7 @@ jobs:
       pr: ${{ steps.copilot_review.outputs.pr }}
       threads: ${{ steps.copilot_review.outputs.thread_count }}
       head: ${{ steps.copilot_review.outputs.head }}
+      review_ids: ${{ steps.copilot_review.outputs.review_ids }}
       marked_ready: ${{ steps.copilot_review.outputs.marked_ready }}
       ready_pr: ${{ steps.copilot_review.outputs.ready_pr }}
     env:
@@ -141,8 +142,10 @@ jobs:
           pr_num="${PR_URL##*/}"
           thread_count=0
           head_sha=""
+          review_ids='[]'
           finish() {
-            { echo "pr=${pr_num}"; echo "thread_count=${thread_count}"; echo "head=${head_sha}"; } >> "$GITHUB_OUTPUT"
+            { echo "pr=${pr_num}"; echo "thread_count=${thread_count}"; echo "head=${head_sha}"
+              echo "review_ids=${review_ids}"; } >> "$GITHUB_OUTPUT"
             exit 0
           }
 
@@ -223,7 +226,6 @@ jobs:
           # trailing "|| echo '[]'": that fallback runs on the last stage's exit
           # status only, so a stage that printed before failing would leave TWO
           # JSON documents in the variable and the filter below would die.
-          review_ids='[]'
           if raw_ids=$(gh api --paginate "repos/${REPO}/pulls/${pr_num}/reviews" \
                --jq "[.[] | select(.user.login == \"${COPILOT}[bot]\" or .user.login == \"${COPILOT}\") | select(.commit_id == \"${head_sha}\") | .id | tostring] | .[]" \
                2>/dev/null); then
@@ -636,6 +638,9 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ needs.review-fetch.outputs.pr }}
           EXPECTED: ${{ needs.review-fetch.outputs.threads }}
+          # The same reviews the agent was shown threads from: without them,
+          # threads from older reviews would get replies the agent never wrote.
+          REVIEW_IDS: ${{ needs.review-fetch.outputs.review_ids || '[]' }}
         run: |
           set -uo pipefail
           out="${RUNNER_TEMP}/trusted-threads.json"
