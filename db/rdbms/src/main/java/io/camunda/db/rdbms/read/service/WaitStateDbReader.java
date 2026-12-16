@@ -11,6 +11,7 @@ import io.camunda.db.rdbms.read.RdbmsReaderConfig;
 import io.camunda.db.rdbms.read.domain.WaitStateDbQuery;
 import io.camunda.db.rdbms.read.mapper.WaitStateEntityMapper;
 import io.camunda.db.rdbms.sql.WaitStateMapper;
+import io.camunda.db.rdbms.sql.columns.SearchColumn;
 import io.camunda.db.rdbms.sql.columns.WaitStateSearchColumn;
 import io.camunda.db.rdbms.write.domain.WaitStateDbModel;
 import io.camunda.search.clients.reader.WaitStateReader;
@@ -35,6 +36,11 @@ public class WaitStateDbReader extends AbstractEntityReader<WaitStateEntity>
       final WaitStateMapper waitStateMapper, final RdbmsReaderConfig readerConfig) {
     super(WaitStateSearchColumn.values(), readerConfig);
     this.waitStateMapper = waitStateMapper;
+  }
+
+  @Override
+  boolean includeNullsOnLowerComparison(final SearchColumn<WaitStateEntity> column) {
+    return column == WaitStateSearchColumn.START_DATE;
   }
 
   @Override

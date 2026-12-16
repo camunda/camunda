@@ -9,6 +9,7 @@ package io.camunda.it.rdbms.db.waitstate;
 
 import static io.camunda.it.rdbms.db.fixtures.CommonFixtures.nextKey;
 import static io.camunda.it.rdbms.db.fixtures.WaitStateFixtures.createAndSaveRandomWaitStates;
+import static io.camunda.it.rdbms.db.fixtures.WaitStateFixtures.createRandomized;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.db.rdbms.RdbmsService;
@@ -118,6 +119,65 @@ public class WaitStateSortIT {
         testApplication.getRdbmsService(),
         b -> b.startDate().desc(),
         Comparator.comparing(WaitStateEntity::startDate).reversed());
+  }
+
+  @TestTemplate
+  public void shouldPageAcrossMissingStartDates(final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final var service = testApplication.getRdbmsService();
+    final var writers = service.createWriter(PARTITION_ID);
+    final var reader = service.getWaitStateReader();
+    final var processKey = nextKey();
+    final var dated = createRandomized(b -> b.processInstanceKey(processKey).elementId("b"));
+    final var first =
+        createRandomized(b -> b.processInstanceKey(processKey).elementId("b").startDate(null));
+    final var second =
+        createRandomized(b -> b.processInstanceKey(processKey).elementId("b").startDate(null));
+    final var other =
+        createRandomized(b -> b.processInstanceKey(processKey).elementId("a").startDate(null));
+    writers.getWaitStateWriter().create(dated);
+    writers.getWaitStateWriter().create(first);
+    writers.getWaitStateWriter().create(second);
+    writers.getWaitStateWriter().create(other);
+    writers.flush();
+
+    final var filter =
+        new ElementInstanceWaitStateFilter.Builder().processInstanceKeys(processKey).build();
+    final var descending = WaitStateSort.of(s -> s.elementId().asc().startDate().desc());
+    final var ascending = WaitStateSort.of(s -> s.elementId().desc().startDate().asc());
+    final var access = ResourceAccessChecks.disabled();
+    final var forward =
+        reader.search(
+            new ElementInstanceWaitStateQuery(
+                filter, descending, SearchQueryPage.of(p -> p.size(2))),
+            access);
+    final var backward =
+        reader.search(
+            new ElementInstanceWaitStateQuery(
+                filter, ascending, SearchQueryPage.of(p -> p.from(2).size(2))),
+            access);
+    assertThat(forward.items().getLast().waitStateKey()).isEqualTo(dated.waitStateKey());
+    assertThat(backward.items().getFirst().waitStateKey()).isEqualTo(dated.waitStateKey());
+
+    // when
+    final var after =
+        reader.search(
+            new ElementInstanceWaitStateQuery(
+                filter, descending, SearchQueryPage.of(p -> p.after(forward.endCursor()))),
+            access);
+    final var before =
+        reader.search(
+            new ElementInstanceWaitStateQuery(
+                filter, ascending, SearchQueryPage.of(p -> p.before(backward.startCursor()))),
+            access);
+
+    // then
+    assertThat(after.items())
+        .extracting(WaitStateEntity::waitStateKey)
+        .containsExactly(first.waitStateKey(), second.waitStateKey());
+    assertThat(before.items())
+        .extracting(WaitStateEntity::waitStateKey)
+        .containsExactly(first.waitStateKey(), second.waitStateKey());
   }
 
   private void testSorting(
