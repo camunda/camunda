@@ -25,6 +25,12 @@ applyTo: ".github/workflows/**,.github/actions/**"
 - `camunda/infra-global-github-actions/*` sub-actions use `@<sha> # <family>-X.Y.Z`, so Renovate
   can track them.
 
+## Workflows that run an AI agent
+
+- Before adding or changing a job that runs an AI agent (Claude Code, Copilot CLI, gh-aw or
+  similar), read and follow "Workflows that Run an AI Agent" in
+  `.agents/skills/ci-security-compliance/SKILL.md`.
+
 ## Checks
 
 - Run `actionlint` on changed workflows first.
