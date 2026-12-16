@@ -78,12 +78,12 @@ steps:
       role: ${{ inputs.vault-jwt-role }}
       jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
       secrets: |
-        secret/data/github.com/organizations/camunda NEXUS_PSW | ci-account-password;
-        secret/data/github.com/organizations/camunda NEXUS_USR | ci-account-username
+        secret/data/products/camunda/ci/nexus PASSWORD | nexus-mirror-password;
+        secret/data/products/camunda/ci/nexus USER | nexus-mirror-username
 
   - name: Use imported secret
     env:
-      CI_ACCOUNT_USERNAME: ${{ fromJSON(steps.secrets.outputs.secrets).ci-account-username }}
-    run: echo "Configured user is ${CI_ACCOUNT_USERNAME}"
+      NEXUS_MIRROR_USERNAME: ${{ fromJSON(steps.secrets.outputs.secrets).nexus-mirror-username }}
+    run: echo "Configured user is ${NEXUS_MIRROR_USERNAME}"
 ```
 
