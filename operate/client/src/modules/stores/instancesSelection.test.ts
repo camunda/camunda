@@ -194,6 +194,26 @@ describe('InstancesSelection - selectAll', () => {
     expect(processInstancesSelectionStore.state.selectionMode).toBe('INCLUDE');
     expect(processInstancesSelectionStore.state.selectedIds).toEqual([]);
   });
+
+  it('should keep stale exclusions until the checked header is clicked', () => {
+    processInstancesSelectionStore.selectAll();
+    processInstancesSelectionStore.select('1');
+
+    processInstancesSelectionStore.setRuntime({
+      totalCount: 2,
+      visibleIds: ['4', '5'],
+    });
+
+    expect(processInstancesSelectionStore.excludedIds).toEqual(['1']);
+    expect(processInstancesSelectionStore.isAllChecked).toBe(true);
+    expect(processInstancesSelectionStore.selectedCount).toBe(2);
+
+    processInstancesSelectionStore.selectAll();
+
+    expect(processInstancesSelectionStore.state.selectionMode).toBe('INCLUDE');
+    expect(processInstancesSelectionStore.excludedIds).toEqual([]);
+    expect(processInstancesSelectionStore.selectedCount).toBe(0);
+  });
 });
 
 describe('InstancesSelection - select', () => {
@@ -277,6 +297,77 @@ describe('InstancesSelection - selectedCount', () => {
 
     expect(processInstancesSelectionStore.selectedCount).toBe(5);
   });
+
+  it('should count checked rows once when exclusions are stale and pages overlap', () => {
+    processInstancesSelectionStore.setRuntime({
+      totalCount: 2,
+      visibleIds: ['1', '2'],
+    });
+    processInstancesSelectionStore.selectAll();
+    processInstancesSelectionStore.select('1');
+    processInstancesSelectionStore.select('2');
+
+    processInstancesSelectionStore.setRuntime({
+      totalCount: 2,
+      visibleIds: ['2', '3', '3'],
+    });
+
+    expect(processInstancesSelectionStore.selectedCount).toBe(1);
+    expect(processInstancesSelectionStore.isAllChecked).toBe(false);
+    expect(processInstancesSelectionStore.excludedIds).toEqual(['1', '2']);
+  });
+});
+
+describe('InstancesSelection - INCLUDE normalization', () => {
+  afterEach(() => {
+    processInstancesSelectionStore.reset();
+  });
+
+  it('should not widen INCLUDE selection to ALL when total count is inexact', () => {
+    processInstancesSelectionStore.init();
+    processInstancesSelectionStore.setRuntime({
+      totalCount: 2,
+      hasMoreTotalItems: true,
+      visibleIds: ['1', '2'],
+    });
+
+    processInstancesSelectionStore.select('1');
+    processInstancesSelectionStore.select('2');
+
+    expect(processInstancesSelectionStore.state.selectionMode).toBe('INCLUDE');
+    expect(processInstancesSelectionStore.state.selectedIds).toEqual([
+      '1',
+      '2',
+    ]);
+  });
+
+  it.each([{visibleIds: ['3', '4']}, {visibleIds: ['1', '2', '3']}])(
+    'should not widen an explicit selection after a refresh to $visibleIds',
+    ({visibleIds}) => {
+      processInstancesSelectionStore.init();
+      processInstancesSelectionStore.setRuntime({
+        totalCount: 2,
+        hasMoreTotalItems: true,
+        visibleIds: ['1', '2'],
+      });
+      processInstancesSelectionStore.select('1');
+      processInstancesSelectionStore.select('2');
+
+      processInstancesSelectionStore.setRuntime({
+        totalCount: 2,
+        hasMoreTotalItems: false,
+        visibleIds,
+      });
+
+      expect(processInstancesSelectionStore.state.selectionMode).toBe(
+        'INCLUDE',
+      );
+      expect(processInstancesSelectionStore.state.selectedIds).toEqual([
+        '1',
+        '2',
+      ]);
+    },
+  );
 });
 
 describe('InstancesSelection - selectedIds getter', () => {

@@ -396,6 +396,43 @@ describe('Instances', () => {
     });
   });
 
+  it('should select all again with one click after deselecting every instance', async () => {
+    mockSearchProcessInstances().withSuccess(
+      searchResult([
+        createProcessInstance({processInstanceKey: '101', state: 'ACTIVE'}),
+        createProcessInstance({processInstanceKey: '102', state: 'ACTIVE'}),
+      ]),
+    );
+    const {user} = render(<ListView />, {
+      wrapper: getWrapper(`${Paths.processes()}?active=true`),
+    });
+
+    await screen.findByRole('row', {name: /View instance 102/});
+    const table = within(screen.getByRole('table'));
+    const header = table.getByRole('checkbox', {name: /select all rows/i});
+    await user.click(header);
+    expect(header).toBeChecked();
+    const rows = table.getAllByRole('checkbox', {
+      name: /select row/i,
+      checked: true,
+    });
+    expect(rows).toHaveLength(2);
+
+    for (const row of rows) {
+      await user.click(row);
+    }
+    expect(header).not.toBeChecked();
+    expect(
+      table.getAllByRole('checkbox', {name: /select row/i, checked: false}),
+    ).toHaveLength(2);
+
+    await user.click(header);
+    expect(header).toBeChecked();
+    expect(
+      table.getAllByRole('checkbox', {name: /select row/i, checked: true}),
+    ).toHaveLength(2);
+  });
+
   it('should only offer resume and cancel when all suspended instances are selected', async () => {
     const suspendedInstance = createProcessInstance({
       processInstanceKey: 'suspended-instance',
