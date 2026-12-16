@@ -15,7 +15,7 @@ import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalUtils;
 import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
 import io.camunda.zeebe.protocol.Protocol;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
 import io.camunda.zeebe.stream.api.StreamProcessorLifecycleAware;
@@ -46,7 +46,7 @@ import org.slf4j.Logger;
  * run and cancels the one that is still scheduled, so that only one chain of runs exists.
  */
 public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessorLifecycleAware {
-  private static final Duration DEFAULT_ORDINAL_ROLLOVER_DURATION = Duration.ofHours(3);
+  static final Duration DEFAULT_ORDINAL_ROLLOVER_DURATION = Duration.ofHours(3);
 
   private static final Logger LOGGER = Loggers.ENGINE_PROCESSING_LOGGER;
 
@@ -166,7 +166,8 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
   private long executeRollover(final TaskResultBuilder taskResultBuilder) {
     final Set<String> strategiesWithActiveOrdinal = new HashSet<>();
     // in the order of the state, so that the order of the close commands is the same in each run
-    final Map<String, StorageOrdinalRecord> pendingCloseOrdinalsByScope = new LinkedHashMap<>();
+    final Map<String, StorageOrdinalManagementRecord> pendingCloseOrdinalsByScope =
+        new LinkedHashMap<>();
 
     final long earliestDueOfActiveOrdinals =
         rolloverAllDueActiveStorageOrdinals(
@@ -196,11 +197,12 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
   private long rolloverAllDueActiveStorageOrdinals(
       final TaskResultBuilder taskResultBuilder,
       final Set<String> strategiesWithActiveOrdinal,
-      final Map<String, StorageOrdinalRecord> pendingCloseOrdinalsByScope) {
+      final Map<String, StorageOrdinalManagementRecord> pendingCloseOrdinalsByScope) {
     long nextRolloverDue = getDefaultNextRolloverDueAt();
 
     for (final PersistedStorageOrdinal activeOrdinal : managementBehaviours.getActiveOrdinals()) {
-      final StorageOrdinalRecord activeOrdinalRecord = managementBehaviours.wrap(activeOrdinal);
+      final StorageOrdinalManagementRecord activeOrdinalRecord =
+          managementBehaviours.wrap(activeOrdinal);
 
       final Optional<StorageOrdinalRolloverStrategy> maybeRolloverStrategy =
           managementBehaviours.maybeGetRolloverUsingStrategy(activeOrdinalRecord);
@@ -209,7 +211,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
         final StorageOrdinalRolloverStrategy rolloverStrategy = maybeRolloverStrategy.get();
 
         // the storage ordinal that is active for the strategy after this run
-        final StorageOrdinalRecord currentOrdinalRecord =
+        final StorageOrdinalManagementRecord currentOrdinalRecord =
             rolloverStrategy.shouldRollover(activeOrdinalRecord)
                 ? appendRolloverOrdinalCommand(
                     taskResultBuilder, rolloverStrategy, activeOrdinalRecord)
@@ -244,17 +246,17 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
   private long issueStorageOrdinalForStrategiesWithoutActiveOrdinal(
       final TaskResultBuilder taskResultBuilder,
       final Set<String> strategiesWithActiveOrdinal,
-      final Map<String, StorageOrdinalRecord> pendingCloseOrdinalsByScope) {
+      final Map<String, StorageOrdinalManagementRecord> pendingCloseOrdinalsByScope) {
     long nextRolloverDue = getDefaultNextRolloverDueAt();
 
     for (final StorageOrdinalRolloverStrategy rolloverStrategy :
         managementBehaviours.getRolloverStrategies()) {
       if (!strategiesWithActiveOrdinal.contains(rolloverStrategy.getShortCode())) {
         // null when the scope has no active ordinal, then the new ordinal replaces none
-        final StorageOrdinalRecord replacedStorageOrdinal =
+        final StorageOrdinalManagementRecord replacedStorageOrdinal =
             pendingCloseOrdinalsByScope.remove(rolloverStrategy.getScopeId());
 
-        final StorageOrdinalRecord newStorageOrdinal =
+        final StorageOrdinalManagementRecord newStorageOrdinal =
             appendRolloverOrdinalCommand(
                 taskResultBuilder, rolloverStrategy, replacedStorageOrdinal);
 
@@ -274,8 +276,8 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
    */
   private void closeActiveStorageOrdinalsWithoutStrategy(
       final TaskResultBuilder taskResultBuilder,
-      final Collection<StorageOrdinalRecord> pendingCloseOrdinals) {
-    for (final StorageOrdinalRecord pendingCloseOrdinal : pendingCloseOrdinals) {
+      final Collection<StorageOrdinalManagementRecord> pendingCloseOrdinals) {
+    for (final StorageOrdinalManagementRecord pendingCloseOrdinal : pendingCloseOrdinals) {
       LOGGER.info(
           "No rollover strategy found for active ordinal: {}, trigger closing ordinal.",
           pendingCloseOrdinal);
@@ -294,10 +296,10 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
    *     null when the scope has none, then the next one replaces none
    * @return the record of the command, which is the storage ordinal that becomes active
    */
-  private StorageOrdinalRecord appendRolloverOrdinalCommand(
+  private StorageOrdinalManagementRecord appendRolloverOrdinalCommand(
       final TaskResultBuilder taskResultBuilder,
       final StorageOrdinalRolloverStrategy strategy,
-      final StorageOrdinalRecord currentActiveOrdinalRecord) {
+      final StorageOrdinalManagementRecord currentActiveOrdinalRecord) {
 
     final int replacesOrdinal =
         currentActiveOrdinalRecord != null
@@ -309,7 +311,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
     final Optional<PersistedStorageOrdinal> maybeExistingOrdinal =
         managementBehaviours.maybeGetStorageOrdinalRecord(nextOrdinal);
 
-    final StorageOrdinalRecord nextOrdinalRecord;
+    final StorageOrdinalManagementRecord nextOrdinalRecord;
     if (maybeExistingOrdinal.isPresent()) {
       nextOrdinalRecord =
           managementBehaviours.reactivateOrdinal(
@@ -346,7 +348,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
   private static long getEarliestRolloverDueAt(
       final long currentEarliest,
       final StorageOrdinalRolloverStrategy strategy,
-      final StorageOrdinalRecord storageOrdinal) {
+      final StorageOrdinalManagementRecord storageOrdinal) {
     final long nextRolloverDue = strategy.getNextRolloverDue(storageOrdinal);
     return Math.min(currentEarliest, nextRolloverDue);
   }

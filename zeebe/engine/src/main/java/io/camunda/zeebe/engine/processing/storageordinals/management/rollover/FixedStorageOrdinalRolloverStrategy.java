@@ -8,7 +8,7 @@
 package io.camunda.zeebe.engine.processing.storageordinals.management.rollover;
 
 import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalUtils;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.List;
@@ -64,7 +64,7 @@ public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinal
   }
 
   @Override
-  public boolean shouldApply(final StorageOrdinalRecord ordinal) {
+  public boolean shouldApply(final StorageOrdinalManagementRecord ordinal) {
     if (ordinal.getIssuedByStrategy().equals(getShortCode())) {
       // this strategy issued the ordinal
       return true;
@@ -77,12 +77,12 @@ public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinal
   }
 
   @Override
-  public boolean shouldRollover(final StorageOrdinalRecord ordinal) {
+  public boolean shouldRollover(final StorageOrdinalManagementRecord ordinal) {
     return getNextRolloverDue(ordinal) <= clock.millis();
   }
 
   @Override
-  public int getNextStorageOrdinal(final StorageOrdinalRecord storageOrdinal) {
+  public int getNextStorageOrdinal(final StorageOrdinalManagementRecord storageOrdinal) {
     int idx = 0;
     if (storageOrdinal != null) {
       idx = storageOrdinals.indexOf(storageOrdinal.getStorageOrdinal()) + 1;
@@ -92,7 +92,7 @@ public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinal
   }
 
   @Override
-  public long getNextRolloverDue(final StorageOrdinalRecord ordinal) {
+  public long getNextRolloverDue(final StorageOrdinalManagementRecord ordinal) {
     if (getNextStorageOrdinal(ordinal) == ordinal.getStorageOrdinal()) {
       // the pool has only this storage ordinal, so there is no other one to roll over to. The due
       // time must say so too, a due time in the past makes the scheduler run again at once

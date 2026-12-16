@@ -16,7 +16,7 @@ import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.Fi
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategy;
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -57,7 +57,7 @@ final class StorageOrdinalManagementBehavioursTest {
   void shouldMakeStorageOrdinalActiveAgainAndKeepItsCreationTime() {
     // given a closed storage ordinal that another strategy issued for another scope
     final var record =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(11)
             .setCreatedAt(500L)
             .setStatus(StorageOrdinalStatus.CLOSED)
@@ -86,7 +86,7 @@ final class StorageOrdinalManagementBehavioursTest {
   void shouldCloseStorageOrdinalAtCurrentTime() {
     // given
     final var record =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(11)
             .setCreatedAt(500L)
             .setStatus(StorageOrdinalStatus.ACTIVE)
@@ -112,7 +112,7 @@ final class StorageOrdinalManagementBehavioursTest {
   void shouldClearClosedByStrategyOfAnEarlierCloseWhenNoStrategyClosesIt() {
     // given a storage ordinal that a strategy closed before, and that was issued again
     final var record =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(11)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
@@ -130,7 +130,7 @@ final class StorageOrdinalManagementBehavioursTest {
   void shouldSetStrategyThatClosesTheStorageOrdinal() {
     // given
     final var record =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(11)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
@@ -233,7 +233,7 @@ final class StorageOrdinalManagementBehavioursTest {
   void shouldFindStrategyThatAppliesToStorageOrdinal() {
     // given
     final var ordinal =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(11)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global");
@@ -249,7 +249,7 @@ final class StorageOrdinalManagementBehavioursTest {
   void shouldFindNoStrategyWhenNoneApplies() {
     // given
     final var ordinal =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(2000)
             .setIssuedByStrategy("other")
             .setIssuedByStrategyScope("4");
@@ -268,7 +268,7 @@ final class StorageOrdinalManagementBehavioursTest {
         applicableStrategy(StorageOrdinalRolloverStrategy.GLOBAL_SCOPE_PRIORITY);
     final var partitionStrategy =
         applicableStrategy(StorageOrdinalRolloverStrategy.PARTITION_SCOPE_PRIORITY);
-    final var ordinal = new StorageOrdinalRecord().setStorageOrdinal(11);
+    final var ordinal = new StorageOrdinalManagementRecord().setStorageOrdinal(11);
 
     // when
     final var globalFirst =

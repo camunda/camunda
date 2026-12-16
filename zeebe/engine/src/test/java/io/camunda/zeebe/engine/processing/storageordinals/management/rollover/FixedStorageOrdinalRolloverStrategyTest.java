@@ -10,7 +10,7 @@ package io.camunda.zeebe.engine.processing.storageordinals.management.rollover;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
@@ -233,12 +233,12 @@ final class FixedStorageOrdinalRolloverStrategyTest {
   }
 
   /** A storage ordinal record that became active at its creation time. */
-  private static StorageOrdinalRecord record(
+  private static StorageOrdinalManagementRecord record(
       final int storageOrdinal,
       final long createdAt,
       final String issuedByStrategy,
       final String issuedByStrategyScope) {
-    return new StorageOrdinalRecord()
+    return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(createdAt)
         .setTransitionedAt(createdAt)

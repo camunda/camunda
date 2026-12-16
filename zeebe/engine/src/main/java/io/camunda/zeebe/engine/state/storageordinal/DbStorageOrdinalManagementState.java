@@ -14,7 +14,7 @@ import io.camunda.zeebe.db.impl.DbInt;
 import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.util.ArrayList;
 import java.util.List;
@@ -56,21 +56,21 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
   }
 
   @Override
-  public void createStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
+  public void createStorageOrdinal(final StorageOrdinalManagementRecord storageOrdinalRecord) {
     ordinalKey.wrapInt(storageOrdinalRecord.getStorageOrdinal());
     persistedOrdinal.wrap(storageOrdinalRecord);
     ordinalColumnFamily.upsert(ordinalKey, persistedOrdinal);
   }
 
   @Override
-  public void setActiveStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
+  public void setActiveStorageOrdinal(final StorageOrdinalManagementRecord storageOrdinalRecord) {
     wrapActiveOrdinalKey(storageOrdinalRecord.getIssuedByStrategyScope());
     activeOrdinalValue.wrapInt(storageOrdinalRecord.getStorageOrdinal());
     activeOrdinalColumnFamily.upsert(activeOrdinalKey, activeOrdinalValue);
   }
 
   @Override
-  public void closeStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
+  public void closeStorageOrdinal(final StorageOrdinalManagementRecord storageOrdinalRecord) {
     ordinalKey.wrapInt(storageOrdinalRecord.getStorageOrdinal());
     // the status is CLOSED whatever the record says
     persistedOrdinal.wrap(storageOrdinalRecord).setStatus(StorageOrdinalStatus.CLOSED);
@@ -78,7 +78,8 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
   }
 
   @Override
-  public void removeActiveStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
+  public void removeActiveStorageOrdinal(
+      final StorageOrdinalManagementRecord storageOrdinalRecord) {
     // remove the active storage ordinal for the strategy scope of the given storage
     // ordinal (where the ids match), if active ordinal exists
     wrapActiveOrdinalKey(storageOrdinalRecord.getIssuedByStrategyScope());

@@ -9,7 +9,7 @@ package io.camunda.zeebe.engine.state.storageordinal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
@@ -20,7 +20,7 @@ final class PersistedStorageOrdinalTest {
   void shouldWrapAllFieldsOfTheRecord() {
     // given
     final var record =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(7)
             .setCreatedAt(1_000L)
             .setStatus(StorageOrdinalStatus.CLOSED)

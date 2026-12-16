@@ -7,7 +7,7 @@
  */
 package io.camunda.zeebe.engine.processing.storageordinals.management.rollover;
 
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 
 /**
  * Decides which storage ordinal to issue next and when to check for the next rollover. Each
@@ -48,10 +48,10 @@ public interface StorageOrdinalRolloverStrategy {
   boolean isReservedAllocation();
 
   /** Returns true when this strategy manages the given active storage ordinal. */
-  boolean shouldApply(StorageOrdinalRecord ordinal);
+  boolean shouldApply(StorageOrdinalManagementRecord ordinal);
 
   /** Returns true when the given active storage ordinal must be replaced now. */
-  boolean shouldRollover(StorageOrdinalRecord ordinal);
+  boolean shouldRollover(StorageOrdinalManagementRecord ordinal);
 
   /**
    * Returns the storage ordinal to issue next. It comes after {@code current} in the order of the
@@ -60,7 +60,7 @@ public interface StorageOrdinalRolloverStrategy {
    * @param current the active storage ordinal that is replaced, or {@code null} when the scope has
    *     no active storage ordinal
    */
-  int getNextStorageOrdinal(StorageOrdinalRecord current);
+  int getNextStorageOrdinal(StorageOrdinalManagementRecord current);
 
   /**
    * Returns the time at which the given storage ordinal is due for a rollover, in epoch
@@ -68,5 +68,5 @@ public interface StorageOrdinalRolloverStrategy {
    *
    * @param ordinal the storage ordinal to check
    */
-  long getNextRolloverDue(StorageOrdinalRecord ordinal);
+  long getNextRolloverDue(StorageOrdinalManagementRecord ordinal);
 }

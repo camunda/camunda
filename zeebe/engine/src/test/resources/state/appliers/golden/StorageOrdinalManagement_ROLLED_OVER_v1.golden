@@ -9,7 +9,7 @@ package io.camunda.zeebe.engine.state.appliers;
 
 import io.camunda.zeebe.engine.state.TypedEventApplier;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 
 /**
@@ -17,7 +17,7 @@ import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
  * entries for the same ordinal or scope.
  */
 public final class StorageOrdinalManagementRolledOverV1Applier
-    implements TypedEventApplier<StorageOrdinalManagementIntent, StorageOrdinalRecord> {
+    implements TypedEventApplier<StorageOrdinalManagementIntent, StorageOrdinalManagementRecord> {
 
   private final MutableStorageOrdinalManagementState ordinalManagementState;
 
@@ -27,7 +27,7 @@ public final class StorageOrdinalManagementRolledOverV1Applier
   }
 
   @Override
-  public void applyState(final long key, final StorageOrdinalRecord value) {
+  public void applyState(final long key, final StorageOrdinalManagementRecord value) {
     ordinalManagementState.createStorageOrdinal(value);
     ordinalManagementState.setActiveStorageOrdinal(value);
   }

@@ -15,7 +15,7 @@ import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 
 /** A storage ordinal with its lifecycle data, as the engine state stores it. */
@@ -73,7 +73,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     return copy;
   }
 
-  public PersistedStorageOrdinal wrap(final StorageOrdinalRecord storageOrdinalRecord) {
+  public PersistedStorageOrdinal wrap(final StorageOrdinalManagementRecord storageOrdinalRecord) {
     setStorageOrdinal(storageOrdinalRecord.getStorageOrdinal())
         .setCreatedAt(storageOrdinalRecord.getCreatedAt())
         .setStatus(storageOrdinalRecord.getStatus())

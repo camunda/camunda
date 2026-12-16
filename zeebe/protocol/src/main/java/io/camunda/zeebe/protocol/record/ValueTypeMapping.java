@@ -167,7 +167,7 @@ import io.camunda.zeebe.protocol.record.value.RuntimeInstructionRecordValue;
 import io.camunda.zeebe.protocol.record.value.SecretReferenceRecordValue;
 import io.camunda.zeebe.protocol.record.value.SignalRecordValue;
 import io.camunda.zeebe.protocol.record.value.SignalSubscriptionRecordValue;
-import io.camunda.zeebe.protocol.record.value.StorageOrdinalRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalManagementRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantRecordValue;
 import io.camunda.zeebe.protocol.record.value.TimerRecordValue;
 import io.camunda.zeebe.protocol.record.value.UsageMetricRecordValue;
@@ -322,7 +322,8 @@ public final class ValueTypeMapping {
         new Mapping<>(SignalSubscriptionRecordValue.class, SignalSubscriptionIntent.class));
     mapping.put(
         ValueType.STORAGE_ORDINAL_MANAGEMENT,
-        new Mapping<>(StorageOrdinalRecordValue.class, StorageOrdinalManagementIntent.class));
+        new Mapping<>(
+            StorageOrdinalManagementRecordValue.class, StorageOrdinalManagementIntent.class));
     mapping.put(
         ValueType.RESOURCE_DELETION,
         new Mapping<>(ResourceDeletionRecordValue.class, ResourceDeletionIntent.class));

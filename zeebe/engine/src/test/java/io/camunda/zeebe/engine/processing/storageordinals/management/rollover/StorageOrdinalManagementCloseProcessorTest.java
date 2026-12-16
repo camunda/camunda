@@ -23,7 +23,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejection
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
@@ -86,7 +86,7 @@ final class StorageOrdinalManagementCloseProcessorTest {
     processor.processRecord(command(value));
 
     // then the event has the stored values, and only the data of the close from the command
-    final var closed = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    final var closed = ArgumentCaptor.forClass(StorageOrdinalManagementRecord.class);
     verify(stateWriter)
         .appendFollowUpEvent(eq(KEY), eq(StorageOrdinalManagementIntent.CLOSED), closed.capture());
     verifyNoMoreInteractions(stateWriter);
@@ -204,12 +204,12 @@ final class StorageOrdinalManagementCloseProcessorTest {
   }
 
   private void verifyRejection(
-      final TypedRecord<StorageOrdinalRecord> command, final String reason) {
+      final TypedRecord<StorageOrdinalManagementRecord> command, final String reason) {
     verifyRejection(command, RejectionType.INVALID_STATE, reason);
   }
 
   private void verifyRejection(
-      final TypedRecord<StorageOrdinalRecord> command,
+      final TypedRecord<StorageOrdinalManagementRecord> command,
       final RejectionType rejectionType,
       final String reason) {
     verify(rejectionWriter).appendRejection(command, rejectionType, reason);
@@ -219,8 +219,8 @@ final class StorageOrdinalManagementCloseProcessorTest {
     verify(keyGenerator, never()).nextKey();
   }
 
-  private static StorageOrdinalRecord close(final int storageOrdinal) {
-    return new StorageOrdinalRecord()
+  private static StorageOrdinalManagementRecord close(final int storageOrdinal) {
+    return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(500L)
         .setStatus(StorageOrdinalStatus.CLOSED)
@@ -242,8 +242,9 @@ final class StorageOrdinalManagementCloseProcessorTest {
   }
 
   @SuppressWarnings("unchecked")
-  private static TypedRecord<StorageOrdinalRecord> command(final StorageOrdinalRecord value) {
-    final TypedRecord<StorageOrdinalRecord> command = mock(TypedRecord.class);
+  private static TypedRecord<StorageOrdinalManagementRecord> command(
+      final StorageOrdinalManagementRecord value) {
+    final TypedRecord<StorageOrdinalManagementRecord> command = mock(TypedRecord.class);
     when(command.getValue()).thenReturn(value);
     return command;
   }

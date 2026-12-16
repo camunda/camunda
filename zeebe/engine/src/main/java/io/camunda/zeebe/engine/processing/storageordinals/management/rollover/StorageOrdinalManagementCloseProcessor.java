@@ -17,7 +17,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
@@ -39,7 +39,7 @@ import java.util.OptionalInt;
  */
 @ExcludeAuthorizationCheck
 public final class StorageOrdinalManagementCloseProcessor
-    implements TypedRecordProcessor<StorageOrdinalRecord> {
+    implements TypedRecordProcessor<StorageOrdinalManagementRecord> {
 
   private final StorageOrdinalManagementBehaviours managementBehaviours;
   private final TypedRejectionWriter rejectionWriter;
@@ -57,8 +57,8 @@ public final class StorageOrdinalManagementCloseProcessor
   }
 
   @Override
-  public void processRecord(final TypedRecord<StorageOrdinalRecord> command) {
-    final StorageOrdinalRecord pendingCloseStorageOrdinalRecord = command.getValue();
+  public void processRecord(final TypedRecord<StorageOrdinalManagementRecord> command) {
+    final StorageOrdinalManagementRecord pendingCloseStorageOrdinalRecord = command.getValue();
 
     final int pendingCloseOrdinal = pendingCloseStorageOrdinalRecord.getStorageOrdinal();
 
@@ -114,7 +114,7 @@ public final class StorageOrdinalManagementCloseProcessor
 
     // the event takes the storage ordinal from the state, and only the data of the close from the
     // command, so that a command cannot change the other stored values
-    final StorageOrdinalRecord closingStorageOrdinal =
+    final StorageOrdinalManagementRecord closingStorageOrdinal =
         managementBehaviours
             .wrap(persistedActiveStorageOrdinal)
             .setStatus(StorageOrdinalStatus.CLOSED)

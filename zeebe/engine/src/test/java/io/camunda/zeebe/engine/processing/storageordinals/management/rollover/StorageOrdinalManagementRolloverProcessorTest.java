@@ -23,7 +23,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejection
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
@@ -128,7 +128,7 @@ final class StorageOrdinalManagementRolloverProcessorTest {
     processor.processRecord(command(value));
 
     // then
-    final var closed = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    final var closed = ArgumentCaptor.forClass(StorageOrdinalManagementRecord.class);
     final var order = inOrder(stateWriter);
     order
         .verify(stateWriter)
@@ -226,12 +226,12 @@ final class StorageOrdinalManagementRolloverProcessorTest {
   }
 
   private void verifyRejection(
-      final TypedRecord<StorageOrdinalRecord> command, final String reason) {
+      final TypedRecord<StorageOrdinalManagementRecord> command, final String reason) {
     verifyRejection(command, RejectionType.INVALID_STATE, reason);
   }
 
   private void verifyRejection(
-      final TypedRecord<StorageOrdinalRecord> command,
+      final TypedRecord<StorageOrdinalManagementRecord> command,
       final RejectionType rejectionType,
       final String reason) {
     verify(rejectionWriter).appendRejection(command, rejectionType, reason);
@@ -244,9 +244,9 @@ final class StorageOrdinalManagementRolloverProcessorTest {
     verify(rejectionWriter, never()).appendRejection(any(), any(), any());
   }
 
-  private static StorageOrdinalRecord rollover(
+  private static StorageOrdinalManagementRecord rollover(
       final int storageOrdinal, final int replacedStorageOrdinal) {
-    return new StorageOrdinalRecord()
+    return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(NOW)
         .setStatus(StorageOrdinalStatus.ACTIVE)
@@ -269,8 +269,9 @@ final class StorageOrdinalManagementRolloverProcessorTest {
   }
 
   @SuppressWarnings("unchecked")
-  private static TypedRecord<StorageOrdinalRecord> command(final StorageOrdinalRecord value) {
-    final TypedRecord<StorageOrdinalRecord> command = mock(TypedRecord.class);
+  private static TypedRecord<StorageOrdinalManagementRecord> command(
+      final StorageOrdinalManagementRecord value) {
+    final TypedRecord<StorageOrdinalManagementRecord> command = mock(TypedRecord.class);
     when(command.getValue()).thenReturn(value);
     return command;
   }

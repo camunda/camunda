@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.RecordToWrite;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
@@ -34,7 +34,7 @@ public final class StorageOrdinalRolloverDisabledTest {
     // given
     engine.increaseTime(Duration.ofMinutes(1));
     final var marker =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(99)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
@@ -46,7 +46,7 @@ public final class StorageOrdinalRolloverDisabledTest {
 
     // then
     assertThat(
-            RecordingExporter.storageOrdinalRecords()
+            RecordingExporter.storageOrdinalManagementRecords()
                 .limit(record -> record.getIntent() == StorageOrdinalManagementIntent.ROLLED_OVER))
         .extracting(record -> record.getIntent(), record -> record.getValue().getStorageOrdinal())
         .containsExactly(
@@ -58,14 +58,14 @@ public final class StorageOrdinalRolloverDisabledTest {
   public void shouldNotRollOverExistingStorageOrdinalAfterRestartWhenArchiverlessIsDisabled() {
     // given a storage ordinal in the state that is due, although archiverless is disabled
     final var existing =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(99)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global");
     engine.writeRecords(
         RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, existing));
-    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+    RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
         .withStorageOrdinal(99)
         .getFirst();
     engine.stop();
@@ -74,7 +74,7 @@ public final class StorageOrdinalRolloverDisabledTest {
 
     // when a marker command goes through the restarted engine
     final var marker =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(98)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
@@ -85,7 +85,7 @@ public final class StorageOrdinalRolloverDisabledTest {
 
     // then no storage ordinal other than the two written ones is rolled over
     assertThat(
-            RecordingExporter.storageOrdinalRecords()
+            RecordingExporter.storageOrdinalManagementRecords()
                 .limit(
                     record ->
                         record.getIntent() == StorageOrdinalManagementIntent.ROLLED_OVER

@@ -42,7 +42,7 @@ import io.camunda.zeebe.protocol.impl.record.value.resource.ResourceDeletionReco
 import io.camunda.zeebe.protocol.impl.record.value.scaling.ScaleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.secretreference.SecretReferenceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalSubscriptionRecord;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.impl.record.value.tenant.TenantRecord;
 import io.camunda.zeebe.protocol.impl.record.value.timer.TimerRecord;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskRecord;
@@ -299,7 +299,7 @@ public final class RecordToWrite implements LogAppendEntry {
   }
 
   public RecordToWrite storageOrdinal(
-      final StorageOrdinalManagementIntent intent, final StorageOrdinalRecord value) {
+      final StorageOrdinalManagementIntent intent, final StorageOrdinalManagementRecord value) {
     recordMetadata.valueType(ValueType.STORAGE_ORDINAL_MANAGEMENT).intent(intent);
     unifiedRecordValue = value;
     return this;

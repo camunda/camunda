@@ -15,11 +15,12 @@ import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
-import io.camunda.zeebe.protocol.record.value.StorageOrdinalRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalManagementRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 
 /** A storage ordinal with its lifecycle state and the strategies that issued and closed it. */
-public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageOrdinalRecordValue {
+public class StorageOrdinalManagementRecord extends UnifiedRecordValue
+    implements StorageOrdinalManagementRecordValue {
 
   public static final StringValue STORAGE_ORDINAL_KEY = new StringValue("storageOrdinal");
   public static final StringValue CREATED_AT_KEY = new StringValue("createdAt");
@@ -53,7 +54,7 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
   private final StringProperty closedByStrategyProp =
       new StringProperty(CLOSED_BY_STRATEGY_KEY, "");
 
-  public StorageOrdinalRecord() {
+  public StorageOrdinalManagementRecord() {
     super(8);
     declareProperty(storageOrdinalProp)
         .declareProperty(createdAtProp)
@@ -70,7 +71,7 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
     return storageOrdinalProp.getValue();
   }
 
-  public StorageOrdinalRecord setStorageOrdinal(final int storageOrdinal) {
+  public StorageOrdinalManagementRecord setStorageOrdinal(final int storageOrdinal) {
     storageOrdinalProp.setValue(storageOrdinal);
     return this;
   }
@@ -80,7 +81,7 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
     return createdAtProp.getValue();
   }
 
-  public StorageOrdinalRecord setCreatedAt(final long createdAt) {
+  public StorageOrdinalManagementRecord setCreatedAt(final long createdAt) {
     createdAtProp.setValue(createdAt);
     return this;
   }
@@ -90,7 +91,7 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
     return statusProp.getValue();
   }
 
-  public StorageOrdinalRecord setStatus(final StorageOrdinalStatus status) {
+  public StorageOrdinalManagementRecord setStatus(final StorageOrdinalStatus status) {
     statusProp.setValue(status);
     return this;
   }
@@ -100,7 +101,7 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
     return transitionedAtProp.getValue();
   }
 
-  public StorageOrdinalRecord setTransitionedAt(final long statusTransitionedAt) {
+  public StorageOrdinalManagementRecord setTransitionedAt(final long statusTransitionedAt) {
     transitionedAtProp.setValue(statusTransitionedAt);
     return this;
   }
@@ -110,7 +111,7 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
     return bufferAsString(issuedByStrategyProp.getValue());
   }
 
-  public StorageOrdinalRecord setIssuedByStrategy(final String issuedByStrategy) {
+  public StorageOrdinalManagementRecord setIssuedByStrategy(final String issuedByStrategy) {
     issuedByStrategyProp.setValue(issuedByStrategy);
     return this;
   }
@@ -120,7 +121,8 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
     return bufferAsString(issuedByStrategyScopeProp.getValue());
   }
 
-  public StorageOrdinalRecord setIssuedByStrategyScope(final String issuedByStrategyScope) {
+  public StorageOrdinalManagementRecord setIssuedByStrategyScope(
+      final String issuedByStrategyScope) {
     issuedByStrategyScopeProp.setValue(issuedByStrategyScope);
     return this;
   }
@@ -130,7 +132,8 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
     return replacedStorageOrdinalProp.getValue();
   }
 
-  public StorageOrdinalRecord setReplacedStorageOrdinal(final int replacedStorageOrdinal) {
+  public StorageOrdinalManagementRecord setReplacedStorageOrdinal(
+      final int replacedStorageOrdinal) {
     replacedStorageOrdinalProp.setValue(replacedStorageOrdinal);
     return this;
   }
@@ -140,7 +143,7 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
     return bufferAsString(closedByStrategyProp.getValue());
   }
 
-  public StorageOrdinalRecord setClosedByStrategy(final String closedByStrategy) {
+  public StorageOrdinalManagementRecord setClosedByStrategy(final String closedByStrategy) {
     closedByStrategyProp.setValue(closedByStrategy);
     return this;
   }

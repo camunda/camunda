@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
-import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,7 +46,7 @@ final class DbStorageOrdinalManagementStateTest {
   void shouldStoreStorageOrdinal() {
     // given
     final var record =
-        new StorageOrdinalRecord()
+        new StorageOrdinalManagementRecord()
             .setStorageOrdinal(11)
             .setCreatedAt(1_000L)
             .setStatus(StorageOrdinalStatus.CLOSED)
@@ -338,12 +338,12 @@ final class DbStorageOrdinalManagementStateTest {
         .containsExactly(22);
   }
 
-  private static StorageOrdinalRecord closedRecord(
+  private static StorageOrdinalManagementRecord closedRecord(
       final int storageOrdinal,
       final long createdAt,
       final long transitionedAt,
       final StorageOrdinalStatus status) {
-    return new StorageOrdinalRecord()
+    return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(createdAt)
         .setStatus(status)
@@ -352,9 +352,9 @@ final class DbStorageOrdinalManagementStateTest {
         .setIssuedByStrategyScope(GLOBAL_SCOPE);
   }
 
-  private static StorageOrdinalRecord record(
+  private static StorageOrdinalManagementRecord record(
       final int storageOrdinal, final long createdAt, final String scope) {
-    return new StorageOrdinalRecord()
+    return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(createdAt)
         .setStatus(StorageOrdinalStatus.ACTIVE)
