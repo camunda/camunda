@@ -338,6 +338,7 @@ jobs:
       WRAP_TOKEN: ${{ needs.review-secrets.outputs.wrap-token }}
     with:
       branch: ${{ inputs.branch }}
+      head: ${{ needs.review-fetch.outputs.head }}
       pr: ${{ needs.review-fetch.outputs.pr }}
       threads: ${{ needs.review-fetch.outputs.threads }}
       subject: ${{ inputs.subject }}
@@ -419,10 +420,12 @@ jobs:
             .github/actions
             .ci/scripts/ci/observe-build-status
 
-      - name: Checkout the PR branch
+      # The commit the review and the agent saw. Pushing a commit on top of it
+      # fails if the branch has moved since, as a non-fast-forward.
+      - name: Checkout the reviewed PR commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ needs.review-fetch.outputs.head }}
           path: pr
           persist-credentials: false
 
@@ -465,6 +468,26 @@ jobs:
           owner: camunda
           repositories: camunda
 
+      # A push since the review means the agent's answers are about code that
+      # is no longer the branch: nothing is applied and no thread is resolved.
+      - name: Check the branch has not moved since the review
+        id: branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ steps.github-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ inputs.branch }}
+          REVIEWED: ${{ needs.review-fetch.outputs.head }}
+        run: |
+          set -uo pipefail
+          now=$(gh api "repos/${REPO}/git/ref/heads/${BRANCH}" --jq .object.sha 2>/dev/null || echo "")
+          if [ -n "$REVIEWED" ] && [ "$now" = "$REVIEWED" ]; then
+            echo "moved=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::${BRANCH} is at '${now}', not the reviewed ${REVIEWED}; publishing nothing."
+            echo "moved=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # Held to the fix agent's own allowlist and guards: a review suggestion is
       # not a reason to admit a change the fix itself could not have made. Every
       # path in the patch is judged, deletions and both sides of a rename
@@ -472,9 +495,16 @@ jobs:
       - name: Check and apply the patch
         id: apply
         continue-on-error: true
+        env:
+          MOVED: ${{ steps.branch.outputs.moved || 'true' }}
         run: |
           set -uo pipefail
           patch="${RUNNER_TEMP}/round/review.patch"
+          if [ "$MOVED" != false ]; then
+            echo "applied=false" >> "$GITHUB_OUTPUT"
+            echo "error=the branch moved after the review" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ ! -s "$patch" ]; then
             echo "The round changed no files."
             echo "applied=false" >> "$GITHUB_OUTPUT"
@@ -635,6 +665,7 @@ jobs:
           GH_TOKEN: ${{ steps.github-token.outputs.token }}
           PUSHED: ${{ steps.push.outputs.pushed }}
           PUSH_ERROR: ${{ steps.push.outputs.error || steps.apply.outputs.error }}
+          MOVED: ${{ steps.branch.outputs.moved || 'true' }}
           SIGNATURE: ${{ inputs.signature }}
         run: |
           set -uo pipefail
@@ -697,6 +728,12 @@ jobs:
               rejected) rejected=$(( rejected + 1 )) ;;
               left_open) resolve=false; left_open=$(( left_open + 1 )) ;;
             esac
+            if [ "$MOVED" != false ] && [ "$resolve" = true ]; then
+              body="${body}"$'\n\n'"**Left open:** the branch changed after this review, so this answer may not fit it."
+              resolve=false
+              [ "$verdict" = rejected ] && rejected=$(( rejected - 1 ))
+              left_open=$(( left_open + 1 ))
+            fi
             body="${body}"$'\n\n'"${SIGNATURE}"
 
             # A thread the mutation did not reach is still open, whatever the

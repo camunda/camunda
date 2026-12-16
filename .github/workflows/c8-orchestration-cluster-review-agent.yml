@@ -18,6 +18,10 @@ on:
         description: "The fix PR's branch"
         required: true
         type: string
+      head:
+        description: "The PR head commit Copilot reviewed; the agent works on exactly this commit"
+        required: true
+        type: string
       pr:
         required: true
         type: string
@@ -69,10 +73,12 @@ jobs:
             qa/c8-orchestration-cluster-e2e-test-suite/AGENTS.md
             .github/scripts
 
-      - name: Checkout the PR branch
+      # The reviewed commit, not the branch: a push after the review would
+      # otherwise give the agent code Copilot did not look at.
+      - name: Checkout the reviewed PR commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ inputs.head }}
           path: pr
           persist-credentials: false
 
