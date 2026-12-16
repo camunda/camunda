@@ -74,6 +74,7 @@ import io.atomix.raft.roles.RaftRole;
 import io.atomix.raft.storage.RaftStorage;
 import io.atomix.raft.storage.StorageException;
 import io.atomix.raft.storage.log.RaftLog;
+import io.atomix.raft.storage.system.Configuration;
 import io.atomix.raft.storage.system.MetaStore;
 import io.atomix.raft.utils.StateUtil;
 import io.atomix.raft.zeebe.EntryValidator;
@@ -478,6 +479,30 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       return new UnexpectedIncarnationException(from, expected.getAsLong(), response.incarnation());
     }
     return null;
+  }
+
+  /**
+   * Like {@link #responseError(MemberId, AbstractRaftResponse, Throwable)}, for a vote or a poll:
+   * the response also counts as a failed request if the configuration changed since the request was
+   * sent. The quorum counts the voters of the configuration the request was sent with, and the
+   * member may since have been removed, demoted, or replaced by another incarnation, or other
+   * voters may have been added: its answer can change neither the votes nor the term. Must be
+   * called on the Raft thread.
+   *
+   * @param sentWith the configuration that this server had when the request was sent
+   */
+  public Throwable responseError(
+      final MemberId from,
+      final Configuration sentWith,
+      final AbstractRaftResponse response,
+      final Throwable error) {
+    if (error != null || response == null) {
+      return error;
+    }
+    if (cluster.getConfiguration() != sentWith) {
+      return new StaleRequestException(from, sentWith);
+    }
+    return responseError(from, response, null);
   }
 
   public int getMaxAppendBatchSize() {
@@ -1541,6 +1566,15 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       super(
           "Expected a response of incarnation %d of member %s, as in the configuration, but got incarnation %d"
               .formatted(expected, member, actual));
+    }
+  }
+
+  /** The configuration changed while the request was in flight. */
+  public static final class StaleRequestException extends RuntimeException {
+    StaleRequestException(final MemberId member, final Configuration sentWith) {
+      super(
+          "The request to member %s was sent with configuration %d, which was replaced since"
+              .formatted(member, sentWith.index()));
     }
   }
 

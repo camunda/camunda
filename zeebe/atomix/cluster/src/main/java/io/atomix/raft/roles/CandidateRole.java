@@ -27,6 +27,7 @@ import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.protocol.VoteResponse;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
+import io.atomix.raft.storage.system.Configuration;
 import io.atomix.raft.utils.VoteQuorum;
 import io.atomix.raft.utils.VoteQuorum.VoteErrorStatus;
 import io.atomix.utils.concurrent.Scheduled;
@@ -106,6 +107,7 @@ public final class CandidateRole extends ActiveRole {
     raft.setLastVotedFor(raft.getCluster().getLocalMember().memberId());
 
     final AtomicBoolean complete = new AtomicBoolean();
+    final var configuration = raft.getCluster().getConfiguration();
     final var votingMembers = raft.getCluster().getVotingMembers();
 
     // Send vote requests to all nodes. The vote request that is sent
@@ -189,13 +191,14 @@ public final class CandidateRole extends ActiveRole {
               .withLastLogTerm(lastTerm)
               .build();
 
-      sendVoteRequestToMember(complete, quorum, member, request);
+      sendVoteRequestToMember(complete, quorum, configuration, member, request);
     }
   }
 
   private void sendVoteRequestToMember(
       final AtomicBoolean complete,
       final VoteQuorum quorum,
+      final Configuration configuration,
       final RaftMember member,
       final VoteRequest request) {
     request.stampIncarnation(raft.getLocalIncarnation());
@@ -204,9 +207,10 @@ public final class CandidateRole extends ActiveRole {
         .whenCompleteAsync(
             (response, sendError) -> {
               raft.checkThread();
-              final var error = raft.responseError(member.memberId(), response, sendError);
+              final var error =
+                  raft.responseError(member.memberId(), configuration, response, sendError);
               if (isRunning() && !complete.get()) {
-                onVoteResponse(complete, quorum, member, request, response, error);
+                onVoteResponse(complete, quorum, configuration, member, request, response, error);
               }
             },
             raft.getThreadContext());
@@ -215,12 +219,13 @@ public final class CandidateRole extends ActiveRole {
   private void onVoteResponse(
       final AtomicBoolean complete,
       final VoteQuorum quorum,
+      final Configuration configuration,
       final RaftMember member,
       final VoteRequest request,
       final VoteResponse response,
       final Throwable error) {
     if (error != null) {
-      onVoteResponseError(complete, quorum, member, request, error);
+      onVoteResponseError(complete, quorum, configuration, member, request, error);
     } else {
       if (response.term() > raft.getTerm()) {
         log.debug("Received greater term from {}", member);
@@ -243,6 +248,7 @@ public final class CandidateRole extends ActiveRole {
   private void onVoteResponseError(
       final AtomicBoolean complete,
       final VoteQuorum quorum,
+      final Configuration configuration,
       final RaftMember member,
       final VoteRequest request,
       final Throwable error) {
@@ -254,7 +260,7 @@ public final class CandidateRole extends ActiveRole {
         raft.getThreadContext()
             .schedule(
                 Duration.ofMillis(150),
-                () -> sendVoteRequestToMember(complete, quorum, member, request));
+                () -> sendVoteRequestToMember(complete, quorum, configuration, member, request));
       }
     } else {
       final var status = VoteErrorStatus.of(cause);

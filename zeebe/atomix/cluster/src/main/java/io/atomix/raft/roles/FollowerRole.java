@@ -128,6 +128,7 @@ public final class FollowerRole extends ActiveRole {
 
     // Create a quorum that will track the number of nodes that have responded to the poll request.
     final AtomicBoolean complete = new AtomicBoolean();
+    final var configuration = raft.getCluster().getConfiguration();
     final var votingMembers = raft.getCluster().getVotingMembers();
 
     // If there are no other members in the cluster, immediately transition to leader.
@@ -186,7 +187,7 @@ public final class FollowerRole extends ActiveRole {
                       quorum,
                       member,
                       response,
-                      raft.responseError(member.memberId(), response, error)),
+                      raft.responseError(member.memberId(), configuration, response, error)),
               raft.getThreadContext());
     }
   }
