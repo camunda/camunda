@@ -52,7 +52,7 @@ final class IndexCopierTest {
   void shouldFailVerificationWhenTheCountsDifferOrTheSourceChanged(
       final long sourceCount, final long tmpCount, final boolean changed, final boolean expected) {
     // when / then
-    assertThat(IndexCopier.failsVerification(sourceCount, tmpCount, changed)).isEqualTo(expected);
+    assertThat(IndexCopier.differsFromSource(sourceCount, tmpCount, changed)).isEqualTo(expected);
   }
 
   @ParameterizedTest

@@ -331,7 +331,11 @@ public final class IndexOperations {
                 .clone(c -> c.index(index).target(target).settings(settings).aliases(aliases)));
   }
 
-  /** Runs before every attempt of a write, so that a retry after a takeover does not go through. */
+  /**
+   * Runs before every attempt of a write, so that a retry after a takeover does not go through. It
+   * stops the write only by throwing an unchecked exception: the {@link Retrier} retries an {@link
+   * IOException}.
+   */
   @FunctionalInterface
   public interface Precondition {
     void check() throws IOException;
