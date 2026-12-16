@@ -17,10 +17,12 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.ConfigureRequest;
+import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.RaftServerProtocol;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
+import io.atomix.raft.protocol.TestRaftServerProtocol;
 import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
@@ -32,8 +34,10 @@ import java.time.Instant;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -247,6 +251,35 @@ final class RaftStartWithoutConfigurationTest {
   }
 
   @Test
+  void shouldCheckAConfigurationThatArrivesWhileTheServerStarts() {
+    // given a protocol that delivers a configuration with the server as a voter as soon as the
+    // server listens for configurations
+    final var response = new AtomicReference<CompletableFuture<ConfigureResponse>>();
+    final var protocol =
+        new TestRaftServerProtocol(id1, new ConcurrentHashMap<>()) {
+          @Override
+          public void registerConfigureHandler(
+              final Function<ConfigureRequest, CompletableFuture<ConfigureResponse>> handler) {
+            super.registerConfigureHandler(handler);
+            response.set(
+                handler.apply(
+                    configuration(
+                        List.of(
+                            member(id1, Type.ACTIVE, INCARNATION), member(id2, Type.ACTIVE, 0)))));
+          }
+        };
+    final var server = createServer(id1, protocol);
+
+    // when
+    server.startWithoutConfiguration(INCARNATION).orTimeout(10, TimeUnit.SECONDS).join();
+
+    // then the configuration is checked like one for a server without a configuration
+    assertThat(response.get()).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(response.get().join().status()).isEqualTo(Status.ERROR);
+    assertStillWithoutConfiguration(server);
+  }
+
+  @Test
   void shouldAcceptAConfigurationOnlyOnceWhenItHasOne() {
     // given a server that took a configuration
     final var server = startWithoutConfiguration(INCARNATION);
@@ -314,7 +347,7 @@ final class RaftStartWithoutConfigurationTest {
         .isNull();
   }
 
-  private io.atomix.raft.protocol.ConfigureResponse configure(final ConfigureRequest request) {
+  private ConfigureResponse configure(final ConfigureRequest request) {
     return protocolFactory
         .newServerProtocol(sender)
         .configure(id1, request)
