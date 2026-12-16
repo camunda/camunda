@@ -57,6 +57,8 @@ def scan(tmp_path, added, mode="forbid", path="tests/a.spec.ts"):
         "const t = test.extend({}); const omit = t['\\x73kip']; omit('e', async () => {});",
         "const t = test.extend({}); const omit = t['s\\kip']; omit('e', async () => {});",
         "test.describe.configure?.({retries: 100});",
+        "test.info().expectedStatus = 'failed';",
+        "testInfo['expected' + 'Status'] = 'failed';",
         # An unchanged job.fail() later in the file would mark this test as expected to fail.
         "import {test} from '@playwright/test'; job = test.info();",
     ],
@@ -78,6 +80,7 @@ def test_worker_change_in_zeebe_client_is_refused(tmp_path):
     [
         "const rows = Object.entries(data).map(([k, v]) => k + v);",
         "const job = await searchJobs(request);",
+        "if (expectedStatus !== undefined) { expect(body.status).toBe(expectedStatus); }",
         "await page.getByRole('button', {name: 'Save'}).click();",
         "const body = {...defaults, description: 'only description provided'};",
         "const map = {[key]: value}; const {data} = await res.json();",
