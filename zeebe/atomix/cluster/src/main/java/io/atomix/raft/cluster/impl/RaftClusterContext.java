@@ -310,13 +310,11 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    * available - before the entry arrived. Such a mismatch is still possible, but it is transient
    * and the rejected request is safe to retry.
    *
-   * <p>The initial configuration at index 0 has no entry, and its term is always 0. A stored term
-   * for it is not reliable, so this method returns 0 for it.
+   * <p>The initial configuration at index 0 has no entry, and its term is always 0. Older versions
+   * can store another term for it, and no entry can correct that term. So this method returns 0.
    */
   public long getConfigurationTerm() {
     final var currentConfiguration = configuration;
-    // The initial configuration has no entry and always has term 0. Older versions can store
-    // another term for it, and a restart does not correct that stored term.
     if (currentConfiguration.index() == 0) {
       return 0;
     }
