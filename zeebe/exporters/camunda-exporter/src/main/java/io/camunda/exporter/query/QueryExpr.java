@@ -28,7 +28,7 @@ public interface QueryExpr {
   }
 
   static QueryExpr terms(final String field, final String... terms) {
-    return termsString(field, Arrays.asList(terms));
+    return termsString(field, List.of(terms));
   }
 
   static QueryExpr terms(final String field, final long... terms) {
@@ -36,7 +36,7 @@ public interface QueryExpr {
   }
 
   static QueryExpr terms(final String field, final List<? extends Value<?>> terms) {
-    return new Terms(field, terms);
+    return new Terms(field, List.copyOf(terms));
   }
 
   static QueryExpr termsString(final String field, final List<String> terms) {
@@ -64,7 +64,7 @@ public interface QueryExpr {
   }
 
   static QueryExpr allOf(final List<QueryExpr> exprs) {
-    return new AllOf(exprs);
+    return new AllOf(List.copyOf(exprs));
   }
 
   static QueryExpr anyOf(final QueryExpr... exprs) {
@@ -72,7 +72,7 @@ public interface QueryExpr {
   }
 
   static QueryExpr anyOf(final List<QueryExpr> exprs) {
-    return new AnyOf(exprs);
+    return new AnyOf(List.copyOf(exprs));
   }
 
   co.elastic.clients.elasticsearch._types.query_dsl.Query toElasticsearchQuery();
