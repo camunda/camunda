@@ -1725,4 +1725,38 @@ describe('<InstancesTable />', () => {
 		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 1'})).toBeChecked();
 		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 2'})).toBeChecked();
 	});
+
+	it('should keep remaining selections in an exact refresh window', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+		const items = [
+			createProcessInstance({processInstanceKey: 'A'}),
+			createProcessInstance({processInstanceKey: 'B'}),
+			createProcessInstance({processInstanceKey: 'C'}),
+		];
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items})),
+			}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: EMPTY_BATCH_OPERATION_ITEMS_RESPONSE}),
+		);
+		const screen = await renderInstancesTable();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance C'})).toBeVisible();
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select all items'}), {force: true});
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance A'}), {force: true});
+
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: items.slice(1)})),
+			}),
+		);
+		await vi.advanceTimersByTimeAsync(5000);
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance A'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select all items'})).toBeChecked();
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance B'}), {force: true});
+
+		await expect.element(screen.getByRole('checkbox', {name: 'Select all items'})).toBePartiallyChecked();
+		await expect.element(screen.getByText('1 item selected')).toBeVisible();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance B'})).not.toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance C'})).toBeChecked();
+	});
 });

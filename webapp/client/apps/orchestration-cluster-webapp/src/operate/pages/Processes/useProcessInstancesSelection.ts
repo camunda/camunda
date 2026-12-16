@@ -35,8 +35,12 @@ function useProcessInstancesSelection(
 	const filterIdentity = JSON.stringify(filter ?? null);
 	const [identity, setIdentity] = useState(filterIdentity);
 	const [retained, setRetained] = useState<SelectedInstance[]>([]);
-	const selection = useInstancesSelection(totalCount);
-	const mode = selection.isAllSelected ? 'ALL' : selection.excludedIds.length > 0 ? 'EXCLUDE' : 'INCLUDE';
+	const selection = useInstancesSelection(
+		totalCount,
+		hasMoreTotalItems,
+		instances.map(({processInstanceKey}) => processInstanceKey),
+	);
+	const {mode} = selection;
 	const selected =
 		mode === 'INCLUDE'
 			? selection.includedIds
@@ -96,7 +100,6 @@ function useProcessInstancesSelection(
 
 	return {
 		...selection,
-		mode,
 		filterIdentity,
 		isCountTruncated: hasMoreTotalItems && mode !== 'INCLUDE',
 		isSelected: selection.isRowSelected,

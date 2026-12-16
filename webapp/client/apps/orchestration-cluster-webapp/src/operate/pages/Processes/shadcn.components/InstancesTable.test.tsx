@@ -21,6 +21,7 @@ import {
 	createQueryProcessInstancesResponse,
 } from '#/shared-test-modules/api-mocks/process-instances';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
+import type {QueryProcessInstancesResponseBody} from '@camunda/camunda-api-zod-schemas/8.11';
 import type {ProcessesSearch} from '../processesFilter';
 import {InstancesTable} from './InstancesTable';
 
@@ -44,9 +45,12 @@ function renderInstancesTable(search: ProcessesSearch = BASE_SEARCH) {
 	);
 }
 
-function mockInstances(items: ReturnType<typeof createProcessInstance>[]) {
+function mockInstances(
+	items: ReturnType<typeof createProcessInstance>[],
+	page?: Partial<QueryProcessInstancesResponseBody['page']>,
+) {
 	return mockQueryProcessInstancesEndpoint({
-		successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items})),
+		successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items, page})),
 	});
 }
 
@@ -324,31 +328,57 @@ describe('<InstancesTable /> (design system)', () => {
 		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 2'})).toBeChecked();
 	});
 
-	it('should keep the remaining rows selected when a refresh drops an excluded row', async ({worker}) => {
-		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
-		worker.use(
-			mockInstances([
-				createProcessInstance({processInstanceKey: 'A'}),
-				createProcessInstance({processInstanceKey: 'B'}),
-				createProcessInstance({processInstanceKey: 'C'}),
-			]),
-		);
-		const screen = await renderInstancesTable();
-		await expect.element(screen.getByRole('checkbox', {name: 'Select instance C'})).toBeVisible();
-		await userEvent.click(screen.getByRole('checkbox', {name: 'Select all instances'}));
-		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance A'}));
+	it.for([
+		{
+			name: 'exact',
+			refreshPage: undefined,
+			expectedHeader: 'true',
+			expectedSelectedLabel: '1 instance selected',
+		},
+		{
+			name: 'capped',
+			refreshPage: {totalItems: 2, hasMoreTotalItems: true},
+			expectedHeader: 'mixed',
+			expectedSelectedLabel: '1+ instance selected',
+		},
+	])(
+		'should keep remaining selections and one-click select all in a $name refresh window',
+		async ({refreshPage, expectedHeader, expectedSelectedLabel}, {worker}) => {
+			vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+			worker.use(
+				mockInstances([
+					createProcessInstance({processInstanceKey: 'A'}),
+					createProcessInstance({processInstanceKey: 'B'}),
+					createProcessInstance({processInstanceKey: 'C'}),
+				]),
+			);
+			const screen = await renderInstancesTable();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select instance C'})).toBeVisible();
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all instances'}));
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance A'}));
 
-		worker.use(
-			mockInstances([
-				createProcessInstance({processInstanceKey: 'B'}),
-				createProcessInstance({processInstanceKey: 'C'}),
-			]),
-		);
-		await vi.advanceTimersByTimeAsync(5000);
-		await expect.element(screen.getByRole('checkbox', {name: 'Select instance A'})).not.toBeInTheDocument();
-		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance B'}));
+			worker.use(
+				mockInstances(
+					[createProcessInstance({processInstanceKey: 'B'}), createProcessInstance({processInstanceKey: 'C'})],
+					refreshPage,
+				),
+			);
+			await vi.advanceTimersByTimeAsync(5000);
+			await expect.element(screen.getByRole('checkbox', {name: 'Select instance A'})).not.toBeInTheDocument();
+			await expect
+				.element(screen.getByRole('checkbox', {name: 'Select all instances'}))
+				.toHaveAttribute('aria-checked', expectedHeader);
 
-		await expect.element(screen.getByRole('checkbox', {name: 'Select instance B'})).not.toBeChecked();
-		await expect.element(screen.getByRole('checkbox', {name: 'Select instance C'})).toBeChecked();
-	});
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance B'}));
+
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all instances'})).toBePartiallyChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select instance B'})).not.toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select instance C'})).toBeChecked();
+			await expect.element(screen.getByText(expectedSelectedLabel, {exact: false})).toBeVisible();
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all instances'}));
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all instances'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select instance B'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select instance C'})).toBeChecked();
+		},
+	);
 });

@@ -47,7 +47,11 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 		filter,
 	} = useDecisionInstancesSearch(search);
 
-	const selection = useInstancesSelection(totalCount);
+	const selection = useInstancesSelection(
+		totalCount,
+		hasMoreTotalItems,
+		decisionInstances.map(({decisionEvaluationInstanceKey}) => decisionEvaluationInstanceKey),
+	);
 
 	const searchKey = useMemo(() => JSON.stringify(search), [search]);
 	useEffect(() => {
