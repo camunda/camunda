@@ -23,9 +23,7 @@ public interface VoteQuorum {
    * A vote of the given incarnation of the member. A quorum that has the member with another
    * incarnation does not count it as a vote of the member that it has.
    */
-  default void succeed(final MemberId member, final long incarnation) {
-    succeed(member);
-  }
+  void succeed(MemberId member, long incarnation);
 
   void fail(MemberId member, VoteErrorStatus status);
 
