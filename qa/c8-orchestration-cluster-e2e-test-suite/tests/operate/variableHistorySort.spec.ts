@@ -13,7 +13,7 @@ import {captureScreenshot, captureFailureVideo} from '@setup';
 import {
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
-  setVariables,
+  setVariablesViaApi,
 } from '@requestHelpers';
 
 const PROCESS_ID = 'variable_history_operate_process';
@@ -51,7 +51,7 @@ test.describe('Variable History - order, sort and count', () => {
         {amount: 1},
       );
       for (const amount of [2, 3, 4]) {
-        await setVariables(request, processInstanceKey, {amount});
+        await setVariablesViaApi(request, processInstanceKey, {amount});
       }
       await expectVariableHistoryCount(
         request,
