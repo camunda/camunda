@@ -52,6 +52,11 @@ const DiagramCanvas = styled.div`
 		stroke: var(--cds-link-inverse) !important;
 	}
 
+	.op-selectable.djs-connection:hover .djs-visual defs marker:first-child path,
+	.op-selected.djs-connection .djs-visual defs marker:first-child path {
+		fill: var(--cds-link-inverse) !important;
+	}
+
 	.op-non-selectable {
 		cursor: not-allowed;
 	}

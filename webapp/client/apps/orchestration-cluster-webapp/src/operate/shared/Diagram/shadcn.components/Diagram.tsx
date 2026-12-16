@@ -17,7 +17,6 @@ import type {OverlayData, OverlayEntry} from '../overlayTypes';
 import {DiagramControls} from './DiagramControls';
 import {DiagramOverlayContext} from '../DiagramOverlayContext';
 import {useFullscreen} from '../useFullscreen';
-import './diagramConnection.css';
 
 type OnRootChange = (rootElementId: string, getSelectionRootId: (elementId: string) => string | undefined) => void;
 

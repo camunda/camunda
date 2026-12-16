@@ -66,41 +66,57 @@ async function startMigration(page: Page) {
 	await expect(page.getByText('Migration step 1 - mapping elements')).toBeVisible();
 }
 
+async function expectFlowColor(diagram: OperateMigrationDiagram, flowId: string, color: string) {
+	await expect(diagram.line(flowId)).toHaveCSS('stroke', color);
+	await expect(diagram.endMarker(flowId)).toHaveCSS('stroke', color);
+	await expect(diagram.endMarker(flowId)).toHaveCSS('fill', color);
+}
+
 async function expectBentFlowHighlightFollowsSelection(
 	select: (name: string) => Promise<void>,
 	source: OperateMigrationDiagram,
 	target: OperateMigrationDiagram,
 ) {
-	const original = await source.lineStroke('Flow_user_join');
+	const originalUserFlowColor = await source.lineStroke('Flow_user_join');
+	const originalServiceFlowColor = await source.lineStroke('Flow_service_join');
+	await expectFlowColor(source, 'Flow_user_join', originalUserFlowColor);
+	await expectFlowColor(source, 'Flow_service_join', originalServiceFlowColor);
 
 	await select('Flow_user_join');
+	await expect(source.line('Flow_user_join')).not.toHaveCSS('stroke', originalUserFlowColor);
+	const highlightedFlowColor = await source.lineStroke('Flow_user_join');
 
-	await expect(source.line('Flow_user_join')).not.toHaveCSS('stroke', original);
-	const highlight = await source.lineStroke('Flow_user_join');
 	for (const diagram of [source, target]) {
-		await expect(diagram.line('Flow_user_join')).toHaveCSS('stroke', highlight);
+		await expectFlowColor(diagram, 'Flow_user_join', highlightedFlowColor);
 		expect(await diagram.frameStroke('Flow_user_join')).toBeNull();
 	}
+	await expectFlowColor(source, 'Flow_service_join', originalServiceFlowColor);
 
 	await select('Approve order');
 
 	for (const diagram of [source, target]) {
-		await expect(diagram.line('Flow_user_join')).toHaveCSS('stroke', original);
-		await expect.poll(() => diagram.frameStroke('approveOrder')).toBe(highlight);
+		await expectFlowColor(diagram, 'Flow_user_join', originalUserFlowColor);
+		await expect.poll(() => diagram.frameStroke('approveOrder')).toBe(highlightedFlowColor);
 	}
 }
 
 async function expectHoverHighlightsLineOnly(diagram: OperateMigrationDiagram) {
-	const originalStroke = await diagram.lineStroke('Flow_service_join');
+	const originalServiceFlowColor = await diagram.lineStroke('Flow_service_join');
+	const originalUserFlowColor = await diagram.lineStroke('Flow_user_join');
+	await expectFlowColor(diagram, 'Flow_service_join', originalServiceFlowColor);
+	await expectFlowColor(diagram, 'Flow_user_join', originalUserFlowColor);
 
 	await diagram.hoverLine('Flow_service_join');
+	await expect(diagram.line('Flow_service_join')).not.toHaveCSS('stroke', originalServiceFlowColor);
+	const highlightedServiceFlowColor = await diagram.lineStroke('Flow_service_join');
 
-	await expect(diagram.line('Flow_service_join')).not.toHaveCSS('stroke', originalStroke);
+	await expectFlowColor(diagram, 'Flow_service_join', highlightedServiceFlowColor);
 	expect(await diagram.frameStroke('Flow_service_join')).toBeNull();
+	await expectFlowColor(diagram, 'Flow_user_join', originalUserFlowColor);
 
 	await diagram.movePointerAway();
 
-	await expect(diagram.line('Flow_service_join')).toHaveCSS('stroke', originalStroke);
+	await expectFlowColor(diagram, 'Flow_service_join', originalServiceFlowColor);
 }
 
 test.describe('Carbon migration diagrams', () => {

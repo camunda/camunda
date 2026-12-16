@@ -33,6 +33,10 @@ class OperateMigrationDiagram extends View {
 		return this.line(elementId).evaluate((line) => getComputedStyle(line).stroke);
 	}
 
+	endMarker(elementId: string) {
+		return this.element(elementId).locator('.djs-visual > defs > marker:first-child > path');
+	}
+
 	async frameStroke(elementId: string) {
 		return this.element(elementId)
 			.locator('.djs-outline')
