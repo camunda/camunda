@@ -57,13 +57,6 @@ jobs:
     env:
       SUITE_PATH: qa/c8-orchestration-cluster-e2e-test-suite
     steps:
-      - name: Unwrap the agent's secrets
-        id: unwrap
-        uses: camunda/infra-global-github-actions/vault-wrapped-secrets/unwrap@9547751e1748d096c559639f012fd6c20315e8ab # vault-wrapped-secrets-1.0.3
-        with:
-          vault-url: ${{ secrets.VAULT_ADDR }}
-          wrap-token: ${{ secrets.WRAP_TOKEN }}
-
       # The contract the responder is held to lives in the suite's AGENTS.md,
       # and is taken from THIS workflow's commit rather than from the PR branch:
       # a stable/* branch carries an older copy, or none at all.
@@ -94,9 +87,18 @@ jobs:
         with:
           node-version: 26
 
+      # The PR branch's lockfile is not trusted: install scripts stay off, and
+      # the secrets are unwrapped only after the install has run.
       - name: Install suite dependencies for lint
         working-directory: pr/${{ env.SUITE_PATH }}
-        run: npm ci
+        run: npm ci --ignore-scripts
+
+      - name: Unwrap the agent's secrets
+        id: unwrap
+        uses: camunda/infra-global-github-actions/vault-wrapped-secrets/unwrap@9547751e1748d096c559639f012fd6c20315e8ab # vault-wrapped-secrets-1.0.3
+        with:
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          wrap-token: ${{ secrets.WRAP_TOKEN }}
 
       - name: Install Claude Code CLI
         run: |

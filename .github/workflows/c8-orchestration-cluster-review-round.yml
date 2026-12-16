@@ -538,7 +538,7 @@ jobs:
       - name: Install suite dependencies for lint
         if: steps.apply.outputs.applied == 'true'
         working-directory: pr/${{ env.SUITE_PATH }}
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Lint and push the change
         id: push

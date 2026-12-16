@@ -246,10 +246,12 @@ jobs:
         with:
           node-version-file: ${{ steps.ws.outputs.dir }}/qa/c8-orchestration-cluster-e2e-test-suite/.nvmrc
 
+      # The model key is already unwrapped (workspace-cli needs its token first),
+      # so no package install script runs in this job.
       - name: Install suite dependencies for lint
         if: inputs.mode == 'tests'
         working-directory: ${{ steps.ws.outputs.dir }}/${{ env.SUITE_PATH }}
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # Hooks are off in the repository's own config, which the agent cannot
       # edit, so a commit it makes runs nothing it wrote.
