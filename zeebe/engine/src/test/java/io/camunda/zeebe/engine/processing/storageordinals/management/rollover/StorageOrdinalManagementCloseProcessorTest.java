@@ -37,6 +37,8 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 final class StorageOrdinalManagementCloseProcessorTest {
@@ -101,6 +103,24 @@ final class StorageOrdinalManagementCloseProcessorTest {
   }
 
   @Test
+  void shouldCloseLowestStorageOrdinal() {
+    // given the lowest storage ordinal that the management issues
+    when(managementState.maybeActiveStorageOrdinalByStrategyScope(SCOPE))
+        .thenReturn(OptionalInt.of(1));
+    when(managementState.getStorageOrdinal(1))
+        .thenReturn(Optional.of(stored(1, StorageOrdinalStatus.ACTIVE)));
+
+    // when
+    processor.processRecord(command(close(1)));
+
+    // then
+    verify(stateWriter)
+        .appendFollowUpEvent(
+            eq(KEY), eq(StorageOrdinalManagementIntent.CLOSED), any(RecordValue.class));
+    verify(rejectionWriter, never()).appendRejection(any(), any(), any());
+  }
+
+  @Test
   void shouldRejectCloseWhenScopeHasNoActiveStorageOrdinal() {
     // given
     final var command = command(close(77));
@@ -113,20 +133,25 @@ final class StorageOrdinalManagementCloseProcessorTest {
         command, "Expected the active storage ordinal of scope '4' to be 77, but it is none");
   }
 
-  @Test
-  void shouldRejectCloseOfNoStorageOrdinalWhenScopeHasNone() {
-    // given a command with the value for "no storage ordinal" for a scope that has none, and a
-    // stored active storage ordinal with that value, as the default fixed pool can give
-    when(managementState.getStorageOrdinal(-1))
-        .thenReturn(Optional.of(stored(-1, StorageOrdinalStatus.ACTIVE)));
-    final var command = command(close(-1));
+  @ParameterizedTest
+  @ValueSource(ints = {-1, 0})
+  void shouldRejectCloseOfStorageOrdinalThatIsNotGreaterThanZero(final int storageOrdinal) {
+    // given a value that the management does not issue, which is active and stored, so that only
+    // the check of the value rejects the command
+    when(managementState.maybeActiveStorageOrdinalByStrategyScope(SCOPE))
+        .thenReturn(OptionalInt.of(storageOrdinal));
+    when(managementState.getStorageOrdinal(storageOrdinal))
+        .thenReturn(Optional.of(stored(storageOrdinal, StorageOrdinalStatus.ACTIVE)));
+    final var command = command(close(storageOrdinal));
 
     // when
     processor.processRecord(command);
 
     // then
     verifyRejection(
-        command, "Expected the active storage ordinal of scope '4' to be -1, but it is none");
+        command,
+        RejectionType.INVALID_ARGUMENT,
+        "Expected the storage ordinal to close to be greater than 0, but it is " + storageOrdinal);
   }
 
   @Test
@@ -180,7 +205,14 @@ final class StorageOrdinalManagementCloseProcessorTest {
 
   private void verifyRejection(
       final TypedRecord<StorageOrdinalRecord> command, final String reason) {
-    verify(rejectionWriter).appendRejection(command, RejectionType.INVALID_STATE, reason);
+    verifyRejection(command, RejectionType.INVALID_STATE, reason);
+  }
+
+  private void verifyRejection(
+      final TypedRecord<StorageOrdinalRecord> command,
+      final RejectionType rejectionType,
+      final String reason) {
+    verify(rejectionWriter).appendRejection(command, rejectionType, reason);
     verifyNoMoreInteractions(rejectionWriter);
     verify(stateWriter, never())
         .appendFollowUpEvent(anyLong(), any(Intent.class), any(RecordValue.class));

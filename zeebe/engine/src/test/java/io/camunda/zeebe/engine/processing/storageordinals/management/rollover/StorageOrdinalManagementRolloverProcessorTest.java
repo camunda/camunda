@@ -38,6 +38,8 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 final class StorageOrdinalManagementRolloverProcessorTest {
@@ -81,6 +83,36 @@ final class StorageOrdinalManagementRolloverProcessorTest {
         .appendFollowUpEvent(
             anyLong(), eq(StorageOrdinalManagementIntent.CLOSED), any(RecordValue.class));
     verifyNoRejection();
+  }
+
+  @Test
+  void shouldRollOverToLowestStorageOrdinal() {
+    // given the lowest storage ordinal that the management issues
+    final var value = rollover(1, -1);
+
+    // when
+    processor.processRecord(command(value));
+
+    // then
+    verify(stateWriter).appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ROLLED_OVER, value);
+    verifyNoRejection();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {-1, 0})
+  void shouldRejectRolloverToStorageOrdinalThatIsNotGreaterThanZero(final int storageOrdinal) {
+    // given a value that the management does not issue, as the first storage ordinal of a scope,
+    // so that only the check of the value rejects the command
+    final var command = command(rollover(storageOrdinal, -1));
+
+    // when
+    processor.processRecord(command);
+
+    // then
+    verifyRejection(
+        command,
+        RejectionType.INVALID_ARGUMENT,
+        "Expected the new storage ordinal to be greater than 0, but it is " + storageOrdinal);
   }
 
   @Test
@@ -195,7 +227,14 @@ final class StorageOrdinalManagementRolloverProcessorTest {
 
   private void verifyRejection(
       final TypedRecord<StorageOrdinalRecord> command, final String reason) {
-    verify(rejectionWriter).appendRejection(command, RejectionType.INVALID_STATE, reason);
+    verifyRejection(command, RejectionType.INVALID_STATE, reason);
+  }
+
+  private void verifyRejection(
+      final TypedRecord<StorageOrdinalRecord> command,
+      final RejectionType rejectionType,
+      final String reason) {
+    verify(rejectionWriter).appendRejection(command, rejectionType, reason);
     verify(stateWriter, never())
         .appendFollowUpEvent(anyLong(), any(Intent.class), any(RecordValue.class));
     verify(keyGenerator, never()).nextKey();
