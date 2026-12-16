@@ -13,7 +13,7 @@ ARG JATTACH_CHECKSUM_ARM64="288ae5ed87ee7fe0e608c06db5a23a096a6217c9878ede53c4e3
 # base images like this instead on your own risk.
 # Simply pass `--build-arg BASE=public` in order to build with the Temurin JDK.
 ARG BASE_IMAGE_PUBLIC="eclipse-temurin:21.0.13.1_2-jre-noble"
-ARG BASE_DIGEST_PUBLIC="sha256:d8c4be3c3bfbb003cf84ce7ad32dd73533cee8f21bd8a0a1f9a38eaddcdfd443"
+ARG BASE_DIGEST_PUBLIC="sha256:490038eca20bff71a69a180a09aacdfc99c9867c825650409e2ce4063b3bba30"
 ARG BASE="hardened"
 
 # set to "build" to build camunda from scratch instead of using a distball
