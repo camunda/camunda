@@ -19,6 +19,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.zeebe.client.ZeebeClient;
+import io.camunda.zeebe.client.api.command.DeployResourceCommandStep1;
 import io.camunda.zeebe.client.api.command.DeployResourceCommandStep1.DeployResourceCommandStep2;
 import io.camunda.zeebe.client.api.response.Process;
 import io.camunda.zeebe.client.api.response.ProcessInstanceEvent;
@@ -300,15 +301,28 @@ public class Starter implements CommandLineRunner {
         starterCfg.getBpmnXmlPath(),
         starterCfg.getExtraBpmnModels());
     final var deployCmd =
-        client.newDeployResourceCommand().addResourceFromClasspath(starterCfg.getBpmnXmlPath());
+        addResource(client.newDeployResourceCommand(), starterCfg.getBpmnXmlPath());
 
     final var extraBpmnModels = starterCfg.getExtraBpmnModels();
     if (extraBpmnModels != null) {
       for (final var model : extraBpmnModels) {
-        deployCmd.addResourceFromClasspath(model);
+        addResource(deployCmd, model);
       }
     }
     return deployCmd;
+  }
+
+  /**
+   * Falls back to the file system, so that the generic image can deploy custom models from a
+   * mounted folder. A custom image is then not necessary. The classpath comes first, so that the
+   * built-in models do not change.
+   */
+  static DeployResourceCommandStep2 addResource(
+      final DeployResourceCommandStep1 command, final String path) {
+    if (Starter.class.getClassLoader().getResource(path) != null) {
+      return command.addResourceFromClasspath(path);
+    }
+    return command.addResourceFile(path);
   }
 
   private BooleanSupplier createContinuationCondition() {
