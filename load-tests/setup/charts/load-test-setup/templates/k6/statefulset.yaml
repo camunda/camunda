@@ -82,6 +82,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: "metadata.labels['apps.kubernetes.io/pod-index']"
+            {{- range $name, $value := $test.env }}
+            - name: {{ $name | quote }}
+              value: {{ $value | toString | quote }}
+            {{- end }}
           resources:
             {{- toYaml ($test.resources | default $root.Values.k6.resources) | nindent 12 }}
           volumeMounts:

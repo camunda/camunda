@@ -523,7 +523,8 @@ postgresql:
 
 k6:
   # Each test runs as a StatefulSet, which restarts the k6 pods when they stop. A test can set its own
-  # `replicas` (default 1) and `resources`.
+  # `replicas` (default 1), `resources` and `env` (a map of environment variables that the script
+  # reads as `__ENV.<NAME>`, e.g. `--set k6.tests.my-test.env.RATE=10`).
   tests:
     default:
       enabled: true

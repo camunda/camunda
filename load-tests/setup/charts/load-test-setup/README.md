@@ -193,6 +193,10 @@ Each k6 test runs as a StatefulSet named `k6-<test>` (`kubectl get statefulset k
 
    This creates a StatefulSet named `k6-my-test`.
 
+3. To tune the test per run without changing the script, read settings from environment variables
+   (`__ENV.RATE`) and set them in `env`, e.g. with the `load-test-setup-helm-values` workflow input
+   `--set k6.tests.my-test.env.RATE=10`. Values are passed as strings. A change restarts the pods.
+
 #### Use the shared Camunda client
 
 [`k6/scripts/lib.camunda.js`](k6/scripts/lib.camunda.js) provides the shared Camunda client:
