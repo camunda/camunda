@@ -52,7 +52,9 @@ import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.ForceConfigureResponse;
+import io.atomix.raft.protocol.InstallRequest;
 import io.atomix.raft.protocol.InstallResponse;
+import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.JoinResponse;
 import io.atomix.raft.protocol.LeadershipTransferInitiateResponse;
 import io.atomix.raft.protocol.LeaveResponse;
@@ -438,11 +440,12 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   }
 
   /**
-   * A member of the system partition rejects a poll, a vote, an append and a configure request of a
-   * sender that is on its fence list, before a role handles it, so that it does not update its term
-   * for it. The sender is only the member with this id and this incarnation: another incarnation of
-   * the same member is not rejected. The error is {@code FENCED} if the entry is committed in the
-   * view of this member, else {@code ILLEGAL_MEMBER_STATE}, which the sender ignores.
+   * A member of the system partition rejects a poll, a vote, an append, an install, a configure and
+   * a join request of a sender that is on its fence list, before a role handles it, so that it does
+   * not update its term for it. The sender is only the member with this id and this incarnation:
+   * another incarnation of the same member is not rejected. The error is {@code FENCED} if the
+   * entry is committed in the view of this member, else {@code ILLEGAL_MEMBER_STATE}, which the
+   * sender ignores.
    */
   private RaftError rejectionOfFencedSender(final RaftRequest request) {
     if (!isSystemPartition()
@@ -451,7 +454,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
             || request instanceof VoteRequest
             || request instanceof AppendRequest
             || request instanceof VersionedAppendRequest
-            || request instanceof ConfigureRequest)) {
+            || request instanceof InstallRequest
+            || request instanceof ConfigureRequest
+            || request instanceof JoinRequest)) {
       return null;
     }
     final var sender = request.from();
@@ -606,7 +611,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
             "%s rejected its request as fenced: %s".formatted(from, response.error().message()));
         return new FencedException(from, response.incarnation());
       }
-      if (cluster.isFenced(from, response.incarnation())) {
+      if (cluster.isFencedAndLeft(from, response.incarnation())) {
         // a response of a fenced member counts as no response, and its term is ignored
         return new FencedException(from, response.incarnation());
       }

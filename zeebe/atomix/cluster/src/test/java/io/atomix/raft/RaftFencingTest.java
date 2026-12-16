@@ -20,6 +20,8 @@ import io.atomix.raft.protocol.AbstractRaftResponse;
 import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
+import io.atomix.raft.protocol.InstallRequest;
+import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftResponse;
@@ -61,6 +63,101 @@ import org.junit.jupiter.api.io.TempDir;
  * listener. The members of a data partition keep their behavior, whatever the fence list says.
  */
 final class RaftFencingTest {
+
+  @Test
+  void shouldRejectAnInstallRequestOfAFencedIncarnationWithoutUpdatingTheTerm() {
+    // given a cluster whose committed configuration fences member 9 with incarnation 5
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+    final var follower = followersOf(cluster, leader).getFirst();
+    Awaitility.await("the follower knows the fence entry is committed")
+        .atMost(Duration.ofSeconds(5))
+        .until(
+            () ->
+                onRaftThread(
+                    follower,
+                    () ->
+                        follower.getContext().getCluster().isConfigurationCommitted()
+                            && configurationOf(follower)
+                                .fenced()
+                                .contains(new FencedMember(id9, 5L))));
+    final var termBefore = follower.getTerm();
+    final var sender = protocolFactory.newServerProtocol(id9);
+
+    // when member 9 of the fenced incarnation sends a snapshot chunk with a higher term
+    final var install =
+        InstallRequest.builder()
+            .withCurrentTerm(termBefore + 10)
+            .withLeader(id9)
+            .withIndex(1)
+            .withTerm(1)
+            .withVersion(1)
+            .withChunkId(ByteBuffer.wrap(new byte[] {1}))
+            .withNextChunkId(null)
+            .withData(ByteBuffer.wrap(new byte[] {1}))
+            .withInitial(true)
+            .withComplete(true)
+            .build();
+    final var answer =
+        sender
+            .install(leaderId(follower), stamped(install, 5L))
+            .orTimeout(5, TimeUnit.SECONDS)
+            .exceptionally(e -> null)
+            .join();
+
+    // then the term of the follower did not change, and the request was rejected as fenced
+    assertThat(follower.getTerm()).isEqualTo(termBefore);
+    assertThat(answer).isNotNull();
+    assertThat(answer.error().type()).isEqualTo(RaftError.Type.FENCED);
+  }
+
+  @Test
+  void shouldNotLetAFencedIncarnationJoinTheConfigurationAgain() {
+    // given a cluster whose committed configuration fences member 9 with incarnation 5
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+    final var sender = protocolFactory.newServerProtocol(id9);
+
+    // when member 9 of the fenced incarnation asks to join as a voter
+    final var join =
+        JoinRequest.builder()
+            .withJoiningMember(new DefaultRaftMember(id9, Type.ACTIVE, Instant.now(), 5L))
+            .build();
+    join.stampIncarnation(5L);
+    sender
+        .join(leaderId(leader), join)
+        .orTimeout(30, TimeUnit.SECONDS)
+        .exceptionally(e -> null)
+        .join();
+
+    // then the fenced incarnation is not a member of the configuration
+    final var members = onRaftThread(leader, () -> configurationOf(leader).allMembers());
+    assertThat(members)
+        .noneMatch(member -> member.memberId().equals(id9) && member.incarnation() == 5L);
+  }
+
+  @Test
+  void shouldCommitTheRemovalOfAFencedVoterThatTheOldMembersNeedForAQuorum() {
+    // given a cluster of two voters, the leader and one follower
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var followers = followersOf(cluster, leader);
+    final var kept = followers.get(0);
+    reconfigure(leader, List.of(leader, kept), List.of(), 1L);
+
+    // when the follower is removed and fenced in the same change, so that the joint configuration
+    // needs it for the quorum of the old members
+    final var removal =
+        reconfigureAsync(
+            leader, List.of(leader), List.of(new FencedMember(leaderId(kept), 0L)), 2L);
+
+    // then the change commits, as the follower still answers until the joint configuration is left
+    assertThat(removal)
+        .succeedsWithin(Duration.ofSeconds(20))
+        .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));
+  }
 
   private static final long HEARTBEAT_MS = 100;
 
