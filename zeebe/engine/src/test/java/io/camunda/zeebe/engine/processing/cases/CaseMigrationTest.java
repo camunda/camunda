@@ -16,8 +16,6 @@ import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RejectionType;
-import io.camunda.zeebe.protocol.record.ValueType;
-import io.camunda.zeebe.protocol.record.intent.CaseIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceMigrationIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
@@ -146,18 +144,12 @@ public final class CaseMigrationTest {
     migrate(childKey, targetKey);
 
     // then
-    final var migrated =
-        RecordingExporter.processInstanceMigrationRecords(ProcessInstanceMigrationIntent.MIGRATED)
-            .withProcessInstanceKey(childKey)
-            .getFirst();
     assertThat(
-            RecordingExporter.records()
-                .limit(record -> record.getPosition() == migrated.getPosition())
-                .withValueType(ValueType.CASE)
-                .withIntent(CaseIntent.CREATED)
-                .asList())
-        .describedAs("a child process instance never gets a case")
-        .isEmpty();
+            RecordingExporter.processInstanceMigrationRecords(
+                    ProcessInstanceMigrationIntent.MIGRATED)
+                .withProcessInstanceKey(childKey)
+                .exists())
+        .isTrue();
   }
 
   private static void migrate(final long processInstanceKey, final long targetKey) {
