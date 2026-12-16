@@ -97,6 +97,24 @@ public final class PreviousMinorReader {
     }
     factory.createDb(runtimeDir).close();
 
+    final var expected = new ExpectedState(seed, entriesPerFamily);
+    openRuntimeCopy(
+        factory,
+        runtimeDir,
+        (db, handle) -> {
+          read(db, handle, expected, families);
+          db.verifyChecksum();
+          System.out.println("checksum.verified=true");
+        });
+  }
+
+  /**
+   * Opens the runtime copy with plain RocksJava, using the DB and column family options that the
+   * old release's {@code createDb} wrote into the OPTIONS file.
+   */
+  private static void openRuntimeCopy(
+      final ZeebeRocksDbFactory<?> factory, final File runtimeDir, final DbAction action)
+      throws Exception {
     final List<AutoCloseable> closeables = new ArrayList<>();
     try (final var dbOptions = new DBOptions();
         final var configOptions = new ConfigOptions()) {
@@ -111,15 +129,9 @@ public final class PreviousMinorReader {
       }
 
       final var handles = new ArrayList<ColumnFamilyHandle>();
-      try (final RocksDB db =
-          RocksDB.openReadOnly(dbOptions, runtimeDir.getAbsolutePath(), descriptors, handles)) {
-        final ColumnFamilyHandle handle = handles.getFirst();
-        System.out.println("scan.entries=" + scan(db, handle, seed, entriesPerFamily, families));
-        System.out.println(
-            "prefixSeek.entries=" + prefixSeeks(db, handle, seed, entriesPerFamily, families));
-        System.out.println("get.entries=" + gets(db, handle, seed, entriesPerFamily, families));
-        db.verifyChecksum();
-        System.out.println("checksum.verified=true");
+      final String path = runtimeDir.getAbsolutePath();
+      try (final RocksDB db = RocksDB.openReadOnly(dbOptions, path, descriptors, handles)) {
+        action.run(db, handles.getFirst());
       } finally {
         handles.forEach(ColumnFamilyHandle::close);
       }
@@ -130,27 +142,39 @@ public final class PreviousMinorReader {
     }
   }
 
+  private static void read(
+      final RocksDB db,
+      final ColumnFamilyHandle handle,
+      final ExpectedState expected,
+      final long[] families)
+      throws RocksDBException {
+    System.out.println("scan.entries=" + scan(db, handle, expected, families));
+    System.out.println("prefixSeek.entries=" + prefixSeeks(db, handle, expected, families));
+    System.out.println("get.entries=" + gets(db, handle, expected, families));
+  }
+
   /** A total-order scan over the whole default column family, which holds every Zeebe family. */
   private static long scan(
       final RocksDB db,
       final ColumnFamilyHandle handle,
-      final long seed,
-      final long entriesPerFamily,
+      final ExpectedState expected,
       final long[] families)
       throws RocksDBException {
-    long scanned = 0;
+    final long[] scanned = {0};
     try (final var readOptions = new ReadOptions().setTotalOrderSeek(true);
         final RocksIterator iterator = db.newIterator(handle, readOptions)) {
       iterator.seekToFirst();
       for (final long family : families) {
-        for (long index = 0; index < entriesPerFamily; index++) {
-          expectNext(iterator, key(family, index), value(seed, family, index, 100));
-          scanned++;
-        }
+        expected.forEachEntry(
+            family,
+            (key, value) -> {
+              expectNext(iterator, key, value);
+              scanned[0]++;
+            });
       }
       expectEnd(iterator);
     }
-    return scanned;
+    return scanned[0];
   }
 
   /**
@@ -161,46 +185,50 @@ public final class PreviousMinorReader {
   private static long prefixSeeks(
       final RocksDB db,
       final ColumnFamilyHandle handle,
-      final long seed,
-      final long entriesPerFamily,
+      final ExpectedState expected,
       final long[] families)
       throws RocksDBException {
-    long found = 0;
+    final long[] found = {0};
     try (final var readOptions =
             new ReadOptions().setPrefixSameAsStart(true).setTotalOrderSeek(false);
         final RocksIterator iterator = db.newIterator(handle, readOptions)) {
       for (final long family : families) {
         iterator.seek(ByteBuffer.allocate(Long.BYTES).putLong(family).array());
-        for (long index = 0; index < entriesPerFamily; index++) {
-          expectNext(iterator, key(family, index), value(seed, family, index, 100));
-          found++;
-        }
+        expected.forEachEntry(
+            family,
+            (key, value) -> {
+              expectNext(iterator, key, value);
+              found[0]++;
+            });
         expectEnd(iterator);
       }
     }
-    return found;
+    return found[0];
   }
 
   private static long gets(
       final RocksDB db,
       final ColumnFamilyHandle handle,
-      final long seed,
-      final long entriesPerFamily,
+      final ExpectedState expected,
       final long[] families)
       throws RocksDBException {
-    long found = 0;
+    final long[] found = {0};
     for (final long family : families) {
-      for (long index = 0; index < entriesPerFamily; index++) {
-        final byte[] actual = db.get(handle, key(family, index));
-        if (!Arrays.equals(actual, value(seed, family, index, 100))) {
-          throw new IllegalStateException(
-              "Unexpected value for family %d index %d: %s"
-                  .formatted(family, index, actual == null ? "no entry" : "other bytes"));
-        }
-        found++;
-      }
+      expected.forEachEntry(
+          family,
+          (key, value) -> {
+            final byte[] actual = db.get(handle, key);
+            if (!Arrays.equals(actual, value)) {
+              throw new IllegalStateException(
+                  "Unexpected value for key %s: %s"
+                      .formatted(
+                          HexFormat.of().formatHex(key),
+                          actual == null ? "no entry" : "other bytes"));
+            }
+            found[0]++;
+          });
     }
-    return found;
+    return found[0];
   }
 
   private static void expectNext(
@@ -296,5 +324,23 @@ public final class PreviousMinorReader {
         .map(entry -> new File(entry).getName())
         .filter(name -> name.startsWith("rocksdbjni-") && name.endsWith(".jar"))
         .count();
+  }
+
+  private interface DbAction {
+    void run(RocksDB db, ColumnFamilyHandle handle) throws Exception;
+  }
+
+  private interface EntryConsumer {
+    void accept(byte[] key, byte[] value) throws RocksDBException;
+  }
+
+  /** The entries a column family must hold, in key order. */
+  private record ExpectedState(long seed, long entriesPerFamily) {
+
+    void forEachEntry(final long family, final EntryConsumer consumer) throws RocksDBException {
+      for (long index = 0; index < entriesPerFamily; index++) {
+        consumer.accept(key(family, index), value(seed, family, index, 100));
+      }
+    }
   }
 }
