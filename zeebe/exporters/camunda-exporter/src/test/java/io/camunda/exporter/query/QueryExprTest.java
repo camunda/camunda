@@ -8,6 +8,7 @@
 package io.camunda.exporter.query;
 
 import static io.camunda.exporter.query.QueryExpr.exists;
+import static io.camunda.exporter.query.QueryExpr.longRange;
 import static io.camunda.exporter.query.QueryExpr.term;
 import static io.camunda.exporter.query.QueryExpr.terms;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -100,6 +101,57 @@ class QueryExprTest {
             {
               "terms" : {
                 "longField" : [ 1234, 45678 ]
+              }
+            }"""),
+        Arguments.of(
+            longRange("longField").gte(1234L).build(),
+            """
+            {
+              "range" : {
+                "longField" : {
+                  "gte" : 1234
+                }
+              }
+            }"""),
+        Arguments.of(
+            longRange("longField").gt(1234L).build(),
+            """
+            {
+              "range" : {
+                "longField" : {
+                  "gt" : 1234
+                }
+              }
+            }"""),
+        Arguments.of(
+            longRange("longField").lt(456L).build(),
+            """
+            {
+              "range" : {
+                "longField" : {
+                  "lt" : 456
+                }
+              }
+            }"""),
+        Arguments.of(
+            longRange("longField").lte(456L).build(),
+            """
+            {
+              "range" : {
+                "longField" : {
+                  "lte" : 456
+                }
+              }
+            }"""),
+        Arguments.of(
+            longRange("longField").gt(123L).lte(456L).build(),
+            """
+            {
+              "range" : {
+                "longField" : {
+                  "gt" : 123,
+                  "lte" : 456
+                }
               }
             }"""));
   }
