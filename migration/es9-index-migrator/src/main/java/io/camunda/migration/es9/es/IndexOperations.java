@@ -24,6 +24,7 @@ import io.camunda.zeebe.util.logging.ThrottledLogger;
 import jakarta.json.JsonArray;
 import java.io.IOException;
 import java.io.StringReader;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
@@ -46,9 +47,19 @@ public final class IndexOperations {
   private final Retrier retrier;
   private final Time waitSlice;
   private final Duration greenTimeout;
+  private final Clock clock;
 
   public IndexOperations(
       final ElasticsearchClient client, final Retrier retrier, final MigratorSettings settings) {
+    this(client, retrier, settings, Clock.systemUTC());
+  }
+
+  IndexOperations(
+      final ElasticsearchClient client,
+      final Retrier retrier,
+      final MigratorSettings settings,
+      final Clock clock) {
+    this.clock = clock;
     this.client = client;
     this.retrier = retrier;
     waitSlice = Time.of(t -> t.time(settings.waitSlice().toMillis() + "ms"));
@@ -188,7 +199,7 @@ public final class IndexOperations {
 
   /** Waits for the index to be green, slice by slice, until the timeout is spent. */
   public void awaitGreen(final String index) throws IOException {
-    final var deadline = System.nanoTime() + greenTimeout.toNanos();
+    final var deadline = clock.instant().plus(greenTimeout);
     while (true) {
       final var health =
           retrier.call(
@@ -203,7 +214,7 @@ public final class IndexOperations {
         return;
       }
       throttledLog.info("{} is not green yet", index);
-      if (System.nanoTime() - deadline > 0) {
+      if (clock.instant().isAfter(deadline)) {
         throw new IllegalStateException(index + " is not green after " + greenTimeout);
       }
     }

@@ -25,7 +25,10 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -113,10 +116,12 @@ final class IndexOperationsTest {
     // given
     elasticsearch.answer("GET /_cluster/health/idx", 200, HEALTH.formatted("yellow", true));
 
-    // when / then
-    assertThatThrownBy(() -> operations(new Retrier(), "1ns").awaitGreen("idx"))
+    // when / then: the clock runs half the budget further with every reading
+    final var clock = new SteppingClock(Duration.ofMinutes(30));
+    assertThatThrownBy(() -> operations(clock).awaitGreen("idx"))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("idx is not green");
+        .hasMessageContaining("idx is not green after PT1H");
+    assertThat(elasticsearch.requests("GET /_cluster/health/idx")).isEqualTo(3);
   }
 
   @Test
@@ -269,10 +274,14 @@ final class IndexOperationsTest {
   }
 
   private IndexOperations operations(final Retrier retrier) {
-    return operations(retrier, "1h");
+    return operations(retrier, Clock.systemUTC());
   }
 
-  private IndexOperations operations(final Retrier retrier, final String greenTimeout) {
+  private IndexOperations operations(final Clock clock) {
+    return operations(new Retrier(), clock);
+  }
+
+  private IndexOperations operations(final Retrier retrier, final Clock clock) {
     final var environment = new StandardEnvironment();
     environment
         .getPropertySources()
@@ -287,10 +296,10 @@ final class IndexOperationsTest {
                     MigratorSettings.WAIT_SLICE_VARIABLE,
                     "1s",
                     MigratorSettings.GREEN_TIMEOUT_VARIABLE,
-                    greenTimeout)));
+                    "1h")));
     final var client = ElasticsearchClientFactory.create(environment);
     clients.add(client);
-    return new IndexOperations(client, retrier, new MigratorSettings(environment));
+    return new IndexOperations(client, retrier, new MigratorSettings(environment), clock);
   }
 
   private static String error(final String type) {
@@ -327,6 +336,33 @@ final class IndexOperationsTest {
   void shouldSeeNoFailuresWithoutAReindexResponse() {
     // when / then
     assertThat(IndexOperations.hasFailures(null)).isFalse();
+  }
+
+  /** A clock that moves on by the step every time it is read. */
+  private static final class SteppingClock extends Clock {
+    private final Duration step;
+    private Instant now = Instant.EPOCH;
+
+    SteppingClock(final Duration step) {
+      this.step = step;
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneId.of("UTC");
+    }
+
+    @Override
+    public Clock withZone(final ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      final var reading = now;
+      now = now.plus(step);
+      return reading;
+    }
   }
 
   /** Answers each request with the next canned response for its method and path. */
