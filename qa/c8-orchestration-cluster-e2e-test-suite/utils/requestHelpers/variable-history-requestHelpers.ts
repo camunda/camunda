@@ -55,3 +55,19 @@ export async function expectVariableHistoryCount(
     expect((await res.json()).page.totalItems).toBe(count);
   }).toPass(defaultAssertionOptions);
 }
+
+// Operate lists variables from the variable index, which can lag behind the
+// history index; open a variable's history only once it is listed there.
+export async function expectVariableListed(
+  request: APIRequestContext,
+  filter: {processInstanceKey: string; name: string; scopeKey?: string},
+): Promise<void> {
+  await expect(async () => {
+    const res = await request.post(buildUrl('/variables/search'), {
+      headers: jsonHeaders(),
+      data: {filter},
+    });
+    await assertStatusCode(res, 200);
+    expect((await res.json()).page.totalItems).toBe(1);
+  }).toPass(defaultAssertionOptions);
+}

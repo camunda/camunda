@@ -15,6 +15,7 @@ import {
   completeUserTask,
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
+  expectVariableListed,
   findUserTask,
   setVariablesViaApi,
 } from '@requestHelpers';
@@ -74,6 +75,7 @@ test.describe('Variable History - element link and filter', () => {
         {processInstanceKey, name: 'amount'},
         3,
       );
+      await expectVariableListed(request, {processInstanceKey, name: 'amount'});
     });
 
     await test.step('Click the user task in the Element column', async () => {
