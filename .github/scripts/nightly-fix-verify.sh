@@ -267,4 +267,6 @@ for id in "${!checked[@]}"; do
   fi
 done
 
-cat "$out"
+# Verdicts only: a detail can quote titles of failed tests, which code the agent
+# wrote can set, so the details stay in the file the caller scans.
+jq -r 'to_entries[] | "\(.key): \(.value.verify)"' "$out"
