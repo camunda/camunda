@@ -168,6 +168,89 @@ final class PolicyUpdateStateTest {
     assertThat(state.getChunk("update-10", 0)).isEmpty();
   }
 
+  @Test
+  void shouldRemoveTheUpdateAndRememberItsIdWhenItIsDiscarded() {
+    // given
+    state.bufferChunk(1L, chunk("update-1", 0, 2));
+
+    // when
+    state.discard(chunk("update-1", 0, 2));
+
+    // then
+    assertThat(state.getOpenUpdate()).isEmpty();
+    assertThat(state.getChunk("update-1", 0)).isEmpty();
+    assertThat(state.getLastDiscardedUpdateId()).contains("update-1");
+  }
+
+  @Test
+  void shouldRememberOnlyTheUpdateDiscardedLast() {
+    // given
+    state.bufferChunk(1L, chunk("update-1", 0, 2));
+    state.discard(chunk("update-1", 0, 2));
+    state.bufferChunk(2L, chunk("update-2", 0, 2));
+
+    // when
+    state.discard(chunk("update-2", 0, 2));
+
+    // then
+    assertThat(state.getLastDiscardedUpdateId()).contains("update-2");
+  }
+
+  @Test
+  void shouldKeepTheLastDiscardedUpdateWhenAllAreRemoved() {
+    // given
+    state.bufferChunk(1L, chunk("update-1", 0, 2));
+    state.discard(chunk("update-1", 0, 2));
+    state.bufferChunk(2L, chunk("update-2", 0, 1));
+
+    // when
+    state.removeAll();
+
+    // then
+    assertThat(state.getLastDiscardedUpdateId()).contains("update-1");
+  }
+
+  @Test
+  void shouldOpenANewUpdateAndKeepTheDiscardedOne() {
+    // given
+    state.bufferChunk(1L, chunk("update-1", 0, 2));
+    state.discard(chunk("update-1", 0, 2));
+
+    // when
+    state.bufferChunk(2L, chunk("update-2", 0, 2));
+
+    // then
+    assertThat(state.getOpenUpdate().orElseThrow().getUpdate().getUpdateId()).isEqualTo("update-2");
+    assertThat(state.getLastDiscardedUpdateId()).contains("update-1");
+  }
+
+  @Test
+  void shouldOpenADiscardedUpdateAgainWhenItsFirstChunkIsBufferedAgain() {
+    // given
+    state.bufferChunk(1L, chunk("update-1", 0, 2));
+    state.bufferChunk(1L, chunk("update-1", 1, 2));
+    state.discard(chunk("update-1", 1, 2));
+
+    // when
+    state.bufferChunk(2L, chunk("update-1", 0, 2));
+
+    // then
+    final var openUpdate = state.getOpenUpdate().orElseThrow();
+    assertThat(openUpdate.getUpdateKey()).isEqualTo(2L);
+    assertThat(openUpdate.getBufferedChunkCount()).isOne();
+    assertThat(state.getLastDiscardedUpdateId()).contains("update-1");
+  }
+
+  @Test
+  void shouldHaveNoDiscardedUpdateWhenNoneWasDiscarded() {
+    // when
+    state.bufferChunk(1L, chunk("update-1", 0, 1));
+    state.removeAll();
+
+    // then
+    assertThat(state.getLastDiscardedUpdateId()).isEmpty();
+  }
+
   private static PolicyUpdateRecord chunk(
       final String updateId, final int chunkIndex, final int chunkCount) {
     return new PolicyUpdateRecord()

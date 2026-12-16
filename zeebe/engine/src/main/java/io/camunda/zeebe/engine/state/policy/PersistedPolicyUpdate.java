@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.state.policy;
 
 import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.msgpack.UnpackedObject;
+import io.camunda.zeebe.msgpack.property.BooleanProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.ObjectProperty;
@@ -16,7 +17,8 @@ import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateReco
 import org.jspecify.annotations.NullMarked;
 
 /**
- * An open policy update: its identifiers, without policy data, and how many chunks are buffered.
+ * A policy update: its identifiers, without policy data, and how many chunks are buffered. It is
+ * either open, or the update the engine discarded last.
  */
 @NullMarked
 public final class PersistedPolicyUpdate extends UnpackedObject implements DbValue {
@@ -26,12 +28,14 @@ public final class PersistedPolicyUpdate extends UnpackedObject implements DbVal
   private final IntegerProperty bufferedChunkCountProp =
       new IntegerProperty("bufferedChunkCount", 0);
   private final LongProperty updateKeyProp = new LongProperty("updateKey", -1L);
+  private final BooleanProperty discardedProp = new BooleanProperty("discarded", false);
 
   public PersistedPolicyUpdate() {
-    super(3);
+    super(4);
     declareProperty(updateProp)
         .declareProperty(bufferedChunkCountProp)
-        .declareProperty(updateKeyProp);
+        .declareProperty(updateKeyProp)
+        .declareProperty(discardedProp);
   }
 
   /** The identifiers of the update; its sections are empty. */
@@ -71,6 +75,16 @@ public final class PersistedPolicyUpdate extends UnpackedObject implements DbVal
 
   public PersistedPolicyUpdate setBufferedChunkCount(final int bufferedChunkCount) {
     bufferedChunkCountProp.setValue(bufferedChunkCount);
+    return this;
+  }
+
+  /** Whether the engine failed or canceled the update, rather than buffering it. */
+  public boolean isDiscarded() {
+    return discardedProp.getValue();
+  }
+
+  public PersistedPolicyUpdate setDiscarded(final boolean discarded) {
+    discardedProp.setValue(discarded);
     return this;
   }
 

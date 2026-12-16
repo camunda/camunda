@@ -82,6 +82,20 @@ final class PolicyUpdateVersionCommittedApplierTest {
     assertThat(policyUpdateState.getChunk("update-0", 0)).isEmpty();
   }
 
+  @Test
+  void shouldKeepTheLastDiscardedUpdate() {
+    // given an earlier update that was discarded, and a later one that is buffered
+    policyUpdateState.bufferChunk(1L, chunk("update-1", 0, 2));
+    policyUpdateState.discard(chunk("update-1", 0, 2));
+    policyUpdateState.bufferChunk(2L, chunk("update-2", 0, 1));
+
+    // when the later update is committed
+    applier.applyState(2L, chunk("update-2", 0, 1));
+
+    // then the discarded update is still remembered
+    assertThat(policyUpdateState.getLastDiscardedUpdateId()).contains("update-1");
+  }
+
   private static PolicyUpdateRecord chunk(
       final String updateId, final int chunkIndex, final int chunkCount) {
     return new PolicyUpdateRecord()

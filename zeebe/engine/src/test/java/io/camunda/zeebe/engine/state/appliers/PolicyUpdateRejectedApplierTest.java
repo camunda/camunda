@@ -83,4 +83,29 @@ final class PolicyUpdateRejectedApplierTest {
             new HubEvent(
                 42L, HubEventType.POLICY_UPDATE, HubEventStatus.REJECTED, "unknown entity type"));
   }
+
+  @Test
+  void shouldKeepTheLastDiscardedUpdate() {
+    // given an earlier update that was discarded, and a later one that is buffered
+    policyUpdateState.bufferChunk(1L, chunk("update-1"));
+    policyUpdateState.discard(chunk("update-1"));
+    policyUpdateState.bufferChunk(2L, chunk("update-2"));
+
+    // when the later update is rejected
+    applier.applyState(2L, chunk("update-2").setErrorMessage("group not found"));
+
+    // then the discarded update is still remembered
+    assertThat(policyUpdateState.getLastDiscardedUpdateId()).contains("update-1");
+  }
+
+  private static PolicyUpdateRecord chunk(final String updateId) {
+    return new PolicyUpdateRecord()
+        .setPolicyId("policy-1")
+        .setPolicyVersion(2L)
+        .setBasePolicyVersion(1L)
+        .setSeqNo(42L)
+        .setUpdateId(updateId)
+        .setChunkIndex(0)
+        .setChunkCount(1);
+  }
 }

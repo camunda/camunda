@@ -40,7 +40,7 @@ public final class PolicyUpdateFailedApplier
 
   @Override
   public void applyState(final long key, final PolicyUpdateRecord value) {
-    policyUpdateState.removeAll();
+    policyUpdateState.discard(value);
     hubEventState.setStatus(
         value.getSeqNo(),
         HubEventType.POLICY_UPDATE,

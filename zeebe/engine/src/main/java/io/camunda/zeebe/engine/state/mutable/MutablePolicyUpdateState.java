@@ -20,6 +20,12 @@ public interface MutablePolicyUpdateState extends PolicyUpdateState {
    */
   void bufferChunk(long key, PolicyUpdateRecord chunk);
 
-  /** Removes all buffered updates and their chunks. */
+  /** Removes all open updates and their chunks. The update discarded last is kept. */
   void removeAll();
+
+  /**
+   * Removes all open updates and their chunks, and remembers the given update as the one discarded
+   * last, as it failed or was canceled. Its policy data is not kept.
+   */
+  void discard(PolicyUpdateRecord update);
 }

@@ -426,6 +426,7 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
   /**
    * The open policy update of the partition, keyed [updateId]: its identifiers and how many of its
    * chunks are buffered. Only partition 1 holds one. Removed when the policy version is committed.
+   * One more row, under a constant key, holds the identifiers of the update discarded last.
    */
   POLICY_UPDATE(170, PARTITION_LOCAL),
 
