@@ -83,6 +83,7 @@ test.describe('Variable History API - search paging', () => {
       expect(result.page.totalItems).toBe(TOTAL_ITEMS);
       allKeys = result.items.map((item) => item.variableHistoryItemKey);
     }).toPass(defaultAssertionOptions);
+    expect(new Set(allKeys).size).toBe(TOTAL_ITEMS);
 
     const sortedKeys = [...allKeys].sort((a, b) =>
       BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0,
