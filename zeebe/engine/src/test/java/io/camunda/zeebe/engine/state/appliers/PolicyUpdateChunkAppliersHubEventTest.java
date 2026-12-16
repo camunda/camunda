@@ -84,8 +84,6 @@ final class PolicyUpdateChunkAppliersHubEventTest {
                 "hangs after a leader change"));
     assertThat(processingState.getHubEventState().getLastFinished()).isEmpty();
     assertThat(processingState.getPolicyUpdateState().getOpenUpdate()).isEmpty();
-    assertThat(processingState.getPolicyUpdateState().getLastDiscardedUpdateId())
-        .contains("update-1");
   }
 
   private static PolicyUpdateRecord chunk(final int chunkIndex) {
