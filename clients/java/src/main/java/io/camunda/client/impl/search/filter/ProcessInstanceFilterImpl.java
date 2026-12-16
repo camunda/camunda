@@ -53,6 +53,9 @@ public class ProcessInstanceFilterImpl
 
   public ProcessInstanceFilterImpl() {
     filter = new io.camunda.client.protocol.rest.ProcessInstanceFilter();
+    // the generated model starts $or as an empty list, which gateways that predate $or on this
+    // filter reject as an unknown property; only send it once orFilters(...) adds a group
+    filter.set$Or(null);
   }
 
   @Override
