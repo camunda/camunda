@@ -81,7 +81,7 @@ Usage
 -----
 From the repository root:
 
-    uv run --project .github/scripts/check-dispatch-call-types check-dispatch-call-types [workflow files]
+    uv run --project .github/actions/check-dispatch-call-types check-dispatch-call-types [workflow files]
 """
 
 from __future__ import annotations

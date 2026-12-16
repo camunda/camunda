@@ -1,0 +1,15 @@
+name: Check dispatch call types
+description: |
+  Reports workflows that fail to start on a manual run (workflow_dispatch) because a `with:` value
+  passed to a reusable workflow does not match the input type of that workflow. Each problem is an
+  error annotation on the line of the `with:` entry. The repository must already be checked out.
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+    - name: Check reusable workflow calls on a manual dispatch
+      shell: bash
+      env:
+        UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/check-dispatch-call-types-venv
+      run: uv run --no-dev --project "${GITHUB_ACTION_PATH}" check-dispatch-call-types --format github

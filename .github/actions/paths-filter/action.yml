@@ -316,7 +316,6 @@ runs:
           - '.github/actionlint*'
           - '.github/conftest-*.rego'
           - '.github/scripts/download-with-retry.sh'
-          - '.github/scripts/check-dispatch-call-types/**'
 
         renovate-config-change:
           - '**/renovate.json5'
@@ -581,6 +580,7 @@ runs:
       filters: |
         scripts-change:
           - '.github/scripts/**'
+          - '.github/actions/check-dispatch-call-types/**'
           - '.ci/db-versions.yml'
         load-test-scripts-change:
           - 'load-tests/loadtestctl/**'
