@@ -206,6 +206,41 @@ it('should render an href directing to view mode ignoring /external sub url', ()
   expect(node.find('Link').prop('href')).toBe('http://example.com/subUrl/#/dashboard/dashboardId/');
 });
 
+it('should keep the collection in the href of a shared dashboard inside a collection', () => {
+  useParams.mockReturnValue({type: 'dashboard', id: 123});
+  delete window.location;
+  window.location = new URL('http://example.com/external/#/share/dashboard/shareId');
+
+  const node = shallow(<Sharing />);
+
+  evaluateEntity.mockReturnValueOnce({id: 'dashboardId', collectionId: 'collectionId'});
+
+  runLastEffect();
+
+  expect(node.find('Link').prop('href')).toBe(
+    'http://example.com/#/collection/collectionId/dashboard/dashboardId/'
+  );
+});
+
+it('should keep the collection in the href of an embedded shared report inside a collection', () => {
+  useParams.mockReturnValue({type: 'report', id: 123});
+  useLocation.mockReturnValue({search: '?mode=embed'});
+  delete window.location;
+  window.location = new URL('http://example.com/external/#/share/report/shareId');
+
+  const node = shallow(<Sharing />);
+
+  evaluateEntity.mockReturnValueOnce({id: 'reportId', collectionId: 'collectionId'});
+
+  runLastEffect();
+
+  const expectedHref = 'http://example.com/#/collection/collectionId/report/reportId/';
+  expect(node.find('Link').prop('href')).toBe(expectedHref);
+  expect(node.find('.iconLink').prop('href')).toBe(expectedHref);
+
+  useLocation.mockReturnValue({search: ''});
+});
+
 it('should show a compact version and lock scroll when a shared report is embedded', () => {
   useParams.mockReturnValue({type: 'report', id: 123});
   useLocation.mockReturnValue({search: '?mode=embed'});
