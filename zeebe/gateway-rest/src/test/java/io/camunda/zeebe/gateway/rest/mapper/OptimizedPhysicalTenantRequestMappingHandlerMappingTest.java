@@ -180,6 +180,10 @@ class OptimizedPhysicalTenantRequestMappingHandlerMappingTest {
 
     // then
     assertThat(result).isNotNull();
+    // The request bucket is /v2/jobs/2: same resource and depth. /v2/jobs/activation
+    // has depth 1 and /v2/process-instances/... a different resource, so neither is
+    // evaluated.
+    assertThat(countingMapping.lookupKey(path)).isEqualTo("/v2/jobs/2");
     assertThat(candidates).containsExactlyInAnyOrder(completion, failure, statistics);
     assertThat(request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE))
         .isEqualTo(path);
