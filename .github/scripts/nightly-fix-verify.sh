@@ -36,7 +36,10 @@ if ! [ "$(cat /etc/oc-agent/suite 2>/dev/null)" -ef "$suite" ]; then
 fi
 # This user's own file: the tests write theirs in the sandbox user's run copy.
 report=$(mktemp)
-trap 'rm -f "$report"' EXIT
+# The tests run code the agent wrote, and this job's log is public: their
+# output goes to a file only this user can read, never uploaded.
+run_log=$(mktemp)
+trap 'rm -f "$report" "$run_log"' EXIT
 
 echo '{}' > "$out"
 record() {
@@ -162,7 +165,7 @@ run_tests() {
   for family in $(jq -r '[.[].family] | unique[]' <<< "$tests_json"); do
     part=$(jq -c --arg f "$family" '[.[] | select(.family == $f)]' <<< "$tests_json")
     rc=0
-    run_family "$part" >&2 || rc=$?
+    run_family "$part" >>"$run_log" 2>&1 || rc=$?
     merged=$(jq -c --argjson a "$merged" --argjson b "$(statuses "$part")" --argjson f "$(failures)" \
       --argjson rc "$rc" -n '$a + $b | .__failed__ = ($a.__failed__ + $f) | .__rc__ = ([$a.__rc__, $rc] | max)')
   done
@@ -197,7 +200,7 @@ for group in "${groups[@]}"; do
     reset_base
     base=$(run_tests "$tests")
     sandbox_clean
-    echo "${id} on the base (${env} ${mode}): ${base}"
+    echo "${id} on the base (${env} ${mode}): $(jq -c 'del(.__failed__)' <<< "$base")"
     # Only a failure seen on the base reproduces: a test that did not run there
     # proves nothing about the change.
     unmeasured=$(jq -r --argjson s "$base" '[.[] | select($s["\(.file)::\(.test_name)"] == "missing")
@@ -221,7 +224,7 @@ for group in "${groups[@]}"; do
     fi
     after=$(run_tests "$tests")
     sandbox_clean
-    echo "${id} with the change (${env} ${mode}): ${after}"
+    echo "${id} with the change (${env} ${mode}): $(jq -c 'del(.__failed__)' <<< "$after")"
     red=$(jq -r --argjson s "$after" '[.[] | select($s["\(.file)::\(.test_name)"] != "passed")
       | "\(.file) › \(.test_name): \($s["\(.file)::\(.test_name)"])"] | join("; ")' <<< "$tests")
     [ -z "$red" ] || failed_after[$id]="${failed_after[$id]:+${failed_after[$id]}; }${red}"

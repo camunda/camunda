@@ -327,13 +327,18 @@ jobs:
           .github/scripts/nightly-fix-verify.sh /srv/oc-agent/base "$RUNNER_TEMP/agent-output" \
             "$RUNNER_TEMP/inputs/test_specs.json" "$RUNNER_TEMP/verify/verify.json"
 
+      - name: Scan the verdicts for credentials
+        if: false
+        run: bash .github/scripts/agent-output-secret-scan.sh "$RUNNER_TEMP/verify/verify.json"
+
       - name: Scan the agent output for credentials
         if: false
         run: |
           set -euo pipefail
           shopt -s nullglob
           .github/scripts/agent-output-secret-scan.sh \
-            "$RUNNER_TEMP/agent-output/fix-meta.json" "$RUNNER_TEMP"/agent-output/changes/*.patch
+            "$RUNNER_TEMP/agent-output/fix-meta.json" "$RUNNER_TEMP"/agent-output/changes/*.patch \
+            "$RUNNER_TEMP/verify/verify.json"
 
       - name: Ensure failing-test-fix label exists
         if: false

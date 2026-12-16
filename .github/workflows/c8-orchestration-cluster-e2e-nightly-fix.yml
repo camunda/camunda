@@ -634,8 +634,15 @@ jobs:
           .github/scripts/nightly-fix-verify.sh /srv/oc-agent/base "$RUNNER_TEMP/agent-output" \
             "$RUNNER_TEMP/inputs/test_specs.json" "$RUNNER_TEMP/verify/verify.json"
 
-      - name: Upload the verdicts
+      # The verdicts quote titles of failed tests, which code the agent wrote
+      # can set: a hit withholds them, and publish then drops every change.
+      - name: Scan the verdicts for credentials
+        id: scan
         if: always() && steps.plan.outputs.fixes != '0'
+        run: bash .github/scripts/agent-output-secret-scan.sh "$RUNNER_TEMP/verify/verify.json"
+
+      - name: Upload the verdicts
+        if: always() && steps.plan.outputs.fixes != '0' && steps.scan.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-fix-verify
@@ -702,7 +709,8 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           .github/scripts/agent-output-secret-scan.sh \
-            "$RUNNER_TEMP/agent-output/fix-meta.json" "$RUNNER_TEMP"/agent-output/changes/*.patch
+            "$RUNNER_TEMP/agent-output/fix-meta.json" "$RUNNER_TEMP"/agent-output/changes/*.patch \
+            "$RUNNER_TEMP/verify/verify.json"
 
       - name: Generate GitHub App Token
         id: github-token
