@@ -70,6 +70,10 @@ for file in "$@"; do
   decoded="${value_dir}/decoded.${n}"
   if jq -r '.. | (strings, (objects | keys[]))' "$file" > "$decoded" 2>/dev/null; then
     views+=("$decoded")
+  elif [[ "$file" == *.json ]]; then
+    # A lenient reader could still decode what jq refused.
+    echo "::error::${file} is not valid JSON; not publishing it."
+    found=1
   fi
   for view in "${views[@]}"; do
     for name in "${!patterns[@]}"; do
