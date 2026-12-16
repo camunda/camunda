@@ -28,11 +28,14 @@ import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.apache.logging.log4j.Level;
@@ -331,6 +334,51 @@ final class LocalViewGossipTest {
   }
 
   @Test
+  void shouldKeepTheViewWhenAPeerLeaves() {
+    // given a broker that learned a view from a peer
+    final var tracker = startBroker(BROKER, broker);
+    peer.put(VIEW, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    settle();
+
+    // when the peer leaves, so the gossiper reports an empty value for it
+    final var gossipWarnings =
+        captureGossipWarnings(
+            () -> {
+              cluster.removeMember(PEER);
+              scheduler.workUntilDone();
+            });
+
+    // then
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    assertThat(broker.get(VIEW, PEER)).isEmpty();
+    assertThat(logs.messages()).isEmpty();
+    assertThat(gossipWarnings).isEmpty();
+  }
+
+  @Test
+  void shouldCatchUpAndPublishOnceWritingRecovers() throws IOException {
+    // given a broker whose view directory is missing, so writing the view fails
+    final var tracker = startBroker(BROKER, broker);
+    final var brokerDirectory = directory.resolve(BROKER.id());
+    Files.delete(brokerDirectory);
+    // and a peer that publishes a view once
+    peer.put(VIEW, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    settle();
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.empty());
+    assertThat(viewOfBrokerSeenByPeer()).isEmpty();
+
+    // when writing works again and the retry runs, without the peer publishing again
+    Files.createDirectory(brokerDirectory);
+    scheduler.updateClock(Duration.ofMinutes(2));
+    settle();
+
+    // then the broker writes the view and publishes it
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    assertThat(fileOf(BROKER).read()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    assertThat(viewOfBrokerSeenByPeer()).contains(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+  }
+
+  @Test
   void shouldStopReceivingWhenClosed() throws IOException {
     // given
     writeView(BROKER, ClusterBehavior.ofOrdinals(VERSION, 0));
@@ -491,6 +539,34 @@ final class LocalViewGossipTest {
   private Optional<ClusterBehavior> viewOfBrokerSeenByPeer() {
     cluster.sync();
     return peer.get(VIEW, BROKER);
+  }
+
+  // InMemoryGossipCluster catches exceptions from listeners and logs them at WARNING
+  private static List<String> captureGossipWarnings(final Runnable action) {
+    final var warnings = new ArrayList<String>();
+    final var logger = java.util.logging.Logger.getLogger(InMemoryGossipCluster.class.getName());
+    final var handler =
+        new Handler() {
+          @Override
+          public void publish(final LogRecord record) {
+            if (record.getLevel().intValue() >= java.util.logging.Level.WARNING.intValue()) {
+              warnings.add(record.getMessage());
+            }
+          }
+
+          @Override
+          public void flush() {}
+
+          @Override
+          public void close() {}
+        };
+    logger.addHandler(handler);
+    try {
+      action.run();
+    } finally {
+      logger.removeHandler(handler);
+    }
+    return warnings;
   }
 
   /** Writes any bytes, so that a test can send a value that the view codec can't decode. */
