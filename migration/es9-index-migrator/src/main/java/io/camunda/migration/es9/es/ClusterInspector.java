@@ -408,6 +408,21 @@ public final class ClusterInspector {
         .value();
   }
 
+  /** Whether the index exists, is open and is red, which a node restart can cause for a while. */
+  public boolean isRed(final String index) throws IOException {
+    return nameInUse(index)
+        && retrier
+            .call(
+                "list " + index,
+                () ->
+                    client
+                        .cat()
+                        .indices(r -> r.index(index).expandWildcards(ExpandWildcard.All))
+                        .indices())
+            .stream()
+            .anyMatch(r -> "red".equals(r.health()) && !"close".equals(r.status()));
+  }
+
   public boolean isClosedOrUnreadable(final String index) throws IOException {
     return retrier
         .call(

@@ -241,6 +241,24 @@ final class IndexOperationsTest {
   }
 
   @Test
+  void shouldNotTakeAnIncompleteTaskListingForNoRunningReindex() {
+    // given: a node did not answer, so its task may be missing from the listing
+    elasticsearch.answer(
+        "GET /_tasks",
+        200,
+        "{\"node_failures\":[{\"type\":\"failed_node_exception\",\"reason\":\"gone\","
+            + "\"node_id\":\"n2\"}],\"nodes\":{}}");
+
+    // when / then
+    assertThatThrownBy(() -> operations(fastRetries()).findReindexTask("source"))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("incomplete")
+        .hasMessageContaining("node failures: [")
+        .hasMessageContaining("task failures: [");
+    assertThat(elasticsearch.requests("GET /_tasks")).isGreaterThan(1);
+  }
+
+  @Test
   void shouldFailWhenARefreshKeepsFailingOnAShard() {
     // given
     elasticsearch.answer("POST /idx/_refresh", 200, REFRESH.formatted(1, 1));
