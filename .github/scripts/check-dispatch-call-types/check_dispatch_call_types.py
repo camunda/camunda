@@ -1,37 +1,55 @@
 #!/usr/bin/env python3
-"""Find reusable workflow calls that fail when the caller runs through workflow_dispatch.
+"""Find workflows that fail on a manual run because of what they pass to a reusable workflow.
 
 The problem
 -----------
-A workflow can have both a `workflow_dispatch` and a `workflow_call` trigger, and
-pass its own inputs to a reusable workflow:
+Two workflows are involved:
 
-    on:
-      workflow_dispatch:
-        inputs:
-          ttl: {type: number}
-      workflow_call:
-        inputs:
-          ttl: {type: number}
-          use-pgbouncer: {type: boolean}
+- `deploy.yml` is a reusable workflow. It declares typed inputs:
 
-    jobs:
-      deploy:
-        uses: ./.github/workflows/deploy.yml   # declares ttl: number, use-pgbouncer: boolean
-        with:
-          ttl: ${{ inputs.ttl }}
-          use-pgbouncer: ${{ inputs.use-pgbouncer }}
+      on:
+        workflow_call:
+          inputs:
+            ttl: {type: number}
+            use-pgbouncer: {type: boolean}
 
-When this workflow is called by another workflow, the inputs keep their types and
-the call works. When it is started manually (workflow_dispatch), it fails before
-any job starts, with "Unexpected value" errors:
+- `load-test.yml` is the workflow that people start. It has both a
+  `workflow_dispatch` and a `workflow_call` trigger, and passes its own inputs
+  to `deploy.yml`:
+
+      on:
+        workflow_dispatch:
+          inputs:
+            ttl: {type: number}
+        workflow_call:
+          inputs:
+            ttl: {type: number}
+            use-pgbouncer: {type: boolean}
+
+      jobs:
+        deploy:
+          uses: ./.github/workflows/deploy.yml
+          with:
+            ttl: ${{ inputs.ttl }}
+            use-pgbouncer: ${{ inputs.use-pgbouncer }}
+
+When another workflow calls `load-test.yml`, its inputs keep their types and
+the run works.
+
+When someone starts `load-test.yml` manually (workflow_dispatch), the run of
+`load-test.yml` fails before any of its jobs starts. GitHub checks the `with:`
+values of the `deploy` job against the input types of `deploy.yml`, and reports
+"Unexpected value" errors. `deploy.yml` does not run. The two values are wrong
+for these reasons:
 
 1. `inputs.ttl` is a string. In the `inputs` context of a workflow_dispatch run,
    only boolean inputs are booleans; all other types, including number, are
-   strings. A number input of the callee rejects a string.
+   strings. The number input `ttl` of `deploy.yml` rejects a string.
 2. `inputs.use-pgbouncer` is empty. It is declared for workflow_call only, so a
-   workflow_dispatch run does not set it. A boolean input of the callee rejects
-   an empty string.
+   workflow_dispatch run does not set it. The boolean input `use-pgbouncer` of
+   `deploy.yml` rejects an empty string.
+
+The script reports these values in `load-test.yml`, where the fix goes.
 
 actionlint does not report this: it types a workflow_dispatch number input as a
 number. See https://github.com/orgs/community/discussions/67182.
@@ -279,9 +297,10 @@ def check_workflow(path: Path) -> Iterator[Problem]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Report reusable workflow calls whose `with:` values fail when the calling "
-            "workflow runs through workflow_dispatch. Only callees found in the same "
-            "checkout are followed."
+            "Report workflows that fail to start on a manual run (workflow_dispatch) "
+            "because a `with:` value passed to a reusable workflow does not match the "
+            "input type of that workflow. Only reusable workflows found in the same "
+            "checkout are read."
         ),
     )
     parser.add_argument(
