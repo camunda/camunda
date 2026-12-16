@@ -104,8 +104,7 @@ function useVariableHistory(variableKey: string) {
 	);
 	const scopeElementId = scopeElementInstance.data?.elementId;
 	const variableHistoryConfiguration = getClientConfig().variableHistory;
-	const sourcesReason = getGapReason(t, i18n.language, variableHistoryConfiguration, i18n.resolvedLanguage);
-	const unrecordedSources = Object.values(variableHistoryConfiguration ?? {}).includes(false) ? sourcesReason : null;
+	const hasUnrecordedSources = Object.values(variableHistoryConfiguration ?? {}).includes(false);
 	const forbiddenInfo = t('operate.processInstance.variableHistory.forbiddenInfo', {
 		process: processInstance.processDefinitionName ?? processInstance.processDefinitionId,
 	});
@@ -167,12 +166,14 @@ function useVariableHistory(variableKey: string) {
 		items,
 		hasElementFilter,
 		hasGap,
-		gapReason: hasGap && unrecordedSources === null ? sourcesReason : null,
-		unrecordedSources,
+		recordingNotice:
+			hasGap || hasUnrecordedSources
+				? getGapReason(t, i18n.language, variableHistoryConfiguration, i18n.resolvedLanguage)
+				: null,
 		previousValueLabel: t(
-			unrecordedSources === null
-				? 'operate.processInstance.variableHistory.previousValue'
-				: 'operate.processInstance.variableHistory.previousRecordedValue',
+			hasUnrecordedSources
+				? 'operate.processInstance.variableHistory.previousRecordedValue'
+				: 'operate.processInstance.variableHistory.previousValue',
 		),
 		filterLabel,
 		selectionLabel:

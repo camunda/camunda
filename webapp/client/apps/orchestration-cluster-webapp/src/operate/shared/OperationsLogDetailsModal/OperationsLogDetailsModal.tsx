@@ -62,7 +62,6 @@ const PARENT_ENTITY_TYPES: AuditLogEntityType[] = ['USER_TASK', 'INCIDENT', 'VAR
 const ProcessInstanceLink = createLink<React.FC<React.ComponentProps<'a'>>>(Link);
 const BatchOperationLink = createLink<React.FC<React.ComponentProps<'a'>>>(Link);
 const DecisionInstanceLink = createLink<React.FC<React.ComponentProps<'a'>>>(Link);
-const VariableHistoryLink = createLink<React.FC<React.ComponentProps<'a'>>>(Link);
 
 const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog}) => {
 	const {t} = useTranslation();
@@ -73,7 +72,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 		auditLog.decisionDefinitionId,
 	);
 	const detailsData = mapToCellDetailsData(t, auditLog);
-	const variableHistoryLink = getVariableHistoryLink(auditLog);
+	const variableHistoryLink = getVariableHistoryLink(t, auditLog);
 
 	return (
 		<Modal
@@ -217,16 +216,9 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							{auditLog.entityDescription?.trim() || entityKeyData.name}
 							{variableHistoryLink !== null && (
 								<div>
-									<VariableHistoryLink
-										to="/operate/processes/$processInstanceId/variables"
-										params={{processInstanceId: variableHistoryLink.processInstanceId}}
-										search={variableHistoryLink.search}
-										aria-label={t('operate.processInstance.variableHistory.viewHistory', {
-											name: variableHistoryLink.variableName,
-										})}
-									>
+									<ProcessInstanceLink to="/operate/processes/$processInstanceId/variables" {...variableHistoryLink}>
 										{t('operate.operationsLog.entityLinks.viewHistory')}
-									</VariableHistoryLink>
+									</ProcessInstanceLink>
 								</div>
 							)}
 						</SecondColumn>

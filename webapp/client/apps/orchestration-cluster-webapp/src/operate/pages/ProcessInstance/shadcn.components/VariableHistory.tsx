@@ -59,39 +59,42 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 
 	return (
 		<section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col">
-			<header className="flex flex-col gap-2 border-b border-border px-4 pt-2 pb-3">
-				<div className="-ml-2">
-					<Button variant="ghost" size="sm" onClick={history.back}>
+			<header className="flex max-h-2/3 flex-col gap-1 overflow-y-auto border-b border-border px-4 pb-1">
+				<div className="flex flex-wrap items-center gap-x-3">
+					<Button variant="ghost" size="sm" className="-ml-2" onClick={history.back}>
 						<ArrowLeft aria-hidden />
 						{t('operate.processInstance.variableHistory.back')}
 					</Button>
+					<Heading
+						as="h3"
+						variant="heading-xs"
+						id={headingId}
+						ref={headingRef}
+						tabIndex={-1}
+						className="break-words focus:outline-none focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
+					>
+						{t('operate.processInstance.variableHistory.heading', {name: history.name})}
+					</Heading>
+					{history.countLabel !== null && (
+						<p className="ms-auto text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
+					)}
 				</div>
-				<Heading
-					as="h3"
-					variant="heading-xs"
-					id={headingId}
-					ref={headingRef}
-					tabIndex={-1}
-					className="break-words focus:outline-none focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
-				>
-					{t('operate.processInstance.variableHistory.heading', {name: history.name})}
-				</Heading>
-				<dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+				<dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-sm">
 					{history.scopeLabel !== undefined && (
-						<>
+						<div className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-2">
 							<dt className="text-neutral-foreground-subtle">{t('operate.processInstance.variableHistory.scope')}</dt>
-							<dd className="m-0">{history.scopeLabel}</dd>
-						</>
+							<dd className="m-0 wrap-anywhere">{history.scopeLabel}</dd>
+						</div>
 					)}
 					{history.currentValue !== undefined && (
-						<>
+						<div className="grid min-w-0 grow basis-56 grid-cols-[max-content_minmax(0,1fr)] gap-x-2">
 							<dt className="text-neutral-foreground-subtle">
 								{t('operate.processInstance.variableHistory.currentValue')}
 							</dt>
 							<dd className="m-0 min-w-0">
 								<span className="block truncate font-mono text-xs leading-5">{history.currentValue}</span>
 							</dd>
-						</>
+						</div>
 					)}
 				</dl>
 				<span
@@ -110,27 +113,19 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 						description={history.forbiddenInfo}
 					/>
 				)}
-				{history.countLabel !== null && (
-					<p className="m-0 text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
-				)}
-				{history.unrecordedSources !== null && (
-					<p className="m-0 text-xs text-neutral-foreground-subtle">{history.unrecordedSources}</p>
-				)}
 				<p
 					id={gapNoticeId}
 					role="status"
 					aria-label={gapHeading}
-					className="m-0 text-xs text-neutral-foreground-subtle empty:sr-only"
+					className="m-0 flex flex-col text-xs text-neutral-foreground-subtle empty:sr-only"
 				>
 					{history.hasGap && (
-						<>
-							<span className="inline-flex min-h-6 items-center gap-1">
-								<StatusIcon variant="info" />
-								{gapHeading}
-							</span>
-							{history.gapReason !== null && <span className="block">{history.gapReason}</span>}
-						</>
+						<span className="inline-flex items-center gap-1">
+							<StatusIcon variant="info" />
+							{gapHeading}
+						</span>
 					)}
+					{history.recordingNotice !== null && <span>{history.recordingNotice}</span>}
 				</p>
 				{(history.filterLabel !== null || history.selectionLabel !== null) && (
 					<div className="flex flex-wrap items-center gap-2">

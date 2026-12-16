@@ -57,7 +57,7 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 		isPlaceholderData,
 		isElementFiltered: hasElementFilter,
 	});
-	const detailsRef = useScrollIntoViewWhenReady<HTMLDivElement>(entry.status === 'ready' && shouldScrollIntoView);
+	const detailsRef = useScrollIntoViewWhenReady<HTMLDivElement>(entry.status === 'ready', shouldScrollIntoView);
 
 	if (entry.status === 'loading') {
 		return <InlineLoading description={t('operate.processInstance.variableHistory.loadingChange')} />;
@@ -85,15 +85,18 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 		);
 	}
 
+	const valueDiff = (
+		<VariableHistoryValueDiff
+			previousValue={entry.previousValue}
+			newValue={entry.newValue}
+			previousValueLabel={previousValueLabel}
+			isFullSize={isFullDiffOpen}
+		/>
+	);
+
 	return (
 		<Details ref={detailsRef}>
-			{!isFullDiffOpen && (
-				<VariableHistoryValueDiff
-					previousValue={entry.previousValue}
-					newValue={entry.newValue}
-					previousValueLabel={previousValueLabel}
-				/>
-			)}
+			{!isFullDiffOpen && valueDiff}
 			<DetailsActions>
 				<Button
 					ref={fullDiffButtonRef}
@@ -103,9 +106,9 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 					onClick={() => setIsFullDiffOpen(true)}
 				>
 					{t(
-						entry.previousValue.kind === 'value'
-							? 'operate.processInstance.variableHistory.openFullDiff'
-							: 'operate.processInstance.variableHistory.openFullValue',
+						entry.previousValue.kind === 'initial'
+							? 'operate.processInstance.variableHistory.openFullValue'
+							: 'operate.processInstance.variableHistory.openFullDiff',
 					)}
 				</Button>
 			</DetailsActions>
@@ -121,13 +124,12 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 					actor: getVariableHistoryActor(item, {t, getElementName: resolveElementName}).name,
 					time: formatTimestamp(item.timestamp),
 				})}
-				previousValue={entry.previousValue}
-				newValue={entry.newValue}
-				previousValueLabel={previousValueLabel}
 				isOpen={isFullDiffOpen}
 				launcherButtonRef={fullDiffButtonRef}
 				onClose={() => setIsFullDiffOpen(false)}
-			/>
+			>
+				{isFullDiffOpen && valueDiff}
+			</VariableHistoryFullDiffModal>
 		</Details>
 	);
 };

@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useRef} from 'react';
+import {useLayoutEffect, useRef} from 'react';
 
 const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
@@ -37,26 +37,31 @@ function scrollIntoContainerView(element: HTMLElement) {
 	}
 }
 
-function useScrollIntoViewWhenReady<T extends HTMLElement>(isReady: boolean) {
+function useScrollIntoViewWhenReady<T extends HTMLElement>(isReady: boolean, isEnabled = true) {
 	const ref = useRef<T>(null);
-	const hasScrolledRef = useRef(false);
+	const isPending = useRef(true);
 
-	useEffect(() => {
-		const element = ref.current;
-		if (!isReady || element === null || hasScrolledRef.current) {
+	useLayoutEffect(() => {
+		if (!isEnabled || !isPending.current) {
 			return;
 		}
 
-		hasScrolledRef.current = true;
-		const observer = new ResizeObserver(() => scrollIntoContainerView(element));
-		const stop = () => {
-			observer.disconnect();
-			USER_SCROLL_EVENTS.forEach((type) => window.removeEventListener(type, stop, true));
+		if (isReady && ref.current !== null) {
+			isPending.current = false;
+			scrollIntoContainerView(ref.current);
+			return;
+		}
+
+		const controller = new AbortController();
+		const cancel = () => {
+			isPending.current = false;
+			controller.abort();
 		};
-		observer.observe(element);
-		USER_SCROLL_EVENTS.forEach((type) => window.addEventListener(type, stop, {capture: true, passive: true}));
-		return stop;
-	}, [isReady]);
+		USER_SCROLL_EVENTS.forEach((type) =>
+			window.addEventListener(type, cancel, {capture: true, passive: true, signal: controller.signal}),
+		);
+		return () => controller.abort();
+	}, [isReady, isEnabled]);
 
 	return ref;
 }

@@ -16,30 +16,15 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@camunda/design-system';
-import {DiffEditor} from '#/operate/shared/Editors/shadcn.components/DiffEditor';
-import {beautifyJSONPreservingNumbers} from '../beautifyJSONPreservingNumbers';
-import {getSingleValueLabels} from '../getSingleValueLabels';
-import type {VariableHistoryPreviousValue} from '../VariableHistoryPreviousValue';
-import {VariableHistoryColumnHeader} from './VariableHistoryColumnHeader';
-import {VariableHistorySingleValue} from './VariableHistorySingleValue';
 
 type Props = {
 	title: string;
-	previousValue: VariableHistoryPreviousValue;
-	newValue: string;
-	previousValueLabel: string;
+	children: React.ReactNode;
 	onClose: () => void;
 };
 
-const VariableHistoryFullDiffModal: React.FC<Props> = ({
-	title,
-	previousValue,
-	newValue,
-	previousValueLabel,
-	onClose,
-}) => {
+const VariableHistoryFullDiffModal: React.FC<Props> = ({title, children, onClose}) => {
 	const {t} = useTranslation();
-	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
 
 	return (
 		<Dialog
@@ -54,32 +39,7 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
 				</DialogHeader>
-				<DialogBody className="flex flex-col gap-1">
-					{previousValue.kind === 'value' ? (
-						<>
-							<div className="grid grid-cols-2 gap-4">
-								<VariableHistoryColumnHeader label={previousValueLabel} />
-								<VariableHistoryColumnHeader label={newValueLabel} />
-							</div>
-							<DiffEditor
-								originalValue={beautifyJSONPreservingNumbers(previousValue.value)}
-								modifiedValue={beautifyJSONPreservingNumbers(newValue)}
-								originalAriaLabel={previousValueLabel}
-								modifiedAriaLabel={newValueLabel}
-								height="60vh"
-								isInlineViewAllowed={false}
-								focusesChanges
-							/>
-						</>
-					) : (
-						<VariableHistorySingleValue
-							label={getSingleValueLabels(t, previousValue).label}
-							note={getSingleValueLabels(t, previousValue).note}
-							value={beautifyJSONPreservingNumbers(newValue)}
-							height="60vh"
-						/>
-					)}
-				</DialogBody>
+				<DialogBody>{children}</DialogBody>
 				<DialogFooter>
 					<Button variant="secondary" onClick={onClose}>
 						{t('operate.processInstance.variableHistory.close')}

@@ -79,22 +79,25 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 		);
 	}
 
+	const valueDiff = (
+		<VariableHistoryValueDiff
+			previousValue={entry.previousValue}
+			newValue={entry.newValue}
+			previousValueLabel={previousValueLabel}
+			isFullSize={isFullDiffOpen}
+		/>
+	);
+
 	return (
 		<div ref={detailsRef} className="sticky left-4 flex max-w-[calc(100cqw-2rem)] flex-col gap-4 whitespace-normal">
-			{!isFullDiffOpen && (
-				<VariableHistoryValueDiff
-					previousValue={entry.previousValue}
-					newValue={entry.newValue}
-					previousValueLabel={previousValueLabel}
-				/>
-			)}
+			{!isFullDiffOpen && valueDiff}
 			<div>
 				<Button variant="ghost" size="sm" onClick={() => setIsFullDiffOpen(true)}>
 					<Maximize2 aria-hidden />
 					{t(
-						entry.previousValue.kind === 'value'
-							? 'operate.processInstance.variableHistory.openFullDiff'
-							: 'operate.processInstance.variableHistory.openFullValue',
+						entry.previousValue.kind === 'initial'
+							? 'operate.processInstance.variableHistory.openFullValue'
+							: 'operate.processInstance.variableHistory.openFullDiff',
 					)}
 				</Button>
 			</div>
@@ -110,11 +113,10 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 						actor: getVariableHistoryActor(item, {t, getElementName: resolveElementName}).name,
 						time: formatTimestamp(item.timestamp),
 					})}
-					previousValue={entry.previousValue}
-					newValue={entry.newValue}
-					previousValueLabel={previousValueLabel}
 					onClose={() => setIsFullDiffOpen(false)}
-				/>
+				>
+					{valueDiff}
+				</VariableHistoryFullDiffModal>
 			)}
 		</div>
 	);

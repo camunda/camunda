@@ -7,21 +7,25 @@
  */
 
 import {readFileSync} from 'node:fs';
-import type {VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
+import {endpoints, type VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import {HttpResponse, http} from 'msw';
 import {z} from 'zod';
 import {test, expect} from '#/pw-modules/test-extend';
+import {createAuditLog, createQueryAuditLogsResponse} from '#/shared-test-modules/api-mocks/audit-logs';
 import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
 import {createElementInstance} from '#/shared-test-modules/api-mocks/element-instances';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {createVariable} from '#/shared-test-modules/api-mocks/variables';
+import {processInstanceHeaderHandlers} from '#/shared-test-modules/process-instance-header-handlers';
 import {
 	mockGetElementInstanceEndpoint,
 	mockGetProcessDefinitionXmlEndpoint,
 	mockGetProcessInstanceEndpoint,
 	mockGetVariableEndpoint,
 	mockGetVariableHistoryItemEndpoint,
+	mockQueryAuditLogsEndpoint,
+	mockQueryDecisionDefinitionsEndpoint,
 	mockQueryVariableHistoryEndpoint,
 	mockQueryVariablesEndpoint,
 } from '#/shared-test-modules/mock-handlers';
@@ -153,6 +157,116 @@ for (const [view, documentsRole, selectedAttribute] of [
 			);
 		});
 
+		historyTest(
+			'should keep the audit entry tenant and variable scope in both Operations Logs',
+			async ({network, operateOperationsLogPage, operatePreviewOperationsLogPage, page}) => {
+				const operationsLogPage = view === 'Carbon' ? operateOperationsLogPage : operatePreviewOperationsLogPage;
+				const instance = createProcessInstance({tenantId: 'retail', state: 'COMPLETED'});
+				const globalLog = createAuditLog({
+					entityType: 'VARIABLE',
+					operationType: 'UPDATE',
+					entityKey: variable.variableKey,
+					entityDescription: variable.name,
+					processInstanceKey: PROCESS_INSTANCE_ID,
+					elementInstanceKey: PROCESS_INSTANCE_ID,
+					tenantId: instance.tenantId,
+				});
+				const localLog = {
+					...globalLog,
+					auditLogKey: '2251799813685284',
+					entityKey: '9002',
+					entityDescription: 'subtotal',
+					elementInstanceKey: '2251799813685392',
+				};
+				network.use(
+					...processInstanceHeaderHandlers(instance),
+					mockQueryDecisionDefinitionsEndpoint({successResponse: HttpResponse.json(createPaginatedResponse())}),
+					mockQueryAuditLogsEndpoint({
+						successResponse: HttpResponse.json(createQueryAuditLogsResponse({items: [globalLog, localLog]})),
+					}),
+				);
+				await operationsLogPage.goto('?enableVariableHistory=true&tenantId=all');
+
+				const localLink = page.getByRole('link', {name: 'View history of subtotal'});
+				await expect(localLink).toHaveAttribute('href', /[?&]elementInstanceKey=%222251799813685392%22/);
+				await expect(localLink).toHaveAttribute('href', /[?&]tenantId=retail\b/);
+				const link = page.getByRole('link', {name: 'View history of order'});
+				const heading = page.getByRole('heading', {name: 'History of order'});
+				await link.click();
+				await expect(heading).toBeVisible();
+				await expect(page).toHaveURL(/[?&]tenantId=retail\b/);
+
+				await page.getByRole(view === 'Carbon' ? 'link' : 'tab', {name: 'Operations Log', exact: true}).click();
+				await expect(link).toHaveAttribute('href', /[?&]tenantId=retail\b/);
+				await page.getByRole('row').filter({has: link}).getByRole('button', {name: 'Open details'}).click();
+				await page.getByRole('dialog').getByRole('link', {name: 'View history of order'}).click();
+
+				await expect(heading).toBeVisible();
+				await expect(page).toHaveURL(
+					({searchParams}) => searchParams.get('tenantId') === 'retail' && !searchParams.has('elementInstanceKey'),
+				);
+			},
+		);
+
+		historyTest(
+			'should keep changes accessible in a short panel with a gap and a selected element',
+			async ({network, openVariables, page}) => {
+				await page.setViewportSize({width: 1280, height: 720});
+				const change = {
+					...reviewUpdate,
+					elementId: 'task-1',
+					variableOperationType: 'USER_TASK_COMPLETION' as const,
+					value: '{"status":"approved","amount":450}',
+				};
+				network.use(historyPage([change, firstReviewUpdate]));
+				await openVariables(`?enableVariableHistory=true&variableHistory=${variable.variableKey}&elementId=task-1`);
+
+				await expect(page.getByRole('status', {name: 'Earlier changes not recorded'})).toBeInViewport({ratio: 1});
+				await expect(page.getByRole('button', {name: 'Show only changes at Review invoice'})).toBeInViewport({
+					ratio: 1,
+				});
+				const table = page.getByRole('table', {name: 'Changes of order'});
+				await expect(table.getByRole('button', {name: 'Expand change'}).first()).toBeInViewport({ratio: 1});
+			},
+		);
+
+		historyTest(
+			'should respect scrolling away while an expanded change loads and scroll again on re-expansion',
+			async ({network, openHistory, page}) => {
+				const changes = Array.from({length: 20}, (_, index) => ({
+					...reviewUpdate,
+					variableHistoryItemKey: String(62 - index),
+					value: `change ${index}`,
+				}));
+				let releaseValue!: () => void;
+				const pendingValue = new Promise<void>((resolve) => {
+					releaseValue = resolve;
+				});
+				network.use(
+					historyPage([...changes, updated, created]),
+					http.get(endpoints.getVariableHistoryItem.getUrl(updated), async () => {
+						await pendingValue;
+						return HttpResponse.json({...updated, value: '"paid"', isTruncated: false});
+					}),
+				);
+				await openHistory();
+				const table = page.getByRole('table', {name: 'Changes of order'});
+				const newest = table.getByText('change 0', {exact: true});
+				const row = table.getByRole('row').filter({hasText: updated.value});
+				await row.getByRole('button', {name: 'Expand change'}).click();
+				await expect(table.getByText('Loading change')).toBeVisible();
+				await page.mouse.wheel(0, -10000);
+				await expect(newest).toBeInViewport();
+				releaseValue();
+
+				await expect(table.getByRole('textbox', {name: 'New value'})).toBeVisible();
+				await expect(newest).toBeInViewport();
+				await row.getByRole('button', {name: 'Collapse change'}).click();
+				await row.getByRole('button', {name: 'Expand change'}).click();
+				await expect(table.getByRole('button', {name: 'Open full diff'})).toBeInViewport({ratio: 1});
+			},
+		);
+
 		if (view === 'Design System') {
 			historyTest.describe('history gap notice', () => {
 				historyTest.use({hasTouch: true, viewport: {width: 1440, height: 1300}});
@@ -187,12 +301,13 @@ for (const [view, documentsRole, selectedAttribute] of [
 					},
 				);
 
-				for (const [key, focusedButton, targetRole, targetName] of [
-					['Shift+Tab', 'Back to variables', 'button', 'Back to variables'],
+				for (const [key, focusedButton] of [
+					['Tab', 'Show only changes at Review invoice'],
+					['Shift+Tab', 'Back to variables'],
 				] as const) {
 					historyTest(
-						`should preserve focus across updates and focus ${targetName} when the notice disappears`,
-						async ({network, openHistory, page}) => {
+						`should keep focus on ${focusedButton} when the notice updates and disappears`,
+						async ({network, openVariables, page}) => {
 							const table = page.getByRole('table', {name: 'Changes of order'});
 							const gapNotice = page.getByRole('status', {name: gapHeading});
 							const focusedControl = page.getByRole('button', {name: focusedButton});
@@ -203,9 +318,12 @@ for (const [view, documentsRole, selectedAttribute] of [
 								}),
 								historyPage(changes.slice(-4)),
 							);
-							await openHistory();
+							await openVariables(
+								`?enableVariableHistory=true&variableHistory=${variable.variableKey}&elementId=task-1`,
+							);
 							await expect(gapNotice).toBeInViewport({ratio: 1});
 							await expect(table).toHaveAccessibleDescription(gapHeading);
+							await expect(focusedControl).toBeVisible();
 							await expect(page.getByRole('heading', {name: 'History of order'})).toBeFocused();
 							await page.keyboard.press(key);
 							await expect(focusedControl).toBeFocused();
@@ -222,7 +340,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 							await expect(page.getByText('50 of 51 changes')).toBeVisible();
 							await expect(gapNotice).toHaveCount(0);
-							await expect(page.getByRole(targetRole, {name: targetName})).toBeFocused();
+							await expect(focusedControl).toBeFocused();
 							await expect(table).toHaveAccessibleDescription('');
 						},
 					);
@@ -733,6 +851,11 @@ for (const [view, documentsRole, selectedAttribute] of [
 				).toBeVisible();
 				await expect(previous).toHaveCount(0);
 				await expect(next).toHaveCount(0);
+				await table.getByRole('button', {name: 'Open full value'}).click();
+				const fullValue = page.getByRole('dialog', {name: /Change of order by demo/});
+				await expect(fullValue.getByRole('textbox', {name: 'Initial value'})).toBeVisible();
+				await expect(fullValue.getByRole('textbox')).toHaveCount(1);
+				await fullValue.getByRole('button', {name: 'Close'}).first().click();
 				await createdRow.getByRole('button', {name: 'Collapse change'}).click();
 
 				await table
@@ -838,7 +961,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 
 		historyTest(
-			'should show Previous value not recorded when a non-create change has no predecessor',
+			'should keep the inline and full diff when the previous value was not recorded',
 			async ({network, openHistory, page}) => {
 				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 				const orphanedUpdate: VariableHistoryItem = {
@@ -863,13 +986,19 @@ for (const [view, documentsRole, selectedAttribute] of [
 					.getByRole('row')
 					.filter({has: page.getByRole('group', {name: 'New value'})})
 					.first();
-				await expect(table.getByRole('group', {name: 'Previous value'})).toHaveCount(0);
-				await expect(detailsRow.getByText('Previous value not recorded')).toBeVisible();
+				await expect(detailsRow.getByRole('textbox', {name: 'Previous value not recorded'})).toBeVisible();
+				await expect(detailsRow.getByRole('textbox', {name: 'New value'})).toBeVisible();
+				await expect(detailsRow.getByRole('button', {name: 'Copy previous value'})).toHaveCount(0);
 				await expect(detailsRow).toContainText('9007199254740993');
 				await newValue.getByRole('button', {name: 'Copy new value'}).click();
 				await expect
 					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 					.toBe('{"amount":9007199254740993}');
+				await detailsRow.getByRole('button', {name: 'Open full diff'}).click();
+				const fullDiff = page.getByRole('dialog', {name: /Change of order by demo/});
+				await expect(fullDiff.getByRole('textbox', {name: 'Previous value not recorded'})).toBeVisible();
+				await expect(fullDiff.getByRole('textbox', {name: 'New value'})).toBeVisible();
+				await expect(fullDiff).toContainText('9007199254740993');
 			},
 		);
 
@@ -897,6 +1026,9 @@ for (const [view, documentsRole, selectedAttribute] of [
 					.click();
 
 				await expect(table.getByText("You don't have permission to view this change")).toBeVisible();
+				await expect(
+					table.getByText('Ask your admin for the Read process instance permission on My Process.'),
+				).toBeVisible();
 				await expect(table.getByRole('button', {name: 'Try again'})).not.toBeVisible();
 				await expect(table.getByRole('button', {name: 'Open full diff'})).not.toBeVisible();
 			},
@@ -932,6 +1064,9 @@ for (const [view, documentsRole, selectedAttribute] of [
 				network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 403})}));
 				await openHistory();
 				await expect(page.getByText("You don't have permission to view the history of this variable")).toBeVisible();
+				await expect(
+					page.getByText('Ask your admin for the Read process instance permission on My Process.'),
+				).toBeVisible();
 				await expect(page.getByRole('button', {name: 'Try again'})).not.toBeVisible();
 				await page.getByRole('button', {name: 'Back to variables'}).click();
 				await expect(page.getByRole('button', {name: 'View history of order'})).toBeVisible();
@@ -1019,9 +1154,10 @@ carbonRemountTest.describe('Carbon variable history remount', () => {
 			await row.getByRole('button', {name: 'Expand change'}).click();
 			const detailsRow = table
 				.getByRole('row')
-				.filter({has: page.getByRole('button', {name: 'Open full value'})})
+				.filter({has: page.getByRole('button', {name: 'Open full diff'})})
 				.last();
-			const fullDiffButton = detailsRow.getByRole('button', {name: 'Open full value'});
+			const fullDiffButton = detailsRow.getByRole('button', {name: 'Open full diff'});
+			await expect(detailsRow.getByRole('textbox', {name: 'New value'})).toBeVisible();
 			await table.hover();
 			await page.mouse.wheel(0, 10000);
 			await expect(fullDiffButton).toBeInViewport({ratio: 1});
@@ -1050,9 +1186,9 @@ carbonRemountTest.describe('Carbon variable history remount', () => {
 			await expect(remountedTable.getByText('Loading change')).not.toBeVisible();
 			const remountedDetailsRow = remountedTable
 				.getByRole('row')
-				.filter({has: page.getByRole('button', {name: 'Open full value'})})
+				.filter({has: page.getByRole('button', {name: 'Open full diff'})})
 				.last();
-			await expect(remountedDetailsRow.getByRole('button', {name: 'Open full value'})).toBeInViewport({ratio: 1});
+			await expect(remountedDetailsRow.getByRole('button', {name: 'Open full diff'})).toBeInViewport({ratio: 1});
 		},
 	);
 });

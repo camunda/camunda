@@ -157,7 +157,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 		auditLog.decisionDefinitionId,
 	);
 	const detailsData = mapToCellDetailsData(t, auditLog);
-	const variableHistoryLink = getVariableHistoryLink(auditLog);
+	const variableHistoryLink = getVariableHistoryLink(t, auditLog);
 
 	return (
 		<Sheet
@@ -251,11 +251,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 								<div>
 									<EntityLink
 										to={`${OPERATE_BASE}/processes/$processInstanceId/variables` as const}
-										params={{processInstanceId: variableHistoryLink.processInstanceId}}
-										search={variableHistoryLink.search}
-										aria-label={t('operate.processInstance.variableHistory.viewHistory', {
-											name: variableHistoryLink.variableName,
-										})}
+										{...variableHistoryLink}
 									>
 										{t('operate.operationsLog.entityLinks.viewHistory')}
 									</EntityLink>

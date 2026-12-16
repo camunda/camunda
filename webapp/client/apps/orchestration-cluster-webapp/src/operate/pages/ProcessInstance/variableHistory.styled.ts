@@ -20,13 +20,23 @@ const Container = styled.section`
 const Header = styled.header`
 	display: flex;
 	flex-direction: column;
-	gap: var(--cds-spacing-03);
-	padding: 0 var(--cds-spacing-05) var(--cds-spacing-04);
+	max-height: calc(100% * 2 / 3);
+	overflow-y: auto;
+	gap: var(--cds-spacing-02);
+	padding: 0 var(--cds-spacing-05) var(--cds-spacing-02);
 	border-bottom: 1px solid var(--cds-border-subtle-01);
+`;
+
+const HeadingRow = styled.div`
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: var(--cds-spacing-03);
 `;
 
 const BackButton = styled(Button)`
 	&& {
+		margin-left: calc(-1 * var(--cds-spacing-05));
 		padding-inline-end: var(--cds-spacing-05);
 		gap: var(--cds-spacing-03);
 	}
@@ -36,10 +46,6 @@ const BackButton = styled(Button)`
 		order: -1;
 		margin: 0;
 	}
-`;
-
-const BackButtonContainer = styled.div`
-	margin-left: calc(-1 * var(--cds-spacing-05));
 `;
 
 const Title = styled.h3`
@@ -56,23 +62,31 @@ const Title = styled.h3`
 `;
 
 const Facts = styled.dl`
-	display: grid;
-	grid-template-columns: max-content minmax(0, 1fr);
-	column-gap: var(--cds-spacing-05);
-	row-gap: var(--cds-spacing-02);
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--cds-spacing-02) var(--cds-spacing-06);
 	${styles.bodyCompact01};
+
+	> div {
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
+		column-gap: var(--cds-spacing-03);
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	> div:last-child {
+		flex: 1 1 14rem;
+	}
 
 	dt {
 		color: var(--cds-text-secondary);
-	}
-
-	dd {
-		min-width: 0;
 	}
 `;
 
 const Count = styled.p`
 	${styles.helperText01};
+	margin-inline-start: auto;
 	color: var(--cds-text-secondary);
 `;
 
@@ -87,7 +101,6 @@ const GapHeading = styled.span`
 	display: inline-flex;
 	align-items: center;
 	gap: var(--cds-spacing-02);
-	min-height: var(--cds-spacing-06);
 
 	svg {
 		fill: var(--cds-support-info);
@@ -227,7 +240,8 @@ const DiffContainer = styled.div`
 
 const DiffColumns = styled.div`
 	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
 	gap: var(--cds-spacing-05);
 `;
 
@@ -241,17 +255,7 @@ const DiffColumnHeader = styled.div`
 	${styles.label01};
 `;
 
-const SingleValueNote = styled.p`
-	${styles.label01};
-	color: var(--cds-text-secondary);
-	font-style: italic;
-`;
-
 const FullDiffContent = styled.div`
-	display: flex;
-	flex-direction: column;
-	gap: var(--cds-spacing-02);
-
 	&:focus {
 		outline: none;
 	}
@@ -295,7 +299,7 @@ export {
 	Container,
 	Header,
 	BackButton,
-	BackButtonContainer,
+	HeadingRow,
 	Title,
 	Facts,
 	Count,
@@ -317,7 +321,6 @@ export {
 	DiffContainer,
 	DiffColumns,
 	DiffColumnHeader,
-	SingleValueNote,
 	FullDiffContent,
 	Meta,
 	DetailsActions,

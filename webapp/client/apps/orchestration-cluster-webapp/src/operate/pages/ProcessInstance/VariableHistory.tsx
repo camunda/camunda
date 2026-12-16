@@ -18,7 +18,6 @@ import {VariableHistoryTable} from './VariableHistoryTable';
 import {VariableHistoryError} from './VariableHistoryError';
 import {
 	BackButton,
-	BackButtonContainer,
 	Container,
 	Count,
 	Facts,
@@ -27,6 +26,7 @@ import {
 	Header,
 	GapHeading,
 	HeaderNote,
+	HeadingRow,
 	MessageContainer,
 	Title,
 	ValuePreview,
@@ -52,28 +52,29 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	return (
 		<Container aria-labelledby={headingId}>
 			<Header>
-				<BackButtonContainer>
+				<HeadingRow>
 					<BackButton kind="ghost" size="sm" renderIcon={ArrowLeft} onClick={history.back}>
 						{t('operate.processInstance.variableHistory.back')}
 					</BackButton>
-				</BackButtonContainer>
-				<Title id={headingId} ref={headingRef} tabIndex={-1}>
-					{t('operate.processInstance.variableHistory.heading', {name: history.name})}
-				</Title>
+					<Title id={headingId} ref={headingRef} tabIndex={-1}>
+						{t('operate.processInstance.variableHistory.heading', {name: history.name})}
+					</Title>
+					{history.countLabel !== null && <Count>{history.countLabel}</Count>}
+				</HeadingRow>
 				<Facts>
 					{history.scopeLabel !== undefined && (
-						<>
+						<div>
 							<dt>{t('operate.processInstance.variableHistory.scope')}</dt>
 							<dd>{history.scopeLabel}</dd>
-						</>
+						</div>
 					)}
 					{history.currentValue !== undefined && (
-						<>
+						<div>
 							<dt>{t('operate.processInstance.variableHistory.currentValue')}</dt>
 							<dd>
 								<ValuePreview>{history.currentValue}</ValuePreview>
 							</dd>
-						</>
+						</div>
 					)}
 				</Facts>
 				<span
@@ -92,15 +93,15 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 						<span>{history.forbiddenInfo}</span>
 					</HeaderNote>
 				)}
-				{history.countLabel !== null && <Count>{history.countLabel}</Count>}
-				{history.unrecordedSources !== null && <HeaderNote>{history.unrecordedSources}</HeaderNote>}
-				{history.hasGap && (
-					<HeaderNote id={gapNoticeId} role="status" aria-label={gapHeading}>
-						<GapHeading>
-							<InformationFilled aria-hidden />
-							{gapHeading}
-						</GapHeading>
-						{history.gapReason !== null && <span>{history.gapReason}</span>}
+				{history.recordingNotice !== null && (
+					<HeaderNote id={gapNoticeId} role="status" aria-label={history.hasGap ? gapHeading : undefined}>
+						{history.hasGap && (
+							<GapHeading>
+								<InformationFilled aria-hidden />
+								{gapHeading}
+							</GapHeading>
+						)}
+						<span>{history.recordingNotice}</span>
 					</HeaderNote>
 				)}
 				{(history.filterLabel !== null || history.selectionLabel !== null) && (

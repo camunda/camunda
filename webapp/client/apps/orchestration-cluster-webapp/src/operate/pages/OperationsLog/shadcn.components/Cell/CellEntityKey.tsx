@@ -28,7 +28,7 @@ const EntityLink = createLink<React.FC<React.ComponentProps<'a'>>>(Link);
 const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDefinitionName, tenantId}) => {
 	const {t} = useTranslation();
 	const {linkLabel, label, name} = mapToCellEntityKeyData(t, item, processDefinitionName, decisionDefinitionName);
-	const variableHistoryLink = getVariableHistoryLink(item);
+	const variableHistoryLink = getVariableHistoryLink(t, item);
 
 	const renderKey = () => {
 		if (item.entityType === 'USER_TASK') {
@@ -90,14 +90,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 			{item.entityDescription?.trim() || <em>{name}</em>}
 			{variableHistoryLink !== null && (
 				<div>
-					<EntityLink
-						to={`${OPERATE_BASE}/processes/$processInstanceId/variables` as const}
-						params={{processInstanceId: variableHistoryLink.processInstanceId}}
-						search={{...variableHistoryLink.search, tenantId}}
-						aria-label={t('operate.processInstance.variableHistory.viewHistory', {
-							name: variableHistoryLink.variableName,
-						})}
-					>
+					<EntityLink to={`${OPERATE_BASE}/processes/$processInstanceId/variables` as const} {...variableHistoryLink}>
 						{t('operate.operationsLog.entityLinks.viewHistory')}
 					</EntityLink>
 				</div>
