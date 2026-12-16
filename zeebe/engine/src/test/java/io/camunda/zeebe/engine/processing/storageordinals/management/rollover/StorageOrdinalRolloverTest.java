@@ -267,6 +267,45 @@ public final class StorageOrdinalRolloverTest {
     assertThat(rolledOverStorageOrdinalsAfter(positionBeforeRestart)).containsExactly(22);
   }
 
+  @Test
+  public void shouldNotRollOverAfterRestartWhenStorageOrdinalIsNotDue() {
+    // given the first storage ordinal, which the engine issues at its start. The clock does not
+    // move, so the storage ordinal is not due
+    final long positionBeforeRestart =
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+            .withStorageOrdinal(11)
+            .getFirst()
+            .getPosition();
+
+    // when the engine restarts, and a marker close command goes through it. The marker is
+    // rejected, because its storage ordinal is not active
+    engine.stop();
+    engine.start();
+    final var marker =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(999)
+            .setStatus(StorageOrdinalStatus.CLOSED)
+            .setIssuedByStrategy("other")
+            .setIssuedByStrategyScope("4");
+    engine.writeRecords(
+        RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.CLOSE, marker));
+    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE)
+        .onlyCommandRejections()
+        .withStorageOrdinal(999)
+        .getFirst();
+
+    // then the run of the scheduler after the restart sent no rollover command, because a restart
+    // alone does not make a storage ordinal due
+    assertThat(
+            RecordingExporter.getRecords().stream()
+                .filter(
+                    record ->
+                        record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT
+                            && record.getIntent() == StorageOrdinalManagementIntent.ROLLOVER
+                            && record.getPosition() > positionBeforeRestart))
+        .isEmpty();
+  }
+
   private List<Integer> rolledOverStorageOrdinals() {
     return rolledOverStorageOrdinalsAfter(-1L);
   }
