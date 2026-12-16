@@ -56,7 +56,9 @@ function mockRunningInstancesCount(totalItems: number) {
 			filter: z.strictObject({
 				processDefinitionKey: z.strictObject({$eq: z.literal(DEFINITION.processDefinitionKey)}),
 				$or: z.tuple([
-					z.strictObject({state: z.strictObject({$eq: z.literal('ACTIVE')})}),
+					z.strictObject({
+						state: z.strictObject({$in: z.tuple([z.literal('ACTIVE'), z.literal('SUSPENDED')])}),
+					}),
 					z.strictObject({hasIncident: z.literal(true)}),
 				]),
 			}),
@@ -101,8 +103,8 @@ describe('<ProcessOperations /> (design system)', () => {
 		await expect.element(screen.getByText('Deleted', {exact: true})).not.toBeInTheDocument();
 	});
 
-	it('should disable deletion while the definition has running instances', async ({worker}) => {
-		worker.use(mockDrainingDefinitions(), mockRunningInstancesCount(3));
+	it('should disable deletion while only suspended instances of the definition remain', async ({worker}) => {
+		worker.use(mockDrainingDefinitions(), mockRunningInstancesCount(1));
 
 		const screen = await renderOperations();
 
