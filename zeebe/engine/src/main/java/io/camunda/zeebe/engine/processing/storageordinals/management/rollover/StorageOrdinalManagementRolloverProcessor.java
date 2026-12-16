@@ -23,6 +23,8 @@ import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -31,6 +33,13 @@ import java.util.Optional;
  * match, the command is stale and it is rejected. If it matches, the processor writes a {@code
  * CLOSED} event for the replaced storage ordinal, if there is one, and then a {@code ROLLED_OVER}
  * event for the new one. Thus the close and the rollover are one step.
+ *
+ * <p>A storage ordinal is one storage location, so only one scope can have it as its active storage
+ * ordinal. The new storage ordinal can still be active in another scope, for example when a change
+ * of the configuration between two starts moved it from the pool of one strategy to the pool of
+ * another. Then the processor also writes a {@code CLOSED} event for it in that scope, before the
+ * {@code ROLLED_OVER} event. Thus that scope gives the storage ordinal up in the same step, and its
+ * active pointer does not stay on a record that now belongs to the scope of the command.
  *
  * <p>A command for a new storage ordinal that is not greater than 0 is rejected before the state is
  * read. The management does not issue these values: 0 is the main index and {@code -1} is the value
@@ -58,7 +67,7 @@ public final class StorageOrdinalManagementRolloverProcessor
   @Override
   public void processRecord(final TypedRecord<StorageOrdinalManagementRecord> command) {
     final StorageOrdinalManagementRecord ordinalRecord = command.getValue();
-    StorageOrdinalManagementRecord closeReplacedRecord = null;
+    final List<StorageOrdinalManagementRecord> pendingCloseRecords = new ArrayList<>();
 
     final int newOrdinal = ordinalRecord.getStorageOrdinal();
     if (newOrdinal < StorageOrdinalUtils.MIN_RESERVED_STORAGE_ORDINAL) {
@@ -113,20 +122,46 @@ public final class StorageOrdinalManagementRolloverProcessor
         return;
       }
 
-      closeReplacedRecord =
-          managementBehaviours.closeOrdinal(
-              managementBehaviours.wrap(persistedActiveStorageOrdinal),
-              ordinalRecord.getIssuedByStrategy());
+      pendingCloseRecords.add(closeForRollover(persistedActiveStorageOrdinal, ordinalRecord));
     }
 
-    // one key for both events, generated after the checks so that a rejection uses no key
+    // The new storage ordinal can be in the state already as the active storage ordinal of another
+    // scope. This applies mainly to strategies that use the reserved range, because their storage
+    // ordinals come from a configured pool. The validation of the configuration can prevent two
+    // strategies with the same storage ordinal, but it checks only one configuration. It cannot
+    // see a change between two starts, where strategy A had the storage ordinal before the restart
+    // and strategy B has it after. A storage ordinal must not be active in two scopes at the same
+    // time, so this removes the active status from the other scope in this step.
+    final Optional<PersistedStorageOrdinal> maybeExistingNewOrdinal =
+        managementBehaviours.maybeGetStorageOrdinalRecord(newOrdinal);
+    maybeExistingNewOrdinal.ifPresent(
+        existingNewOrdinal -> {
+          if (StorageOrdinalStatus.ACTIVE.equals(existingNewOrdinal.getStatus())
+              && !existingNewOrdinal
+                  .getIssuedByStrategyScope()
+                  .equals(ordinalRecord.getIssuedByStrategyScope())) {
+            pendingCloseRecords.add(closeForRollover(existingNewOrdinal, ordinalRecord));
+          }
+        });
+
+    // one key for all events, generated after the checks so that a rejection uses no key
     final long key = keyGenerator.nextKey();
 
-    if (closeReplacedRecord != null) {
-      stateWriter.appendFollowUpEvent(
-          key, StorageOrdinalManagementIntent.CLOSED, closeReplacedRecord);
-    }
+    pendingCloseRecords.forEach(
+        pendingCloseRecord ->
+            stateWriter.appendFollowUpEvent(
+                key, StorageOrdinalManagementIntent.CLOSED, pendingCloseRecord));
 
     stateWriter.appendFollowUpEvent(key, StorageOrdinalManagementIntent.ROLLED_OVER, ordinalRecord);
+  }
+
+  /**
+   * Returns the closed record of a stored storage ordinal that the rollover of the command closes.
+   */
+  private StorageOrdinalManagementRecord closeForRollover(
+      final PersistedStorageOrdinal storedOrdinal,
+      final StorageOrdinalManagementRecord rolloverRecord) {
+    return managementBehaviours.closeOrdinal(
+        managementBehaviours.wrap(storedOrdinal), rolloverRecord.getIssuedByStrategy());
   }
 }
