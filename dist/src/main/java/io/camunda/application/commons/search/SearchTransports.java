@@ -17,6 +17,7 @@ import io.camunda.search.connect.transport.TransportLeases;
 import io.camunda.secretstore.refresh.ClientRefreshException;
 import io.camunda.secretstore.refresh.RefreshableClient;
 import io.camunda.secretstore.refresh.SwappableClient;
+import io.camunda.util.DurationUtil;
 import java.io.Closeable;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -106,7 +107,7 @@ public final class SearchTransports implements AutoCloseable {
         CONNECTION_REQUEST_TIMEOUT
             .plusMillis((long) hosts * (connectTimeout + socketTimeout))
             .plus(DRAIN_MARGIN);
-    return drain.compareTo(LONGEST_DRAIN) < 0 ? drain : LONGEST_DRAIN;
+    return DurationUtil.min(drain, LONGEST_DRAIN);
   }
 
   /** Enables credential rotation for clients built from this configuration. */
