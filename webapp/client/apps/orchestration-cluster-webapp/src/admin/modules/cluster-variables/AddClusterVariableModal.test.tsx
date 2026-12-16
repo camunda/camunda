@@ -252,21 +252,28 @@ describe('<AddClusterVariableModal />', () => {
 			.toBeVisible();
 	});
 
-	it('should show an error toast when the creation fails', async ({worker}) => {
-		worker.use(
-			mockCreateGlobalClusterVariableEndpoint({
-				successResponse: HttpResponse.json(
-					{
-						type: 'about:blank',
-						title: 'INVALID_ARGUMENT',
-						status: 400,
-						detail: 'Invalid request to create cluster variables',
-						instance: '/v2/test',
-					},
-					{status: 400},
-				),
-			}),
-		);
+	it.for([
+		{
+			scenario: 'an invalid request',
+			response: HttpResponse.json(
+				{
+					type: 'about:blank',
+					title: 'INVALID_ARGUMENT',
+					status: 400,
+					detail: 'Invalid request to create cluster variables',
+					instance: '/v2/test',
+				},
+				{status: 400},
+			),
+			message: 'Invalid request to create cluster variables',
+		},
+		{
+			scenario: 'a conflict without a problem detail',
+			response: new HttpResponse(null, {status: 409, statusText: 'Conflict'}),
+			message: 'Conflict',
+		},
+	])('should show an error toast for $scenario', async ({response, message}, {worker}) => {
+		worker.use(mockCreateGlobalClusterVariableEndpoint({successResponse: response}));
 		const {screen, onClose} = await renderModal();
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'my-variable');
@@ -274,7 +281,7 @@ describe('<AddClusterVariableModal />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		await expect.element(screen.getByText('Failed to create cluster variable')).toBeVisible();
-		await expect.element(screen.getByText('Invalid request to create cluster variables')).toBeVisible();
+		await expect.element(screen.getByText(message)).toBeVisible();
 		expect(onClose).not.toHaveBeenCalled();
 	});
 

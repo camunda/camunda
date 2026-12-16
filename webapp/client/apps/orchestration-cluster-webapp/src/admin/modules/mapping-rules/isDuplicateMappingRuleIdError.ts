@@ -6,8 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {problemDetailResponseSchema} from '@camunda/camunda-api-zod-schemas/8.11';
-import {requestErrorSchema} from '#/shared/http/request';
+import {parseRequestError, readProblemDetail} from '#/shared/http/parseRequestError';
 
 // A 409 is also returned when the claim name/value pair already exists (see
 // `MAPPING_RULE_SAME_CLAIM_ALREADY_EXISTS_ERROR_MESSAGE` in the engine). Only the `detail` message
@@ -15,17 +14,13 @@ import {requestErrorSchema} from '#/shared/http/request';
 const DUPLICATE_ID_DETAIL_PATTERN = /with this id already exists/i;
 
 async function isDuplicateMappingRuleIdError(error: unknown): Promise<boolean> {
-	const requestError = requestErrorSchema.safeParse(error);
-	if (
-		!requestError.success ||
-		requestError.data.variant !== 'failed-response' ||
-		requestError.data.response.status !== 409
-	) {
+	const failure = parseRequestError(error);
+	if (failure?.kind !== 'conflict') {
 		return false;
 	}
 
-	const problemDetail = problemDetailResponseSchema.safeParse(await requestError.data.response.clone().json());
-	return problemDetail.success && DUPLICATE_ID_DETAIL_PATTERN.test(problemDetail.data.detail);
+	const problem = await readProblemDetail(failure.response);
+	return problem !== undefined && DUPLICATE_ID_DETAIL_PATTERN.test(problem.detail);
 }
 
 export {isDuplicateMappingRuleIdError};

@@ -6,7 +6,13 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {t} from 'i18next';
 import {z} from 'zod';
+import {parseRequestError, readErrorBody} from '#/shared/http/parseRequestError';
+import type {RequestError} from '#/shared/http/request';
+import {parseDenialReason, type TaskAction} from './parseDenialReason';
+
+type TaskActionFailure = {reason: 'timeout'} | {reason: 'failed'; subtitle?: string};
 
 const errorDataSchema = z.union([
 	z.object({
@@ -23,4 +29,20 @@ const isTaskTimeoutError = (errorData: unknown): boolean => {
 	return success;
 };
 
-export {isTaskTimeoutError};
+async function getTaskActionFailure(error: RequestError, action: TaskAction): Promise<TaskActionFailure> {
+	const failure = parseRequestError(error);
+	if (failure?.kind === 'forbidden') {
+		return {reason: 'failed', subtitle: t('tasklist.taskActionForbidden')};
+	}
+	if (!failure?.response) {
+		return {reason: 'failed'};
+	}
+
+	const body = await readErrorBody(failure.response);
+	if (isTaskTimeoutError(body)) {
+		return {reason: 'timeout'};
+	}
+	return {reason: 'failed', subtitle: parseDenialReason(body, action)};
+}
+
+export {getTaskActionFailure, isTaskTimeoutError, type TaskActionFailure};

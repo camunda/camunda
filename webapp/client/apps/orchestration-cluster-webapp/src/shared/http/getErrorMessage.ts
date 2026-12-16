@@ -6,33 +6,22 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {problemDetailResponseSchema} from '@camunda/camunda-api-zod-schemas/8.11';
-import {requestErrorSchema} from './request';
+import {parseRequestError, readProblemDetail} from './parseRequestError';
 
 async function getErrorMessage(error: unknown): Promise<string | undefined> {
-	if (error instanceof Error) {
-		return error.message;
+	const parsed = parseRequestError(error);
+	if (parsed?.kind === 'network') {
+		return parsed.networkError instanceof Error ? parsed.networkError.message : undefined;
 	}
 
-	const requestError = requestErrorSchema.safeParse(error);
-	if (!requestError.success) {
-		return undefined;
+	if (!parsed?.response) {
+		return error instanceof Error ? error.message : undefined;
 	}
 
-	if (requestError.data.variant === 'network-error') {
-		return requestError.data.networkError.message;
-	}
+	const {response} = parsed;
+	const problem = await readProblemDetail(response);
 
-	const {response} = requestError.data;
-	const problemDetails = await response
-		.clone()
-		.json()
-		.then((body: unknown) => problemDetailResponseSchema.safeParse(body))
-		.catch(() => undefined);
-
-	const detail = problemDetails?.success ? problemDetails.data.detail : undefined;
-
-	return [detail, response.statusText].find((message) => message?.trim());
+	return [problem?.detail, response.statusText].find((message) => message?.trim());
 }
 
 export {getErrorMessage};

@@ -11,17 +11,7 @@ import {authenticationStore} from '#/shared/auth/authentication.store';
 import {z} from 'zod';
 import {currentUserSchema, endpoints} from '@camunda/camunda-api-zod-schemas/8.11';
 
-type RequestError =
-	| {
-			variant: 'network-error';
-			response: null;
-			networkError: unknown;
-	  }
-	| {
-			variant: 'failed-response';
-			response: Response;
-			networkError: null;
-	  };
+type RequestError = z.infer<typeof requestErrorSchema>;
 
 function getCsrfTokenFromStorage() {
 	return sessionStorage.getItem('X-CSRF-TOKEN');
@@ -125,11 +115,11 @@ async function request(
 	}
 }
 
-const requestErrorSchema = z.union([
+const requestErrorSchema = z.discriminatedUnion('variant', [
 	z.object({
 		variant: z.literal('network-error'),
 		response: z.literal(null),
-		networkError: z.instanceof(Error),
+		networkError: z.unknown(),
 	}),
 	z.object({
 		variant: z.literal('failed-response'),

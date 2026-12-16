@@ -12,12 +12,9 @@ import type {QueryClient} from '@tanstack/react-query';
 import type {UserTask} from '@camunda/camunda-api-zod-schemas/8.11';
 import {toast} from '@camunda/design-system';
 import {queries} from '#/shared/http/queries';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {request} from '#/shared/http/request';
 import {endpoints} from '#/shared/http/endpoints';
-import {isTaskTimeoutError} from './taskErrorHandling';
-import {parseDenialReason} from './parseDenialReason';
-
-type AssignmentFailure = {reason: 'timeout'} | {reason: 'failed'; subtitle?: string};
+import {getTaskActionFailure, type TaskActionFailure} from './taskErrorHandling';
 
 type MachineInput = {
 	queryClient: QueryClient;
@@ -39,23 +36,6 @@ type MachineContext = {
 type TaskAssignmentStatusTag =
 	'status:assigning' | 'status:unassigning' | 'status:assignment_successful' | 'status:unassignment_successful';
 
-async function resolveFailureSubtitle(
-	error: unknown,
-	type: 'assignment' | 'unassignment',
-): Promise<string | undefined> {
-	const parsed = requestErrorSchema.safeParse(error);
-
-	if (parsed.success && parsed.data.variant === 'failed-response') {
-		if (parsed.data.response.status === 403) {
-			return t('tasklist.taskActionForbidden');
-		}
-
-		return parseDenialReason(await parsed.data.response.json(), type);
-	}
-
-	return undefined;
-}
-
 const assignTaskLogic = fromPromise<'accepted', {userTaskKey: string; assignee: string}>(async ({input}) => {
 	const {error} = await request(
 		endpoints.assignTask({
@@ -69,20 +49,7 @@ const assignTaskLogic = fromPromise<'accepted', {userTaskKey: string; assignee: 
 		return 'accepted' as const;
 	}
 
-	const parsed = requestErrorSchema.safeParse(error);
-
-	if (
-		parsed.success &&
-		parsed.data.variant === 'failed-response' &&
-		isTaskTimeoutError(await parsed.data.response.clone().json())
-	) {
-		throw {reason: 'timeout'} satisfies AssignmentFailure;
-	}
-
-	throw {
-		reason: 'failed',
-		subtitle: await resolveFailureSubtitle(error, 'assignment'),
-	} satisfies AssignmentFailure;
+	throw await getTaskActionFailure(error, 'assignment');
 });
 
 const unassignTaskLogic = fromPromise<void, {userTaskKey: string}>(async ({input}) => {
@@ -92,20 +59,7 @@ const unassignTaskLogic = fromPromise<void, {userTaskKey: string}>(async ({input
 		return;
 	}
 
-	const parsed = requestErrorSchema.safeParse(error);
-
-	if (
-		parsed.success &&
-		parsed.data.variant === 'failed-response' &&
-		isTaskTimeoutError(await parsed.data.response.clone().json())
-	) {
-		throw {reason: 'timeout'} satisfies AssignmentFailure;
-	}
-
-	throw {
-		reason: 'failed',
-		subtitle: await resolveFailureSubtitle(error, 'unassignment'),
-	} satisfies AssignmentFailure;
+	throw await getTaskActionFailure(error, 'unassignment');
 });
 
 const fetchUserTaskLogic = fromPromise<UserTask, {queryClient: QueryClient; userTaskKey: string}>(async ({input}) =>
@@ -131,7 +85,7 @@ const taskAssignmentMachine = setup({
 		fetchUserTask: fetchUserTaskLogic,
 	},
 	guards: {
-		isTimeout: (_, params: {error: AssignmentFailure | undefined}) => {
+		isTimeout: (_, params: {error: TaskActionFailure | undefined}) => {
 			return params.error?.reason === 'timeout';
 		},
 		assignmentSettled: (_, params: {task: UserTask | undefined}) => {
@@ -191,7 +145,7 @@ const taskAssignmentMachine = setup({
 
 			queryClient.invalidateQueries({queryKey: ['userTasks']});
 		},
-		notifyAssignFailure: (_, params: {error: AssignmentFailure | undefined}) => {
+		notifyAssignFailure: (_, params: {error: TaskActionFailure | undefined}) => {
 			toast.error(t('tasklist.taskDetailsTaskAssignmentError'), {
 				description: params.error?.reason === 'failed' ? params.error.subtitle : undefined,
 			});
@@ -201,7 +155,7 @@ const taskAssignmentMachine = setup({
 				description: t('tasklist.taskDetailsMissingCurrentUserSubtitle'),
 			});
 		},
-		notifyUnassignFailure: (_, params: {error: AssignmentFailure | undefined}) => {
+		notifyUnassignFailure: (_, params: {error: TaskActionFailure | undefined}) => {
 			toast.error(t('tasklist.taskDetailsTaskUnassignmentError'), {
 				description: params.error?.reason === 'failed' ? params.error.subtitle : undefined,
 			});
@@ -323,7 +277,7 @@ const taskAssignmentMachine = setup({
 					{
 						guard: {
 							type: 'isTimeout',
-							params: ({event}) => ({error: event.error as AssignmentFailure | undefined}),
+							params: ({event}) => ({error: event.error as TaskActionFailure | undefined}),
 						},
 						target: 'AssignmentDelayed',
 					},
@@ -331,7 +285,7 @@ const taskAssignmentMachine = setup({
 						target: 'Idle',
 						actions: {
 							type: 'notifyAssignFailure',
-							params: ({event}) => ({error: event.error as AssignmentFailure | undefined}),
+							params: ({event}) => ({error: event.error as TaskActionFailure | undefined}),
 						},
 					},
 				],
@@ -434,7 +388,7 @@ const taskAssignmentMachine = setup({
 					{
 						guard: {
 							type: 'isTimeout',
-							params: ({event}) => ({error: event.error as AssignmentFailure | undefined}),
+							params: ({event}) => ({error: event.error as TaskActionFailure | undefined}),
 						},
 						target: 'UnassignmentDelayed',
 					},
@@ -442,7 +396,7 @@ const taskAssignmentMachine = setup({
 						target: 'Idle',
 						actions: {
 							type: 'notifyUnassignFailure',
-							params: ({event}) => ({error: event.error as AssignmentFailure | undefined}),
+							params: ({event}) => ({error: event.error as TaskActionFailure | undefined}),
 						},
 					},
 				],

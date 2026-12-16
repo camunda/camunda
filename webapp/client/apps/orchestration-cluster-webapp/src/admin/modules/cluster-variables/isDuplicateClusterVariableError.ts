@@ -6,21 +6,16 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {problemDetailResponseSchema} from '@camunda/camunda-api-zod-schemas/8.11';
-import {requestErrorSchema} from '#/shared/http/request';
+import {parseRequestError, readProblemDetail} from '#/shared/http/parseRequestError';
 
 async function isDuplicateClusterVariableError(error: unknown): Promise<boolean> {
-	const requestError = requestErrorSchema.safeParse(error);
-	if (
-		!requestError.success ||
-		requestError.data.variant !== 'failed-response' ||
-		requestError.data.response.status !== 409
-	) {
+	const failure = parseRequestError(error);
+	if (failure?.kind !== 'conflict') {
 		return false;
 	}
 
-	const problemDetail = problemDetailResponseSchema.safeParse(await requestError.data.response.clone().json());
-	return problemDetail.success && /already exists/i.test(problemDetail.data.detail);
+	const problem = await readProblemDetail(failure.response);
+	return problem !== undefined && /already exists/i.test(problem.detail);
 }
 
 export {isDuplicateClusterVariableError};

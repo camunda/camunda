@@ -9,10 +9,9 @@
 import {t} from 'i18next';
 import {problemDetailResponseSchema} from '@camunda/camunda-api-zod-schemas/8.11';
 
-const parseDenialReason = (
-	errorPayload: unknown,
-	type: 'assignment' | 'unassignment' | 'completion',
-): string | undefined => {
+type TaskAction = 'assignment' | 'unassignment' | 'completion';
+
+const parseDenialReason = (errorPayload: unknown, type: TaskAction): string | undefined => {
 	const {data: errorBody, success} = problemDetailResponseSchema.safeParse(errorPayload);
 
 	if (!success || errorBody.status !== 409) {
@@ -27,4 +26,4 @@ const parseDenialReason = (
 	return t('tasklist.deniedReason', {type});
 };
 
-export {parseDenialReason};
+export {parseDenialReason, type TaskAction};

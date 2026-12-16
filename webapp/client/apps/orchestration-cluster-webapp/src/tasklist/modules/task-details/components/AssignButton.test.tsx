@@ -251,19 +251,21 @@ describe('<AssignButton />', () => {
 		await expect.element(screen.getByText('Unassigning...')).toBeVisible();
 	});
 
-	it('should show an assignment permission error notification', async ({worker}) => {
-		worker.use(
-			mockAssignTaskEndpoint({
-				successResponse: HttpResponse.json(
-					createProblemDetails({
-						title: 'FORBIDDEN',
-						status: 403,
-						detail: "Unauthorized to perform operation 'UPDATE' on resource 'USER_TASK'",
-					}),
-					{status: 403},
-				),
-			}),
-		);
+	it.for([
+		{body: 'an empty body', response: new HttpResponse(null, {status: 403})},
+		{
+			body: 'a problem detail',
+			response: HttpResponse.json(
+				createProblemDetails({
+					title: 'FORBIDDEN',
+					status: 403,
+					detail: "Unauthorized to perform operation 'UPDATE' on resource 'USER_TASK'",
+				}),
+				{status: 403},
+			),
+		},
+	])('should show an assignment permission error for a 403 with $body', async ({response}, {worker}) => {
+		worker.use(mockAssignTaskEndpoint({successResponse: response}));
 
 		const screen = await render(
 			<AssignButton

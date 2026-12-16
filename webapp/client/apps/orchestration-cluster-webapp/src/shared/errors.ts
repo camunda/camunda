@@ -35,6 +35,16 @@ class ForbiddenError extends Error {
 	}
 }
 
+class NotFoundError extends Error {
+	readonly response: Response | null;
+
+	constructor(response: Response | null = null) {
+		super('Not Found');
+		this.name = 'NotFoundError';
+		this.response = response;
+	}
+}
+
 class EmptyProcessXmlError extends Error {
 	constructor() {
 		super('Process definition XML is empty');
@@ -76,6 +86,7 @@ export {
 	ComponentNotAvailableError,
 	EmptyProcessXmlError,
 	ForbiddenError,
+	NotFoundError,
 	ProcessStartFormImportError,
 	ProcessStartFormNotDeployedError,
 	ProcessStartFormNotFoundError,

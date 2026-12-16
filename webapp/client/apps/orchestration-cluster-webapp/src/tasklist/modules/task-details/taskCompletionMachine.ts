@@ -13,12 +13,9 @@ import type {UserTask} from '@camunda/camunda-api-zod-schemas/8.11';
 import {toast} from '@camunda/design-system';
 import {endpoints} from '#/shared/http/endpoints';
 import {queries} from '#/shared/http/queries';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {request} from '#/shared/http/request';
 import {storeStateLocally} from '#/shared/browser-storage/local-storage';
-import {isTaskTimeoutError} from './taskErrorHandling';
-import {parseDenialReason} from './parseDenialReason';
-
-type CompletionFailure = {reason: 'timeout'} | {reason: 'failed'; subtitle?: string};
+import {getTaskActionFailure, type TaskActionFailure} from './taskErrorHandling';
 
 type MachineInput = {
 	queryClient: QueryClient;
@@ -43,20 +40,6 @@ type TaskCompletionEvent =
 
 type TaskCompletionStatusTag = 'status:completing' | 'status:completion_successful' | 'status:completion_failed';
 
-async function resolveFailureSubtitle(error: unknown): Promise<string | undefined> {
-	const parsed = requestErrorSchema.safeParse(error);
-
-	if (parsed.success && parsed.data.variant === 'failed-response') {
-		if (parsed.data.response.status === 403) {
-			return t('tasklist.taskActionForbidden');
-		}
-
-		return parseDenialReason(await parsed.data.response.json(), 'completion');
-	}
-
-	return error instanceof Error ? error.message : undefined;
-}
-
 const completeTaskLogic = fromPromise<'accepted', {userTaskKey: string; variables: Record<string, unknown>}>(
 	async ({input}) => {
 		const {error} = await request(
@@ -70,20 +53,7 @@ const completeTaskLogic = fromPromise<'accepted', {userTaskKey: string; variable
 			return 'accepted' as const;
 		}
 
-		const parsed = requestErrorSchema.safeParse(error);
-
-		if (
-			parsed.success &&
-			parsed.data.variant === 'failed-response' &&
-			isTaskTimeoutError(await parsed.data.response.clone().json())
-		) {
-			throw {reason: 'timeout'} satisfies CompletionFailure;
-		}
-
-		throw {
-			reason: 'failed',
-			subtitle: await resolveFailureSubtitle(error),
-		} satisfies CompletionFailure;
+		throw await getTaskActionFailure(error, 'completion');
 	},
 );
 
@@ -104,7 +74,7 @@ const taskCompletionMachine = setup({
 		fetchUserTask: fetchUserTaskLogic,
 	},
 	guards: {
-		isTimeout: (_, params: {error: CompletionFailure | undefined}) => params.error?.reason === 'timeout',
+		isTimeout: (_, params: {error: TaskActionFailure | undefined}) => params.error?.reason === 'timeout',
 		isTaskCompleted: (_, params: {task: UserTask | undefined}) => params.task?.state === 'COMPLETED',
 		isInitiallyCompleting: ({context}) => context.initialTaskState === 'COMPLETING',
 		canCompleteTask: ({context}) =>
@@ -151,7 +121,7 @@ const taskCompletionMachine = setup({
 		storeCompletionLocally: () => {
 			storeStateLocally('tasklist.hasCompletedTask', true);
 		},
-		notifyCompletionFailure: (_, params: {error: CompletionFailure | undefined}) => {
+		notifyCompletionFailure: (_, params: {error: TaskActionFailure | undefined}) => {
 			toast.error(t('tasklist.taskCouldNotBeCompletedNotification'), {
 				description: params.error?.reason === 'failed' ? params.error.subtitle : undefined,
 			});
@@ -206,7 +176,7 @@ const taskCompletionMachine = setup({
 					{
 						guard: {
 							type: 'isTimeout',
-							params: ({event}) => ({error: event.error as CompletionFailure | undefined}),
+							params: ({event}) => ({error: event.error as TaskActionFailure | undefined}),
 						},
 						target: 'CompletionDelayed',
 					},
@@ -214,7 +184,7 @@ const taskCompletionMachine = setup({
 						target: 'CompletionFailed',
 						actions: {
 							type: 'notifyCompletionFailure',
-							params: ({event}) => ({error: event.error as CompletionFailure | undefined}),
+							params: ({event}) => ({error: event.error as TaskActionFailure | undefined}),
 						},
 					},
 				],
