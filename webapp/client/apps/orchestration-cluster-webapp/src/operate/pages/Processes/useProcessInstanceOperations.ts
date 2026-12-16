@@ -10,7 +10,7 @@ import {useMutation, useQueryClient, type QueryClient} from '@tanstack/react-que
 import {useTranslation} from 'react-i18next';
 import type {BatchOperation, BatchOperationType, ProcessInstance} from '@camunda/camunda-api-zod-schemas/8.11';
 import {ForbiddenError} from '#/shared/errors';
-import {request} from '#/shared/http/request';
+import {request, requestErrorSchema} from '#/shared/http/request';
 import {getErrorMessage} from '#/shared/http/getErrorMessage';
 import {mapQueryError} from '#/shared/http/mapQueryError';
 import {endpoints} from '#/shared/http/endpoints';
@@ -48,6 +48,12 @@ const PERMISSION_WARNING_OPERATIONS: OperationType[] = [
 // `useCancelProcessInstance` never gives up either, since canceling a large instance tree can
 // legitimately take longer than this bound.
 const SUSPEND_RESUME_POLL_RETRY = {retry: 30, retryDelay: 1000};
+
+function getForbiddenFallback(error: unknown) {
+	const requestError = requestErrorSchema.safeParse(error);
+	const mapped = requestError.success ? mapQueryError(requestError.data) : undefined;
+	return mapped instanceof ForbiddenError ? mapped.message : undefined;
+}
 
 /**
  * Waits for the batch operation a command created to leave its transitional state. The instances
@@ -132,7 +138,7 @@ function useProcessInstanceOperations(processInstanceKey: string) {
 			title: isForbiddenOperation ? t('operate.processes.instancesTable.operations.forbiddenTitle') : errorTitle,
 			subtitle: isForbiddenOperation
 				? t('operate.processes.instancesTable.operations.forbiddenSubtitle')
-				: await getErrorMessage(error),
+				: ((await getErrorMessage(error)) ?? getForbiddenFallback(error)),
 			isDismissable: true,
 		});
 	};

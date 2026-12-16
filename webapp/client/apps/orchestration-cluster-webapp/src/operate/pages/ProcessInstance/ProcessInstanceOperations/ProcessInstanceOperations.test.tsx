@@ -462,6 +462,29 @@ describe('<ProcessInstanceOperations />', () => {
 		await expect.element(screen.getByText('Bad Gateway')).toBeVisible();
 	});
 
+	it.for(['', '   '])(
+		'should fall back to the status text when the problem detail is blank (%j)',
+		async (detail, {worker}) => {
+			mockViewport(false);
+			const instance = createInstance('ACTIVE');
+			worker.use(
+				mockCancelProcessInstanceEndpoint({
+					successResponse: HttpResponse.json(createProblemDetails({status: 409, detail}), {
+						status: 409,
+						statusText: 'Conflict',
+					}),
+				}),
+				mockGetProcessInstanceCallHierarchyEndpoint({successResponse: HttpResponse.json([])}),
+			);
+			const screen = await renderOperations(instance);
+
+			await execute(screen, 'Cancel', instance.processInstanceKey);
+
+			await expect.element(screen.getByText('Failed to cancel process instance')).toBeVisible();
+			await expect.element(screen.getByText('Conflict')).toBeVisible();
+		},
+	);
+
 	it.for(ACTIONS)('should expire the session when $action is unauthorized', async ({action, state, mock}, {worker}) => {
 		mockViewport(false);
 		const instance = createInstance(state);

@@ -1313,7 +1313,20 @@ describe('<InstancesTable />', () => {
 		await expect.element(screen.getByText('Instance is in an invalid state for this command')).toBeVisible();
 	});
 
-	it('should show the API problem detail when a cancel is rejected with a 403', async ({worker}) => {
+	it.for([
+		{
+			name: 'the API problem detail',
+			response: HttpResponse.json(createProblemDetails({status: 403, detail: 'Cancel is not allowed here'}), {
+				status: 403,
+			}),
+			subtitle: 'Cancel is not allowed here',
+		},
+		{
+			name: 'Forbidden when the body and status text are blank',
+			response: new HttpResponse(null, {status: 403, statusText: ' '}),
+			subtitle: 'Forbidden',
+		},
+	])('should show $name when a cancel is rejected with a 403', async ({response, subtitle}, {worker}) => {
 		worker.use(
 			mockQueryProcessInstancesEndpoint({
 				successResponse: HttpResponse.json(
@@ -1326,11 +1339,7 @@ describe('<InstancesTable />', () => {
 				successResponse: HttpResponse.json(createQueryBatchOperationItemsResponse({items: []})),
 			}),
 			mockGetProcessInstanceCallHierarchyEndpoint({successResponse: HttpResponse.json([])}),
-			mockCancelProcessInstanceEndpoint({
-				successResponse: HttpResponse.json(createProblemDetails({status: 403, detail: 'Cancel is not allowed here'}), {
-					status: 403,
-				}),
-			}),
+			mockCancelProcessInstanceEndpoint({successResponse: response}),
 		);
 
 		const screen = await renderInstancesTable();
@@ -1339,7 +1348,7 @@ describe('<InstancesTable />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Apply', exact: true}));
 
 		await expect.element(screen.getByText('Failed to cancel process instance')).toBeVisible();
-		await expect.element(screen.getByText('Cancel is not allowed here')).toBeVisible();
+		await expect.element(screen.getByText(subtitle, {exact: true})).toBeVisible();
 	});
 
 	it('should notify the user when a resume fails', async ({worker}) => {
