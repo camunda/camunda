@@ -181,6 +181,60 @@ public final class StorageOrdinalRolloverTest {
   }
 
   @Test
+  public void shouldTakeStorageOrdinalFromAnotherScopeInTheSameStepAsTheRollover() {
+    // given the first storage ordinal of the pool, which the engine issues at its start, and the
+    // second one of the pool, which is active in another scope
+    RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        .withStorageOrdinal(11)
+        .getFirst();
+    final var activeInOtherScope =
+        new StorageOrdinalManagementRecord()
+            .setStorageOrdinal(22)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setIssuedByStrategy("other")
+            .setIssuedByStrategyScope("4");
+    engine.writeRecords(
+        RecordToWrite.command()
+            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, activeInOtherScope));
+    RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        .withStorageOrdinal(22)
+        .getFirst();
+
+    // when the pool issues its second storage ordinal
+    advanceUntilRolledOverTimes(22, 2);
+
+    // then the one command closes 22 in the other scope first, and then makes it active in the
+    // global scope
+    final var rolledOver =
+        RecordingExporter.storageOrdinalManagementRecords(
+                StorageOrdinalManagementIntent.ROLLED_OVER)
+            .withStorageOrdinal(22)
+            .filter(record -> record.getValue().getIssuedByStrategyScope().equals("global"))
+            .getFirst();
+    final var closed =
+        RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.CLOSED)
+            .withStorageOrdinal(22)
+            .getFirst();
+
+    assertThat(rolledOver.getValue().getReplacedStorageOrdinal()).isEqualTo(11);
+    assertThat(closed.getValue().getIssuedByStrategyScope()).isEqualTo("4");
+    assertThat(closed.getValue().getClosedByStrategy()).isEqualTo("fixed");
+    assertThat(closed.getKey()).isEqualTo(rolledOver.getKey());
+    assertThat(closed.getSourceRecordPosition()).isEqualTo(rolledOver.getSourceRecordPosition());
+    assertThat(closed.getPosition()).isLessThan(rolledOver.getPosition());
+
+    // and the other scope has no active storage ordinal anymore. The scheduler sent a close command
+    // for it in the same run, and that command is now stale
+    final var rejection =
+        RecordingExporter.storageOrdinalManagementRecords(StorageOrdinalManagementIntent.CLOSE)
+            .onlyCommandRejections()
+            .withStorageOrdinal(22)
+            .getFirst();
+    assertThat(rejection.getRejectionReason())
+        .isEqualTo("Expected the active storage ordinal of scope '4' to be 22, but it is none");
+  }
+
+  @Test
   public void shouldIssueStorageOrdinalOnSchedule() {
     // when
     advanceUntilRolledOver(11);
