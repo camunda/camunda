@@ -51,7 +51,8 @@ record() {
 # Every test the change names, joined to its dispatched entry, which says where
 # it failed: an e2e test in its Tasklist mode against Elasticsearch, an API test
 # against Elasticsearch or, for any RDBMS database, against H2 as the on-demand
-# workflow does. A test that was not dispatched cannot be placed, and is dropped.
+# workflow does. Triage names main's mode "current", which is v2. A test that
+# was not dispatched cannot be placed, and is dropped.
 plan=$(jq -c --slurpfile specs "$specs" '
   [(.changes // [])[] | select(type == "object" and .kind == "fix") | . as $c
    | ($c.tests // [])[] | select(type == "object") | . as $t
@@ -59,7 +60,7 @@ plan=$(jq -c --slurpfile specs "$specs" '
    | {id: $c.id, file: $s.file, test_name: $s.test_name, type: $s.test_type,
       env: (if $s.test_type == "api" and ($s.database // "") != "" and $s.database != "elasticsearch"
             then "h2" else "es" end),
-      mode: (if $s.test_type == "e2e" then ($s.tasklist_mode // "v2") else "v2" end)}]
+      mode: (if $s.test_type == "e2e" and $s.tasklist_mode == "v1" then "v1" else "v2" end)}]
   | unique' "$meta")
 
 mapfile -t fix_ids < <(jq -r '(.changes // [])[] | select(type == "object" and .kind == "fix") | .id // empty' "$meta")

@@ -205,7 +205,11 @@ apply_changes() {
     fi
     title=$(field "$id" .title | one_line | sed -E 's/^[a-z]+(\([^)]*\))?!?:[[:space:]]*//')
     [ -n "$title" ] || title="nightly ${kind} ${id}"
-    git -C "$repo" commit -q -m "test: ${title} (nightly ${VERSION})" -m "Change ${id} of ${RUN_URL}" >&2
+    if ! git -C "$repo" commit -q -m "test: ${title} (nightly ${VERSION})" -m "Change ${id} of ${RUN_URL}" >&2; then
+      git -C "$repo" reset -q --hard HEAD
+      drop "$id" "could not be committed"
+      continue
+    fi
     echo "$id"
   done
 }
