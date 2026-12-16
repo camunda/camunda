@@ -16,6 +16,8 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import io.camunda.db.rdbms.sql.CaseMapper;
 import io.camunda.db.rdbms.sql.CaseMapper.CaseBusinessIdDto;
+import io.camunda.db.rdbms.sql.CaseMapper.CaseProcessDefinitionIdDto;
+import io.camunda.db.rdbms.sql.CaseMapper.CaseStageKeyDto;
 import io.camunda.db.rdbms.sql.CaseMapper.CaseStageStateDto;
 import io.camunda.db.rdbms.sql.CaseMapper.CaseStateDto;
 import io.camunda.db.rdbms.write.domain.CaseDbModel;
@@ -153,6 +155,112 @@ class CaseWriterTest {
                     CASE_KEY,
                     "io.camunda.db.rdbms.sql.CaseMapper.updateStageState",
                     new CaseStageStateDto(CASE_KEY, "stage1", CaseStageState.COMPLETED))));
+    verifyNoMoreInteractions(executionQueue);
+  }
+
+  @Test
+  void shouldUpdateProcessDefinitionId() {
+    writer.updateProcessDefinitionId(CASE_KEY, "target-process");
+
+    verify(executionQueue)
+        .executeInQueue(
+            eq(
+                new QueueItem(
+                    ContextType.CASE,
+                    WriteStatementType.UPDATE,
+                    CASE_KEY,
+                    "io.camunda.db.rdbms.sql.CaseMapper.updateProcessDefinitionId",
+                    new CaseProcessDefinitionIdDto(CASE_KEY, "target-process"))));
+    verifyNoMoreInteractions(executionQueue);
+  }
+
+  @Test
+  void shouldMigrateStageAndReplaceItsNextStages() {
+    final var stage =
+        new CaseStageDbModel(
+            CASE_KEY, "stage1", "Stage 1", true, false, CaseStageState.ACTIVE, List.of("a", "b"));
+
+    writer.migrateStage(stage);
+
+    final var inOrder = inOrder(executionQueue);
+    inOrder
+        .verify(executionQueue)
+        .executeInQueue(
+            eq(
+                new QueueItem(
+                    ContextType.CASE,
+                    WriteStatementType.UPDATE,
+                    CASE_KEY,
+                    "io.camunda.db.rdbms.sql.CaseMapper.updateStage",
+                    stage)));
+    inOrder
+        .verify(executionQueue)
+        .executeInQueue(
+            eq(
+                new QueueItem(
+                    ContextType.CASE,
+                    WriteStatementType.DELETE,
+                    CASE_KEY,
+                    "io.camunda.db.rdbms.sql.CaseMapper.deleteStageNext",
+                    new CaseStageKeyDto(CASE_KEY, "stage1"))));
+    inOrder
+        .verify(executionQueue)
+        .executeInQueue(
+            eq(
+                new QueueItem(
+                    ContextType.CASE,
+                    WriteStatementType.INSERT,
+                    CASE_KEY,
+                    "io.camunda.db.rdbms.sql.CaseMapper.insertStageNext",
+                    stage)));
+    verifyNoMoreInteractions(executionQueue);
+  }
+
+  @Test
+  void shouldMigrateStageWithoutNextStages() {
+    final var stage =
+        new CaseStageDbModel(
+            CASE_KEY, "stage1", "Stage 1", true, false, CaseStageState.ACTIVE, List.of());
+
+    writer.migrateStage(stage);
+
+    final var inOrder = inOrder(executionQueue);
+    inOrder
+        .verify(executionQueue)
+        .executeInQueue(
+            eq(
+                new QueueItem(
+                    ContextType.CASE,
+                    WriteStatementType.UPDATE,
+                    CASE_KEY,
+                    "io.camunda.db.rdbms.sql.CaseMapper.updateStage",
+                    stage)));
+    inOrder
+        .verify(executionQueue)
+        .executeInQueue(
+            eq(
+                new QueueItem(
+                    ContextType.CASE,
+                    WriteStatementType.DELETE,
+                    CASE_KEY,
+                    "io.camunda.db.rdbms.sql.CaseMapper.deleteStageNext",
+                    new CaseStageKeyDto(CASE_KEY, "stage1"))));
+    verifyNoMoreInteractions(executionQueue);
+  }
+
+  @Test
+  void shouldDeleteStage() {
+    writer.deleteStage(CASE_KEY, "stage1");
+
+    verify(executionQueue)
+        .executeInQueue(
+            eq(
+                new QueueItem(
+                    ContextType.CASE,
+                    WriteStatementType.DELETE,
+                    CASE_KEY,
+                    "io.camunda.db.rdbms.sql.CaseMapper.deleteStage",
+                    new CaseStageKeyDto(CASE_KEY, "stage1"))));
     verifyNoMoreInteractions(executionQueue);
   }
 }

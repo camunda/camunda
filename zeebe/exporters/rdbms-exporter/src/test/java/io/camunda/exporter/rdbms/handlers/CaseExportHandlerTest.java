@@ -41,6 +41,7 @@ class CaseExportHandlerTest {
       names = {
         "CREATED",
         "BUSINESS_ID_ASSIGNED",
+        "MIGRATED",
         "SUSPENDED",
         "RESUMED",
         "COMPLETED",
@@ -184,6 +185,26 @@ class CaseExportHandlerTest {
 
     // then
     verify(caseWriter).updateBusinessId(value.getCaseKey(), null);
+    verifyNoMoreInteractions(caseWriter);
+  }
+
+  @Test
+  void shouldUpdateProcessDefinitionIdOnMigrated() {
+    // given
+    final var value =
+        ImmutableCaseRecordValue.builder()
+            .from(factory.generateObject(ImmutableCaseRecordValue.class))
+            .withBpmnProcessId("target-process")
+            .build();
+    final Record<CaseRecordValue> record =
+        factory.generateRecord(
+            ValueType.CASE, r -> r.withIntent(CaseIntent.MIGRATED).withValue(value));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(caseWriter).updateProcessDefinitionId(value.getCaseKey(), "target-process");
     verifyNoMoreInteractions(caseWriter);
   }
 }

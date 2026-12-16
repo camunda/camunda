@@ -807,6 +807,8 @@ class DefaultExecutionQueueTest {
     // set-if-null: affects no rows whenever the name is already resolved, which is the normal
     // outcome of a second ad-hoc entry activation on the same inner instance
     "io.camunda.db.rdbms.sql.FlowNodeInstanceMapper.updateNameIfNull,true",
+    // a stage without next stages has no rows to delete
+    "io.camunda.db.rdbms.sql.CaseMapper.deleteStageNext,true",
     "some.other.Statement,false"
   })
   void shouldIgnoreWhenNoRowsAffectedMatchesPatterns(

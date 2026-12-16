@@ -37,7 +37,7 @@ class CaseStageExportHandlerTest {
   @ParameterizedTest
   @EnumSource(
       value = CaseStageIntent.class,
-      names = {"CREATED", "ACTIVATED", "COMPLETED", "TERMINATED"})
+      names = {"CREATED", "ACTIVATED", "COMPLETED", "TERMINATED", "MIGRATED", "DELETED"})
   void shouldExportIntent(final CaseStageIntent intent) {
     // given
     final Record<CaseStageRecordValue> record =
@@ -110,6 +110,55 @@ class CaseStageExportHandlerTest {
     verify(caseWriter)
         .updateStageState(
             value.getCaseKey(), value.getElementId(), CaseStageState.valueOf(stageState.name()));
+    verifyNoMoreInteractions(caseWriter);
+  }
+
+  @Test
+  void shouldMigrateStageOnMigrated() {
+    // given
+    final var value =
+        ImmutableCaseStageRecordValue.builder()
+            .from(factory.generateObject(ImmutableCaseStageRecordValue.class))
+            .withState(io.camunda.zeebe.protocol.record.value.CaseStageState.ACTIVE)
+            .withName("Migrated stage")
+            .withStart(true)
+            .withAlternative(true)
+            .withNextStageIds(List.of("stage-2"))
+            .build();
+    final Record<CaseStageRecordValue> record =
+        factory.generateRecord(
+            ValueType.CASE_STAGE, r -> r.withIntent(CaseStageIntent.MIGRATED).withValue(value));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(caseWriter)
+        .migrateStage(
+            new CaseStageDbModel(
+                value.getCaseKey(),
+                value.getElementId(),
+                "Migrated stage",
+                true,
+                true,
+                CaseStageState.ACTIVE,
+                List.of("stage-2")));
+    verifyNoMoreInteractions(caseWriter);
+  }
+
+  @Test
+  void shouldDeleteStageOnDeleted() {
+    // given
+    final var value = factory.generateObject(ImmutableCaseStageRecordValue.class);
+    final Record<CaseStageRecordValue> record =
+        factory.generateRecord(
+            ValueType.CASE_STAGE, r -> r.withIntent(CaseStageIntent.DELETED).withValue(value));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(caseWriter).deleteStage(value.getCaseKey(), value.getElementId());
     verifyNoMoreInteractions(caseWriter);
   }
 }
