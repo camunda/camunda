@@ -15,6 +15,7 @@ import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto;
 import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto.AgentDefinitionValueDto;
 import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto.AgentLimitsValueDto;
 import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto.AgentMetricsValueDto;
+import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto.AgentToolValueDto;
 import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceRecordDto;
 import io.camunda.zeebe.protocol.record.intent.AgentInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.AgentInstanceStatus;
@@ -239,6 +240,54 @@ class ZeebeAgentRunImportServiceTest {
             tuple(String.valueOf(OTHER_RUN_KEY), "IDLE"));
   }
 
+  @Test
+  void shouldListTheBpmnElementOfEveryToolOnce() {
+    // given
+    final var completed =
+        record(RUN_KEY, AgentInstanceIntent.COMPLETED, 40, 4, AgentInstanceStatus.COMPLETED);
+    completed
+        .getValue()
+        .setTools(
+            List.of(
+                tool("searchOrders", "search_orders"),
+                tool("searchOrders", "search_orders_by_date"),
+                tool("sendMail", "send_mail"),
+                tool(null, "runtime_tool"),
+                tool("", "other_runtime_tool")));
+
+    // when
+    final List<AgentRunDto> runs =
+        ZeebeAgentRunImportService.filterAndMapZeebeRecordsToOptimizeEntities(List.of(completed));
+
+    // then
+    assertThat(runs)
+        .singleElement()
+        .satisfies(
+            run ->
+                assertThat(run.getToolFlowNodeIds()).containsExactly("searchOrders", "sendMail"));
+  }
+
+  @Test
+  void shouldTakeTheToolsOfTheNewestRecord() {
+    // given
+    final var created =
+        record(RUN_KEY, AgentInstanceIntent.CREATED, 50, 0, AgentInstanceStatus.INITIALIZING);
+    created.getValue().setTools(List.of(tool("oldTool", "old_tool")));
+    final var completed =
+        record(RUN_KEY, AgentInstanceIntent.COMPLETED, 51, 1, AgentInstanceStatus.COMPLETED);
+    completed.getValue().setTools(List.of(tool("newTool", "new_tool")));
+
+    // when
+    final List<AgentRunDto> runs =
+        ZeebeAgentRunImportService.filterAndMapZeebeRecordsToOptimizeEntities(
+            List.of(created, completed));
+
+    // then
+    assertThat(runs)
+        .singleElement()
+        .satisfies(run -> assertThat(run.getToolFlowNodeIds()).containsExactly("newTool"));
+  }
+
   private static ZeebeAgentInstanceRecordDto record(
       final long runKey,
       final AgentInstanceIntent intent,
@@ -299,6 +348,13 @@ class ZeebeAgentRunImportServiceTest {
     limits.setMaxModelCalls(maxModelCalls);
     limits.setMaxToolCalls(maxToolCalls);
     record.getValue().setLimits(limits);
+  }
+
+  private static AgentToolValueDto tool(final String elementId, final String name) {
+    final AgentToolValueDto tool = new AgentToolValueDto();
+    tool.setElementId(elementId);
+    tool.setName(name);
+    return tool;
   }
 
   private static OffsetDateTime date(final long secondsAfterStart) {

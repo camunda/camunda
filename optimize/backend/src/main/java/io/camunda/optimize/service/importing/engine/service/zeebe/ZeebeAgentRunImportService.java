@@ -22,6 +22,7 @@ import io.camunda.optimize.service.importing.engine.service.ImportService;
 import io.camunda.optimize.service.importing.job.AgentRunDatabaseImportJob;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.zeebe.protocol.record.intent.AgentInstanceIntent;
+import io.camunda.zeebe.protocol.record.value.AgentInstanceRecordValue.AgentInstanceToolValue;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 
@@ -173,6 +175,7 @@ public class ZeebeAgentRunImportService implements ImportService<ZeebeAgentInsta
     }
     mapLimits(run, value.getLimits());
     mapUsage(run, value.getMetrics());
+    run.setToolFlowNodeIds(toolFlowNodeIds(value.getTools()));
     run.setLimitHit(limitsHit(run));
 
     if (value.getStatus() != null) {
@@ -188,6 +191,18 @@ public class ZeebeAgentRunImportService implements ImportService<ZeebeAgentInsta
         .ifPresent(completed -> run.setEndDate(dateForTimestamp(completed.getTimestamp())));
     run.setLastRecordPosition(newest.getPosition());
     return run;
+  }
+
+  /** Runtime tools have no BPMN element, so they cannot carry an incident and are left out. */
+  private static List<String> toolFlowNodeIds(final List<AgentInstanceToolValue> tools) {
+    if (tools == null) {
+      return new ArrayList<>();
+    }
+    return tools.stream()
+        .map(AgentInstanceToolValue::getElementId)
+        .filter(StringUtils::isNotBlank)
+        .distinct()
+        .collect(Collectors.toCollection(ArrayList::new));
   }
 
   private static void mapLimits(final AgentRunDto run, final AgentLimitsValueDto limits) {
