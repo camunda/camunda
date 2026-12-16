@@ -621,9 +621,9 @@ final class LogFormatTest {
                 7777L,
                 List.of(new RaftEntry.Member(RaftEntry.MemberType.UNKNOWN, 0L, "0")),
                 List.of(new RaftEntry.Member(RaftEntry.MemberType.UNKNOWN, 0L, "0"))));
-    // the fenced group (3 bytes) follows the old members, so cut it and one byte of the memberId
+    // the fenced group (4 bytes) follows the old members, so cut it and one byte of the memberId
     assertThatThrownBy(
-            () -> RaftEntry.readFrom(new UnsafeBuffer(futureTypes, 0, futureTypes.capacity() - 4)))
+            () -> RaftEntry.readFrom(new UnsafeBuffer(futureTypes, 0, futureTypes.capacity() - 5)))
         .isInstanceOf(MalformedLogEntryException.class)
         .hasMessageContaining("memberId");
 
@@ -664,8 +664,8 @@ final class LogFormatTest {
       return off;
     }
     buf.putShort(off, (short) 8, LITTLE_ENDIAN);
-    buf.putByte(off + 2, (byte) 0);
-    return off + 3;
+    buf.putShort(off + 2, (short) 0, LITTLE_ENDIAN);
+    return off + 4;
   }
 
   private static int writeSingleRawMemberGroup(

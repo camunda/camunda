@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
@@ -279,6 +280,33 @@ final class ConfigurationFormatV5Test {
     assertThat(read.oldMembers()).extracting(RaftMember::incarnation).containsExactly(-1L);
     assertThat(read.fenced()).containsExactly(new FencedMember(MemberId.from("2"), -1L));
     assertThat(read.membershipVersion()).isEqualTo(-1L);
+  }
+
+  @Test
+  void shouldKeepMoreFencedMembersThanAUint8CountHoldsInAConfigurationFile() {
+    // given - fenced members are never removed, so the list keeps growing
+    final var fenced =
+        IntStream.range(0, 300)
+            .mapToObj(i -> new FencedMember(MemberId.from("fenced-" + i), i))
+            .toList();
+    final var written =
+        new Configuration(
+            12L,
+            8L,
+            1_700_000_000_456L,
+            List.of(new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, UPDATED, 3L)),
+            List.of(),
+            false,
+            fenced,
+            42L);
+
+    // when
+    final var read =
+        metaStoreSerializer.readConfiguration(
+            metaStoreSerializer.writeConfiguration(written).rewind());
+
+    // then
+    assertThat(read.fenced()).containsExactlyElementsOf(fenced);
   }
 
   @Test
