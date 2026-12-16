@@ -337,16 +337,35 @@ describe('<ProcessInstanceVariables /> editing', () => {
 	});
 
 	it.for([
-		{status: 500, title: 'Variable could not be saved'},
-		{status: 403, title: "You don't have permission to perform this operation"},
+		{
+			status: 409,
+			scenario: 'a problem detail and an empty status text',
+			response: HttpResponse.json(createProblemDetails({status: 409, detail: 'Variable store unavailable'}), {
+				status: 409,
+			}),
+			title: 'Variable could not be saved',
+			message: 'Variable store unavailable',
+		},
+		{
+			status: 502,
+			scenario: 'only a status text',
+			response: new HttpResponse(null, {status: 502, statusText: 'Bad Gateway'}),
+			title: 'Variable could not be saved',
+			message: 'Bad Gateway',
+		},
+		{
+			status: 403,
+			scenario: 'a problem detail',
+			response: HttpResponse.json(createProblemDetails({status: 403, detail: 'Not allowed'}), {status: 403}),
+			title: "You don't have permission to perform this operation",
+			message: 'Contact the administrator if you need access.',
+		},
 	])(
-		'should show an inline error until the value is edited when saving fails with $status',
-		async ({status, title}, {worker}) => {
+		'should show an inline error until the value is edited when saving fails with $status and $scenario',
+		async ({response, title, message}, {worker}) => {
 			worker.use(
 				mockQueryVariablesEndpoint({successResponse: variablesResponse([createVariable({name: 'amount'})])}),
-				mockUpdateElementInstanceVariablesEndpoint({
-					successResponse: HttpResponse.json(createProblemDetails({status}), {status}),
-				}),
+				mockUpdateElementInstanceVariablesEndpoint({successResponse: response}),
 			);
 			const screen = await renderVariables();
 
@@ -355,7 +374,9 @@ describe('<ProcessInstanceVariables /> editing', () => {
 			await appendToNewValue(screen.getByRole('group', {name: 'Value'}), '1');
 			await userEvent.click(screen.getByRole('button', {name: 'Save'}));
 
-			await expect.element(screen.getByRole('alert').filter({hasText: title})).toBeVisible();
+			const alert = screen.getByRole('alert').filter({hasText: title});
+			await expect.element(alert).toBeVisible();
+			await expect.element(alert.getByText(message)).toBeVisible();
 			await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveValue('foo');
 			await expectNoNotifications(screen);
 
@@ -364,6 +385,32 @@ describe('<ProcessInstanceVariables /> editing', () => {
 			await expect.element(screen.getByText(title)).not.toBeInTheDocument();
 		},
 	);
+
+	it('should keep the status text and hide the problem detail when the duplicate name check fails', async ({
+		worker,
+	}) => {
+		worker.use(mockQueryVariablesEndpoint({successResponse: variablesResponse([createVariable({name: 'amount'})])}));
+		const screen = await renderVariables();
+
+		await userEvent.click(screen.getByRole('button', {name: 'Add Variable'}));
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'foo');
+		await appendToNewValue(screen.getByRole('group', {name: 'Value'}), '1');
+		worker.use(
+			mockQueryVariablesEndpoint({
+				schema: z.looseObject({filter: z.looseObject({name: z.literal('foo')})}),
+				failureResponse: variablesResponse([createVariable({name: 'amount'})]),
+				successResponse: HttpResponse.json(createProblemDetails({status: 500, detail: 'Internal lookup failure'}), {
+					status: 500,
+					statusText: 'Lookup Failed',
+				}),
+			}),
+		);
+		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+
+		await expect.element(screen.getByRole('alert').filter({hasText: 'Variable could not be saved'})).toBeVisible();
+		await expect.element(screen.getByText('Lookup Failed')).toBeVisible();
+		await expect.element(screen.getByText('Internal lookup failure')).not.toBeInTheDocument();
+	});
 
 	it('should edit and save a variable from its full value', async ({worker}) => {
 		worker.use(

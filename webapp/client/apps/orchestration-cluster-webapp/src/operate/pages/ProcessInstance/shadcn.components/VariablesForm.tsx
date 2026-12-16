@@ -14,13 +14,12 @@ import {useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from 'react-i18next';
 import {Alert} from '@camunda/design-system';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
-import {requestErrorSchema} from '#/shared/http/request';
 import {isValidJSON} from '#/shared/json/isValidJSON';
 import {useProcessInstancePage} from '../useProcessInstancePage';
 import {useProcessInstanceModification} from '../useProcessInstanceModification';
 import {getAddVariableModifications} from '../modifications/modificationSelectors';
 import {variableQueryKeys} from '../variables.queries';
-import {saveVariable} from '../saveVariable';
+import {getSaveFailure, saveVariable} from '../saveVariable';
 import {hasScopeVariable} from '../hasScopeVariable';
 import {VariablesFormContent} from './VariablesFormContent';
 import type {VariableFormValues} from '../variableFormValues';
@@ -102,18 +101,18 @@ const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
 						isDismissable: true,
 					});
 				} catch (error) {
-					const response = requestErrorSchema.safeParse(error).data?.response ?? null;
+					const failure = await getSaveFailure(error);
 					await queryClient.invalidateQueries({queryKey: variableQueryKeys.instanceVariables(processInstanceId)});
 					return {
 						[FORM_ERROR]:
-							response?.status === 403
+							failure.status === 403
 								? {
 										title: t('operate.shared.operations.forbiddenTitle'),
 										description: t('operate.shared.operations.forbiddenSubtitle'),
 									}
 								: {
 										title: t('operate.processInstance.variables.saveFailed'),
-										description: response?.statusText,
+										description: failure.message,
 									},
 					};
 				}
