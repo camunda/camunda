@@ -779,6 +779,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # Vault JWT login
+      pull-requests: write # fallback when the App token cannot be minted
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -791,6 +792,7 @@ jobs:
 
       - name: Generate GitHub App Token
         id: github-token
+        continue-on-error: true
         uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
         with:
           github-app-id-vault-key: GITHUB_APP_ID
@@ -807,7 +809,9 @@ jobs:
 
       - name: Return the PR to draft
         env:
-          GH_TOKEN: ${{ steps.github-token.outputs.token }}
+          # The job's own token if the App token could not be minted: a PR left
+          # ready would skip the person's review this draft waits for.
+          GH_TOKEN: ${{ steps.github-token.outputs.token || github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ needs.review-fetch.outputs.pr }}
         run: |

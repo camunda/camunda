@@ -853,6 +853,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # the round's non-agent jobs log in to Vault; its agent job drops it
+      pull-requests: write # only review-restore-draft's fallback asks for it
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
       VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
