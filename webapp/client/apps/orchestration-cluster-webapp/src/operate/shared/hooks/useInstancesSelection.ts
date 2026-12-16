@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useCallback, useMemo, useState} from 'react';
+import {useCallback, useState} from 'react';
 
 type Mode = 'INCLUDE' | 'EXCLUDE' | 'ALL';
 
@@ -17,76 +17,63 @@ type SelectionState = {
 
 const DEFAULT_STATE: SelectionState = {selectedIds: [], mode: 'INCLUDE'};
 
-/**
- * Tri-state row-selection: select individual rows (INCLUDE), select all and then exclude a
- * few (EXCLUDE), or select every row matching the current filter, including rows not yet
- * loaded (ALL). Ported from legacy `InstancesSelection` behavior into a hook.
- */
 function useInstancesSelection(totalCount: number, hasMoreTotalItems: boolean, loadedRowIds: string[]) {
 	const [state, setState] = useState<SelectionState>(DEFAULT_STATE);
 	const {selectedIds, mode} = state;
-	const loadedIds = useMemo(() => new Set(loadedRowIds), [loadedRowIds]);
+	const loadedIds = new Set(loadedRowIds);
 	const hasLoadedAllInstances = !hasMoreTotalItems && totalCount > 0 && loadedIds.size === totalCount;
 
-	const getSelectionSummary = useCallback(
-		({mode, selectedIds}: SelectionState) => {
-			if (mode === 'INCLUDE') {
-				return {selectedCount: selectedIds.length, isEmpty: selectedIds.length === 0};
-			}
-			if (mode === 'ALL') {
-				return {selectedCount: totalCount, isEmpty: false};
-			}
+	const getSelectionSummary = ({mode, selectedIds}: SelectionState) => {
+		if (mode === 'INCLUDE') {
+			return {selectedCount: selectedIds.length, isEmpty: selectedIds.length === 0};
+		}
+		if (mode === 'ALL') {
+			return {selectedCount: totalCount, isEmpty: false};
+		}
 
-			const loadedExcludedCount = selectedIds.filter((id) => loadedIds.has(id)).length;
-			const loadedSelectedCount = loadedIds.size - loadedExcludedCount;
-			return {
-				selectedCount: Math.max(totalCount - selectedIds.length, loadedSelectedCount),
-				isEmpty: hasLoadedAllInstances && loadedSelectedCount === 0,
-			};
-		},
-		[hasLoadedAllInstances, loadedIds, totalCount],
-	);
+		const loadedExcludedCount = selectedIds.filter((id) => loadedIds.has(id)).length;
+		const loadedSelectedCount = loadedIds.size - loadedExcludedCount;
+		return {
+			selectedCount: Math.max(totalCount - selectedIds.length, loadedSelectedCount),
+			isEmpty: hasLoadedAllInstances && loadedSelectedCount === 0,
+		};
+	};
 
 	const reset = useCallback(() => setState(DEFAULT_STATE), []);
 
-	const selectAll = useCallback(() => {
+	const selectAll = () => {
 		setState((current) => (getSelectionSummary(current).isEmpty ? {selectedIds: [], mode: 'ALL'} : DEFAULT_STATE));
-	}, [getSelectionSummary]);
+	};
 
-	// Normalizing to ALL happens inline here (rather than in a reactive effect keyed on
-	// selectedIds/mode) once the exact loaded result set is fully selected or EXCLUDE reaches zero.
-	const select = useCallback(
-		(id: string) => {
-			setState((current) => {
-				let mode = current.mode;
-				let selectedIds = current.selectedIds;
+	const select = (id: string) => {
+		setState((current) => {
+			let mode = current.mode;
+			let selectedIds = current.selectedIds;
 
-				if (mode === 'ALL') {
-					mode = 'EXCLUDE';
+			if (mode === 'ALL') {
+				mode = 'EXCLUDE';
+			}
+
+			if (selectedIds.includes(id)) {
+				selectedIds = selectedIds.filter((selectedId) => selectedId !== id);
+				if (mode === 'EXCLUDE' && selectedIds.length === 0) {
+					return {selectedIds: [], mode: 'ALL'};
 				}
-
-				if (selectedIds.includes(id)) {
-					selectedIds = selectedIds.filter((selectedId) => selectedId !== id);
-					if (mode === 'EXCLUDE' && selectedIds.length === 0) {
-						return {selectedIds: [], mode: 'ALL'};
-					}
-				} else {
-					selectedIds = [...selectedIds, id];
-					if (
-						mode === 'INCLUDE' &&
-						hasLoadedAllInstances &&
-						selectedIds.length === totalCount &&
-						selectedIds.every((selectedId) => loadedIds.has(selectedId))
-					) {
-						return {selectedIds: [], mode: 'ALL'};
-					}
+			} else {
+				selectedIds = [...selectedIds, id];
+				if (
+					mode === 'INCLUDE' &&
+					hasLoadedAllInstances &&
+					selectedIds.length === totalCount &&
+					selectedIds.every((selectedId) => loadedIds.has(selectedId))
+				) {
+					return {selectedIds: [], mode: 'ALL'};
 				}
+			}
 
-				return {selectedIds, mode};
-			});
-		},
-		[hasLoadedAllInstances, loadedIds, totalCount],
-	);
+			return {selectedIds, mode};
+		});
+	};
 
 	const {selectedCount, isEmpty} = getSelectionSummary(state);
 	const isCountTruncated = hasMoreTotalItems && mode !== 'INCLUDE';

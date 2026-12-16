@@ -291,7 +291,6 @@ function SortableTable<TRow>(props: Props<TRow>) {
 			// Also what the batch bar's cancel button reports, so it must clear rows that are not loaded too
 			selection.onReset();
 		} else if (!selection.checkIsAllSelected()) {
-			// `onSelectAll` toggles: from a partial selection the first call clears it, the second selects everything
 			if (selection.checkIsIndeterminate() && selection.selectedCount > 0) {
 				selection.onSelectAll();
 			}
@@ -316,8 +315,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 
 	const tableRootRef = useRef<HTMLDivElement | null>(null);
 
-	// The DS derives the header from the loaded rows only, which can all be checked or unchecked in a partial selection.
-	useLayoutEffect(() => {
+	useLayoutEffect(function syncHeaderCheckboxState() {
 		if (selection === undefined) {
 			return;
 		}
