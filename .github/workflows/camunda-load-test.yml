@@ -409,14 +409,16 @@ jobs:
       target-version: stable-810
       scenario: ${{ inputs.scenario }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      ttl: ${{ inputs.ttl }}
+      # A manual dispatch passes number inputs as strings, and a typed input of the called workflow
+      # rejects a string. Round trip through JSON to get the number back (a no-op for workflow_call).
+      ttl: ${{ fromJSON(format('{0}', inputs.ttl)) }}
       load-test-chart-args: ${{ inputs.load-test-load }}
       platform-helm-args: ${{ inputs.platform-helm-values }}
       load-test-setup-helm-args: ${{ inputs.load-test-setup-helm-values }}
       use-stable-vms: ${{ inputs.stable-vms }}
       enable-optimize: ${{ inputs.enable-optimize }}
       enable-chaos: ${{ inputs.enable-chaos }}
-      physical-tenant-count: ${{ inputs.physical-tenant-count }}
+      physical-tenant-count: ${{ fromJSON(format('{0}', inputs.physical-tenant-count)) }}
       orchestration-image-tag: ${{ inputs.orchestration-tag }}
       optimize-image-tag: ${{ inputs.optimize-tag }}
       identity-image-tag: ${{ inputs.identity-tag }}
