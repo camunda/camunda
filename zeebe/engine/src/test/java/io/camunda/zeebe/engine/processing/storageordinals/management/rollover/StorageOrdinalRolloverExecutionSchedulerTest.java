@@ -8,10 +8,12 @@
 package io.camunda.zeebe.engine.processing.storageordinals.management.rollover;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -33,10 +35,12 @@ import io.camunda.zeebe.stream.api.scheduling.SimpleProcessingScheduleService.Sc
 import io.camunda.zeebe.stream.api.scheduling.Task;
 import io.camunda.zeebe.stream.api.scheduling.TaskResult;
 import io.camunda.zeebe.stream.api.scheduling.TaskResultBuilder;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -304,6 +308,36 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     // then
     verify(scheduleService, times(2)).runAtAsync(eq(0L), any(Task.class));
     verify(firstRun).cancel();
+    verify(secondRun, never()).cancel();
+  }
+
+  @Test
+  void shouldNotCancelNextRunWhenFirstRunEndsBeforeItsHandleIsStored() throws InterruptedException {
+    // given a schedule service that executes the first run on another thread before it returns the
+    // handle of that run, as the asynchronous actor can do with a run that is due at once
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    final var actor = new AtomicReference<Thread>();
+    doAnswer(
+            invocation -> {
+              final Task run = invocation.getArgument(1);
+              final var thread = new Thread(() -> run.execute(taskResultBuilder));
+              actor.set(thread);
+              thread.start();
+              // the run either ends, or it waits for the thread that schedules the first run
+              await().until(() -> !thread.isAlive() || thread.getState() == Thread.State.BLOCKED);
+              return firstRun;
+            })
+        .doReturn(secondRun)
+        .when(scheduleService)
+        .runAtAsync(anyLong(), any(Task.class));
+
+    // when
+    scheduler.onRecovered(context);
+
+    // then the next run, which the first run scheduled, stays scheduled
+    assertThat(actor.get().join(Duration.ofSeconds(5))).isTrue();
+    verify(scheduleService, times(2)).runAtAsync(anyLong(), any(Task.class));
     verify(secondRun, never()).cancel();
   }
 

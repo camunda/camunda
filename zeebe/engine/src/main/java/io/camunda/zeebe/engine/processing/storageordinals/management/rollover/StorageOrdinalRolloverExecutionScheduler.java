@@ -111,9 +111,13 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
    * Schedules the next run and cancels the run that was scheduled before, so that only one chain of
    * runs exists. It schedules nothing while the stream processor is paused, closed or failed.
    *
+   * <p>The method is synchronized, because a run on the asynchronous actor can end before the
+   * thread that scheduled it has stored its handle. Without the lock, that thread then replaces the
+   * handle of the next run and cancels the next run, and the chain of runs ends.
+   *
    * @param next the time of the next run in epoch milliseconds, a time in the past runs at once
    */
-  private void schedule(final long next) {
+  private synchronized void schedule(final long next) {
     if (!shouldReschedule) {
       return;
     }
