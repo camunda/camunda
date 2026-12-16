@@ -138,7 +138,7 @@ function selectionIncidentsCountQuery({
 							page: {limit: 0},
 						})
 					: endpoints.queryElementInstanceIncidents(elementInstanceKey, {
-							filter: {state: 'ACTIVE'},
+							filter: {state: 'ACTIVE', elementId},
 							page: {limit: 0},
 						}),
 			);
