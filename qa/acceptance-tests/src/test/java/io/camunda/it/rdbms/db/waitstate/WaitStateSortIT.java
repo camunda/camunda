@@ -104,6 +104,22 @@ public class WaitStateSortIT {
         Comparator.comparing(WaitStateEntity::elementId).reversed());
   }
 
+  @TestTemplate
+  public void shouldSortByStartDateAsc(final CamundaRdbmsTestApplication testApplication) {
+    testSorting(
+        testApplication.getRdbmsService(),
+        b -> b.startDate().asc(),
+        Comparator.comparing(WaitStateEntity::startDate));
+  }
+
+  @TestTemplate
+  public void shouldSortByStartDateDesc(final CamundaRdbmsTestApplication testApplication) {
+    testSorting(
+        testApplication.getRdbmsService(),
+        b -> b.startDate().desc(),
+        Comparator.comparing(WaitStateEntity::startDate).reversed());
+  }
+
   private void testSorting(
       final RdbmsService rdbmsService,
       final Function<Builder, ObjectBuilder<WaitStateSort>> sortBuilder,

@@ -736,6 +736,7 @@ public final class SearchQueryResponseMapper {
       final WaitStateEntity item) {
     final var rootKey = keyToStringOrNull(item.rootProcessInstanceKey());
     final var elementType = WaitStateElementTypeEnum.fromValue(item.elementType().name());
+    final var startDate = formatDateOrNull(item.startDate());
     final var base =
         ElementInstanceWaitStateResult.Builder.create()
             .processInstanceKey(keyToString(item.processInstanceKey()))
@@ -765,6 +766,7 @@ public final class SearchQueryResponseMapper {
                               : JobListenerEventTypeEnum.fromValue(listenerEventType.name()))
                       .retries(retries)
                       .build())
+              .startDate(startDate)
               .build();
       case WaitStateMessageDetails(final var messageName, final var correlationKey) ->
           base.details(
@@ -773,6 +775,7 @@ public final class SearchQueryResponseMapper {
                       .messageName(messageName)
                       .correlationKey(correlationKey)
                       .build())
+              .startDate(startDate)
               .build();
       case WaitStateConditionDetails(final var expression, final var events) ->
           base.details(
@@ -786,6 +789,7 @@ public final class SearchQueryResponseMapper {
                                   .map(ConditionWaitStateDetails.EventsEnum::fromValue)
                                   .collect(Collectors.toList()))
                       .build())
+              .startDate(startDate)
               .build();
       case WaitStateUserTaskDetails(final var taskKey, final var dueDate) ->
           base.details(
@@ -794,6 +798,7 @@ public final class SearchQueryResponseMapper {
                       .taskKey(keyToString(taskKey))
                       .dueDate(dueDate == null || dueDate.isBlank() ? null : dueDate)
                       .build())
+              .startDate(startDate)
               .build();
       case WaitStateTimerDetails(final var dueDate, final var repetitions) ->
           base.details(
@@ -802,6 +807,7 @@ public final class SearchQueryResponseMapper {
                       .dueDate(dueDate)
                       .repetitions(repetitions)
                       .build())
+              .startDate(startDate)
               .build();
       case WaitStateSignalDetails(final var signalName) ->
           base.details(
@@ -809,6 +815,7 @@ public final class SearchQueryResponseMapper {
                       .waitStateType(WaitStateTypeEnum.SIGNAL.name())
                       .signalName(signalName)
                       .build())
+              .startDate(startDate)
               .build();
     };
   }

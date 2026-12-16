@@ -30,6 +30,9 @@ import io.camunda.zeebe.protocol.record.value.JobRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -151,6 +154,7 @@ class WaitStateAddHandlerTest {
                 r.withKey(999L)
                     .withRecordType(RecordType.EVENT)
                     .withIntent(JobIntent.CREATED)
+                    .withTimestamp(1_700_000_000_000L)
                     .withValue(value));
 
     // when
@@ -169,6 +173,9 @@ class WaitStateAddHandlerTest {
     assertThat(model.processDefinitionId()).isEqualTo("payment-process");
     assertThat(model.tenantId()).isEqualTo(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
     assertThat(model.partitionId()).isEqualTo(record.getPartitionId());
+    assertThat(model.startDate())
+        .isEqualTo(
+            OffsetDateTime.ofInstant(Instant.ofEpochMilli(1_700_000_000_000L), ZoneOffset.UTC));
     assertThat(model.details())
         .contains("\"jobType\":\"payment-service\"")
         .contains("\"jobKind\":\"BPMN_ELEMENT\"")

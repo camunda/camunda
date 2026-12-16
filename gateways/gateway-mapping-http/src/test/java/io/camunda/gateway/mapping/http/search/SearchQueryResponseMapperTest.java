@@ -21,6 +21,7 @@ import io.camunda.gateway.protocol.model.CaseStageStateEnum;
 import io.camunda.gateway.protocol.model.CaseStateEnum;
 import io.camunda.gateway.protocol.model.ClusterVariableKindEnum;
 import io.camunda.gateway.protocol.model.ConditionWaitStateDetails;
+import io.camunda.gateway.protocol.model.ElementInstanceWaitStateResult;
 import io.camunda.gateway.protocol.model.IncidentErrorTypeEnum;
 import io.camunda.gateway.protocol.model.IncidentStateEnum;
 import io.camunda.gateway.protocol.model.JobListenerEventTypeEnum;
@@ -86,6 +87,7 @@ import io.camunda.search.entities.VariableEntity;
 import io.camunda.search.entities.WaitStateConditionDetails;
 import io.camunda.search.entities.WaitStateEntity;
 import io.camunda.search.entities.WaitStateJobDetails;
+import io.camunda.search.entities.WaitStateSignalDetails;
 import io.camunda.search.entities.WaitStateStatisticsEntity;
 import io.camunda.search.query.SearchQueryResult;
 import io.camunda.security.api.model.user.CamundaUserDTO;
@@ -1864,6 +1866,39 @@ class SearchQueryResponseMapperTest {
     assertThat(responseDetails.getEvents())
         .extracting(ConditionWaitStateDetails.EventsEnum::getValue)
         .containsExactly("create", "update");
+  }
+
+  @Test
+  void shouldMapWaitStateStartDate() {
+    // given
+    final var startDate = OffsetDateTime.parse("2026-01-15T10:30:00.123Z");
+    final var withStartDate = waitStateEntityWithStartDate(startDate);
+    final var withoutStartDate = waitStateEntityWithStartDate(null);
+
+    // when
+    final var result =
+        SearchQueryResponseMapper.toElementInstanceWaitStateQueryResult(
+            new SearchQueryResult<>(
+                2, false, List.of(withStartDate, withoutStartDate), null, null));
+
+    // then
+    assertThat(result.getItems())
+        .extracting(ElementInstanceWaitStateResult::getStartDate)
+        .containsExactly("2026-01-15T10:30:00.123Z", null);
+  }
+
+  private static WaitStateEntity waitStateEntityWithStartDate(final OffsetDateTime startDate) {
+    return new WaitStateEntity.Builder()
+        .waitStateKey(111L)
+        .processInstanceKey(789L)
+        .elementInstanceKey(111L)
+        .elementId("signal-ice")
+        .elementType(FlowNodeType.INTERMEDIATE_CATCH_EVENT)
+        .bpmnProcessId("process1")
+        .details(new WaitStateSignalDetails("signal"))
+        .tenantId("default")
+        .startDate(startDate)
+        .build();
   }
 
   @Test

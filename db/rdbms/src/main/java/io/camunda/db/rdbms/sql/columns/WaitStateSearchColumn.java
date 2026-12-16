@@ -14,7 +14,8 @@ public enum WaitStateSearchColumn implements SearchColumn<WaitStateEntity> {
   ELEMENT_INSTANCE_KEY("elementInstanceKey"),
   PROCESS_INSTANCE_KEY("processInstanceKey"),
   ROOT_PROCESS_INSTANCE_KEY("rootProcessInstanceKey"),
-  ELEMENT_ID("elementId");
+  ELEMENT_ID("elementId"),
+  START_DATE("startDate");
 
   private final String property;
 

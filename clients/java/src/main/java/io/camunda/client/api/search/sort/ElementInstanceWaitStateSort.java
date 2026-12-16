@@ -27,4 +27,6 @@ public interface ElementInstanceWaitStateSort
   ElementInstanceWaitStateSort rootProcessInstanceKey();
 
   ElementInstanceWaitStateSort elementId();
+
+  ElementInstanceWaitStateSort startDate();
 }

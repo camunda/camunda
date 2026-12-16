@@ -9,6 +9,7 @@ package io.camunda.webapps.schema.entities.waitstate;
 
 import io.camunda.webapps.schema.entities.AbstractExporterEntity;
 import io.camunda.webapps.schema.entities.SinceVersion;
+import java.time.OffsetDateTime;
 
 /** Represents a single waiting-state element instance stored in the wait-state index. */
 public class WaitStateEntity extends AbstractExporterEntity<WaitStateEntity> {
@@ -42,6 +43,9 @@ public class WaitStateEntity extends AbstractExporterEntity<WaitStateEntity> {
 
   @SinceVersion(value = "8.10.0", requireDefault = false)
   private Long partitionId;
+
+  @SinceVersion(value = "8.11.0", requireDefault = false)
+  private OffsetDateTime startDate;
 
   public Long getRootProcessInstanceKey() {
     return rootProcessInstanceKey;
@@ -130,6 +134,15 @@ public class WaitStateEntity extends AbstractExporterEntity<WaitStateEntity> {
 
   public WaitStateEntity setPartitionId(final Long partitionId) {
     this.partitionId = partitionId;
+    return this;
+  }
+
+  public OffsetDateTime getStartDate() {
+    return startDate;
+  }
+
+  public WaitStateEntity setStartDate(final OffsetDateTime startDate) {
+    this.startDate = startDate;
     return this;
   }
 }

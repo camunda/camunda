@@ -9,6 +9,8 @@ package io.camunda.zeebe.gateway.rest.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.camunda.search.entities.FlowNodeInstanceEntity.FlowNodeType;
@@ -17,7 +19,9 @@ import io.camunda.search.entities.JobEntity.ListenerEventType;
 import io.camunda.search.entities.WaitStateEntity;
 import io.camunda.search.entities.WaitStateJobDetails;
 import io.camunda.search.entities.WaitStateMessageDetails;
+import io.camunda.search.query.ElementInstanceWaitStateQuery;
 import io.camunda.search.query.SearchQueryResult;
+import io.camunda.search.sort.WaitStateSort;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.service.ElementInstanceServices;
 import io.camunda.service.ElementInstanceServices.SetVariablesRequest;
@@ -25,6 +29,7 @@ import io.camunda.service.exception.ErrorMapper;
 import io.camunda.service.registry.ServiceRegistry;
 import io.camunda.zeebe.gateway.rest.RestControllerTest;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableDocumentRecord;
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
@@ -58,6 +63,7 @@ public class ElementInstanceControllerTest extends RestControllerTest {
             "elementInstanceKey": "2251799813685251",
             "elementId": "payment-task",
             "elementType": "SERVICE_TASK",
+            "startDate": "2026-01-15T10:30:00.000Z",
             "details": {
               "waitStateType": "JOB",
               "jobKey": "2251799813685252",
@@ -72,6 +78,7 @@ public class ElementInstanceControllerTest extends RestControllerTest {
             "elementInstanceKey": "2251799813685253",
             "elementId": "order-received",
             "elementType": "INTERMEDIATE_CATCH_EVENT",
+            "startDate": null,
             "details": {
               "waitStateType": "MESSAGE",
               "messageName": "order-confirmed",
@@ -106,6 +113,7 @@ public class ElementInstanceControllerTest extends RestControllerTest {
               .elementType(FlowNodeType.SERVICE_TASK)
               .rootProcessInstanceKey(2251799813685249L)
               .tenantId("<default>")
+              .startDate(OffsetDateTime.parse("2026-01-15T10:30:00.000Z"))
               .details(
                   new WaitStateJobDetails.Builder()
                       .jobKey(2251799813685252L)
@@ -382,5 +390,44 @@ public class ElementInstanceControllerTest extends RestControllerTest {
         .isOk()
         .expectBody()
         .json(EXPECTED_WAIT_STATE_RESPONSE, JsonCompareMode.LENIENT);
+  }
+
+  @Test
+  void shouldSearchWaitStatesWithStartDateSorting() {
+    // given
+    when(elementInstanceServices.searchWaitStates(any(), any())).thenReturn(DUMMY_WAIT_STATE_ITEMS);
+
+    final var request =
+        """
+        {
+          "sort": [
+            {
+              "field": "startDate",
+              "order": "desc"
+            }
+          ]
+        }
+        """;
+
+    // when
+    webClient
+        .post()
+        .uri(WAIT_STATES_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .json(EXPECTED_WAIT_STATE_RESPONSE, JsonCompareMode.LENIENT);
+
+    // then
+    verify(elementInstanceServices)
+        .searchWaitStates(
+            eq(
+                new ElementInstanceWaitStateQuery.Builder()
+                    .sort(new WaitStateSort.Builder().startDate().desc().build())
+                    .build()),
+            any());
   }
 }

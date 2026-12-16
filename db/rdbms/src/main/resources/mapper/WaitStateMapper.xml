@@ -23,13 +23,15 @@
       <arg column="DETAILS" javaType="java.lang.String" name="details"/>
       <arg column="TENANT_ID" javaType="java.lang.String" name="tenantId"/>
       <arg column="PARTITION_ID" javaType="java.lang.Integer" name="partitionId"/>
+      <arg column="START_DATE" javaType="java.time.OffsetDateTime" name="startDate"/>
     </constructor>
   </resultMap>
 
   <select id="findOne" parameterType="java.lang.Long"
     resultMap="io.camunda.db.rdbms.sql.WaitStateMapper.waitStateResultMap">
     SELECT WAIT_STATE_KEY, ROOT_PROCESS_INSTANCE_KEY, PROCESS_INSTANCE_KEY, ELEMENT_INSTANCE_KEY,
-           ELEMENT_ID, ELEMENT_TYPE, WAIT_STATE_TYPE, PROCESS_DEFINITION_ID, DETAILS, TENANT_ID, PARTITION_ID
+           ELEMENT_ID, ELEMENT_TYPE, WAIT_STATE_TYPE, PROCESS_DEFINITION_ID, DETAILS, TENANT_ID, PARTITION_ID,
+           START_DATE
     FROM ${prefix}WAIT_STATE
     WHERE WAIT_STATE_KEY = #{waitStateKey}
   </select>
@@ -58,7 +60,8 @@
       PROCESS_DEFINITION_ID,
       DETAILS,
       TENANT_ID,
-      PARTITION_ID
+      PARTITION_ID,
+      START_DATE
     FROM ${prefix}WAIT_STATE
     <include refid="io.camunda.db.rdbms.sql.WaitStateMapper.searchFilter"/>
     ) t
@@ -152,10 +155,12 @@
   <insert id="insert" parameterType="io.camunda.db.rdbms.write.domain.WaitStateDbModel">
     INSERT INTO ${prefix}WAIT_STATE (WAIT_STATE_KEY, ROOT_PROCESS_INSTANCE_KEY, PROCESS_INSTANCE_KEY,
                                      ELEMENT_INSTANCE_KEY, ELEMENT_ID, ELEMENT_TYPE, WAIT_STATE_TYPE,
-                                     PROCESS_DEFINITION_ID, DETAILS, TENANT_ID, PARTITION_ID)
+                                     PROCESS_DEFINITION_ID, DETAILS, TENANT_ID, PARTITION_ID,
+                                     START_DATE)
     VALUES (#{waitStateKey}, #{rootProcessInstanceKey}, #{processInstanceKey},
             #{elementInstanceKey}, #{elementId}, #{elementType}, #{waitStateType},
-            #{processDefinitionId}, #{details, jdbcType=CLOB}, #{tenantId}, #{partitionId})
+            #{processDefinitionId}, #{details, jdbcType=CLOB}, #{tenantId}, #{partitionId},
+            #{startDate})
   </insert>
 
   <update id="update" parameterType="io.camunda.db.rdbms.write.domain.WaitStateDbModel">
