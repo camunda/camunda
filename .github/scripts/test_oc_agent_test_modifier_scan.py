@@ -453,3 +453,16 @@ def test_removing_a_retries_option_of_a_helper_passes(tmp_path):
     body = ("@@ -1,1 +1,1 @@\n-await expectWithRetry(locator, {retries: 3});\n"
             "+await expectWithRetry(locator);\n")
     assert scan_with_root(tmp_path, root, body) == 0
+
+
+@pytest.mark.parametrize("added", [
+    "test('t', async ({page}, details) => { Object.assign(details, {expectedStatus: 'failed'}); });",
+    "const o = {expectedStatus: 'failed'}; Object.assign(details, o);",
+    "const {assign} = Object; assign(details, o);",
+])
+def test_copying_properties_onto_an_existing_object_is_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+def test_copying_properties_into_a_new_object_passes(tmp_path):
+    assert scan(tmp_path, "const merged = Object.assign({}, defaults, overrides);") == 0

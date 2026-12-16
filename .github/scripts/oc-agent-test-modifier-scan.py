@@ -36,6 +36,11 @@ CHECKS = [
     (re.compile(r"\.\s*expectedStatus(?:\s*\)|\s*!(?!=)|\s+(?:as|satisfies)\s+[^=();]*?(?=\s*\)))*"
                 r"\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?|<<|>>>?)?=(?!=)"),
      "the change sets a test's expectedStatus"),
+    # Object.assign(details, {expectedStatus: 'failed'}) sets it without a member
+    # write; the suite only ever copies into a new object.
+    (re.compile(r"\bObject\s*\.\s*assign\s*\(\s*(?!\{\s*\}\s*,)"
+                r"|\{[^{}]*(?<![\w$.])assign\b[^{}]*\}\s*=\s*Object\b"),
+     "the change copies properties onto an existing object, which can set a test's expectedStatus"),
     (re.compile(r"\b" + OBJ + CHAIN + r"\.(?:fixme|only|fail)\b"),
      "the change adds test.fixme, test.fail or .only"),
     (re.compile(r"\b(?:testInfo|info\(\))\.(?:skip|fixme|fail)\b"),
