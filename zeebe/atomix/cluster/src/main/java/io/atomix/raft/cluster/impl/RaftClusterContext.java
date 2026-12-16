@@ -164,6 +164,9 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                   localMember.update(Type.INACTIVE, Instant.now());
                   startedWithoutConfiguration = true;
                 }
+                // only now, so that a configure request is checked as one for a server without
+                // a configuration
+                raft.registerHandlers();
                 raft.transition(localMember.getType());
                 started.complete(null);
               } catch (final Exception e) {

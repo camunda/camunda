@@ -103,22 +103,24 @@ public class DefaultRaftServer implements RaftServer {
 
   @Override
   public CompletableFuture<RaftServer> bootstrap(final Collection<MemberId> cluster) {
-    return start(() -> cluster().bootstrap(cluster), false, true);
+    return start(() -> cluster().bootstrap(cluster), false, true, true);
   }
 
   @Override
   public CompletableFuture<RaftServer> bootstrap(final Map<MemberId, Type> members) {
-    return start(() -> cluster().bootstrap(members), false, true);
+    return start(() -> cluster().bootstrap(members), false, true, true);
   }
 
   @Override
   public CompletableFuture<RaftServer> join(final Type type, final Collection<MemberId> cluster) {
-    return start(() -> cluster().join(type, cluster), true, true);
+    return start(() -> cluster().join(type, cluster), true, true, true);
   }
 
   @Override
   public CompletableFuture<RaftServer> startWithoutConfiguration(final long incarnation) {
-    return start(() -> context.getCluster().startWithoutConfiguration(incarnation), true, false);
+    // the start registers the handlers itself, once the server knows it has no configuration
+    return start(
+        () -> context.getCluster().startWithoutConfiguration(incarnation), true, false, false);
   }
 
   @Override
@@ -244,11 +246,14 @@ public class DefaultRaftServer implements RaftServer {
    *     that has it, as both would answer for the same member.
    * @param awaitReady if true, the returned future completes once the server is READY, which a
    *     server without a configuration is not until it gets one
+   * @param registerHandlers if true, the handlers are registered before the joiner runs; if false,
+   *     the joiner registers them
    */
   private CompletableFuture<RaftServer> start(
       final Supplier<CompletableFuture<Void>> joiner,
       final boolean exclusive,
-      final boolean awaitReady) {
+      final boolean awaitReady,
+      final boolean registerHandlers) {
     if (started) {
       return CompletableFuture.completedFuture(this);
     }
@@ -265,7 +270,9 @@ public class DefaultRaftServer implements RaftServer {
         CompletableFuture.runAsync(context::close, context.getThreadContext())
             .whenComplete((closed, error) -> openFutureRef.get().completeExceptionally(rejection));
       } else {
-        context.registerHandlers();
+        if (registerHandlers) {
+          context.registerHandlers();
+        }
         joiner
             .get()
             .whenComplete(
