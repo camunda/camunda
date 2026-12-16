@@ -110,13 +110,15 @@ public class GatewayErrorMapper {
    * of a problem detail — the cluster-wide backup trigger does, to name the physical tenants whose
    * backups are running — and such a response must answer with the same status a problem detail
    * would have.
+   *
+   * <p>{@link Status#CANCELLED} must not map to a status the Java client re-sends on its own (429
+   * and 503): a re-sent cancelled long poll becomes a fresh one, and the caller never learns that
+   * it ended.
    */
   public static HttpStatus mapStatus(final Status status) {
     return switch (status) {
       case ABORTED -> HttpStatus.BAD_GATEWAY;
       case UNAVAILABLE, RESOURCE_EXHAUSTED -> HttpStatus.SERVICE_UNAVAILABLE;
-      // Not 503: the Java client re-sends a 503 on its own, which would turn a cancelled long poll
-      // into a fresh one without the caller ever learning that it ended.
       case UNKNOWN, INTERNAL, CANCELLED -> HttpStatus.INTERNAL_SERVER_ERROR;
       case FORBIDDEN -> HttpStatus.FORBIDDEN;
       case NOT_FOUND -> HttpStatus.NOT_FOUND;
