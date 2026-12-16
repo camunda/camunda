@@ -74,6 +74,44 @@ final class TmpCopyMarkerTest {
   }
 
   @Test
+  void shouldTreatAMarkerWithoutProgressAsNotStarted() {
+    // given
+    final var map = Map.of("source_name", "source", "baselines", Map.of("0", 5));
+
+    // when
+    final var marker = Marker.parse(map);
+
+    // then
+    assertThat(marker).isEqualTo(new Marker("source", Map.of("0", 5L), false, false));
+  }
+
+  @Test
+  void shouldReadNothingRecordedFromAMarkerThatLacksAPartOfIt() {
+    // given: the aliases, the blocks and the lifecycle are missing
+    final var map = Map.of("source_name", "source", "baselines", Map.of("0", 5), "doc_count", 20);
+
+    // when
+    final var marker = Marker.parse(map);
+
+    // then
+    assertThat(marker).isNotNull();
+    assertThat(marker.recorded()).isNull();
+  }
+
+  @Test
+  void shouldNotAcceptAMarkerWithoutBaselines() {
+    // when / then
+    assertThat(Marker.parse(Map.of("source_name", "source"))).isNull();
+  }
+
+  @Test
+  void shouldNotAcceptAMarkerWithABaselineThatIsNotANumber() {
+    // when / then
+    assertThat(Marker.parse(Map.of("source_name", "source", "baselines", Map.of("0", "five"))))
+        .isNull();
+  }
+
+  @Test
   void shouldWriteTheKeysThatAMarkerOfAnEarlierRunHas() {
     // given
     final var recorded =
