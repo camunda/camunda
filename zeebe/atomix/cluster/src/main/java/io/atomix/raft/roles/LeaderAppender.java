@@ -975,7 +975,7 @@ final class LeaderAppender {
     // A fenced member gets no entries. It gets the fenced notice instead, see sendFencedNotices.
     if (raft.isSystemPartition()
         && raft.getCluster()
-            .isFenced(member.getMember().memberId(), member.getMember().incarnation())) {
+            .isFencedAndLeft(member.getMember().memberId(), member.getMember().incarnation())) {
       return;
     }
 

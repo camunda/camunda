@@ -303,6 +303,21 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     return current != null && fences(current, id, incarnation);
   }
 
+  /**
+   * Like {@link #isFenced(MemberId, long)}, unless the member is still an old member of the joint
+   * configuration: a voter that is removed and fenced in the same change is needed for the quorum
+   * of the old members, so it gets entries and its responses count until the joint configuration is
+   * left (raft.pdf §6).
+   */
+  public boolean isFencedAndLeft(final MemberId id, final long incarnation) {
+    final var current = configuration;
+    return current != null
+        && fences(current, id, incarnation)
+        && current.oldMembers().stream()
+            .noneMatch(
+                member -> member.memberId().equals(id) && member.incarnation() == incarnation);
+  }
+
   private static boolean fences(
       final Configuration configuration, final MemberId id, final long incarnation) {
     for (final var fenced : configuration.fenced()) {
