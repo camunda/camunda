@@ -91,7 +91,6 @@ const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
         placeholder={t("username")}
         name="username"
         autoComplete="username"
-        autoFocus
       />
       <TextField
         type="password"
@@ -104,15 +103,7 @@ const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
         name="password"
         autoComplete="current-password"
       />
-      <Button
-        type="submit"
-        onMouseDown={(event) => {
-          // Avoid moving the button on blur before its first click submits the form.
-          event.preventDefault();
-        }}
-      >
-        {t("login")}
-      </Button>
+      <Button type="submit">{t("login")}</Button>
     </form>
   );
 };
