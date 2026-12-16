@@ -14,7 +14,7 @@ concurrency:
 
 permissions:
   actions: read # Required to get the previous report
-  contents: read # Required for authenticated GitHub API calls in RollingUpdateTest (releases, tags)
+  contents: read # Required for authenticated GitHub API calls in the update tests (releases, tags)
 
 env:
   TEST_OWNER: '@camunda/core-features'
@@ -99,7 +99,7 @@ jobs:
         timeout-minutes: 300
         run: >
           ./mvnw -B --no-snapshot-updates -pl zeebe/qa/update-tests
-          -D it.test=io.camunda.zeebe.test.RollingUpdateTest
+          -D it.test=io.camunda.zeebe.test.RollingUpdateTest,io.camunda.zeebe.test.MixedVersionCrossPartitionTest
           -D failsafe.rerunFailingTestsCount=3
           -D skipChecks
           verify
@@ -165,7 +165,7 @@ jobs:
         timeout-minutes: 300
         run: >
           ./mvnw -B --no-snapshot-updates -pl zeebe/qa/update-tests
-          -D it.test=io.camunda.zeebe.test.RollingUpdateTest
+          -D it.test=io.camunda.zeebe.test.RollingUpdateTest,io.camunda.zeebe.test.MixedVersionCrossPartitionTest
           -D failsafe.rerunFailingTestsCount=3
           -D skipChecks
           verify
