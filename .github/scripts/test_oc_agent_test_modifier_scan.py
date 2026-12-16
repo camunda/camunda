@@ -54,6 +54,8 @@ def scan(tmp_path, added, mode="forbid", path="tests/a.spec.ts"):
         "const h = ({['sk' + 'ip']: s}) => s('x', () => {});",
         "const t = test.extend({}); const omit = t['sk' + 'ip']; omit('example', async () => {});",
         "const mark = ({info: job}: {info: ReturnType<typeof test.info>}) => job.fail(); mark({info: test.info()});",
+        "const t = test.extend({}); const omit = t['\\x73kip']; omit('e', async () => {});",
+        "const t = test.extend({}); const omit = t['s\\kip']; omit('e', async () => {});",
     ],
 )
 def test_forbid_mode_refuses(tmp_path, added):

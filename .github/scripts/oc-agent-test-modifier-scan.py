@@ -28,8 +28,8 @@ CHAIN = r"(?:\.[A-Za-z_$][\w$]*)*"
 LINE_SKIP = re.compile(r"\b" + OBJ + CHAIN + r"\.skip\b")
 
 CHECKS = [
-    (re.compile(r"\\u[0-9A-Fa-f{]"),
-     "the change uses a unicode escape, which can spell an identifier"),
+    (re.compile(r"\\u[0-9A-Fa-f{]|\\x[0-9A-Fa-f]{2}"),
+     "the change uses a unicode or hex escape, which can spell an identifier"),
     (re.compile(r"\b" + OBJ + CHAIN + r"\.(?:fixme|only|fail)\b"),
      "the change adds test.fixme, test.fail or .only"),
     (re.compile(r"\b(?:testInfo|info\(\))\.(?:skip|fixme|fail)\b"),
@@ -126,7 +126,9 @@ MODIFIER_OPEN = re.compile(r"\b(?:" + NAMES + r"|testInfo)(?:\.[\w$]+)*?\.(?:ski
 
 def spells_modifier(text):
     for m in LITERAL_CHAIN.finditer(text):
-        joined = "".join(part[1:-1] for part in re.findall(LITERAL, m.group(0)))
+        # A backslash before any other character drops out: 's\\kip' is 'skip'.
+        joined = "".join(re.sub(r"\\(.)", r"\1", part[1:-1])
+                         for part in re.findall(LITERAL, m.group(0)))
         if joined in MODIFIER_NAMES:
             return True
     return False
