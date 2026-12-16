@@ -7,11 +7,30 @@
  */
 package io.camunda.zeebe.db.previousminor;
 
+import io.camunda.zeebe.db.AccessMetricsConfiguration;
+import io.camunda.zeebe.db.AccessMetricsConfiguration.Kind;
+import io.camunda.zeebe.db.ConsistencyChecksSettings;
+import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.db.impl.rocksdb.RocksDbConfiguration;
 import io.camunda.zeebe.db.impl.rocksdb.ZeebeRocksDbFactory;
+import io.camunda.zeebe.protocol.ZbColumnFamilies;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.File;
 import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.Random;
+import org.rocksdb.ColumnFamilyDescriptor;
+import org.rocksdb.ConfigOptions;
+import org.rocksdb.DBOptions;
+import org.rocksdb.OptionsUtil;
+import org.rocksdb.ReadOptions;
 import org.rocksdb.RocksDB;
+import org.rocksdb.RocksDBException;
+import org.rocksdb.RocksIterator;
 
 /**
  * Runs in a child JVM against the previous minor's released zeebe-db and its own RocksDB binding.
@@ -24,6 +43,14 @@ import org.rocksdb.RocksDB;
  * One source file has to compile against both.
  *
  * <p>Commands report results as {@code key=value} lines on stdout.
+ *
+ * <p>The expected data is generated from a seed: for each column family prefix (an 8 byte big
+ * endian long) the keys are the indexes {@code 0..n-1} as 8 byte big endian longs, and {@link
+ * #value} gives the value of an index. The test writes with the same generator.
+ *
+ * <p>Recovery copies the previous minor's recovery sequence in the broker (read-only open through
+ * the factory, checkpoint into a runtime folder, open the runtime folder through the factory). That
+ * sequence lives in the broker, not in zeebe-db, so a change to it is not noticed here.
  */
 public final class PreviousMinorReader {
 
@@ -33,11 +60,149 @@ public final class PreviousMinorReader {
     final String command = args.length == 0 ? "" : args[0];
     switch (command) {
       case "binding" -> reportBinding();
+      case "recover-and-scan" -> recoverAndScan(args);
       default -> {
         System.err.println("Unknown command '" + command + "', args: " + Arrays.toString(args));
         System.exit(2);
       }
     }
+  }
+
+  /**
+   * Arguments: snapshot folder, runtime folder (must not exist), seed, entries per column family,
+   * comma separated {@code NAME=id} pairs with the current code's {@link ZbColumnFamilies} IDs.
+   */
+  private static void recoverAndScan(final String[] args) throws Exception {
+    final File snapshotDir = new File(args[1]);
+    final File runtimeDir = new File(args[2]);
+    final long seed = Long.parseLong(args[3]);
+    final long entriesPerFamily = Long.parseLong(args[4]);
+    final long[] families =
+        Arrays.stream(args[5].split(","))
+            .mapToLong(PreviousMinorReader::previousMinorFamilyId)
+            .sorted()
+            .toArray();
+
+    final var factory =
+        new ZeebeRocksDbFactory<ZbColumnFamilies>(
+            new RocksDbConfiguration(),
+            new ConsistencyChecksSettings(),
+            new AccessMetricsConfiguration(Kind.NONE),
+            SimpleMeterRegistry::new);
+
+    try (final ZeebeDb<ZbColumnFamilies> snapshotOnlyDb = factory.openSnapshotOnlyDb(snapshotDir)) {
+      snapshotOnlyDb.createSnapshot(runtimeDir);
+    }
+    factory.createDb(runtimeDir).close();
+
+    final List<AutoCloseable> closeables = new ArrayList<>();
+    try (final var dbOptions = new DBOptions();
+        final var configOptions = new ConfigOptions()) {
+      final List<ColumnFamilyDescriptor> descriptors = new ArrayList<>();
+      OptionsUtil.loadLatestOptions(
+          configOptions, runtimeDir.getAbsolutePath(), dbOptions, descriptors);
+      descriptors.forEach(descriptor -> closeables.add(descriptor.getOptions()));
+      final var factoryOptions = factory.createColumnFamilyOptions(closeables);
+      closeables.add(factoryOptions);
+      for (final ColumnFamilyDescriptor descriptor : descriptors) {
+        descriptor.getOptions().setTableFormatConfig(factoryOptions.tableFormatConfig());
+      }
+
+      final var handles = new ArrayList<org.rocksdb.ColumnFamilyHandle>();
+      try (final RocksDB db =
+              RocksDB.openReadOnly(dbOptions, runtimeDir.getAbsolutePath(), descriptors, handles);
+          final var readOptions = new ReadOptions().setTotalOrderSeek(true);
+          final RocksIterator iterator = db.newIterator(handles.getFirst(), readOptions)) {
+        final long scanned = scan(iterator, seed, entriesPerFamily, families);
+        System.out.println("scan.entries=" + scanned);
+      } finally {
+        handles.forEach(org.rocksdb.ColumnFamilyHandle::close);
+      }
+    } finally {
+      for (int i = closeables.size() - 1; i >= 0; i--) {
+        closeables.get(i).close();
+      }
+    }
+  }
+
+  private static long scan(
+      final RocksIterator iterator,
+      final long seed,
+      final long entriesPerFamily,
+      final long[] families)
+      throws RocksDBException {
+    long scanned = 0;
+    iterator.seekToFirst();
+    for (final long family : families) {
+      for (long index = 0; index < entriesPerFamily; index++) {
+        if (!iterator.isValid()) {
+          iterator.status();
+          throw new IllegalStateException(
+              "Scan ended after %d entries, expected family %d index %d"
+                  .formatted(scanned, family, index));
+        }
+        if (!Arrays.equals(iterator.key(), key(family, index))
+            || !Arrays.equals(iterator.value(), value(seed, family, index, 100))) {
+          throw new IllegalStateException(
+              "Unexpected entry at position %d, expected family %d index %d"
+                  .formatted(scanned, family, index));
+        }
+        scanned++;
+        iterator.next();
+      }
+    }
+    iterator.status();
+    if (iterator.isValid()) {
+      throw new IllegalStateException(
+          "Scan found more entries than the expected %d".formatted(scanned));
+    }
+    return scanned;
+  }
+
+  /**
+   * Parses a {@code NAME=id} pair with the current code's ID, and requires the previous minor's
+   * {@link ZbColumnFamilies} to give that column family the same ID.
+   */
+  private static long previousMinorFamilyId(final String nameAndId) {
+    final String[] parts = nameAndId.split("=");
+    final int currentId = Integer.parseInt(parts[1]);
+    final int previousMinorId = ZbColumnFamilies.valueOf(parts[0]).getValue();
+    if (previousMinorId != currentId) {
+      throw new IllegalStateException(
+          "Column family %s has ID %d in the previous minor, but %d in the current code"
+              .formatted(parts[0], previousMinorId, currentId));
+    }
+    return previousMinorId;
+  }
+
+  /** The key of an entry: the column family prefix followed by the index, both big endian. */
+  private static byte[] key(final long family, final long index) {
+    return ByteBuffer.allocate(2 * Long.BYTES).putLong(family).putLong(index).array();
+  }
+
+  /**
+   * The value of an entry: {@code length} bytes, derived only from the seed, the column family
+   * prefix and the index. {@link Random} is specified to produce the same bytes for the same seed
+   * on every JDK, so the writer and the reader agree.
+   *
+   * <p>In {@link ZbColumnFamilies#VARIABLES} a value repeats 8 pseudo-random bytes, so LZ4
+   * compresses the data blocks that hold it, like it compresses real state. Elsewhere the bytes are
+   * pseudo-random and do not compress, which keeps the files big enough to reach the LZ4 level.
+   */
+  public static byte[] value(
+      final long seed, final long family, final long index, final int length) {
+    final byte[] value = new byte[length];
+    final Random random = new Random(Objects.hash(seed, family, index));
+    if (family == ZbColumnFamilies.VARIABLES.getValue()) {
+      final byte[] pattern = new byte[8];
+      random.nextBytes(pattern);
+      for (int i = 0; i < length; i++) {
+        value[i] = pattern[i % pattern.length];
+      }
+    } else {
+      random.nextBytes(value);
+    }
+    return value;
   }
 
   private static void reportBinding() throws URISyntaxException {
