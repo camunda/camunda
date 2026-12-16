@@ -459,6 +459,60 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
   }
 
   @TestTemplate
+  void shouldArchiveDependentEntitiesOfChildProcessInstanceWithItsRoot(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given - a root and a child, both with an entity in every dependent index
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+
+          final var root = processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+          root.setRootProcessInstanceKey(root.getKey());
+          final var child = processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+          child.setRootProcessInstanceKey(root.getKey());
+          child.setParentProcessInstanceKey(root.getKey());
+
+          final var dependents = new ArrayList<DependentEntities>();
+          dependents.addAll(getProcessInstanceDependentEntities(resourceProvider, root));
+          dependents.addAll(getProcessInstanceDependentEntities(resourceProvider, child));
+          final List<ExporterEntity<?>> childListViewEntities =
+              List.of(flowNodeInstanceForListViewEntity(child), variableForListViewEntity(child));
+
+          store(listViewTemplate, client, root);
+          store(listViewTemplate, client, child);
+          for (final var entity : childListViewEntities) {
+            store(listViewTemplate, client, child, entity);
+          }
+          for (final var dependent : dependents) {
+            for (final var entity : dependent.entities()) {
+              store(dependent.template(), client, entity);
+            }
+          }
+
+          client.refresh(testPrefix);
+
+          // when
+          final var archived = job.execute();
+
+          // then - the root is the only batch entry, and the entities of both instances moved
+          assertThat(archived).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+
+          verifyMoved(listViewTemplate, client, root, "2020-01-01");
+          verifyMoved(listViewTemplate, client, child, "2020-01-01");
+          for (final var entity : childListViewEntities) {
+            verifyMoved(listViewTemplate, client, child, entity, "2020-01-01");
+          }
+          for (final var dependent : dependents) {
+            for (final var entity : dependent.entities()) {
+              verifyMoved(dependent.template(), client, entity, "2020-01-01");
+            }
+          }
+        });
+  }
+
+  @TestTemplate
   void shouldNotDeleteDocumentsWhenReindexDoesNotFullySucceed(
       final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
     withTask(
@@ -844,11 +898,17 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
     return processInstance;
   }
 
+  /** Returns the root key of the process instance, or its own key when it has none. */
+  private static long rootKeyOf(final ProcessInstanceForListViewEntity processInstance) {
+    final var rootKey = processInstance.getRootProcessInstanceKey();
+    return rootKey != null ? rootKey : processInstance.getKey();
+  }
+
   private FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity(
       final ProcessInstanceForListViewEntity processInstance) {
     final FlowNodeInstanceForListViewEntity entity = create(FlowNodeInstanceForListViewEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     entity.getJoinRelation().setParent(processInstance.getKey());
 
     return entity;
@@ -858,7 +918,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
       final ProcessInstanceForListViewEntity processInstance) {
     final VariableForListViewEntity entity = create(VariableForListViewEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     entity.getJoinRelation().setParent(processInstance.getKey());
 
     return entity;
@@ -868,7 +928,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
       final ProcessInstanceForListViewEntity processInstance) {
     final FlowNodeInstanceEntity entity = create(FlowNodeInstanceEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -876,7 +936,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
   private VariableEntity variableEntity(final ProcessInstanceForListViewEntity processInstance) {
     final VariableEntity entity = create(VariableEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -884,7 +944,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
   private IncidentEntity incidentEntity(final ProcessInstanceForListViewEntity processInstance) {
     final IncidentEntity entity = create(IncidentEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     entity.setErrorMessage("Error message");
 
     return entity;
@@ -893,7 +953,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
   private JobEntity jobEntity(final ProcessInstanceForListViewEntity processInstance) {
     final JobEntity entity = create(JobEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -901,7 +961,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
   private OperationEntity operationEntity(final ProcessInstanceForListViewEntity processInstance) {
     final OperationEntity entity = create(OperationEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -910,7 +970,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
       final ProcessInstanceForListViewEntity processInstance) {
     final MessageSubscriptionEntity entity = create(MessageSubscriptionEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -920,7 +980,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
     final CorrelatedMessageSubscriptionEntity entity =
         create(CorrelatedMessageSubscriptionEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -929,7 +989,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
       final ProcessInstanceForListViewEntity processInstance) {
     final SequenceFlowEntity entity = create(SequenceFlowEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -937,7 +997,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
       final ProcessInstanceForListViewEntity processInstance) {
     final PostImporterQueueEntity entity = create(PostImporterQueueEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -945,7 +1005,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
       final ProcessInstanceForListViewEntity processInstance) {
     final SnapshotTaskVariableEntity entity = create(SnapshotTaskVariableEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -953,28 +1013,28 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
       final ProcessInstanceForListViewEntity processInstance) {
     final DecisionInstanceEntity entity = create(DecisionInstanceEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
   private AuditLogEntity auditLogEntity(final ProcessInstanceForListViewEntity processInstance) {
     final AuditLogEntity entity = create(AuditLogEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
   private WaitStateEntity waitStateEntity(final ProcessInstanceForListViewEntity processInstance) {
     final WaitStateEntity entity = create(WaitStateEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
   private TaskEntity taskEntity(final ProcessInstanceForListViewEntity processInstance) {
     final TaskEntity entity = create(TaskEntity::new);
     entity.setProcessInstanceId(String.valueOf(processInstance.getKey()));
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -982,7 +1042,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
       final ProcessInstanceForListViewEntity processInstance) {
     final AgentInstanceEntity entity = create(AgentInstanceEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -990,7 +1050,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
       final ProcessInstanceForListViewEntity processInstance) {
     final AgentHistoryEntity entity = create(AgentHistoryEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
