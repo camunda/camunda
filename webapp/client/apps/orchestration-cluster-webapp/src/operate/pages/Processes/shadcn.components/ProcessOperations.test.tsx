@@ -103,7 +103,7 @@ describe('<ProcessOperations /> (design system)', () => {
 		await expect.element(screen.getByText('Deleted', {exact: true})).not.toBeInTheDocument();
 	});
 
-	it('should disable deletion while only suspended instances of the definition remain', async ({worker}) => {
+	it('should disable deletion when an instance is active, suspended, or has an incident', async ({worker}) => {
 		worker.use(mockDrainingDefinitions(), mockRunningInstancesCount(1));
 
 		const screen = await renderOperations();
