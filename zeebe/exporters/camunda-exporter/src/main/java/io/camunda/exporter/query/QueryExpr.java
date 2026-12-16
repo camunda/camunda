@@ -47,6 +47,10 @@ public interface QueryExpr {
     return terms(field, terms.stream().map(Value::of).toList());
   }
 
+  static RangeBuilder<Long> longRange(final String field) {
+    return LongRange.builder(field);
+  }
+
   co.elastic.clients.elasticsearch._types.query_dsl.Query toElasticsearchQuery();
 
   org.opensearch.client.opensearch._types.query_dsl.Query toOpenSearchQuery();
