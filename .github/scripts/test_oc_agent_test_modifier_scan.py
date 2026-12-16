@@ -116,7 +116,7 @@ def test_worker_change_in_zeebe_client_is_refused(tmp_path):
         "createWorker('type', true, {}, (job) => { if (job.variables.a) { return job.fail(`m`); } return report(job); });",
         "createWorker('type', true, {}, async job => job.fail('m'));",
         "import {deploy, createWorker} from 'utils/zeebeClient'; createWorker('t', true, {}, (job) => job.fail('m'));",
-        "taskHandler: handler || ((job: any) => { return job.fail('m'); }),",
+        "zbc.createWorker({taskType: 't', taskHandler: handler || ((job: any) => { return job.fail('m'); })});",
         "return job.fail('message');",
         "function w(handler?: (job: any) => any) { return job.fail('m'); }",
     ],
@@ -608,3 +608,17 @@ def test_indirect_function_constructors_are_refused(tmp_path, added):
 
 def test_a_class_constructor_passes(tmp_path):
     assert scan(tmp_path, "class Page { constructor(page) { this.page = page; } }") == 0
+
+
+@pytest.mark.parametrize("added", [
+    "test('t', async ({}, info) => { const holder = {taskHandler: (job: TestInfo) => job.fail()}; "
+    "Object.values(holder)[0](info); });",
+    "test('t', async ({}, info) => { const holder = {taskHandler: (job) => job.fail()}; "
+    "Object.values(holder)[0](info); });",
+])
+def test_a_task_handler_outside_create_worker_is_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+def test_a_task_handler_passed_to_create_worker_passes(tmp_path):
+    assert scan(tmp_path, "zeebe.createWorker({taskType: 'x', taskHandler: (job) => job.fail('boom')});") == 0

@@ -156,18 +156,20 @@ FAIL = re.compile(r"\.\s*fail\b")
 JOB_BEFORE = re.compile(r"(?<![\w$.])job\s*$")
 # The exemption trusts the name, so a change that calls job.fail may bind
 # "job" only as the job a Zeebe worker hands its callback: anything else
-# (const job = test.extend(...), a helper's job parameter) could be a test.
+# (const job = test.extend(...), a helper's job parameter, job: TestInfo)
+# could be a test.
 JOB_DECL = re.compile(r"\b(?:const|let|var|class|function)\s+job\b|(?<![\w$.])job\s*=(?![=>])"
                       r"|\b(?:const|let|var)\s*[\[{][^=;]*\bjob\b[^=;]*="
                       r"|\bimport\b[^;]*\bjob\b|\bcatch\s*\(\s*job\b|\bas\s+job\b"
-                      r"|[{,]\s*job\s*[,}=]|:\s*job\s*[,}=]")
+                      r"|[{,]\s*job\s*[,}=]|:\s*job\s*[,}=]|\bjob\s*\??\s*:\s*TestInfo\b")
 JOB_PARAM = re.compile(r"\((?:[^()]*,)?\s*job\b[^()]*\)\s*(?::[^=;{()]*)?(=>|\{)"
                        r"|(?<![\w$.])job\s*=>")
 NOT_PARAMS = re.compile(r"\b(?:if|while|for|switch|return|await|typeof)\s*$")
 # An optional property's function type, as in handler?: (job: any) => any.
 TYPE_BEFORE = re.compile(r"\?\s*:\s*$")
 WORKER_CALLBACK = re.compile(r"(?:\bcreateWorker\s*\((?:[^()]|\([^()]*\))*,"
-                             r"|\btaskHandler\s*:(?:\s*[\w$.]+\s*\|\|)?)(?:\s*//[^\n]*\n)*"
+                             r"|\bcreateWorker\s*\(\s*\{(?:[^{}]|\{[^{}]*\})*?"
+                             r"\btaskHandler\s*:(?:\s*[\w$.]+\s*\|\|)?)(?:\s*//[^\n]*\n)*"
                              r"\s*(?:async\s*)?\(?\s*$")
 # WORKER_CALLBACK trusts the names too, so a change that calls job.fail must
 # take createWorker only from utils/zeebeClient and must not define either.
