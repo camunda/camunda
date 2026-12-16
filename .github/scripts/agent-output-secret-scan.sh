@@ -78,6 +78,24 @@ for file in "$@"; do
     echo "::error::${file} is not valid JSON; not publishing it."
     found=1
   fi
+  # base64 wraps at 76 columns, and a patch prefixes each line with "+", so the
+  # exact values are also searched with whitespace removed, with and without
+  # the patch's line prefixes.
+  squeezed=()
+  for view in "${views[@]}"; do
+    tr -d ' \t\r\n' < "$view" > "${value_dir}/squeezed.${n}.${#squeezed[@]}"
+    squeezed+=("${value_dir}/squeezed.${n}.${#squeezed[@]}")
+    sed -E 's/^[-+ ]//' "$view" | tr -d ' \t\r\n' > "${value_dir}/squeezed.${n}.${#squeezed[@]}"
+    squeezed+=("${value_dir}/squeezed.${n}.${#squeezed[@]}")
+  done
+  for view in "${squeezed[@]}"; do
+    for var in "${value_names[@]}"; do
+      if grep -qaF -f "${value_dir}/${var}" -- "$view"; then
+        echo "::error::${file} contains the value of ${var}, possibly encoded and wrapped; not publishing it."
+        found=1
+      fi
+    done
+  done
   for view in "${views[@]}"; do
     for name in "${!patterns[@]}"; do
       if grep -qaE -- "${patterns[$name]}" "$view"; then
