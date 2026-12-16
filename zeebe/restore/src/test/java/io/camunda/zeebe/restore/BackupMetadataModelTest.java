@@ -77,13 +77,18 @@ final class BackupMetadataModelTest {
     final var model = new BackupMetadataModel(1);
     model.recordConfirmedBackup(backup(1, 100, 1), -1);
 
-    // when - backup 2's log starts right after backup 1, backup 3's after a gap
-    model.recordConfirmedBackup(backup(2, 200, 101), -1);
-    model.recordConfirmedBackup(backup(3, 300, 202), -1);
+    // when - backup 2 includes backup 1's checkpoint, but backup 3 starts right after backup 2
+    model.recordConfirmedBackup(backup(2, 200, 100), -1);
+    model.recordConfirmedBackup(backup(3, 300, 201), -1);
+    // A reused legacy manifest may not record a first log position at all.
+    model.recordConfirmedBackup(
+        new CheckpointEntry(
+            4, 400, TIME.plusSeconds(4), CheckpointType.SCHEDULED_BACKUP, OptionalLong.empty()),
+        -1);
 
     // then
     assertThat(model.metadata().ranges())
-        .containsExactly(new RangeEntry(1, 2), new RangeEntry(3, 3));
+        .containsExactly(new RangeEntry(1, 2), new RangeEntry(3, 3), new RangeEntry(4, 4));
   }
 
   private static CheckpointEntry backup(
