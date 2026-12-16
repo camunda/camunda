@@ -113,10 +113,7 @@ public class InactiveRole extends AbstractRole {
     // If the configuration is already committed, commit it to disk.
     // Check against the actual cluster Configuration rather than the received configuration in
     // case the received configuration was an older configuration that was not applied.
-    // A server that started without a configuration stores the first one at once, committed or
-    // not: it has no other, and a restart must not forget that the leader has taken it in.
-    if (awaitingConfiguration
-        || raft.getCommitIndex() >= raft.getCluster().getConfiguration().index()) {
+    if (raft.getCommitIndex() >= raft.getCluster().getConfiguration().index()) {
       raft.getCluster().commitCurrentConfiguration();
     }
 
