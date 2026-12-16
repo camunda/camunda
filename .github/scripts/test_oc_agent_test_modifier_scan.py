@@ -38,6 +38,10 @@ def scan(tmp_path, added, mode="forbid"):
         "Object.getOwnPropertyDescriptor(test, 'sk' + 'ip')!.value('x', () => {});",
         "Object.values(test).forEach((f) => f());",
         "test.only('example', async () => {});",
+        # job.fail is exempt as the Zeebe job API, so "job" must not be a test.
+        "const job = test.extend({}); job('failure', async () => { job.fail(); });",
+        "function mark(job) { job.fail('x'); } mark(testInfo);",
+        "const helper = (job) => job.fail('x');",
     ],
 )
 def test_forbid_mode_refuses(tmp_path, added):
@@ -49,6 +53,11 @@ def test_forbid_mode_refuses(tmp_path, added):
     [
         "const rows = Object.entries(data).map(([k, v]) => k + v);",
         "await page.getByRole('button', {name: 'Save'}).click();",
+        "createWorker('type', true, {}, (job) => { if (job.variables.a) { return job.fail(`m`); } return report(job); });",
+        "createWorker('type', true, {}, async job => job.fail('m'));",
+        "taskHandler: handler || ((job: any) => { return job.fail('m'); }),",
+        "return job.fail('message');",
+        "function w(handler?: (job: any) => any) { return job.fail('m'); }",
     ],
 )
 def test_forbid_mode_allows_ordinary_code(tmp_path, added):

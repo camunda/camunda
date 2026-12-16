@@ -80,6 +80,20 @@ DANGLING = re.compile(r"(?:\.|\[)\s*$")
 # job.fail() is the Zeebe job API; .fail on anything else may be a test modifier.
 FAIL = re.compile(r"\.\s*fail\b")
 JOB_BEFORE = re.compile(r"(?<![\w$.])job\s*$")
+# The exemption trusts the name, so a change that calls job.fail may bind
+# "job" only as the job a Zeebe worker hands its callback: anything else
+# (const job = test.extend(...), a helper's job parameter) could be a test.
+JOB_DECL = re.compile(r"\b(?:const|let|var|class|function)\s+job\b|(?<![\w$.])job\s*=(?![=>])"
+                      r"|\b(?:const|let|var)\s*[\[{][^=;]*\bjob\b[^=;]*="
+                      r"|\bimport\b[^;]*\bjob\b|\bcatch\s*\(\s*job\b|\bas\s+job\b")
+JOB_PARAM = re.compile(r"\((?:[^()]*,)?\s*job\b[^()]*\)\s*(?::[^=;{()]*)?(=>|\{)"
+                       r"|(?<![\w$.])job\s*=>")
+NOT_PARAMS = re.compile(r"\b(?:if|while|for|switch|return|await|typeof)\s*$")
+# An optional property's function type, as in handler?: (job: any) => any.
+TYPE_BEFORE = re.compile(r"\?\s*:\s*$")
+WORKER_CALLBACK = re.compile(r"(?:\bcreateWorker\s*\((?:[^()]|\([^()]*\))*,"
+                             r"|\btaskHandler\s*:(?:\s*[\w$.]+\s*\|\|)?)(?:\s*//[^\n]*\n)*"
+                             r"\s*(?:async\s*)?\(?\s*$")
 
 CONFIGURE = re.compile(r"\bconfigure\s*\(")
 # A key named retries: bare, quoted, or a literal computed key, which
@@ -185,6 +199,7 @@ def main():
         runs, configure_files = added_runs(f.read().replace("\ufeff", " "))
 
     line_skips = norm_skips = 0
+    job_fail = foreign_job = False
     retries_files = set()
     for path, run in runs:
         line_skips += sum(len(LINE_SKIP.findall(line)) for line in run)
@@ -203,6 +218,15 @@ def main():
                 if not JOB_BEFORE.search(text[:m.start()]):
                     print("the change adds .fail on an object other than a Zeebe job")
                     sys.exit(1)
+                job_fail = True
+            if JOB_DECL.search(text):
+                foreign_job = True
+            for m in JOB_PARAM.finditer(text):
+                prefix = text[:m.start()]
+                if (m.group(1) == "{" and NOT_PARAMS.search(prefix)) or TYPE_BEFORE.search(prefix):
+                    continue
+                if not WORKER_CALLBACK.search(prefix):
+                    foreign_job = True
             if len(ANY_SKIP.findall(text)) != len(LINE_SKIP.findall(text)):
                 print("the change adds .skip on an object other than test")
                 sys.exit(1)
@@ -211,6 +235,10 @@ def main():
             if RETRIES.search(text):
                 retries_files.add(path)
         norm_skips += max(len(LINE_SKIP.findall(t)) for t in variants)
+
+    if job_fail and foreign_job:
+        print("the change calls job.fail and binds job outside a Zeebe worker callback")
+        sys.exit(1)
 
     if configure_files & retries_files:
         print("the change sets Playwright retries")
