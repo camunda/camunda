@@ -351,6 +351,7 @@ runs:
         maven-change:
           - 'bom/**'
           - '.github/conftest-pom/**'
+          - '.github/actions/setup-conftest/**'
           - 'build-tools/**'
           - 'dist/**'
           - 'parent/**'
