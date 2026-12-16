@@ -27,6 +27,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.filter.Proce
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.util.ProcessFilterBuilder;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.AgentModelGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.EndDateGroupByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.FlowNodesGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.NoneGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.ProcessGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.value.DateGroupByValueDto;
@@ -73,6 +74,8 @@ public class AgentInsightsDashboardService {
   public static final String TILE_TOP_MODELS = "topModels";
   public static final String SECTION_INVENTORY = "inventory";
   public static final String TILE_AGENT_INVENTORY = "agentInventory";
+  public static final String SECTION_HEATMAP = "heatmap";
+  public static final String TILE_TOOL_CALLS_HEATMAP = "toolCallsHeatmap";
 
   // Ids are UUIDv3 over these seed strings, so a seed is part of the persisted contract with Hub:
   // changing one orphans its report on every existing installation.
@@ -87,6 +90,8 @@ public class AgentInsightsDashboardService {
   public static final String TOP_MODELS_REPORT_ID = idFromSeed("agent-insights-top-models");
   public static final String AGENT_INVENTORY_REPORT_ID =
       idFromSeed("agent-insights-agent-inventory");
+  public static final String TOOL_CALLS_HEATMAP_REPORT_ID =
+      idFromSeed("agent-insights-tool-calls-heatmap");
 
   // The summary tiles fill the first row side by side, and the inventory spans the row below them.
   private static final int SUMMARY_TILE_WIDTH = 6;
@@ -95,6 +100,7 @@ public class AgentInsightsDashboardService {
   private static final int MODELS_TILE_WIDTH = SUMMARY_TILE_COUNT * SUMMARY_TILE_WIDTH / 2;
   private static final int MODELS_TILE_HEIGHT = 4;
   private static final int INVENTORY_TILE_HEIGHT = 6;
+  private static final int HEATMAP_TILE_HEIGHT = 4;
 
   private static final Logger LOG = LoggerFactory.getLogger(AgentInsightsDashboardService.class);
 
@@ -133,6 +139,7 @@ public class AgentInsightsDashboardService {
     tiles.add(buildTopModelsTile());
     tiles.add(buildAgentInventoryTile());
     tiles.add(buildAgentRunDurationTile());
+    tiles.add(buildToolCallsHeatmapTile());
 
     final DashboardDefinitionRestDto dashboard = buildDashboard(tiles);
     if (dashboardReader.getDashboard(AGENT_INSIGHTS_DASHBOARD_ID).isEmpty()) {
@@ -292,6 +299,30 @@ public class AgentInsightsDashboardService {
         new DimensionDto(SUMMARY_TILE_WIDTH, SUMMARY_TILE_HEIGHT),
         SECTION_SUMMARY,
         TILE_AGENT_RUN_DURATION);
+  }
+
+  // Tool calls of completed agentic process instances summed per agent element, from the nested
+  // agentInstances list as the Phase 1 heatmap. Hub shows it only once one process is selected,
+  // because the heatmap needs that process's BPMN XML.
+  private DashboardReportTileDto buildToolCallsHeatmapTile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(ProcessViewEntity.FLOW_NODE, ViewProperty.TOOL_CALLS),
+            List.of(new AggregationDto(AggregationType.SUM)),
+            completedAgenticInstances().buildList(),
+            new FlowNodesGroupByDto(),
+            new NoneDistributedByDto(),
+            ProcessVisualization.HEAT);
+    reportWriter.createOrUpdateSingleProcessReport(
+        TOOL_CALLS_HEATMAP_REPORT_ID, null, reportData, "Tool calls heatmap", null, null);
+    return buildTile(
+        TOOL_CALLS_HEATMAP_REPORT_ID,
+        new PositionDto(
+            0,
+            SUMMARY_TILE_HEIGHT + MODELS_TILE_HEIGHT + INVENTORY_TILE_HEIGHT + SUMMARY_TILE_HEIGHT),
+        new DimensionDto(SUMMARY_TILE_COUNT * SUMMARY_TILE_WIDTH, HEATMAP_TILE_HEIGHT),
+        SECTION_HEATMAP,
+        TILE_TOOL_CALLS_HEATMAP);
   }
 
   private static ProcessFilterBuilder completedAgenticInstances() {
