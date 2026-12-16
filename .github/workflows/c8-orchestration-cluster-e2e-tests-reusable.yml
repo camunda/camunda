@@ -618,12 +618,13 @@ jobs:
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   c8-orchestration-cluster-e2e-tests:
-    name: C8 Orchestration Cluster E2E Tests (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }})
+    name: C8 Orchestration Cluster E2E Tests (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }}${{ matrix.operate_ui && format(', Operate {0}', matrix.operate_ui) || '' }})
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON( inputs.base == 'main' && '[{"camunda_mode":"profiles"},{"camunda_mode":"all-in-one"}]' || (inputs.base == 'stable/8.6' || inputs.base == 'stable/8.7') && '[{"camunda_mode":"profiles","tasklist_mode":"v1"}]' || inputs.base == 'stable/8.9' && '[{"camunda_mode":"profiles","tasklist_mode":"v1"},{"camunda_mode":"all-in-one","tasklist_mode":"v1"},{"camunda_mode":"profiles","tasklist_mode":"v2"},{"camunda_mode":"all-in-one","tasklist_mode":"v2"}]' || inputs.base == 'stable/8.8' && '[{"camunda_mode":"profiles","tasklist_mode":"v1"},{"camunda_mode":"profiles","tasklist_mode":"v2"}]' || '[{"camunda_mode":"profiles","tasklist_mode":"v2"}]' ) }}
+        include: ${{ fromJSON( inputs.base == 'main' && '[{"camunda_mode":"profiles"},{"camunda_mode":"all-in-one"},{"camunda_mode":"profiles","operate_ui":"carbon"}]' || (inputs.base == 'stable/8.6' || inputs.base == 'stable/8.7') && '[{"camunda_mode":"profiles","tasklist_mode":"v1"}]' || inputs.base == 'stable/8.9' && '[{"camunda_mode":"profiles","tasklist_mode":"v1"},{"camunda_mode":"all-in-one","tasklist_mode":"v1"},{"camunda_mode":"profiles","tasklist_mode":"v2"},{"camunda_mode":"all-in-one","tasklist_mode":"v2"}]' || inputs.base == 'stable/8.8' && '[{"camunda_mode":"profiles","tasklist_mode":"v1"},{"camunda_mode":"profiles","tasklist_mode":"v2"}]' || '[{"camunda_mode":"profiles","tasklist_mode":"v2"}]' ) }}
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.operate_ui == 'carbon' }}
     timeout-minutes: 45
     permissions:
       id-token: write # Vault JWT login
@@ -859,6 +860,7 @@ jobs:
           CAMUNDA_BASIC_AUTH_USERNAME: "demo"
           CAMUNDA_BASIC_AUTH_PASSWORD: "demo"
           MATRIX_TASKLIST_MODE: ${{ matrix.tasklist_mode }}
+          MATRIX_OPERATE_UI: ${{ matrix.operate_ui }}
           BASE_BRANCH: ${{ inputs.base }}
           OPTIMIZE_BASE_URL: "http://localhost:8083"
           COMPARE_BASE_SHA: ${{ inputs.compare-base-sha }}
@@ -874,7 +876,10 @@ jobs:
             export ZEEBE_REST_ADDRESS="http://localhost:8080"
             TEST_ARGS=(--project=chromium)
 
-            if [[ "$BASE_BRANCH" == "main" ]]; then
+            if [[ "$BASE_BRANCH" == "main" && "$MATRIX_OPERATE_UI" == "carbon" ]]; then
+              echo "Running the Operate specs against the Carbon UI"
+              TEST_ARGS=(--project=operate-e2e-carbon tests/operate/)
+            elif [[ "$BASE_BRANCH" == "main" ]]; then
               echo "Running current-generation tests"
               TEST_ARGS+=(tests/)
             elif [[ "$MATRIX_TASKLIST_MODE" == "v2" ]]; then
@@ -937,7 +942,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: C8 Orchestration Cluster E2E Test Result (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }})
+          name: C8 Orchestration Cluster E2E Test Result (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }}${{ matrix.operate_ui && format(', Operate {0}', matrix.operate_ui) || '' }})
           path: qa/c8-orchestration-cluster-e2e-test-suite/html-report
           retention-days: 10
 
@@ -951,7 +956,7 @@ jobs:
         shell: bash
         working-directory: qa/c8-orchestration-cluster-e2e-test-suite
         env:
-          LEG: C8 Orchestration Cluster E2E Tests (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }})
+          LEG: C8 Orchestration Cluster E2E Tests (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }}${{ matrix.operate_ui && format(', Operate {0}', matrix.operate_ui) || '' }})
         run: |
           if [[ -f json-report/results.json ]]; then
             printf '%s\t%s\n' "$LEG" "$GITHUB_RUN_ATTEMPT" > json-report/leg.txt
@@ -964,14 +969,14 @@ jobs:
         shell: bash
         working-directory: qa/c8-orchestration-cluster-e2e-test-suite
         env:
-          TITLE: C8 Orchestration Cluster E2E Tests (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }})
+          TITLE: C8 Orchestration Cluster E2E Tests (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }}${{ matrix.operate_ui && format(', Operate {0}', matrix.operate_ui) || '' }})
         run: node "$GITHUB_WORKSPACE/.suite-ci/.github/scripts/c8-e2e-suite-triage.mjs" run-summary json-report/results.json "$TITLE" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload JSON report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: c8-e2e-suite-json-C8 Orchestration Cluster E2E Tests (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }})
+          name: c8-e2e-suite-json-C8 Orchestration Cluster E2E Tests (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }}${{ matrix.operate_ui && format(', Operate {0}', matrix.operate_ui) || '' }})
           path: |
             qa/c8-orchestration-cluster-e2e-test-suite/json-report/results.json
             qa/c8-orchestration-cluster-e2e-test-suite/json-report/leg.txt
@@ -985,7 +990,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
-          job_name: "c8-orchestration-cluster-e2e-tests${{ matrix.tasklist_mode && format('/{0}', matrix.tasklist_mode) || '' }}"
+          job_name: "c8-orchestration-cluster-e2e-tests${{ matrix.tasklist_mode && format('/{0}', matrix.tasklist_mode) || '' }}${{ matrix.operate_ui && format('/operate-{0}', matrix.operate_ui) || '' }}"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}

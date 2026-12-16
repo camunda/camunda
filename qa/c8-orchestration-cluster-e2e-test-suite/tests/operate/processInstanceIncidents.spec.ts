@@ -108,13 +108,9 @@ test.describe('Process Instance', () => {
       await operateProcessInstancePage.retryIncidentByErrorType(firstErrorType);
 
       await expect(
-        (
-          await operateProcessInstancePage.getIncidentRowByErrorType(
-            firstErrorType,
-          )
-        )
-          .getByRole('status')
-          .filter({hasText: 'Retrying...'}),
+        await operateProcessInstancePage.getIncidentRowByErrorTypeSpinner(
+          firstErrorType,
+        ),
       ).toBeVisible();
       await waitForAssertion({
         assertion: async () => {
@@ -185,13 +181,9 @@ test.describe('Process Instance', () => {
       );
 
       await expect(
-        (
-          await operateProcessInstancePage.getIncidentRowByErrorType(
-            secondErrorType,
-          )
-        )
-          .getByRole('status')
-          .filter({hasText: 'Retrying...'}),
+        await operateProcessInstancePage.getIncidentRowByErrorTypeSpinner(
+          secondErrorType,
+        ),
       ).toBeVisible();
     });
 
@@ -482,10 +474,7 @@ test.describe('Process Instance Incident', () => {
 
     await test.step('Open incidents tab', async () => {
       await operateProcessInstancePage.clickIncidentsTab();
-      await expect(operateProcessInstancePage.incidentsTab).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
+      await operateProcessInstancePage.expectIncidentsTabSelected();
     });
 
     await test.step('Click on the Business Rule Task in the diagram that triggered the decision', async () => {

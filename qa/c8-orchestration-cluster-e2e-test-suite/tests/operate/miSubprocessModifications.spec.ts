@@ -271,16 +271,11 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
       await operateProcessInstancePage.expandTreeItemInHistory(
         operateProcessInstancePage.historyItemName('parallel mi subprocess'),
       );
-      await operateProcessInstancePage.instanceHistory
-        .getByRole('treeitem', {
-          name: operateProcessInstancePage.historyItemName('task a'),
-        })
-        .first()
-        .click();
+      await operateProcessInstancePage.clickFirstTreeItemInHistory('task a');
       await expect(
-        page
-          .getByRole('dialog', {name: 'Element Modifications'})
-          .getByText('Selected running instances: 1'),
+        operateProcessInstanceViewModificationModePage.elementModificationsPopup.getByText(
+          'Selected running instances: 1',
+        ),
       ).toBeVisible();
     });
 
@@ -529,16 +524,13 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
       await operateProcessInstancePage.expandTreeItemInHistory(
         operateProcessInstancePage.historyItemName('mi subprocess 1'),
       );
-      await operateProcessInstancePage.instanceHistory
-        .getByRole('treeitem', {
-          name: operateProcessInstancePage.historyItemName('cross task 1'),
-        })
-        .first()
-        .click();
+      await operateProcessInstancePage.clickFirstTreeItemInHistory(
+        'cross task 1',
+      );
       await expect(
-        page
-          .getByRole('dialog', {name: 'Element Modifications'})
-          .getByText('Selected running instances: 1'),
+        operateProcessInstanceViewModificationModePage.elementModificationsPopup.getByText(
+          'Selected running instances: 1',
+        ),
       ).toBeVisible();
     });
 
@@ -616,16 +608,13 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
       await operateProcessInstancePage.expandTreeItemInHistory(
         operateProcessInstancePage.historyItemName('mi subprocess'),
       );
-      await operateProcessInstancePage.instanceHistory
-        .getByRole('treeitem', {
-          name: operateProcessInstancePage.historyItemName('inner task'),
-        })
-        .first()
-        .click();
+      await operateProcessInstancePage.clickFirstTreeItemInHistory(
+        'inner task',
+      );
       await expect(
-        page
-          .getByRole('dialog', {name: 'Element Modifications'})
-          .getByText('Selected running instances: 1'),
+        operateProcessInstanceViewModificationModePage.elementModificationsPopup.getByText(
+          'Selected running instances: 1',
+        ),
       ).toBeVisible();
     });
 
@@ -698,9 +687,9 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
             operateProcessInstancePage.findTreeItemInHistory(/outer task/i),
           ).toBeVisible();
           await expect(
-            operateProcessInstancePage.instanceHistory.getByRole('treeitem', {
-              name: operateProcessInstancePage.historyItemName('mi subprocess'),
-            }),
+            operateProcessInstancePage.findTreeItemInHistory(
+              operateProcessInstancePage.historyItemName('mi subprocess'),
+            ),
           ).toHaveCount(2);
         },
         onFailure: async () => {
@@ -786,11 +775,11 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
             /parallel mi subprocess \(multi instance\)/i,
           );
           await expect(
-            operateProcessInstancePage.instanceHistory.getByRole('treeitem', {
-              name: operateProcessInstancePage.historyItemName(
+            operateProcessInstancePage.findTreeItemInHistory(
+              operateProcessInstancePage.historyItemName(
                 'parallel mi subprocess',
               ),
-            }),
+            ),
           ).toHaveCount(2);
         },
         onFailure: async () => {
@@ -820,16 +809,11 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
       await operateProcessInstancePage.expandTreeItemInHistory(
         operateProcessInstancePage.historyItemName('parallel mi subprocess'),
       );
-      await operateProcessInstancePage.instanceHistory
-        .getByRole('treeitem', {
-          name: operateProcessInstancePage.historyItemName('task a'),
-        })
-        .first()
-        .click();
+      await operateProcessInstancePage.clickFirstTreeItemInHistory('task a');
       await expect(
-        page
-          .getByRole('dialog', {name: 'Element Modifications'})
-          .getByText('Selected running instances: 1'),
+        operateProcessInstanceViewModificationModePage.elementModificationsPopup.getByText(
+          'Selected running instances: 1',
+        ),
       ).toBeVisible();
     });
 
@@ -868,13 +852,12 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
           // "active state" label rendered in each history row to count
           // only the remaining running Task A token.
           await expect(
-            operateProcessInstancePage
-              .findTreeItemInHistory(
+            operateProcessInstancePage.filterTreeItemsByState(
+              operateProcessInstancePage.findTreeItemInHistory(
                 operateProcessInstancePage.historyItemName('task a'),
-              )
-              .filter({
-                has: page.getByText('active state', {exact: true}),
-              }),
+              ),
+              'active',
+            ),
           ).toHaveCount(1);
         },
         onFailure: async () => {
@@ -1042,11 +1025,10 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
             operateProcessInstancePage.historyItemName('mi subprocess'),
           );
           await expect(
-            operateProcessInstancePage
-              .findTreeItemInHistory(/inner task/i)
-              .filter({
-                has: page.getByText('terminated state', {exact: true}),
-              }),
+            operateProcessInstancePage.filterTreeItemsByState(
+              operateProcessInstancePage.findTreeItemInHistory(/inner task/i),
+              'terminated',
+            ),
           ).toBeVisible();
         },
         onFailure: async () => {

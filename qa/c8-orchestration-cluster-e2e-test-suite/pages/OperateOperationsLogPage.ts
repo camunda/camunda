@@ -10,9 +10,11 @@ import {expect, type Locator, type Page} from '@playwright/test';
 
 export class OperateOperationsLogPage {
   private page: Page;
+  private readonly isDesignSystem: boolean;
   readonly operationsLogTable: Locator;
   readonly operationsLogTableRows: Locator;
   readonly operationsLogHeading: Locator;
+  readonly noResultsMessage: Locator;
   readonly processInstanceKeyFilter: Locator;
   readonly processInstanceCells: Locator;
   readonly operationTypeColumnHeader: Locator;
@@ -25,14 +27,20 @@ export class OperateOperationsLogPage {
   readonly versionOptions: Locator;
   readonly rowsWithOperationType: (operationType: string) => Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
+    this.isDesignSystem = isDesignSystem;
     this.operationsLogTable = page.getByRole('table');
     this.operationsLogTableRows = this.operationsLogTable.getByRole('row');
     this.operationsLogHeading = page.getByRole('heading', {
       level: 2,
       name: /^operations log(\s+-\s+\d+\+? results?)?$/i,
     });
+    this.noResultsMessage = page.getByText(
+      isDesignSystem
+        ? /no operations match these filters/i
+        : /no operations log found/i,
+    );
     this.processInstanceKeyFilter = page.getByLabel('Process instance key');
     this.processInstanceCells = this.operationsLogTable.getByRole('cell', {
       name: /process instance/i,

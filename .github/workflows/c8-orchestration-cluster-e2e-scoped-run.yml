@@ -47,6 +47,7 @@ on:
         type: choice
         options:
           - operate-e2e
+          - operate-e2e-carbon
           - identity-e2e
           - tasklist-e2e
           - api-tests

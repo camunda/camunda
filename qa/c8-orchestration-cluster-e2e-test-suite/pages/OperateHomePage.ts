@@ -10,6 +10,7 @@ import {Page, Locator, expect} from '@playwright/test';
 
 class OperateHomePage {
   private page: Page;
+  private readonly isDesignSystem: boolean;
   readonly operateBanner: Locator;
   readonly dashboardLink: Locator;
   readonly processesTab: Locator;
@@ -30,11 +31,14 @@ class OperateHomePage {
   readonly messageBanner: Locator;
   readonly applyButton: Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
-    this.operateBanner = page
-      .getByRole('navigation', {name: 'Camunda context'})
-      .getByRole('link', {name: 'Operate', exact: true});
+    this.isDesignSystem = isDesignSystem;
+    this.operateBanner = isDesignSystem
+      ? page
+          .getByRole('navigation', {name: 'Camunda context'})
+          .getByRole('link', {name: 'Operate', exact: true})
+      : page.getByRole('link', {name: /^Camunda(?: logo)? Operate$/});
     this.dashboardLink = page.getByRole('link', {name: 'Dashboard'});
     this.processesTab = page.getByRole('link', {name: 'Processes'}).first();
     this.decisionsTab = page.getByRole('link', {name: 'Decisions'});
@@ -63,12 +67,12 @@ class OperateHomePage {
       .locator('circle')
       .nth(1);
     this.userMenuButton = page.getByRole('button', {
-      name: /^(User menu|Settings$)/,
+      name: isDesignSystem ? /^(User menu|Settings$)/ : /^User menu/,
     });
     this.logoutButton = page.getByRole('menuitem', {name: /log out/i});
-    this.openButton = this.variableRow('testVariable').getByRole('button', {
-      name: 'Open',
-    });
+    this.openButton = isDesignSystem
+      ? this.variableRow('testVariable').getByRole('button', {name: 'Open'})
+      : page.getByTestId('variable-testVariable').getByLabel('Open');
     this.closeButton = page.getByRole('button', {name: 'Got it - Dismiss'});
     this.messageBanner = page.getByRole('button', {name: 'Close'});
     this.applyButton = page.getByRole('button', {name: 'Apply'});
@@ -98,10 +102,11 @@ class OperateHomePage {
   }
 
   async clickEditVariableButton(variableName: string): Promise<void> {
-    const editVariableButton = this.variableRow(variableName).getByRole(
-      'button',
-      {name: `Edit variable ${variableName}`},
-    );
+    const editVariableButton = this.isDesignSystem
+      ? this.variableRow(variableName).getByRole('button', {
+          name: `Edit variable ${variableName}`,
+        })
+      : this.page.getByTestId(`variable-${variableName}`).getByLabel('Edit');
     await expect(editVariableButton).toBeVisible({
       timeout: 30000,
     });
@@ -114,7 +119,9 @@ class OperateHomePage {
 
   async clearVariableValueInput(): Promise<void> {
     await expect(this.variableValueEditor).toBeVisible();
-    await this.page.keyboard.press('Control+A');
+    await this.page.keyboard.press(
+      this.isDesignSystem ? 'Control+A' : 'ControlOrMeta+A',
+    );
     await this.page.keyboard.press('Backspace');
   }
 

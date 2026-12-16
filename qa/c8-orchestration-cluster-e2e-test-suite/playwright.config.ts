@@ -206,6 +206,12 @@ const normalProjects = [
     testIgnore: ['v2-stateless-tests/**', 'tests/api/**/*.spec.ts'],
   },
   {
+    name: 'operate-e2e-carbon',
+    testMatch: ['tests/operate/*.spec.ts'],
+    use: {...devices['Desktop Chrome'], enableOperateDesignSystem: false},
+    testIgnore: ['v2-stateless-tests/**', 'tests/api/**/*.spec.ts'],
+  },
+  {
     name: 'optimize-default-config',
     testMatch: ['tests/api/v2/optimize/default-config.spec.ts'],
     use: {
@@ -262,7 +268,7 @@ const v2StatelessProjects = [
   },
 ];
 
-export default defineConfig({
+export default defineConfig<{enableOperateDesignSystem: boolean}>({
   testDir: `./`,
   timeout: 12 * 60 * 1000,
   // Opt-in cap on the whole run, set in CI via C8E2E_GLOBAL_TIMEOUT_MIN so a

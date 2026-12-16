@@ -430,11 +430,10 @@ test.describe('Process Instance History', () => {
         );
       await expect(nestedParentGroupLocator).toBeVisible({timeout: 30000});
       await expect(
-        nestedParentGroupLocator.getByRole('treeitem', {
-          name: operateProcessInstancePage.historyItemName(
-            activityCollectMoney,
-          ),
-        }),
+        operateProcessInstancePage.findTreeItemInGroup(
+          nestedParentGroupLocator,
+          activityCollectMoney,
+        ),
       ).toHaveCount(2);
     });
 
@@ -480,9 +479,10 @@ test.describe('Process Instance History', () => {
         );
       await expect(nestedParentGroupLocator).toBeVisible({timeout: 30000});
       await expect(
-        nestedParentGroupLocator.getByRole('treeitem', {
-          name: operateProcessInstancePage.historyItemName(activitySendItems),
-        }),
+        operateProcessInstancePage.findTreeItemInGroup(
+          nestedParentGroupLocator,
+          activitySendItems,
+        ),
       ).toHaveCount(1);
     });
 

@@ -10,6 +10,7 @@ import {Page, Locator, expect} from '@playwright/test';
 
 export class OperateProcessModificationModePage {
   private page: Page;
+  private readonly isDesignSystem: boolean;
   readonly moveButton: Locator;
   readonly moveModificationModal: {
     continueButton: Locator;
@@ -29,8 +30,10 @@ export class OperateProcessModificationModePage {
   readonly batchModificationModeText: Locator;
   readonly modificationNotification: Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
+    this.isDesignSystem = isDesignSystem;
+    const exitDialogRole = isDesignSystem ? 'alertdialog' : 'dialog';
 
     this.moveButton = page.getByRole('button', {name: 'Move', exact: true});
 
@@ -52,27 +55,32 @@ export class OperateProcessModificationModePage {
     };
 
     this.exitModificationModeModal = {
-      dialog: page.getByRole('alertdialog', {
+      dialog: page.getByRole(exitDialogRole, {
         name: /exit batch modification mode/i,
       }),
       cancelButton: page
-        .getByRole('alertdialog', {name: /exit batch modification mode/i})
+        .getByRole(exitDialogRole, {name: /exit batch modification mode/i})
         .getByRole('button', {name: /cancel/i}),
       exitButton: page
-        .getByRole('alertdialog', {name: /exit batch modification mode/i})
+        .getByRole(exitDialogRole, {name: /exit batch modification mode/i})
         .getByRole('button', {name: /exit/i}),
       subtitle: page
-        .getByRole('alertdialog', {name: /exit batch modification mode/i})
-        .getByText(/exiting discards your planned move/i),
+        .getByRole(exitDialogRole, {name: /exit batch modification mode/i})
+        .getByText(
+          isDesignSystem
+            ? /exiting discards your planned move/i
+            : /about to discard all added modifications/i,
+        ),
     };
 
-    this.batchModificationModeText = page.getByText('Batch modification mode', {
-      exact: true,
-    });
+    this.batchModificationModeText = page.getByText(
+      isDesignSystem ? 'Batch modification mode' : 'Batch Modification Mode',
+      {exact: true},
+    );
 
-    this.modificationNotification = page
-      .getByRole('status')
-      .filter({hasText: /Move \d+ instances? from/});
+    this.modificationNotification = isDesignSystem
+      ? page.getByRole('status').filter({hasText: /Move \d+ instances? from/})
+      : page.locator('.cds--inline-notification__subtitle');
   }
 
   async clickMoveButton(): Promise<void> {
@@ -103,12 +111,34 @@ export class OperateProcessModificationModePage {
     await this.exitModificationModeModal.exitButton.click();
   }
 
+  async expectModificationNotificationHidden(): Promise<void> {
+    if (!this.isDesignSystem) {
+      await expect(
+        this.modificationNotification.filter({
+          hasText: 'Modification scheduled',
+        }),
+      ).toBeHidden();
+      return;
+    }
+    await expect(this.modificationNotification).toBeHidden();
+  }
+
   async expectModificationNotification(
     instanceCount: number,
     sourceFlowNode: string,
     targetFlowNode: string,
   ): Promise<void> {
-    await expect(this.modificationNotification).toBeVisible({timeout: 30000});
+    if (!this.isDesignSystem) {
+      await expect(
+        this.modificationNotification.filter({
+          hasText: 'Modification scheduled',
+        }),
+      ).toBeVisible({timeout: 30000});
+    } else {
+      await expect(this.modificationNotification).toBeVisible({
+        timeout: 30000,
+      });
+    }
 
     await expect(this.modificationNotification).toContainText(
       `Move ${instanceCount} instances`,

@@ -128,20 +128,30 @@ const publicTest = base.extend<PlaywrightFixtures>({
 
     await use(makeAxeBuilder);
   },
-  operateHomePage: async ({page}, use) => {
-    await use(new OperateHomePage(page));
+  operateHomePage: async ({page, enableOperateDesignSystem}, use) => {
+    await use(new OperateHomePage(page, enableOperateDesignSystem));
   },
-  operateDashboardPage: async ({page}, use) => {
-    await use(new OperateDashboardPage(page));
+  operateDashboardPage: async ({page, enableOperateDesignSystem}, use) => {
+    await use(new OperateDashboardPage(page, enableOperateDesignSystem));
   },
-  operateDiagramPage: async ({page}, use) => {
-    await use(new OperateDiagramPage(page));
+  operateDiagramPage: async ({page, enableOperateDesignSystem}, use) => {
+    await use(new OperateDiagramPage(page, enableOperateDesignSystem));
   },
-  operateProcessMigrationModePage: async ({page}, use) => {
-    await use(new OperateProcessMigrationModePage(page));
+  operateProcessMigrationModePage: async (
+    {page, enableOperateDesignSystem},
+    use,
+  ) => {
+    await use(
+      new OperateProcessMigrationModePage(page, enableOperateDesignSystem),
+    );
   },
-  operateProcessModificationModePage: async ({page}, use) => {
-    await use(new OperateProcessModificationModePage(page));
+  operateProcessModificationModePage: async (
+    {page, enableOperateDesignSystem},
+    use,
+  ) => {
+    await use(
+      new OperateProcessModificationModePage(page, enableOperateDesignSystem),
+    );
   },
   loginPage: async ({page}, use) => {
     await use(new LoginPage(page));
@@ -152,32 +162,51 @@ const publicTest = base.extend<PlaywrightFixtures>({
   taskPanelPage: async ({page}, use) => {
     await use(new TaskPanelPage(page));
   },
-  operateProcessesPage: async ({page}, use) => {
-    await use(new OperateProcessesPage(page));
+  operateProcessesPage: async ({page, enableOperateDesignSystem}, use) => {
+    await use(new OperateProcessesPage(page, enableOperateDesignSystem));
   },
-  operateProcessInstancePage: async ({page}, use) => {
-    await use(new OperateProcessInstancePage(page));
+  operateProcessInstancePage: async (
+    {page, enableOperateDesignSystem},
+    use,
+  ) => {
+    await use(new OperateProcessInstancePage(page, enableOperateDesignSystem));
   },
   operateDecisionInstancePage: async ({page}, use) => {
     await use(new OperateDecisionInstancePage(page));
   },
-  operateDecisionsPage: async ({page}, use) => {
-    await use(new OperateDecisionsPage(page));
+  operateDecisionsPage: async ({page, enableOperateDesignSystem}, use) => {
+    await use(new OperateDecisionsPage(page, enableOperateDesignSystem));
   },
-  operateFiltersPanelPage: async ({page}, use) => {
-    await use(new OperateFiltersPanelPage(page));
+  operateFiltersPanelPage: async ({page, enableOperateDesignSystem}, use) => {
+    await use(new OperateFiltersPanelPage(page, enableOperateDesignSystem));
   },
-  operateProcessInstanceViewModificationModePage: async ({page}, use) => {
-    await use(new OperateProcessInstanceViewModificationModePage(page));
+  operateProcessInstanceViewModificationModePage: async (
+    {page, enableOperateDesignSystem},
+    use,
+  ) => {
+    await use(
+      new OperateProcessInstanceViewModificationModePage(
+        page,
+        enableOperateDesignSystem,
+      ),
+    );
   },
-  operateOperationsDetailsPage: async ({page}, use) => {
-    await use(new OperateOperationsDetailsPage(page));
+  operateOperationsDetailsPage: async (
+    {page, enableOperateDesignSystem},
+    use,
+  ) => {
+    await use(
+      new OperateOperationsDetailsPage(page, enableOperateDesignSystem),
+    );
   },
-  operateOperationsLogPage: async ({page}, use) => {
-    await use(new OperateOperationsLogPage(page));
+  operateOperationsLogPage: async ({page, enableOperateDesignSystem}, use) => {
+    await use(new OperateOperationsLogPage(page, enableOperateDesignSystem));
   },
-  operateBatchOperationsPage: async ({page}, use) => {
-    await use(new OperateBatchOperationsPage(page));
+  operateBatchOperationsPage: async (
+    {page, enableOperateDesignSystem},
+    use,
+  ) => {
+    await use(new OperateBatchOperationsPage(page, enableOperateDesignSystem));
   },
   taskDetailsPage: async ({page}, use) => {
     await use(new TaskDetailsPage(page));

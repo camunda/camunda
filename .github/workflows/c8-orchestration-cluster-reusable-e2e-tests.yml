@@ -358,8 +358,8 @@ jobs:
           fi
 
           if [[ "${{ inputs.branch }}" == "main" ]]; then
-            echo "Running all tests on main"
-            npm run test -- --project=chromium $OPTIMIZE_ARGS
+            echo "Running all tests on main, and the Operate specs against the Carbon UI"
+            npm run test -- --project=chromium --project=operate-e2e-carbon $OPTIMIZE_ARGS
           elif [[ "${{ inputs.tasklist_mode }}" == "v2" ]]; then
             export CAMUNDA_TASKLIST_V2_MODE_ENABLED=true
             if [[ "${{ inputs.branch }}" == "stable/8.9" ]]; then

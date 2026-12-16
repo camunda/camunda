@@ -17,16 +17,17 @@ const STATE_OVERLAY_LABELS = {
 
 export class OperateDiagramPage {
   private page: Page;
+  private readonly isDesignSystem: boolean;
   readonly diagram: Locator;
   readonly resetDiagramZoomButton: Locator;
   readonly diagramSpinner: Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
-    this.diagram = this.page.getByRole('region', {
-      name: 'Diagram',
-      exact: true,
-    });
+    this.isDesignSystem = isDesignSystem;
+    this.diagram = isDesignSystem
+      ? this.page.getByRole('region', {name: 'Diagram', exact: true})
+      : this.page.getByTestId('diagram-canvas');
     this.resetDiagramZoomButton = this.page.getByRole('button', {
       name: 'Reset diagram zoom',
     });
@@ -89,12 +90,22 @@ export class OperateDiagramPage {
   }
 
   getIncidentsOverlay(elementId: string): Locator {
+    if (!this.isDesignSystem) {
+      return this.diagram
+        .locator(`[data-container-id="${elementId}"]`)
+        .getByRole('img', {name: /^Incidents(: \d+)?$/});
+    }
     return this.diagram
       .locator(`[data-container-id="${elementId}"]`)
       .getByRole('img', {name: /Incidents(: \d+)?$/});
   }
 
   getExecutionCountOverlay(elementId: string): Locator {
+    if (!this.isDesignSystem) {
+      return this.diagram
+        .locator(`[data-container-id="${elementId}"]`)
+        .getByTitle('Execution Count', {exact: true});
+    }
     return this.diagram
       .locator(`[data-container-id="${elementId}"]`)
       .getByRole('img', {name: /Execution Count: \d+$/});
@@ -126,7 +137,9 @@ export class OperateDiagramPage {
     return this.page
       .locator(`[data-container-id=${elementName}]`)
       .getByRole('img', {
-        name: new RegExp(`${STATE_OVERLAY_LABELS[state]}(: \\d+)?$`),
+        name: new RegExp(
+          `${this.isDesignSystem ? '' : '^'}${STATE_OVERLAY_LABELS[state]}(: \\d+)?$`,
+        ),
       });
   }
 

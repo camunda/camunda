@@ -27,6 +27,7 @@ const escapeRegExp = (value: string) =>
 
 class OperateDecisionsPage {
   private page: Page;
+  private readonly isDesignSystem: boolean;
   readonly viewDecisionInstanceLink: (decisionInstanceId: string) => Locator;
   readonly decisionNameFilter: Locator;
   readonly decisionVersionFilter: Locator;
@@ -41,13 +42,15 @@ class OperateDecisionsPage {
   readonly businessIdFilterType: Locator;
   readonly getOptionByName: (name: string, exact?: boolean) => Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
+    this.isDesignSystem = isDesignSystem;
     this.viewDecisionInstanceLink = (decisionInstanceId: string) =>
-      page.getByRole('link', {
-        name: decisionInstanceId,
-        exact: true,
-      });
+      isDesignSystem
+        ? page.getByRole('link', {name: decisionInstanceId, exact: true})
+        : page.getByRole('link', {
+            name: `View decision instance ${decisionInstanceId}`,
+          });
 
     this.decisionNameFilter = page.getByRole('combobox', {
       name: 'Name',
@@ -61,7 +64,7 @@ class OperateDecisionsPage {
     this.decisionViewer = page.getByTestId('decision-viewer');
     this.filterRegion = page.getByRole('region', {name: /filter/i});
     this.moreFiltersButton = page.getByRole('button', {
-      name: /^more filters$/i,
+      name: isDesignSystem ? /^more filters$/i : 'More Filters',
     });
     this.evaluatedCheckbox = page.getByRole('checkbox', {name: 'Evaluated'});
     this.failedCheckbox = page.getByRole('checkbox', {name: 'Failed'});
@@ -69,7 +72,9 @@ class OperateDecisionsPage {
       .getByRole('table')
       .filter({
         has: page.getByRole('columnheader', {
-          name: /^(Sort by )?Decision Instance Key$/i,
+          name: isDesignSystem
+            ? /^(Sort by )?Decision Instance Key$/i
+            : /^(Sort by )?Decision Instance Key$/,
         }),
       })
       .getByRole('rowgroup')
@@ -82,16 +87,41 @@ class OperateDecisionsPage {
       name: 'Business ID filter type',
     });
     this.getOptionByName = (name: string, exact = true) =>
-      this.page.getByRole('option', {name, exact});
+      isDesignSystem
+        ? this.page.getByRole('option', {name, exact})
+        : this.filterRegion.getByRole('option', {name, exact});
   }
 
   decisionInstanceLinksIn(scope: Locator): Locator {
+    if (!this.isDesignSystem) {
+      return scope.getByRole('link', {name: /View decision instance/}).first();
+    }
     return scope.getByRole('link').first();
+  }
+
+  async expectDecisionNameSelected(name: string): Promise<void> {
+    if (!this.isDesignSystem) {
+      await expect(this.decisionNameFilter).toHaveValue(name);
+      return;
+    }
+    await expect(this.decisionNameFilter).toHaveText(name);
+  }
+
+  async expectDecisionNameNotSelected(name: string): Promise<void> {
+    if (!this.isDesignSystem) {
+      await expect(this.decisionNameFilter).not.toHaveValue(name);
+      return;
+    }
+    await expect(this.decisionNameFilter).not.toHaveText(name);
   }
 
   async clickViewDecisionInstanceLink(
     decisionInstanceId: string,
   ): Promise<void> {
+    if (!this.isDesignSystem) {
+      await this.viewDecisionInstanceLink(decisionInstanceId).click();
+      return;
+    }
     const normalizedDecisionInstanceId = decisionInstanceId.split('-')[0];
     const linkByName = this.page
       .getByRole('link', {
@@ -125,6 +155,14 @@ class OperateDecisionsPage {
   }
 
   async selectDecisionName(option: string): Promise<void> {
+    if (!this.isDesignSystem) {
+      const clearButton = this.decisionNameFilter
+        .locator('..')
+        .getByRole('button', {name: 'Clear selected item'});
+      if (await clearButton.isVisible()) {
+        await clearButton.click();
+      }
+    }
     await this.decisionNameFilter.click();
     await this.getOptionByName(option).click();
   }
@@ -136,9 +174,13 @@ class OperateDecisionsPage {
 
   async assertDecisionNameOptionVisible(option: string): Promise<void> {
     await this.decisionNameFilter.click();
-    await this.page
-      .getByPlaceholder('Search by decision name', {exact: true})
-      .fill(option);
+    if (this.isDesignSystem) {
+      await this.page
+        .getByPlaceholder('Search by decision name', {exact: true})
+        .fill(option);
+    } else {
+      await this.decisionNameFilter.fill(option);
+    }
     await expect(this.getOptionByName(option)).toBeVisible({timeout: 10_000});
     await this.page.keyboard.press('Escape');
   }
@@ -159,7 +201,9 @@ class OperateDecisionsPage {
 
   async displayOptionalFilter(filterName: OptionalFilter): Promise<void> {
     const menuItem = this.page.getByRole('menuitem', {
-      name: new RegExp(`^${escapeRegExp(filterName)}$`, 'i'),
+      name: this.isDesignSystem
+        ? new RegExp(`^${escapeRegExp(filterName)}$`, 'i')
+        : filterName,
     });
     // The "More Filters" click can be dropped under load, leaving the menu
     // closed so the item never renders; reopen until it is present, but do not

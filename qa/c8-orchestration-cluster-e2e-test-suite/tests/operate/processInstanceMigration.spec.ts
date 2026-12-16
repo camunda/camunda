@@ -153,9 +153,9 @@ test.describe.serial('Process Instance Migration', () => {
     });
 
     await test.step('Verify target process is preselected with auto-mapping and Complete Migration', async () => {
-      await expect(
-        operateProcessMigrationModePage.targetProcessCombobox,
-      ).toHaveText(targetBpmnProcessId);
+      await operateProcessMigrationModePage.expectTargetProcessSelected(
+        targetBpmnProcessId,
+      );
 
       await expect(
         operateProcessMigrationModePage.targetVersionDropdown,

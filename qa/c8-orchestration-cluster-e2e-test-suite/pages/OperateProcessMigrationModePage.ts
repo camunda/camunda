@@ -10,6 +10,7 @@ import {Page, Locator, expect} from '@playwright/test';
 
 export class OperateProcessMigrationModePage {
   private page: Page;
+  private readonly isDesignSystem: boolean;
   readonly nextButton: Locator;
   readonly confirmButton: Locator;
   readonly migrationConfirmationInput: Locator;
@@ -20,16 +21,19 @@ export class OperateProcessMigrationModePage {
   readonly summaryNotification: Locator;
   readonly listedOptions: Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
+    this.isDesignSystem = isDesignSystem;
     this.nextButton = this.page.getByRole('button', {name: 'Next'});
     this.confirmButton = this.page.getByRole('button', {name: 'Confirm'});
-    this.migrationConfirmationInput = page.getByLabel(
-      'Type MIGRATE to confirm',
-    );
-    this.migrationConfirmationButton = page
-      .getByRole('dialog', {name: 'Migration confirmation'})
-      .getByRole('button', {name: 'Confirm'});
+    this.migrationConfirmationInput = isDesignSystem
+      ? page.getByLabel('Type MIGRATE to confirm')
+      : page.getByRole('dialog').locator('input');
+    this.migrationConfirmationButton = (
+      isDesignSystem
+        ? page.getByRole('dialog', {name: 'Migration confirmation'})
+        : page.getByLabel('Migration confirmation')
+    ).getByRole('button', {name: 'Confirm'});
     this.targetProcessCombobox = page.getByRole('combobox', {
       name: 'Target',
       exact: true,
@@ -69,6 +73,23 @@ export class OperateProcessMigrationModePage {
   async searchTargetProcess(text: string): Promise<void> {
     await this.targetProcessCombobox.click();
     await this.targetProcessCombobox.fill(text);
+  }
+
+  async expectTargetProcessSelected(name: string): Promise<void> {
+    if (!this.isDesignSystem) {
+      await expect(this.targetProcessCombobox).toHaveValue(name);
+      return;
+    }
+    await expect(this.targetProcessCombobox).toHaveText(name);
+  }
+
+  async confirmTargetProcess(name: string): Promise<void> {
+    if (!this.isDesignSystem) {
+      await this.targetProcessCombobox.click();
+      await this.getOptionByName(name).click();
+      return;
+    }
+    await expect(this.targetProcessCombobox).toHaveText(name);
   }
 
   async clickTargetVersionDropdown(): Promise<void> {
@@ -119,6 +140,12 @@ export class OperateProcessMigrationModePage {
     sourceFlowNodeName: string,
     targetFlowNodeName: string,
   ): Promise<void> {
+    if (!this.isDesignSystem) {
+      await this.page
+        .getByLabel(`Target element for ${sourceFlowNodeName}`, {exact: true})
+        .selectOption({label: targetFlowNodeName});
+      return;
+    }
     await this.page
       .getByRole('combobox', {
         name: `Target element for ${sourceFlowNodeName}`,
@@ -132,6 +159,12 @@ export class OperateProcessMigrationModePage {
     mappings: Array<{label: string | RegExp; targetName: string}>,
   ): Promise<void> {
     for (const {label, targetName} of mappings) {
+      if (!this.isDesignSystem) {
+        await expect(
+          this.page.getByLabel(label).locator('option:checked'),
+        ).toHaveText(targetName);
+        continue;
+      }
       await expect(this.page.getByLabel(label)).toHaveText(targetName);
     }
   }

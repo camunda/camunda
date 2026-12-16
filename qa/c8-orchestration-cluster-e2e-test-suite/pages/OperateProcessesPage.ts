@@ -15,14 +15,28 @@ import {waitForAssertion} from '../utils/waitForAssertion';
 const ROW_ACTION_TIMEOUT = 15_000;
 const TABLE_SETTLE_TIMEOUT = 15_000;
 
-const getProcessInstancesTable = (page: Page): Locator =>
-  page.getByRole('table', {name: 'Process instances', exact: true});
+const getProcessInstancesTable = (
+  page: Page,
+  isDesignSystem = true,
+): Locator =>
+  isDesignSystem
+    ? page.getByRole('table', {name: 'Process instances', exact: true})
+    : page.getByRole('table').filter({
+        has: page.getByRole('columnheader', {
+          name: /^(Sort by )?Process Instance Key$/,
+        }),
+      });
 
-const getDataList = (page: Page): Locator =>
-  getProcessInstancesTable(page).locator('tbody');
+const getDataList = (page: Page, isDesignSystem = true): Locator =>
+  isDesignSystem
+    ? getProcessInstancesTable(page).locator('tbody')
+    : getProcessInstancesTable(page, false)
+        .getByRole('rowgroup')
+        .filter({hasNot: page.getByRole('columnheader')});
 
 class OperateProcessesPage {
   private page: Page;
+  private readonly isDesignSystem: boolean;
   readonly resultsText: Locator;
   readonly noMatchingInstancesMessage: Locator;
   readonly processNameFilter: Locator;
@@ -88,16 +102,19 @@ class OperateProcessesPage {
   readonly suspensionDialog: Locator;
   readonly notification: (title: string) => Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
-    this.diagram = new OperateDiagramPage(page);
+    this.isDesignSystem = isDesignSystem;
+    this.diagram = new OperateDiagramPage(page, isDesignSystem);
     this.resultsText = page.getByText(/\d+\+? results?$/);
     this.noMatchingInstancesMessage = page.getByText(
-      'No instances match these filters',
+      isDesignSystem
+        ? 'No instances match these filters'
+        : 'There are no Instances matching this filter set',
     );
     this.processNameFilter = page.getByRole('combobox', {
-      name: 'Name',
-      exact: true,
+      name: isDesignSystem ? 'Name' : 'name',
+      exact: isDesignSystem,
     });
     this.processInstanceLink = page
       .getByRole('link', {
@@ -105,83 +122,92 @@ class OperateProcessesPage {
       })
       .first();
     this.startDateSortButton = page.getByRole('button', {
-      name: 'Sort by Start date',
-      exact: true,
+      name: isDesignSystem ? 'Sort by Start date' : 'sort by start date',
+      exact: isDesignSystem,
     });
     this.processInstanceKeySortButton = page.getByRole('button', {
-      name: 'Sort by Process instance key',
-      exact: true,
+      name: isDesignSystem
+        ? 'Sort by Process instance key'
+        : 'sort by process instance key',
+      exact: isDesignSystem,
     });
     this.versionSortButton = page.getByRole('button', {
-      name: 'Sort by Version',
-      exact: true,
+      name: isDesignSystem ? 'Sort by Version' : 'sort by version',
+      exact: isDesignSystem,
     });
     this.processNameSortButton = page.getByRole('button', {
-      name: 'Sort by Name',
-      exact: true,
+      name: isDesignSystem ? 'Sort by Name' : 'sort by name',
+      exact: isDesignSystem,
     });
-    this.processInstancesTable = getDataList(page).getByRole('row');
-    this.processInstanceKeyCell = getDataList(page)
+    this.processInstancesTable = getDataList(page, isDesignSystem).getByRole(
+      'row',
+    );
+    this.processInstanceKeyCell = getDataList(page, isDesignSystem)
       .getByRole('link', {name: /^View instance \d+$/})
       .first();
-    this.parentProcessInstanceKeyCell = getDataList(page)
+    this.parentProcessInstanceKeyCell = getDataList(page, isDesignSystem)
       .getByRole('row')
       .first()
       .getByRole('link', {name: /^View parent instance \d+$/});
     this.migrateBatchOperationButton = page.getByRole('button', {
       name: 'Migrate',
     });
-    this.cancelBatchOperationButton = page
-      .getByRole('toolbar', {name: 'Bulk actions'})
-      .getByRole('button', {name: 'Cancel', exact: true});
+    this.cancelBatchOperationButton = (
+      isDesignSystem
+        ? page.getByRole('toolbar', {name: 'Bulk actions'})
+        : page.getByRole('group', {name: 'data table toolbar'})
+    ).getByRole('button', {name: 'Cancel', exact: true});
     this.applyCancelBatchOperationDialogButton = page
-      .getByRole('alertdialog')
+      .getByRole(isDesignSystem ? 'alertdialog' : 'dialog')
       .getByRole('button', {name: 'Apply'});
     this.continueMigrationDialogButton = page
       .getByRole('dialog')
       .getByRole('button', {name: 'Continue'});
     this.cancelProcessInstanceButton = page
-      .getByRole('button', {name: /^Cancel instance \d+$/i})
+      .getByRole('button', {
+        name: isDesignSystem ? /^Cancel instance \d+$/i : 'Cancel Instance',
+      })
       .first();
     this.cancelProcessInstanceDialogButton = page
-      .getByRole('alertdialog')
+      .getByRole(isDesignSystem ? 'alertdialog' : 'dialog')
       .getByRole('button', {name: 'Apply'});
-    this.processActiveCheckbox = page.getByRole('checkbox', {
-      name: 'Active',
-      exact: true,
+    this.processActiveCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Active', exact: true})
+      : page.locator('label').filter({hasText: 'Active'});
+    this.processCompletedCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Completed', exact: true})
+      : page.locator('label').filter({hasText: 'Completed'});
+    this.processCanceledCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Canceled', exact: true})
+      : page.locator('label').filter({hasText: 'Canceled'});
+    this.processRunningInstancesCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Running instances', exact: true})
+      : page.locator('label').filter({hasText: 'Running Instances'});
+    this.processIncidentsCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Incidents', exact: true})
+      : page.locator('label').filter({hasText: 'Incidents'});
+    this.processFinishedInstancesCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Finished instances', exact: true})
+      : page.locator('label').filter({hasText: 'Finished Instances'});
+    this.dataList = getDataList(page, isDesignSystem);
+    this.continueButton = page.getByRole('button', {
+      name: isDesignSystem ? 'Continue' : 'continue',
     });
-    this.processCompletedCheckbox = page.getByRole('checkbox', {
-      name: 'Completed',
-      exact: true,
-    });
-    this.processCanceledCheckbox = page.getByRole('checkbox', {
-      name: 'Canceled',
-      exact: true,
-    });
-    this.processRunningInstancesCheckbox = page.getByRole('checkbox', {
-      name: 'Running instances',
-      exact: true,
-    });
-    this.processIncidentsCheckbox = page.getByRole('checkbox', {
-      name: 'Incidents',
-      exact: true,
-    });
-    this.processFinishedInstancesCheckbox = page.getByRole('checkbox', {
-      name: 'Finished instances',
-      exact: true,
-    });
-    this.dataList = getDataList(page);
-    this.continueButton = page.getByRole('button', {name: 'Continue'});
     this.processInstancesPanel = page.getByRole('region', {
-      name: 'Process instances panel',
+      name: isDesignSystem
+        ? 'Process instances panel'
+        : 'process instances panel',
     });
     this.migrateButton = this.processInstancesPanel.getByRole('button', {
       name: /^migrate$/i,
     });
-    this.selectAllRowsCheckbox = getProcessInstancesTable(page).getByRole(
-      'checkbox',
-      {name: 'Select all instances'},
-    );
+    this.selectAllRowsCheckbox = isDesignSystem
+      ? getProcessInstancesTable(page).getByRole('checkbox', {
+          name: 'Select all instances',
+        })
+      : getProcessInstancesTable(page, false)
+          .getByRole('columnheader')
+          .filter({has: page.getByRole('checkbox')});
     this.retryButton = page.getByRole('button', {name: 'Retry', exact: true});
     // Exact: row actions are named "Suspend instance <key>", which a substring
     // match would hit instead of the toolbar.
@@ -213,12 +239,14 @@ class OperateProcessesPage {
         .nth(rowIndex)
         .getByRole('cell')
         .nth(cellIndex);
-    this.deleteButton = page
-      .getByRole('toolbar', {name: 'Bulk actions'})
-      .getByRole('button', {name: 'Delete', exact: true});
+    this.deleteButton = (
+      isDesignSystem
+        ? page.getByRole('toolbar', {name: 'Bulk actions'})
+        : page.getByRole('group', {name: 'data table toolbar'})
+    ).getByRole('button', {name: 'Delete', exact: true});
     this.drainingTag = page.getByTestId('draining-tag');
     this.deleteBatchOperationConfirmButton = page
-      .getByRole('alertdialog')
+      .getByRole(isDesignSystem ? 'alertdialog' : 'dialog')
       .getByRole('button', {name: 'Delete'});
     this.batchOperationStartedMessage = (
       batchOperationType:
@@ -232,9 +260,9 @@ class OperateProcessesPage {
       page.getByText(
         `Batch operation \"${batchOperationType}\" has been started`,
       );
-    this.processCouldNotBeFoundMessage = this.page.getByText(
-      'Process could not be found',
-    );
+    this.processCouldNotBeFoundMessage = isDesignSystem
+      ? this.page.getByText('Process could not be found')
+      : this.page.getByRole('status').getByText('Process could not be found');
     this.goToOperationDetailsButton = this.page.getByText(
       'Go to operation details',
     );
@@ -311,11 +339,20 @@ class OperateProcessesPage {
 
   async filterByProcessName(name: string): Promise<void> {
     await this.processNameFilter.click();
-    await this.page
-      .getByPlaceholder('Search by process name', {exact: true})
-      .fill(name);
-    await this.page.getByRole('option', {name, exact: true}).click();
-    await expect(this.processNameFilter).toHaveText(name);
+    if (this.isDesignSystem) {
+      await this.page
+        .getByPlaceholder('Search by process name', {exact: true})
+        .fill(name);
+      await this.page.getByRole('option', {name, exact: true}).click();
+      await expect(this.processNameFilter).toHaveText(name);
+    } else {
+      await this.processNameFilter.fill(name);
+      await expect(
+        this.page.getByTestId('expanded-panel').getByText(name).first(),
+      ).toBeVisible();
+      await this.page.keyboard.press('Enter');
+      await expect(this.processNameFilter).toHaveValue(name);
+    }
     await waitForAssertion({
       assertion: async () => {
         await this.page
@@ -381,11 +418,22 @@ class OperateProcessesPage {
   }
 
   static async getCellInColumn(
-    _page: Page,
+    page: Page,
     row: Locator,
     columnHeader: string,
+    isDesignSystem = true,
   ): Promise<Locator> {
     await expect(row).toBeVisible();
+    if (!isDesignSystem) {
+      const headers = await getProcessInstancesTable(page, false)
+        .getByRole('columnheader')
+        .allInnerTexts();
+      const index = headers
+        .map((header) => header.trim())
+        .indexOf(columnHeader);
+      expect(index).toBeGreaterThanOrEqual(0);
+      return row.getByRole('cell').nth(index);
+    }
     const escapedHeader = columnHeader.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const columnIndex = await row
       .locator('xpath=ancestor::table[1]')
@@ -401,6 +449,7 @@ class OperateProcessesPage {
       this.page,
       this.dataList.getByRole('row').first(),
       'End Date',
+      this.isDesignSystem,
     );
   }
 
@@ -409,36 +458,50 @@ class OperateProcessesPage {
   }
 
   getCanceledIcon(processInstanceKey: string): Locator {
-    return OperateProcessesPage.getRowByProcessInstanceKey(
+    const row = OperateProcessesPage.getRowByProcessInstanceKey(
       this.page,
       processInstanceKey,
-    ).getByText('Canceled', {exact: true});
+      this.isDesignSystem,
+    );
+    return this.isDesignSystem
+      ? row.getByText('Canceled', {exact: true})
+      : row.getByRole('img', {name: 'terminated state', exact: true});
   }
 
   getRetryInstanceButton(processInstanceKey: string): Locator {
-    return OperateProcessesPage.getRowByProcessInstanceKey(
+    const row = OperateProcessesPage.getRowByProcessInstanceKey(
       this.page,
       processInstanceKey,
-    ).getByRole('button', {name: `Retry instance ${processInstanceKey}`});
+      this.isDesignSystem,
+    );
+    return this.isDesignSystem
+      ? row.getByRole('button', {name: `Retry instance ${processInstanceKey}`})
+      : row.getByTestId('retry-operation');
   }
 
   getCancelInstanceButton(processInstanceKey: string): Locator {
-    return OperateProcessesPage.getRowByProcessInstanceKey(
+    const row = OperateProcessesPage.getRowByProcessInstanceKey(
       this.page,
       processInstanceKey,
-    ).getByRole('button', {name: `Cancel instance ${processInstanceKey}`});
+      this.isDesignSystem,
+    );
+    return this.isDesignSystem
+      ? row.getByRole('button', {name: `Cancel instance ${processInstanceKey}`})
+      : row.getByTestId('cancel-operation');
   }
 
   // The per-row operation spinner is a status element rendered while an
   // operation on that instance is in progress. Scope it to the target
   // instance's row so exactly one element is matched.
   getSingleOperationSpinner(processInstanceKey: string): Locator {
-    return OperateProcessesPage.getRowByProcessInstanceKey(
+    const row = OperateProcessesPage.getRowByProcessInstanceKey(
       this.page,
       processInstanceKey,
-    )
-      .getByRole('status')
-      .filter({hasText: /has scheduled operations/i});
+      this.isDesignSystem,
+    );
+    return this.isDesignSystem
+      ? row.getByRole('status').filter({hasText: /has scheduled operations/i})
+      : row.locator('.cds--inline-loading');
   }
 
   async clickRetryInstanceButton(processInstanceKey: string): Promise<void> {
@@ -457,8 +520,12 @@ class OperateProcessesPage {
     await button.click({timeout: 30000});
   }
 
-  static getRowByProcessInstanceKey(page: Page, keyStr: string): Locator {
-    return getDataList(page)
+  static getRowByProcessInstanceKey(
+    page: Page,
+    keyStr: string,
+    isDesignSystem = true,
+  ): Locator {
+    return getDataList(page, isDesignSystem)
       .getByRole('row')
       .filter({
         has: page.getByRole('link', {
@@ -477,9 +544,10 @@ class OperateProcessesPage {
 
   async selectProcessCheckboxByPIK(...PIK: string[]): Promise<void> {
     for (const key of PIK) {
-      await this.page
-        .getByRole('checkbox', {name: `Select instance ${key}`})
-        .click();
+      const checkbox = this.isDesignSystem
+        ? this.page.getByRole('checkbox', {name: `Select instance ${key}`})
+        : this.page.locator(`label[for$="${key}"]`);
+      await checkbox.click();
     }
   }
 
@@ -487,7 +555,7 @@ class OperateProcessesPage {
     // Scope to the dialog: the toolbar carries buttons with the same accessible
     // names, so an unscoped lookup can resolve to the wrong one.
     return this.page
-      .getByRole('alertdialog')
+      .getByRole(this.isDesignSystem ? 'alertdialog' : 'dialog')
       .getByRole('button', {name, exact: true});
   }
 
@@ -497,7 +565,7 @@ class OperateProcessesPage {
     startedMessage: Locator;
   }): Promise<void> {
     const {toolbarButton, confirmButton, startedMessage} = options;
-    const selectAll = this.selectAllRowsCheckbox;
+    const selectAll = this.selectAllControl;
 
     await expect(async () => {
       if (!(await confirmButton.isVisible())) {
@@ -516,6 +584,12 @@ class OperateProcessesPage {
       await confirmButton.click({timeout: 5000});
       await expect(startedMessage).toBeVisible({timeout: 30000});
     }).toPass({timeout: 120000});
+  }
+
+  private get selectAllControl(): Locator {
+    return this.isDesignSystem
+      ? this.selectAllRowsCheckbox
+      : this.selectAllRowsCheckbox.locator('label');
   }
 
   async retryAllProcessInstancesInBatch(): Promise<void> {
@@ -558,8 +632,70 @@ class OperateProcessesPage {
     });
   }
 
+  rowByProcessInstanceKey(processInstanceKey: string): Locator {
+    return OperateProcessesPage.getRowByProcessInstanceKey(
+      this.page,
+      processInstanceKey,
+      this.isDesignSystem,
+    );
+  }
+
+  async waitForResultCountAfterModification(count: number): Promise<void> {
+    if (this.isDesignSystem) {
+      return;
+    }
+    await expect(this.resultsCount).toHaveText(
+      new RegExp(`\\b${count} results?$`),
+      {timeout: 30000},
+    );
+  }
+
+  async cellInColumn(row: Locator, columnHeader: string): Promise<Locator> {
+    return OperateProcessesPage.getCellInColumn(
+      this.page,
+      row,
+      columnHeader,
+      this.isDesignSystem,
+    );
+  }
+
+  processInstanceStateIndicator(
+    processInstanceKey: string,
+    state: 'incident' | 'active',
+  ): Locator {
+    const row = this.processInstanceRow(processInstanceKey);
+    if (!this.isDesignSystem) {
+      return row.getByRole('img', {name: `${state} state`, exact: true});
+    }
+    return row.getByText(state === 'incident' ? 'Incidents' : 'Active', {
+      exact: true,
+    });
+  }
+
+  async expectNoProcessSelectedMessage(): Promise<void> {
+    if (!this.isDesignSystem) {
+      await expect(
+        this.page.getByText('There is no Process selected'),
+      ).toBeVisible();
+      await expect(
+        this.page.getByText(
+          'To see a Diagram, select a Process in the filters panel',
+        ),
+      ).toBeVisible();
+      return;
+    }
+    await expect(
+      this.page.getByRole('heading', {name: 'Select a process', exact: true}),
+    ).toBeVisible();
+    await expect(
+      this.page.getByText(
+        'To see a diagram, select a process in the filters panel',
+      ),
+    ).toBeVisible();
+  }
+
   processInstanceRow(processInstanceKey: string): Locator {
-    return getDataList(this.page)
+    return getDataList(this.page, this.isDesignSystem)
       .getByRole('row')
       .filter({hasText: processInstanceKey});
   }
@@ -576,10 +712,9 @@ class OperateProcessesPage {
       new RegExp(`\\b${processInstanceKeys.length} results?$`),
       {timeout: TABLE_SETTLE_TIMEOUT},
     );
-    await expect(getDataList(this.page).getByRole('row')).toHaveCount(
-      processInstanceKeys.length,
-      {timeout: TABLE_SETTLE_TIMEOUT},
-    );
+    await expect(
+      getDataList(this.page, this.isDesignSystem).getByRole('row'),
+    ).toHaveCount(processInstanceKeys.length, {timeout: TABLE_SETTLE_TIMEOUT});
     for (const processInstanceKey of processInstanceKeys) {
       await expect(this.processInstanceRow(processInstanceKey)).toBeVisible({
         timeout: TABLE_SETTLE_TIMEOUT,
@@ -599,10 +734,12 @@ class OperateProcessesPage {
     processInstanceKey: string,
     operation: 'Suspend' | 'Resume',
   ): Promise<void> {
-    const action = this.processInstanceRow(processInstanceKey).getByRole(
-      'button',
-      {name: `${operation} instance ${processInstanceKey}`},
-    );
+    const row = this.processInstanceRow(processInstanceKey);
+    const action = this.isDesignSystem
+      ? row.getByRole('button', {
+          name: `${operation} instance ${processInstanceKey}`,
+        })
+      : row.getByTestId(`${operation.toLowerCase()}-operation`);
     await waitForAssertion({
       assertion: async () => {
         await expect(action).toBeVisible({timeout: ROW_ACTION_TIMEOUT});
@@ -635,7 +772,7 @@ class OperateProcessesPage {
     // toolbar even though the row checkboxes can still read as checked — so
     // waiting for the button alone never recovers. Re-select inside the retry
     // when the toolbar is gone, mirroring applyBatchOperationToAllInstances.
-    const selectAll = this.selectAllRowsCheckbox;
+    const selectAll = this.selectAllControl;
     await expect(async () => {
       if (!(await this.cancelProcessInstanceDialogButton.isVisible())) {
         if (!(await this.cancelBatchOperationButton.isVisible())) {
@@ -666,7 +803,7 @@ class OperateProcessesPage {
     // A single header-checkbox click can be lost under load, leaving no rows
     // selected so the batch-operation toolbar (and its cancel button) never
     // appears. Retry until the toolbar is shown.
-    const selectAll = this.selectAllRowsCheckbox;
+    const selectAll = this.selectAllControl;
     await expect(async () => {
       if (!(await this.cancelBatchOperationButton.isVisible())) {
         // Gate on the toolbar, not on the header checkbox: the header can still
@@ -750,9 +887,10 @@ class OperateProcessesPage {
         }
       }
     }
-    await expect(
-      this.page.getByText(new RegExp(`^${count} instances? selected`)).first(),
-    ).toBeVisible();
+    const selectedText = this.isDesignSystem
+      ? new RegExp(`^${count} instances? selected`)
+      : `${count} ${count === 1 ? 'item' : 'items'} selected`;
+    await expect(this.page.getByText(selectedText).first()).toBeVisible();
   }
 
   async clickMigrateButton(): Promise<void> {

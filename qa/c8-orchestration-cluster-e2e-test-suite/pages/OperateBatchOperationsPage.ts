@@ -21,31 +21,35 @@ export class OperateBatchOperationsPage {
   readonly startDateColumnHeader: Locator;
   readonly itemsColumnHeader: Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
     this.heading = page.getByRole('heading', {
       name: 'Batch Operations',
-      level: 1,
+      level: isDesignSystem ? 1 : 2,
     });
     this.table = page.getByRole('table');
     this.tableRows = this.table.getByRole('row');
-    this.emptyStateMessage = page.getByText('No batch operations yet');
+    this.emptyStateMessage = page.getByText(
+      isDesignSystem ? 'No batch operations yet' : 'No batch operations found',
+    );
     this.forbiddenMessage = page.getByText(/403 - You do not have permission/);
     // The DS table renders each sortable header as a button named by its label.
-    this.operationColumnHeader = this.table.getByRole('button', {
-      name: /^(Sort by )?Operation$/,
-    });
-    this.batchStateColumnHeader = this.table.getByRole('button', {
-      name: /^(Sort by )?Batch state$/,
-    });
-    this.actorColumnHeader = this.table.getByRole('button', {
-      name: /^(Sort by )?Actor$/,
-    });
-    this.startDateColumnHeader = this.table.getByRole('button', {
-      name: /^(Sort by )?Start date$/,
-    });
+    this.operationColumnHeader = isDesignSystem
+      ? this.table.getByRole('button', {name: /^(Sort by )?Operation$/})
+      : page.getByRole('columnheader', {name: 'Sort by Operation'});
+    this.batchStateColumnHeader = isDesignSystem
+      ? this.table.getByRole('button', {name: /^(Sort by )?Batch state$/})
+      : page.getByRole('columnheader', {name: 'Sort by Batch state'});
+    this.actorColumnHeader = isDesignSystem
+      ? this.table.getByRole('button', {name: /^(Sort by )?Actor$/})
+      : page.getByRole('columnheader', {name: 'Sort by Actor'});
+    this.startDateColumnHeader = isDesignSystem
+      ? this.table.getByRole('button', {name: /^(Sort by )?Start date$/})
+      : page.getByRole('columnheader', {name: 'Sort by Start date'});
     // Items is not sortable, so it has no button.
-    this.itemsColumnHeader = this.table.getByText('Items', {exact: true});
+    this.itemsColumnHeader = isDesignSystem
+      ? this.table.getByText('Items', {exact: true})
+      : page.getByRole('columnheader', {name: 'Items'});
   }
 
   async goto(options?: {searchParams?: Record<string, string>}): Promise<void> {

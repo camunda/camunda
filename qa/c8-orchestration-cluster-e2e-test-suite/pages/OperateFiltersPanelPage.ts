@@ -29,6 +29,7 @@ const escapeRegExp = (text: string) =>
 
 export class OperateFiltersPanelPage {
   private page: Page;
+  private readonly isDesignSystem: boolean;
   readonly activeInstancesCheckbox: Locator;
   readonly suspendedInstancesCheckbox: Locator;
   readonly incidentsInstancesCheckbox: Locator;
@@ -58,71 +59,69 @@ export class OperateFiltersPanelPage {
   readonly getConditionRowNameInput: (index: number) => Locator;
   readonly getConditionRowValueInput: (index: number) => Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
-    this.activeInstancesCheckbox = page.getByRole('checkbox', {
-      name: 'Active',
-      exact: true,
-    });
-    this.suspendedInstancesCheckbox = page.getByRole('checkbox', {
-      name: 'Suspended',
-      exact: true,
-    });
-    this.completedInstancesCheckbox = page.getByRole('checkbox', {
-      name: 'Completed',
-      exact: true,
-    });
-    this.canceledInstancesCheckbox = page.getByRole('checkbox', {
-      name: 'Canceled',
-      exact: true,
-    });
-    this.runningInstancesCheckbox = page.getByRole('checkbox', {
-      name: 'Running instances',
-      exact: true,
-    });
-    this.incidentsInstancesCheckbox = page.getByRole('checkbox', {
-      name: 'Incidents',
-      exact: true,
-    });
-    this.finishedInstancesCheckbox = page.getByRole('checkbox', {
-      name: 'Finished instances',
-      exact: true,
-    });
+    this.isDesignSystem = isDesignSystem;
+    this.activeInstancesCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Active', exact: true})
+      : page.locator('label').filter({hasText: 'Active'});
+    this.suspendedInstancesCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Suspended', exact: true})
+      : page.locator('label').filter({hasText: 'Suspended'});
+    this.completedInstancesCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Completed', exact: true})
+      : page.locator('label').filter({hasText: 'Completed'});
+    this.canceledInstancesCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Canceled', exact: true})
+      : page.locator('label').filter({hasText: 'Canceled'});
+    this.runningInstancesCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Running instances', exact: true})
+      : page.locator('label').filter({hasText: 'Running Instances'});
+    this.incidentsInstancesCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Incidents', exact: true})
+      : page.locator('label').filter({hasText: 'Incidents'});
+    this.finishedInstancesCheckbox = isDesignSystem
+      ? page.getByRole('checkbox', {name: 'Finished instances', exact: true})
+      : page.locator('label').filter({hasText: 'Finished Instances'});
     this.processNameFilter = this.page.getByRole('combobox', {
       name: 'Name',
-      exact: true,
+      exact: isDesignSystem,
     });
     this.processVersionFilter = this.page.getByRole('combobox', {
       name: 'Version',
-      exact: true,
+      exact: isDesignSystem,
     });
     this.processInstanceKeysFilterOption = this.page.getByRole('menuitem', {
-      name: 'Process instance key(s)',
-      exact: true,
+      name: isDesignSystem
+        ? 'Process instance key(s)'
+        : 'Process Instance Key(s)',
+      exact: isDesignSystem,
     });
     this.processInstanceKeysFilter = page.getByRole('textbox', {
-      name: 'Process instance key(s)',
-      exact: true,
+      name: isDesignSystem ? 'Process instance key(s)' : 'process instance key',
+      exact: isDesignSystem,
     });
     this.parentProcessInstanceKeyFilter = page.getByRole('textbox', {
-      name: 'Parent process instance key',
-      exact: true,
+      name: isDesignSystem
+        ? 'Parent process instance key'
+        : 'parent process instance key',
+      exact: isDesignSystem,
     });
     this.processInstanceKey = this.processInstanceKeysFilter;
     this.flowNodeFilter = this.page.getByRole('combobox', {
-      name: 'Element',
-      exact: true,
+      name: isDesignSystem ? 'Element' : 'element',
+      exact: isDesignSystem,
     });
     this.batchOperationKeyFilter = this.page.getByRole('textbox', {
-      name: 'Batch operation key',
-      exact: true,
+      name: isDesignSystem ? 'Batch operation key' : 'batch operation key',
+      exact: isDesignSystem,
     });
     this.resetFiltersButton = this.page.getByRole('button', {
-      name: 'Reset filters',
+      name: isDesignSystem ? 'Reset filters' : 'reset filters',
     });
     this.errorMessageFilter = this.page.getByRole('textbox', {
-      name: 'Error message',
-      exact: true,
+      name: isDesignSystem ? 'Error message' : 'error message',
+      exact: isDesignSystem,
     });
     this.businessIdFilter = this.page.getByRole('textbox', {
       name: 'Business ID',
@@ -131,10 +130,9 @@ export class OperateFiltersPanelPage {
     this.businessIdFilterType = this.page.getByRole('combobox', {
       name: 'Business ID filter type',
     });
-    this.startDateFilter = this.page.getByRole('group', {
-      name: 'Start date range',
-      exact: true,
-    });
+    this.startDateFilter = isDesignSystem
+      ? this.page.getByRole('group', {name: 'Start date range', exact: true})
+      : this.page.getByRole('textbox', {name: 'start date range'});
     const filterRegion = page.getByRole('region', {
       name: 'Filter',
       exact: true,
@@ -162,8 +160,8 @@ export class OperateFiltersPanelPage {
         .locator("xpath=ancestor::*[.//*[@role='combobox']][1]")
         .getByRole('textbox', {name: 'Value', exact: true});
     this.moreFiltersButton = this.page.getByRole('button', {
-      name: 'More filters',
-      exact: true,
+      name: isDesignSystem ? 'More filters' : 'More Filters',
+      exact: isDesignSystem,
     });
     this.getOptionByName = (name: string, exact = true) =>
       this.page.getByRole('option', {name, exact});
@@ -208,6 +206,11 @@ export class OperateFiltersPanelPage {
   }
 
   async removeOptionalFilter(filterName: OptionalFilter) {
+    if (!this.isDesignSystem) {
+      await this.page.getByLabel(filterName, {exact: true}).hover();
+      await this.page.getByLabel(`Remove ${filterName} Filter`).click();
+      return;
+    }
     await this.page
       .getByRole('button', {name: `Remove filter: ${filterName}`})
       .click();
@@ -216,12 +219,34 @@ export class OperateFiltersPanelPage {
   async isOptionalFilterDisplayed(
     filterName: OptionalFilter,
   ): Promise<boolean> {
+    if (!this.isDesignSystem) {
+      return await this.page.getByLabel(filterName, {exact: true}).isVisible();
+    }
     return await this.page
       .getByLabel(new RegExp(`^${escapeRegExp(filterName)}$`, 'i'))
       .isVisible();
   }
 
   async selectProcess(option: string) {
+    if (!this.isDesignSystem) {
+      const clearButton = this.processNameFilter
+        .locator('..')
+        .getByRole('button', {name: 'Clear selected item'});
+      if (await clearButton.isVisible()) {
+        await clearButton.click();
+        await expect(this.processVersionFilter).toBeDisabled({timeout: 30000});
+        await expect
+          .poll(() => this.page.url())
+          .not.toContain('processDefinitionId');
+        await expect
+          .poll(() => this.page.url())
+          .not.toContain('processDefinitionVersion');
+      }
+      await this.processNameFilter.click();
+      await this.getOptionByName(option).click({timeout: 30000});
+      await expect(this.processVersionFilter).toBeEnabled({timeout: 3000});
+      return;
+    }
     // The DS combobox deselects when the already-selected option is clicked,
     // e.g. after a migration preselects the target process filter.
     if ((await this.processNameFilter.innerText()).trim() !== option) {
@@ -238,7 +263,11 @@ export class OperateFiltersPanelPage {
 
   async assertProcessNameOptionVisible(option: string) {
     await this.processNameFilter.click();
-    await this.getProcessNameSearch().fill(option);
+    if (this.isDesignSystem) {
+      await this.getProcessNameSearch().fill(option);
+    } else {
+      await this.processNameFilter.fill(option);
+    }
     await expect(this.getOptionByName(option)).toBeVisible({timeout: 10_000});
     await this.page.keyboard.press('Escape');
   }
@@ -347,7 +376,47 @@ export class OperateFiltersPanelPage {
       .click();
   }
 
+  async expectFlowNodeSelected(name: string) {
+    if (!this.isDesignSystem) {
+      await expect(this.flowNodeFilter).toHaveValue(name);
+      return;
+    }
+    await expect(this.flowNodeFilter).toHaveText(name);
+  }
+
+  async expectFlowNodeCleared() {
+    if (!this.isDesignSystem) {
+      await expect(this.flowNodeFilter).toHaveValue('');
+      return;
+    }
+    await expect(this.flowNodeFilter).toHaveText('Search by process element');
+  }
+
+  async expectProcessNameSelected(name: string) {
+    if (!this.isDesignSystem) {
+      await expect(this.processNameFilter).toHaveValue(name);
+      return;
+    }
+    await expect(this.processNameFilter).toHaveText(name);
+  }
+
+  async expectJsonEditorValue(variableName: string, value: string) {
+    const jsonEditorDialog = this.isDesignSystem
+      ? this.page.getByRole('dialog', {name: `Edit value: ${variableName}`})
+      : this.variableFilterDialog;
+    await expect(
+      this.isDesignSystem
+        ? jsonEditorDialog
+        : jsonEditorDialog.getByText(`Edit value: ${variableName}`),
+    ).toBeVisible();
+    await expect(jsonEditorDialog.getByText(value)).toBeVisible();
+  }
+
   async cancelJsonEditorModal() {
+    if (!this.isDesignSystem) {
+      await this.cancelVariableFilterModal();
+      return;
+    }
     await this.page
       .getByRole('dialog', {name: /^Edit value:/})
       .getByRole('button', {name: 'Cancel'})
@@ -395,6 +464,16 @@ export class OperateFiltersPanelPage {
     fromTime?: string;
     toTime?: string;
   }) {
+    if (!this.isDesignSystem) {
+      await this.pickCarbonDateTimeRange({
+        filter,
+        fromDay,
+        toDay,
+        fromTime,
+        toTime,
+      });
+      return;
+    }
     const group = this.page.getByRole('group', {name: filter});
     await expect(group).toBeVisible();
 
@@ -416,6 +495,59 @@ export class OperateFiltersPanelPage {
     await dialog.getByLabel('To time', {exact: true}).fill(toTime);
     await dialog.getByRole('button', {name: 'Apply'}).click();
     await expect(dialog).toBeHidden();
+  }
+
+  private async pickCarbonDateTimeRange({
+    filter,
+    fromDay,
+    toDay,
+    fromTime,
+    toTime,
+  }: {
+    filter: string;
+    fromDay: string;
+    toDay: string;
+    fromTime?: string;
+    toTime?: string;
+  }) {
+    const dialog = this.page.getByRole('dialog');
+    await expect(async () => {
+      if (!(await dialog.isVisible())) {
+        await this.page
+          .getByRole('textbox', {name: filter.toLowerCase()})
+          .click({timeout: 2_000});
+      }
+      await expect(dialog).toBeVisible({timeout: 2_000});
+    }).toPass({timeout: 15_000});
+
+    const date = new Date();
+    const monthName = date.toLocaleString('default', {month: 'long'});
+    const year = date.getFullYear();
+
+    await this.page.getByText('From date').click();
+    await this.page.getByLabel(`${monthName} ${fromDay}, ${year}`).click();
+    await this.page.getByText('To date').click();
+    await this.page.getByLabel(`${monthName} ${toDay}, ${year}`).click();
+
+    if (fromTime !== undefined) {
+      const fromTimeInput = dialog.getByRole('textbox', {
+        name: 'From time',
+        exact: true,
+      });
+      await fromTimeInput.clear();
+      await fromTimeInput.fill(fromTime);
+    }
+
+    if (toTime !== undefined) {
+      const toTimeInput = dialog.getByRole('textbox', {
+        name: 'To time',
+        exact: true,
+      });
+      await toTimeInput.clear();
+      await toTimeInput.fill(toTime);
+    }
+
+    await this.page.getByText('Apply').click();
   }
 
   async fillErrorMessageFilter(errorMessage: string) {
