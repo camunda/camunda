@@ -45,6 +45,17 @@ CHECKS = [
     (re.compile(r"\{[^{}]*\b(?:skip|fixme|only|fail)\b[^{}]*\}\s*=\s*\(?\s*(?:"
                 + NAMES + r"|testInfo)\b"),
      "the change destructures a test modifier"),
+    (re.compile(r"\{[^{}]*\b(?:" + NAMES + r"|testInfo)\s+as\s+[A-Za-z_$][^{}]*\}"),
+     "the change imports a test object under another name"),
+    (re.compile(r"\{[^{}]*\b(?:" + NAMES + r"|testInfo)\s*:\s*[A-Za-z_$][\w$]*[^{}]*\}\s*=[^=>]"),
+     "the change destructures a test object under another name"),
+    # normalise() folds a literal key into ".key", so what is left is a name
+    # computed at run time, which can spell a modifier on an aliased object.
+    # The suite calls no computed member.
+    (re.compile(r"[\w$)\]]\s*\[(?!\s*\d+\s*\])[^\[\]]*\]\s*\.?\s*(?:\(|(?:call|apply|bind)\b)"),
+     "the change calls a member whose name is computed"),
+    (re.compile(r"(['\"`])(?:skip|fixme|only|fail)\1"),
+     "the change names a test modifier in a string"),
     (re.compile(r"\.(?:fixme|only)\b"),
      "the change adds .fixme or .only"),
     (re.compile(r"\bconfigure\s*\("),
