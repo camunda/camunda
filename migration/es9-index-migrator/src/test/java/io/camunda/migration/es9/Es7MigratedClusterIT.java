@@ -235,6 +235,8 @@ public abstract class Es7MigratedClusterIT {
   private static ElasticsearchContainer container(final String version) {
     return TestSearchContainers.createElasticsearchContainer(image(version))
         .withEnv("path.repo", REPOSITORY_PATH)
+        // the disk monitor of ES releases a read_only_allow_delete block on its own at every update
+        .withEnv("cluster.info.update.interval", "1h")
         .withCreateContainerCmdModifier(cmd -> mountRepository(cmd, repositoryVolume));
   }
 
