@@ -24,7 +24,7 @@ on:
         default: "SNAPSHOT"
         required: false
       ref:
-        description: 'Git ref to checkout (branch or SHA). Defaults to PR head.'
+        description: 'Git ref to checkout (branch or SHA)'
         type: string
         default: ""
         required: false
@@ -131,7 +131,7 @@ jobs:
     secrets: inherit
     with:
       name: ${{ needs.sanitize-branch-name.outputs.sanitized-name }}-install
-      ref: ${{ github.event.pull_request.head.ref || inputs.ref || github.event.inputs.ref }}
+      ref: ${{ inputs.ref || github.event.inputs.ref }}
       scenario: realistic
       secondary-storage-type: elasticsearch
       # Short TTL acts as a safety net; verify-and-cleanup deletes the namespace explicitly.
@@ -209,7 +209,7 @@ jobs:
     secrets: inherit
     with:
       name: ${{ needs.sanitize-branch-name.outputs.sanitized-name }}-upgrade
-      ref: ${{ github.event.pull_request.head.ref || inputs.ref || github.event.inputs.ref }}
+      ref: ${{ inputs.ref || github.event.inputs.ref }}
       scenario: realistic
       secondary-storage-type: elasticsearch
       ttl: 1

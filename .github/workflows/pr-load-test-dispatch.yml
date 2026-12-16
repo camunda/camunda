@@ -133,4 +133,4 @@ jobs:
       label: ${{ matrix.label }}
       secondary-storage-type: ${{ matrix.db }}
       protocol: ${{ matrix.protocol }}
-      ref: ${{ github.event.pull_request.head.ref }}
+      ref: ${{ github.sha }}
