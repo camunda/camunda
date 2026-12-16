@@ -10,8 +10,6 @@ package io.camunda.secretstore.hashicorpvault;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.camunda.secretstore.SecretStoreUnavailableException;
-import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig.AuthMethod;
 import io.github.jopenlibs.vault.VaultException;
 import java.io.IOException;
 import java.net.http.HttpTimeoutException;
@@ -62,14 +60,13 @@ final class HashiCorpVaultClientsTest {
   void shouldNotFallBackToTheHostsVaultAddr() {
     // given: the driver treats a blank address as unset, and would then read VAULT_ADDR
     assertThat(System.getenv()).containsKey("VAULT_ADDR");
-    try (final var clients = new HashiCorpVaultClients(config(""))) {
+    final var config = TestConfig.at("");
 
-      // when
-      assertThatThrownBy(() -> clients.create(null))
-          // then
-          .isInstanceOf(SecretStoreUnavailableException.class)
-          .hasRootCauseMessage("No address is set");
-    }
+    // when
+    assertThatThrownBy(config::build)
+        // then: a blank address never reaches the clients
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("address must be set");
   }
 
   @Test
@@ -264,38 +261,6 @@ final class HashiCorpVaultClientsTest {
   }
 
   @Test
-  void shouldReportAMountTheDriverRefusesAsUnavailable() {
-    for (final var mount : new String[] {"", "/"}) {
-      // given
-      try (final var clients =
-          new HashiCorpVaultClients(withMount(config("https://localhost:8200"), mount))) {
-
-        // when
-        assertThatThrownBy(() -> clients.create("store-token"), "mount '%s'", mount)
-            // then
-            .isInstanceOf(SecretStoreUnavailableException.class)
-            .hasCauseInstanceOf(IllegalArgumentException.class);
-      }
-    }
-  }
-
-  @Test
-  void shouldReportAKvVersionTheDriverRefusesAsUnavailable() {
-    for (final int kvVersion : new int[] {0, 3}) {
-      // given
-      try (final var clients =
-          new HashiCorpVaultClients(withKvVersion(config("https://localhost:8200"), kvVersion))) {
-
-        // when
-        assertThatThrownBy(() -> clients.create("store-token"), "kvVersion %s", kvVersion)
-            // then
-            .isInstanceOf(SecretStoreUnavailableException.class)
-            .hasCauseInstanceOf(IllegalArgumentException.class);
-      }
-    }
-  }
-
-  @Test
   void shouldTrustTheConfiguredCaBundle() throws Exception {
     // given
     final var certificate = TestCertificate.generate(tempDir);
@@ -345,7 +310,7 @@ final class HashiCorpVaultClientsTest {
     assertThatThrownBy(() -> new HashiCorpVaultClients(config))
         // then
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("caBundlePath")
+        .hasMessageContaining("ca-bundle-path")
         .hasMessageContaining("holds no PEM certificate");
   }
 
@@ -358,11 +323,11 @@ final class HashiCorpVaultClientsTest {
     assertThatThrownBy(() -> new HashiCorpVaultClients(config))
         // then
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("caBundlePath");
+        .hasMessageContaining("ca-bundle-path");
   }
 
   private static HashiCorpVaultStoreConfig config(final String address) {
-    return HashiCorpVaultStoreConfig.of(address, AuthMethod.APPROLE);
+    return TestConfig.at(address).appRole("camunda", "/etc/camunda/vault/secret-id", null).build();
   }
 
   private static HashiCorpVaultStoreConfig withNamespace(
@@ -383,11 +348,6 @@ final class HashiCorpVaultClientsTest {
   private static HashiCorpVaultStoreConfig withCallTimeout(
       final HashiCorpVaultStoreConfig c, final Duration callTimeout) {
     return copy(c, c.namespace(), c.kvVersion(), c.mount(), c.caBundlePath(), callTimeout);
-  }
-
-  private static HashiCorpVaultStoreConfig withKvVersion(
-      final HashiCorpVaultStoreConfig c, final int kvVersion) {
-    return copy(c, c.namespace(), kvVersion, c.mount(), c.caBundlePath(), c.callTimeout());
   }
 
   private static HashiCorpVaultStoreConfig copy(
