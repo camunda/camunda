@@ -1872,8 +1872,9 @@ public final class SearchQueryResponseMapper {
 
   private static VariableHistoryItemSearchResult toVariableHistoryItem(
       final VariableHistoryItemEntity item, final boolean truncateValues) {
-    // A cut entry (for example a growing output collection) can reach the search without a full
-    // value, so unlike the variables search this returns the preview instead of failing.
+    // An entry that fills one output collection item carries only that item, so the search returns
+    // the item, not the list. Unlike the variables search, a preview without a full value returns
+    // the preview instead of failing.
     final var fullValue = item.fullValue();
     final boolean returnFull = !truncateValues && item.isPreview() && fullValue != null;
     return VariableHistoryItemSearchResult.Builder.create()
