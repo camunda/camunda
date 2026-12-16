@@ -83,6 +83,17 @@ const HeaderNote = styled.p`
 	color: var(--cds-text-secondary);
 `;
 
+const GapHeading = styled.span`
+	display: inline-flex;
+	align-items: center;
+	gap: var(--cds-spacing-02);
+	min-height: var(--cds-spacing-06);
+
+	svg {
+		fill: var(--cds-support-info);
+	}
+`;
+
 const FilterControls = styled.div`
 	display: flex;
 	flex-wrap: wrap;
@@ -129,17 +140,6 @@ const ScrollContainer = styled.div`
 
 	tr[data-parent-row] td:last-child {
 		white-space: nowrap;
-	}
-`;
-
-const GapMarker = styled.div`
-	position: sticky;
-	inset-inline-start: 0;
-	padding: var(--cds-spacing-03) var(--cds-spacing-05);
-
-	.cds--inline-notification {
-		max-width: none;
-		margin: 0;
 	}
 `;
 
@@ -241,7 +241,9 @@ const DiffColumnHeader = styled.div`
 	${styles.label01};
 `;
 
-const Placeholder = styled.span`
+const SingleValueNote = styled.p`
+	${styles.label01};
+	color: var(--cds-text-secondary);
 	font-style: italic;
 `;
 
@@ -298,10 +300,10 @@ export {
 	Facts,
 	Count,
 	HeaderNote,
+	GapHeading,
 	FilterControls,
 	FilterChip,
 	ScrollContainer,
-	GapMarker,
 	ValuePreview,
 	ValueCellPreview,
 	ElementButton,
@@ -315,7 +317,7 @@ export {
 	DiffContainer,
 	DiffColumns,
 	DiffColumnHeader,
-	Placeholder,
+	SingleValueNote,
 	FullDiffContent,
 	Meta,
 	DetailsActions,

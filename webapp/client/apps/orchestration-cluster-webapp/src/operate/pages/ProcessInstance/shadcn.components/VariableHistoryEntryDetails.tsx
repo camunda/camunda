@@ -92,9 +92,9 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 				<Button variant="ghost" size="sm" onClick={() => setIsFullDiffOpen(true)}>
 					<Maximize2 aria-hidden />
 					{t(
-						entry.previousValue.kind === 'initial'
-							? 'operate.processInstance.variableHistory.openFullValue'
-							: 'operate.processInstance.variableHistory.openFullDiff',
+						entry.previousValue.kind === 'value'
+							? 'operate.processInstance.variableHistory.openFullDiff'
+							: 'operate.processInstance.variableHistory.openFullValue',
 					)}
 				</Button>
 			</div>

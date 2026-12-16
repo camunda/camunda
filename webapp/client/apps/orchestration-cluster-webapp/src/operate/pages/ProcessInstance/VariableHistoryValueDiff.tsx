@@ -6,16 +6,16 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useId} from 'react';
 import {useTranslation} from 'react-i18next';
 import {CopyButton} from '#/operate/shared/CopyButton/CopyButton';
 import {DiffEditor} from '#/operate/shared/Editors/DiffEditor';
-import {RichTextEditor} from '#/operate/shared/Editors/RichTextEditor';
 import {beautifyJSONPreservingNumbers} from './beautifyJSONPreservingNumbers';
 import {getDiffEditorHeight} from './getDiffEditorHeight';
-import {getPreviousValueLabel} from './getPreviousValueLabel';
+import {getSingleValueLabels} from './getSingleValueLabels';
 import type {VariableHistoryPreviousValue} from './VariableHistoryPreviousValue';
-import {DiffColumnHeader, DiffColumns, DiffContainer, Placeholder} from './variableHistory.styled';
+import {VariableHistoryColumnHeader} from './VariableHistoryColumnHeader';
+import {VariableHistorySingleValue} from './VariableHistorySingleValue';
+import {DiffColumns, DiffContainer} from './variableHistory.styled';
 
 type Props = {
 	previousValue: VariableHistoryPreviousValue;
@@ -23,87 +23,58 @@ type Props = {
 	previousValueLabel: string;
 };
 
-const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({label, children}) => {
-	const labelId = useId();
-
-	return (
-		<DiffColumnHeader role="group" aria-labelledby={labelId}>
-			<span id={labelId}>{label}</span>
-			{children}
-		</DiffColumnHeader>
-	);
-};
-
 const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue, previousValueLabel}) => {
 	const {t} = useTranslation();
-	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
-	const previousText = previousValue.kind === 'value' ? beautifyJSONPreservingNumbers(previousValue.value) : '';
 	const newText = beautifyJSONPreservingNumbers(newValue);
 
-	if (previousValue.kind === 'initial') {
-		const initialValueLabel = t('operate.processInstance.variableHistory.initialValue');
+	if (previousValue.kind !== 'value') {
+		const {label, copyLabel, note} = getSingleValueLabels(t, previousValue);
 
 		return (
 			<DiffContainer>
-				<ColumnHeader label={initialValueLabel}>
-					<CopyButton
-						value={newValue}
-						label={t('operate.processInstance.variableHistory.copyInitialValue')}
-						hasIconOnly
-						tooltipAlignment="end"
-					/>
-				</ColumnHeader>
-				<RichTextEditor
+				<VariableHistorySingleValue
+					label={label}
+					note={note}
 					value={newText}
-					readOnly
-					autoFocus={false}
 					height={getDiffEditorHeight('', newText)}
-					options={{ariaLabel: initialValueLabel}}
+					action={<CopyButton value={newValue} label={copyLabel} hasIconOnly tooltipAlignment="end" />}
 				/>
 			</DiffContainer>
 		);
 	}
 
+	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
+	const previousText = beautifyJSONPreservingNumbers(previousValue.value);
+
 	return (
 		<DiffContainer>
 			<DiffColumns>
-				<ColumnHeader label={previousValueLabel}>
-					{previousValue.kind === 'value' ? (
-						<CopyButton
-							value={previousValue.value}
-							label={t('operate.processInstance.variableHistory.copyPreviousValue')}
-							hasIconOnly
-							tooltipAlignment="end"
-						/>
-					) : (
-						<Placeholder>{getPreviousValueLabel(t, previousValue)}</Placeholder>
-					)}
-				</ColumnHeader>
-				<ColumnHeader label={newValueLabel}>
+				<VariableHistoryColumnHeader label={previousValueLabel}>
+					<CopyButton
+						value={previousValue.value}
+						label={t('operate.processInstance.variableHistory.copyPreviousValue')}
+						hasIconOnly
+						tooltipAlignment="end"
+					/>
+				</VariableHistoryColumnHeader>
+				<VariableHistoryColumnHeader label={newValueLabel}>
 					<CopyButton
 						value={newValue}
 						label={t('operate.processInstance.variableHistory.copyNewValue')}
 						hasIconOnly
 						tooltipAlignment="end"
 					/>
-				</ColumnHeader>
+				</VariableHistoryColumnHeader>
 			</DiffColumns>
-			{previousValue.kind === 'value' ? (
-				<DiffEditor
-					originalValue={previousText}
-					modifiedValue={newText}
-					originalAriaLabel={previousValueLabel}
-					modifiedAriaLabel={newValueLabel}
-					height={getDiffEditorHeight(previousText, newText)}
-					isInlineViewAllowed={false}
-					focusesChanges
-				/>
-			) : (
-				<DiffColumns>
-					<div />
-					<RichTextEditor value={newText} readOnly autoFocus={false} height={getDiffEditorHeight('', newText)} />
-				</DiffColumns>
-			)}
+			<DiffEditor
+				originalValue={previousText}
+				modifiedValue={newText}
+				originalAriaLabel={previousValueLabel}
+				modifiedAriaLabel={newValueLabel}
+				height={getDiffEditorHeight(previousText, newText)}
+				isInlineViewAllowed={false}
+				focusesChanges
+			/>
 		</DiffContainer>
 	);
 };

@@ -2430,7 +2430,7 @@
 					"previousRecordedValue": "Previous recorded value",
 					"newValue": "New value",
 					"initialValue": "Initial value",
-					"notRecorded": "Not recorded",
+					"previousValueNotRecorded": "Previous value not recorded",
 					"copyPreviousValue": "Copy previous value",
 					"copyNewValue": "Copy new value",
 					"copyInitialValue": "Copy initial value",

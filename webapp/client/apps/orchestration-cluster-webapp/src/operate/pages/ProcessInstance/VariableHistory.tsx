@@ -6,10 +6,10 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useRef} from 'react';
+import {useEffect, useId, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Button, DataTableSkeleton, IconButton, Tag} from '@carbon/react';
-import {ArrowLeft, Close, Filter} from '@carbon/react/icons';
+import {ArrowLeft, Close, Filter, InformationFilled} from '@carbon/react/icons';
 import {EmptyMessage} from '#/operate/shared/EmptyMessage/EmptyMessage';
 import {ErrorMessage} from '#/operate/shared/ErrorMessage/ErrorMessage';
 import {useVariableHistory} from './useVariableHistory';
@@ -25,6 +25,7 @@ import {
 	FilterChip,
 	FilterControls,
 	Header,
+	GapHeading,
 	HeaderNote,
 	MessageContainer,
 	Title,
@@ -36,6 +37,8 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	const headingRef = useRef<HTMLHeadingElement>(null);
 	const history = useVariableHistory(variableKey);
 	const headingId = `variable-history-${variableKey}`;
+	const gapNoticeId = useId();
+	const gapHeading = t('operate.processInstance.variableHistory.gapHeading');
 	const filterFocus = useVariableHistoryFilterFocus({
 		headingRef,
 		filterBySelection: history.filterBySelection,
@@ -91,6 +94,15 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				)}
 				{history.countLabel !== null && <Count>{history.countLabel}</Count>}
 				{history.unrecordedSources !== null && <HeaderNote>{history.unrecordedSources}</HeaderNote>}
+				{history.hasGap && (
+					<HeaderNote id={gapNoticeId} role="status" aria-label={gapHeading}>
+						<GapHeading>
+							<InformationFilled aria-hidden />
+							{gapHeading}
+						</GapHeading>
+						{history.gapReason !== null && <span>{history.gapReason}</span>}
+					</HeaderNote>
+				)}
 				{(history.filterLabel !== null || history.selectionLabel !== null) && (
 					<FilterControls>
 						{history.filterLabel !== null && (
@@ -173,8 +185,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					hasElementFilter={history.hasElementFilter}
 					sortLabel={history.sortLabel}
 					businessObjects={history.businessObjects}
-					hasGap={history.hasGap}
-					gapReason={history.gapReason}
+					gapNoticeId={history.hasGap ? gapNoticeId : undefined}
 					previousValueLabel={history.previousValueLabel}
 					forbiddenInfo={history.forbiddenInfo}
 					resolveElementName={history.resolveElementName}

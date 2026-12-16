@@ -2421,7 +2421,7 @@
 					"previousRecordedValue": "Valeur enregistrée précédente",
 					"newValue": "Nouvelle valeur",
 					"initialValue": "Valeur initiale",
-					"notRecorded": "Non enregistrée",
+					"previousValueNotRecorded": "Valeur précédente non enregistrée",
 					"copyPreviousValue": "Copier la valeur précédente",
 					"copyNewValue": "Copier la nouvelle valeur",
 					"copyInitialValue": "Copier la valeur initiale",

@@ -838,7 +838,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 
 		historyTest(
-			'should show Not recorded when a non-create change has no predecessor',
+			'should show Previous value not recorded when a non-create change has no predecessor',
 			async ({network, openHistory, page}) => {
 				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 				const orphanedUpdate: VariableHistoryItem = {
@@ -858,13 +858,13 @@ for (const [view, documentsRole, selectedAttribute] of [
 					.first()
 					.getByRole('button', {name: 'Expand change'})
 					.click();
-				const previousValue = table.getByRole('group', {name: 'Previous value'}).last();
 				const newValue = table.getByRole('group', {name: 'New value'}).last();
 				const detailsRow = table
 					.getByRole('row')
-					.filter({has: page.getByRole('group', {name: 'Previous value'})})
+					.filter({has: page.getByRole('group', {name: 'New value'})})
 					.first();
-				await expect(previousValue.getByText('Not recorded')).toBeVisible();
+				await expect(table.getByRole('group', {name: 'Previous value'})).toHaveCount(0);
+				await expect(detailsRow.getByText('Previous value not recorded')).toBeVisible();
 				await expect(detailsRow).toContainText('9007199254740993');
 				await newValue.getByRole('button', {name: 'Copy new value'}).click();
 				await expect
@@ -1019,9 +1019,9 @@ carbonRemountTest.describe('Carbon variable history remount', () => {
 			await row.getByRole('button', {name: 'Expand change'}).click();
 			const detailsRow = table
 				.getByRole('row')
-				.filter({has: page.getByRole('button', {name: 'Open full diff'})})
+				.filter({has: page.getByRole('button', {name: 'Open full value'})})
 				.last();
-			const fullDiffButton = detailsRow.getByRole('button', {name: 'Open full diff'});
+			const fullDiffButton = detailsRow.getByRole('button', {name: 'Open full value'});
 			await table.hover();
 			await page.mouse.wheel(0, 10000);
 			await expect(fullDiffButton).toBeInViewport({ratio: 1});
@@ -1050,9 +1050,9 @@ carbonRemountTest.describe('Carbon variable history remount', () => {
 			await expect(remountedTable.getByText('Loading change')).not.toBeVisible();
 			const remountedDetailsRow = remountedTable
 				.getByRole('row')
-				.filter({has: page.getByRole('button', {name: 'Open full diff'})})
+				.filter({has: page.getByRole('button', {name: 'Open full value'})})
 				.last();
-			await expect(remountedDetailsRow.getByRole('button', {name: 'Open full diff'})).toBeInViewport({ratio: 1});
+			await expect(remountedDetailsRow.getByRole('button', {name: 'Open full value'})).toBeInViewport({ratio: 1});
 		},
 	);
 });
