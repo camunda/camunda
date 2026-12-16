@@ -426,17 +426,14 @@ jobs:
           # credential scan: stderr goes to a private runner file never uploaded.
           (umask 077 && : >> "$RUNNER_TEMP/export-stderr.log")
           exec 2>>"$RUNNER_TEMP/export-stderr.log"
+          # Nothing the sandbox user started may still be changing what is read here.
+          /usr/local/bin/oc-agent-kill || { echo "::error::processes of the sandbox user survived the agent run"; exit 1; }
           out="$RUNNER_TEMP/agent-output"
           mkdir -p "$out/changes"
-          # /tmp is shared with the sandbox user, who could plant a symlink to a
-          # runner-only file there: only a regular file is copied, and only the
-          # copy is read from here on.
+          # /tmp is shared with the sandbox user: copy the manifest only if it is
+          # a regular file, checked on the descriptor that is read, and read only the copy.
           meta="$out/fix-meta.json"
-          if [ -f /tmp/fix-meta.json ] && [ ! -L /tmp/fix-meta.json ]; then
-            cp --no-dereference /tmp/fix-meta.json "$meta" || echo '{}' > "$meta"
-          else
-            echo '{}' > "$meta"
-          fi
+          python3 -I .github/scripts/oc-agent-copy-regular.py /tmp/fix-meta.json "$meta" '{}'
           jq -e 'type == "object"' "$meta" >/dev/null 2>&1 || echo '{}' > "$meta"
           # The git calls below run as the runner user: refuse if the agent got
           # the workspace's git config changed, and read no other config.

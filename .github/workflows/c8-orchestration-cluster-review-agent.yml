@@ -278,20 +278,17 @@ jobs:
         continue-on-error: true
         run: |
           set -uo pipefail
+          # Nothing the sandbox user started may still be changing what is read here.
+          /usr/local/bin/oc-agent-kill || { echo "::error::processes of the sandbox user survived the agent run"; exit 1; }
           out="$RUNNER_TEMP/round"
           mkdir -p "$out"
           # `git add` runs no hooks; `git commit` would, and is left to the
           # clean runner.
           git -C pr add -A 2>/dev/null || true
           git -C pr diff --cached --no-ext-diff --no-textconv > "$out/review.patch" 2>/dev/null || : > "$out/review.patch"
-          # /tmp is shared with the sandbox user, who could plant a symlink to a
-          # runner-only file there: only a regular file is copied.
-          src=/tmp/review-response.json
-          if [ -f "$src" ] && [ ! -L "$src" ]; then
-            cp --no-dereference "$src" "$out/response.json" || echo '{}' > "$out/response.json"
-          else
-            echo '{}' > "$out/response.json"
-          fi
+          # /tmp is shared with the sandbox user: copy the response only if it
+          # is a regular file, checked on the descriptor that is read.
+          python3 -I .github/scripts/oc-agent-copy-regular.py /tmp/review-response.json "$out/response.json" '{}'
           echo "patch bytes: $(wc -c < "$out/review.patch")"
 
       # The artifact is public, so a credential in it must stop the upload here,
