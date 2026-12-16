@@ -19,12 +19,15 @@ import io.camunda.zeebe.metadata.store.log.MetaStoreStateMachine;
 import io.camunda.zeebe.metadata.store.log.RaftClusterMetadataStore;
 import io.camunda.zeebe.metadata.store.log.routing.WriteRequestReceiver;
 import io.camunda.zeebe.metadata.store.log.routing.WriteRequestSender;
+import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.util.VersionUtil;
 import java.time.Duration;
 import java.time.InstantSource;
+import java.util.List;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
@@ -97,27 +100,25 @@ public final class SystemPartitionMetaStore {
 
     // the machine first, as the writer reads its state; the sender last, as it needs neither
     concurrencyControl.runOnCompletion(
-        scheduler.submitActor(machine),
+        submit(scheduler, machine),
         (machineStarted, machineError) -> {
           if (machineError != null) {
             started.completeExceptionally(machineError);
             return;
           }
           concurrencyControl.runOnCompletion(
-              scheduler.submitActor(writer),
+              submit(scheduler, writer),
               (writerStarted, writerError) -> {
                 if (writerError != null) {
-                  machine.closeAsync();
-                  started.completeExceptionally(writerError);
+                  failAfterClosing(concurrencyControl, started, writerError, List.of(machine));
                   return;
                 }
                 concurrencyControl.runOnCompletion(
-                    scheduler.submitActor(sender),
+                    submit(scheduler, sender),
                     (senderStarted, senderError) -> {
                       if (senderError != null) {
-                        writer.closeAsync();
-                        machine.closeAsync();
-                        started.completeExceptionally(senderError);
+                        failAfterClosing(
+                            concurrencyControl, started, senderError, List.of(writer, machine));
                         return;
                       }
                       final var receiver =
@@ -134,6 +135,35 @@ public final class SystemPartitionMetaStore {
               });
         });
     return started;
+  }
+
+  /** Submits the actor, failing the future instead of throwing when the scheduler is stopping. */
+  private static ActorFuture<Void> submit(
+      final ActorSchedulingService scheduler, final Actor actor) {
+    try {
+      return scheduler.submitActor(actor);
+    } catch (final RuntimeException e) {
+      return CompletableActorFuture.completedExceptionally(e);
+    }
+  }
+
+  /**
+   * Fails the start once the actors are closed, one after the other: the system partition is
+   * stopped next, and the machine may still be replaying its log.
+   */
+  private static void failAfterClosing(
+      final ConcurrencyControl concurrencyControl,
+      final ActorFuture<SystemPartitionMetaStore> started,
+      final Throwable error,
+      final List<Actor> actors) {
+    if (actors.isEmpty()) {
+      started.completeExceptionally(error);
+      return;
+    }
+    concurrencyControl.runOnCompletion(
+        actors.getFirst().closeAsync(),
+        (closed, closeError) ->
+            failAfterClosing(concurrencyControl, started, error, actors.subList(1, actors.size())));
   }
 
   /**
