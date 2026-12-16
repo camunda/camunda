@@ -58,11 +58,45 @@ class OptimizedPhysicalTenantRequestMappingHandlerMappingTest {
             mapping.lookupKey("/physical-tenants/new/v2/process-instances/456"));
     assertThat(mapping.lookupKey("/physical-tenants/first/v2/jobs/789/failure"))
         .isEqualTo(mapping.lookupKey("/physical-tenants/new/v2/jobs/123/completion"));
-    assertThat(mapping.lookupKey("/v2/jobs/activation")).isEqualTo("/v2/jobs/activation");
+    assertThat(mapping.lookupKey("/v2/jobs/activation")).isEqualTo("/v2/jobs/1");
+    assertThat(mapping.lookupKey("/v2/jobs/123/completion"))
+        .isEqualTo(mapping.lookupKey("/v2/jobs/456/failure"));
+    assertThat(mapping.lookupKey("/v2/jobs")).isEqualTo("/v2/jobs");
     assertThat(mapping.lookupKey("/physical-tenants/first/operate"))
         .isEqualTo("/physical-tenants/first/operate");
     assertThat(mapping.lookupKey("/physical-tenants//v2/jobs/activation"))
         .isEqualTo("/physical-tenants//v2/jobs/activation");
+  }
+
+  @Test
+  void shouldIndexUnprefixedApiPathsByResourceAndDepth() {
+    // given
+    final var routes =
+        info(
+            "/v2/jobs/activation",
+            "/v2/jobs/{key}",
+            "/v2/jobs/{key}/completion",
+            "/v2/jobs/{key}/failure",
+            "/v2/process-instances",
+            "/v2/messages",
+            "/v2/process-instances/{key}",
+            "/operate");
+
+    // when
+    final var keys = mapping.getDirectPaths(routes);
+
+    // then
+    assertThat(keys)
+        .contains(
+            mapping.lookupKey("/v2/jobs/activation"),
+            mapping.lookupKey("/v2/jobs/123"),
+            mapping.lookupKey("/v2/jobs/123/completion"),
+            mapping.lookupKey("/v2/jobs/123/failure"),
+            mapping.lookupKey("/v2/process-instances"),
+            mapping.lookupKey("/v2/messages"),
+            mapping.lookupKey("/v2/process-instances/456"));
+    assertThat(mapping.lookupKey("/v2/jobs/activation"))
+        .isEqualTo(mapping.lookupKey("/v2/jobs/123"));
   }
 
   @ParameterizedTest
@@ -98,6 +132,46 @@ class OptimizedPhysicalTenantRequestMappingHandlerMappingTest {
             info("/v2/jobs/{key}/completion"))) {
       countingMapping.registerMapping(route, this, handler);
     }
+    final var request = new MockHttpServletRequest("POST", path);
+    ServletRequestPathUtils.parseAndCache(request);
+
+    // when
+    final var result = countingMapping.getHandler(request);
+
+    // then
+    assertThat(result).isNotNull();
+    assertThat(candidates).containsExactlyInAnyOrder(completion, failure, statistics);
+    assertThat(request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE))
+        .isEqualTo(path);
+  }
+
+  @Test
+  void shouldOnlyEvaluateUnprefixedCandidatesForRequestedResourceAndDepth() throws Exception {
+    // given
+    final var candidates = new ArrayList<RequestMappingInfo>();
+    final var countingMapping =
+        new OptimizedPhysicalTenantRequestMappingHandlerMapping() {
+          @Override
+          protected @Nullable RequestMappingInfo getMatchingMapping(
+              final RequestMappingInfo candidate, final HttpServletRequest request) {
+            candidates.add(candidate);
+            return super.getMatchingMapping(candidate, request);
+          }
+        };
+    final var completion = info("/v2/jobs/{key}/completion");
+    final var failure = info("/v2/jobs/{key}/failure");
+    final var statistics = info("/v2/jobs/statistics/global");
+    final var handler = getClass().getDeclaredMethod("handleJob");
+    for (final var route :
+        List.of(
+            completion,
+            failure,
+            statistics,
+            info("/v2/jobs/activation"),
+            info("/v2/process-instances/{key}/cancellation"))) {
+      countingMapping.registerMapping(route, this, handler);
+    }
+    final var path = "/v2/jobs/42/completion";
     final var request = new MockHttpServletRequest("POST", path);
     ServletRequestPathUtils.parseAndCache(request);
 

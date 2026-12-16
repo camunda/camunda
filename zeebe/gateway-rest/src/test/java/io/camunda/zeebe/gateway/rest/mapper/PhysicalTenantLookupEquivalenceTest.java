@@ -115,13 +115,14 @@ class PhysicalTenantLookupEquivalenceTest {
   }
 
   @Test
-  void shouldOnlyIndexTenantApiRoutesWithFixedResourceAndDepth() {
+  void shouldOnlyIndexApiRoutesWithFixedResourceAndDepth() {
     // given
-    final var tenantApiPrefix = PhysicalTenantContext.PHYSICAL_TENANT_URI_PREFIX + "/v2/";
+    final var apiPrefix = "/v2/";
+    final var tenantApiPrefix = PhysicalTenantContext.PHYSICAL_TENANT_URI_PREFIX + apiPrefix;
     final var patterns =
         original.getHandlerMethods().keySet().stream()
             .flatMap(mapping -> mapping.getPatternValues().stream())
-            .filter(pattern -> pattern.startsWith(tenantApiPrefix))
+            .filter(pattern -> pattern.startsWith(tenantApiPrefix) || pattern.startsWith(apiPrefix))
             .toList();
 
     // then
@@ -129,19 +130,20 @@ class PhysicalTenantLookupEquivalenceTest {
     assertThat(patterns)
         .allSatisfy(
             pattern -> {
-              final var suffix = pattern.substring(tenantApiPrefix.length());
+              final var prefix = pattern.startsWith(tenantApiPrefix) ? tenantApiPrefix : apiPrefix;
+              final var suffix = pattern.substring(prefix.length());
               final var resourceEnd = suffix.indexOf('/');
               final var resource = resourceEnd < 0 ? suffix : suffix.substring(0, resourceEnd);
               assertThat(resource)
                   .as(
-                      "lookupKey groups tenant routes by the first /v2/ segment, so it must be a "
+                      "lookupKey groups API routes by the first /v2/ segment, so it must be a "
                           + "literal resource: %s",
                       pattern)
                   .isNotBlank()
                   .doesNotContain("{", "}", "*");
               assertThat(suffix)
                   .as(
-                      "lookupKey groups tenant routes by fixed path depth, so the pattern must "
+                      "lookupKey groups API routes by fixed path depth, so the pattern must "
                           + "not use wildcards: %s",
                       pattern)
                   .doesNotContain("*");
