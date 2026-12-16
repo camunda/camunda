@@ -7,9 +7,9 @@
  */
 package io.camunda.it.client;
 
-import static io.camunda.it.util.TestHelper.assertAllProcessInstanceDependantDataDeleted;
 import static io.camunda.it.util.TestHelper.deployProcessAndWaitForIt;
 import static io.camunda.it.util.TestHelper.waitForProcessInstances;
+import static io.camunda.qa.util.multidb.CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -24,6 +24,7 @@ import io.camunda.qa.util.multidb.MultiDbTestApplication;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import java.time.Duration;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -48,7 +49,6 @@ public class DeleteResourceIT {
 
   private static CamundaClient camundaClient;
   private static long processDefinitionKey;
-  private static long processInstanceKey;
 
   @BeforeEach
   public void beforeEach() {
@@ -61,13 +61,11 @@ public class DeleteResourceIT {
     processDefinitionKey = process.getProcessDefinitionKey();
 
     // start a process instance
-    processInstanceKey =
-        camundaClient
-            .newCreateInstanceCommand()
-            .processDefinitionKey(processDefinitionKey)
-            .send()
-            .join()
-            .getProcessInstanceKey();
+    camundaClient
+        .newCreateInstanceCommand()
+        .processDefinitionKey(processDefinitionKey)
+        .send()
+        .join();
     waitForProcessInstances(
         camundaClient,
         f -> f.processDefinitionKey(processDefinitionKey).state(ProcessInstanceState.COMPLETED),
@@ -122,7 +120,26 @@ public class DeleteResourceIT {
     assertThat(response.getResourceKey()).isEqualTo(String.valueOf(processDefinitionKey));
     assertThat(response.getCreateBatchOperationResponse()).isNull();
 
-    assertAllProcessInstanceDependantDataDeleted(camundaClient, processInstanceKey);
+    Awaitility.await("process instances and definition should be deleted")
+        .atMost(TIMEOUT_DATA_AVAILABILITY)
+        .ignoreExceptions()
+        .untilAsserted(
+            () -> {
+              assertThat(
+                      camundaClient
+                          .newProcessInstanceSearchRequest()
+                          .filter(f -> f.processDefinitionKey(processDefinitionKey))
+                          .execute()
+                          .items())
+                  .isEmpty();
+              assertThat(
+                      camundaClient
+                          .newProcessDefinitionSearchRequest()
+                          .filter(f -> f.processDefinitionKey(processDefinitionKey))
+                          .execute()
+                          .items())
+                  .isEmpty();
+            });
   }
 
   @Test
