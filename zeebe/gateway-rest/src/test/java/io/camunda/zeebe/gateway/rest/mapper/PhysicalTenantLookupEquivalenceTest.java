@@ -140,7 +140,7 @@ class PhysicalTenantLookupEquivalenceTest {
                           + "literal resource: %s",
                       pattern)
                   .isNotBlank()
-                  .doesNotContain("{", "}", "*");
+                  .doesNotContain("{", "}", "*", "?");
               assertThat(suffix)
                   .as(
                       "lookupKey groups API routes by fixed path depth, so the pattern must "

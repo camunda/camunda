@@ -67,7 +67,8 @@ class HandlerLookupBenchmarkTest extends OptimizedPhysicalTenantRequestMappingHa
             "/v2/jobs/123/completion",
             "/v2/jobs/123/failure",
             "/v2/process-instances",
-            "/v2/process-instances/123"
+            "/v2/process-instances/123",
+            "/v2/process-instances/search"
           }) {
         for (final int tenants : new int[] {0, 1, 10}) {
           final var expected = measure(original, path, tenants);
