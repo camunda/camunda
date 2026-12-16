@@ -60,13 +60,13 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private final Map<MemberId, RaftMemberContext> remoteMemberContexts = new HashMap<>();
   private final Set<RaftMemberContext> replicationTargets = new HashSet<>();
   private final Set<RaftMemberContext> remoteActiveMembers = new HashSet<>();
-  private boolean hasRemoteActiveMembers = false;
+  private volatile boolean hasRemoteActiveMembers = false;
   private Configuration configuration;
   // Which life of the local member this server is, for the lifetime of the server: it is taken from
   // the first configuration that has the member, unless the server was given one of its own. A
   // configuration that replaces the member later is about its next life, not about this server.
   private volatile long localIncarnation;
-  private boolean localIncarnationFixed;
+  private volatile boolean localIncarnationFixed;
 
   public RaftClusterContext(final MemberId localMemberId, final RaftContext raft) {
     final Instant time = Instant.now();
