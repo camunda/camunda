@@ -2695,6 +2695,41 @@ final class ReconfigurationTest {
     }
 
     @Test
+    void shouldKeepTheIncarnationWhenAMemberIsDemoted(@TempDir final Path tmp) {
+      // given - a follower of a nonzero incarnation
+      final var members = startWithMembershipFields(tmp);
+      final var demoted =
+          members.stream()
+              .filter(member -> !member.isLeader())
+              .filter(member -> !member.cluster().getLocalMember().memberId().id().equals("1"))
+              .findFirst()
+              .orElseThrow();
+      final var demotedId = demoted.cluster().getLocalMember().memberId();
+
+      // when
+      assertThat(demoted.cluster().getLocalMember().demote(Type.PASSIVE))
+          .succeedsWithin(Duration.ofSeconds(10));
+
+      // then every member has it as passive, of the same incarnation, and the other fields
+      awaitMembershipFields(members, FENCED);
+      Awaitility.await("every member has the demoted member as passive")
+          .untilAsserted(
+              () ->
+                  assertThat(members)
+                      .allSatisfy(
+                          member ->
+                              assertThat(
+                                      member
+                                          .getContext()
+                                          .getCluster()
+                                          .getConfiguration()
+                                          .newMembers())
+                                  .filteredOn(m -> m.memberId().equals(demotedId))
+                                  .extracting(RaftMember::getType)
+                                  .containsExactly(Type.PASSIVE)));
+    }
+
+    @Test
     void shouldKeepTheIncarnationWhenAMemberJoinsAgain(@TempDir final Path tmp) {
       // given
       final var members = startWithMembershipFields(tmp);
