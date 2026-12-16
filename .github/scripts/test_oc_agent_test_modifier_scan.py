@@ -466,3 +466,44 @@ def test_copying_properties_onto_an_existing_object_is_refused(tmp_path, added):
 
 def test_copying_properties_into_a_new_object_passes(tmp_path):
     assert scan(tmp_path, "const merged = Object.assign({}, defaults, overrides);") == 0
+
+
+@pytest.mark.parametrize("added", [
+    "import {default as check} from '@playwright/test';",
+    "import {default as check} from '../fixtures';",
+    "export {check as default};",
+])
+def test_a_named_default_import_or_export_is_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+def test_writing_a_member_a_modifier_condition_reads_is_refused(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(
+        "import {test} from '../fixtures';\n"
+        "test.describe('s', () => {\n"
+        "  test.skip(process.env.DATABASE === 'RDBMS', 'ES only');\n"
+        "});\n", encoding="utf-8")
+    body = ("@@ -1,2 +1,3 @@\n import {test} from '../fixtures';\n"
+            "+process.env.DATABASE = 'RDBMS';\n test.describe('s', () => {\n")
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+FIXTURES_SOURCE = ("import {test as base} from '@playwright/test';\n"
+                   "export const test = base.extend({});\n")
+
+
+@pytest.mark.parametrize("added, refused", [
+    ("export const check = base.extend({});", 1),
+    ("const check = base.extend({});\nexport {check};", 1),
+    ("export const timeout = 5;", 0),
+])
+def test_exporting_a_files_own_test_alias_is_refused(tmp_path, added, refused):
+    root = tmp_path / "target"
+    (root / "fixtures").mkdir(parents=True)
+    (root / "fixtures" / "index.ts").write_text(FIXTURES_SOURCE, encoding="utf-8")
+    lines = added.split("\n")
+    body = (f"@@ -1,2 +1,{2 + len(lines)} @@\n import {{test as base}} from '@playwright/test';\n"
+            " export const test = base.extend({});\n" + "".join(f"+{l}\n" for l in lines))
+    assert scan_with_root(tmp_path, root, body, path="fixtures/index.ts") == refused

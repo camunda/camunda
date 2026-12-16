@@ -88,7 +88,8 @@ CHECKS = [
     # `it` is refused here because the value rule below cannot track it.
     (re.compile(r"\bexport\s+default\b(?!\s*defineConfig\s*\()|\bmodule\.exports\b|\bexports\.[\w$]+\s*="
                 r"|\bimport\s+(?:type\s+)?(?!(?:test|describe)\b)[A-Za-z_$][\w$]*\s*(?:,[^;]*?)?"
-                r"\bfrom\s*(['\"`])(?:\.|@playwright/)"),
+                r"\bfrom\s*(['\"`])(?:\.|@playwright/)"
+                r"|\b(?:import|export)\s*(?:type\s*)?\{[^{}]*\b(?:default\s+as|as\s+default)\b"),
      "the change adds a default export or import"),
     (re.compile(r"(['\"`])(?:skip|fixme|only|fail)\1"),
      "the change names a test modifier in a string"),
@@ -269,6 +270,14 @@ ASSIGNED = re.compile(r"(?<![\w$.])(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s
                       r"|\b(?:const|let|var)\s*[{\[]([^=]*?)[}\]]\s*(?::[^=;]*?)?=(?![=>])")
 
 
+# A write to a member, as in process.env.DATABASE = 'RDBMS' or delete obj.key:
+# group 1 is the root name, which a condition such as
+# test.skip(process.env.DATABASE === 'RDBMS') reads.
+MEMBER_WRITE = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?:\??\.\s*[\w$]+|\[[^\]]*\])+\s*"
+                          r"(?:(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?|<<|>>>?)?=(?![=>])|\+\+|--)"
+                          r"|\bdelete\s+([A-Za-z_$][\w$]*)\b")
+
+
 def modifier_conditions(text):
     """The argument text of each test modifier call in text."""
     out = []
@@ -340,6 +349,9 @@ def condition_binding_changed(patch):
         if not names:
             continue
         for text in (removed ^ added):
+            for m in MEMBER_WRITE.finditer(strip_comments(text)):
+                if (m.group(1) or m.group(2)) in names:
+                    return True
             for m in ASSIGNED.finditer(strip_comments(text)):
                 assigned = {m.group(1)} if m.group(1) else set(
                     re.findall(r"(?<![\w$.:])[A-Za-z_$][\w$]*(?=\s*(?:[,=}\]]|$))", m.group(2)))
@@ -402,10 +414,17 @@ def info_binding_indexed(text, names):
 
 
 def exports_renamed(text, names):
-    """export {publicTest as check}: the new name escapes this file's tracking."""
+    """export {publicTest as check}, or exporting a file's own alias such as
+    export const check = base.extend({}): another file's tracking would not
+    know the name."""
     n = "|".join(sorted(map(re.escape, names)))
+    local = "|".join(sorted(map(re.escape, names - EXPORTED_TEST_NAMES)))
     return bool(re.search(r"\bexport\s*(?:type\s*)?\{[^{}]*(?<![\w$.])(?:" + n + r")\s+as\s", text)
-                or re.search(r"\bexport\s+default\s+\(?\s*(?:" + n + r")\b", text))
+                or re.search(r"\bexport\s+default\s+\(?\s*(?:" + n + r")\b", text)
+                or (local and (
+                    re.search(r"\bexport\s+(?:declare\s+)?(?:const|let|var)\s+(?:" + local + r")\b", text)
+                    or re.search(r"\bexport\s*(?:type\s*)?\{[^{}]*(?<![\w$.])(?:" + local
+                                 + r")\s*(?:[,}]|\bas\b)", text))))
 
 
 def removed_retries(patch):
