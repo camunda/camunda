@@ -26,6 +26,7 @@ import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.impl.DefaultRaftServer;
 import io.atomix.raft.partition.impl.RaftPartitionServer;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
@@ -153,29 +154,44 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   }
 
   /**
-   * Replaces the server of the partition with a new one and starts it. If that fails, the previous
-   * server stays the server of the partition: it may still run, and the partition must still be
-   * able to close it.
+   * Replaces the server of the partition with a new one and starts it. It fails at once while a
+   * server of the partition's directory is not shut down: creating the new server would already
+   * open the files that the running server writes. If the start fails, the new server is stopped
+   * and the previous server stays the server of the partition.
    */
   private CompletableFuture<RaftPartition> startNewServer(
       final PartitionManagementService managementService,
       final ReceivableSnapshotStore snapshotStore,
       final Function<RaftPartitionServer, CompletableFuture<RaftPartitionServer>> start) {
+    if (DefaultRaftServer.isDirectoryInUse(dataDirectory)) {
+      return CompletableFuture.failedFuture(
+          new IllegalStateException(
+              "Expected to start a server of partition %s on %s, but a server of that directory is not shut down"
+                  .formatted(name(), dataDirectory)));
+    }
     final var previous = server;
     initServer(managementService, snapshotStore);
+    final var startedServer = server;
     return start
-        .apply(server)
-        .handle(
-            (started, error) -> {
-              if (error != null) {
-                if (previous != null) {
-                  server = previous;
-                }
-                throw error instanceof final CompletionException e
-                    ? e
-                    : new CompletionException(error);
+        .apply(startedServer)
+        .handle((started, error) -> error)
+        .thenCompose(
+            error -> {
+              if (error == null) {
+                return CompletableFuture.completedFuture(this);
               }
-              return this;
+              // the failed server holds the directory and its handlers until it is stopped
+              return startedServer
+                  .stop()
+                  .<RaftPartition>handle(
+                      (stopped, stopError) -> {
+                        if (previous != null) {
+                          server = previous;
+                        }
+                        throw error instanceof final CompletionException e
+                            ? e
+                            : new CompletionException(error);
+                      });
             });
   }
 
