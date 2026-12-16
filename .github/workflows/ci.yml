@@ -135,10 +135,7 @@ jobs:
           "${RUNNER_TEMP}/conftest" test --rego-version v0 -o github --policy .github .github/workflows/*.y*ml
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Check reusable workflow calls on a manual dispatch
-        run: >-
-          uv run --no-project
-          --with-requirements .github/scripts/check-dispatch-call-types/requirements.txt
-          .github/scripts/check-dispatch-call-types/check_dispatch_call_types.py
+        run: uv run --no-dev --project .github/scripts/check-dispatch-call-types check-dispatch-call-types
       - name: Observe build status
         if: always()
         continue-on-error: true
@@ -3452,29 +3449,32 @@ jobs:
           persist-credentials: false
       - name: Install repository script test dependencies
         if: needs.detect-changes.outputs.scripts-changes == 'true'
-        run: python3 -m pip install --quiet pytest -r .github/actions/read-db-versions/requirements.txt -r .github/scripts/oc-api-design-review/requirements.txt -r .github/scripts/check-dispatch-call-types/requirements.txt
+        run: python3 -m pip install --quiet pytest -r .github/actions/read-db-versions/requirements.txt -r .github/scripts/oc-api-design-review/requirements.txt
       # setup-uv has no download timeout; bound each attempt, then fall back to GitHub Releases.
-      - name: Install load-test script test dependencies (attempt 1 of 3)
+      - name: Install uv (attempt 1 of 3)
         id: setup-uv-attempt-1
-        if: needs.detect-changes.outputs.load-test-scripts-changes == 'true'
+        if: needs.detect-changes.outputs.load-test-scripts-changes == 'true' || needs.detect-changes.outputs.scripts-changes == 'true'
         timeout-minutes: 1
         continue-on-error: true
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Install load-test script test dependencies (attempt 2 of 3)
+      - name: Install uv (attempt 2 of 3)
         id: setup-uv-attempt-2
-        if: needs.detect-changes.outputs.load-test-scripts-changes == 'true' && steps.setup-uv-attempt-1.outcome != 'success'
+        if: (needs.detect-changes.outputs.load-test-scripts-changes == 'true' || needs.detect-changes.outputs.scripts-changes == 'true') && steps.setup-uv-attempt-1.outcome != 'success'
         timeout-minutes: 1
         continue-on-error: true
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Install load-test script test dependencies (attempt 3 of 3)
-        if: needs.detect-changes.outputs.load-test-scripts-changes == 'true' && steps.setup-uv-attempt-1.outcome != 'success' && steps.setup-uv-attempt-2.outcome != 'success'
+      - name: Install uv (attempt 3 of 3)
+        if: (needs.detect-changes.outputs.load-test-scripts-changes == 'true' || needs.detect-changes.outputs.scripts-changes == 'true') && steps.setup-uv-attempt-1.outcome != 'success' && steps.setup-uv-attempt-2.outcome != 'success'
         timeout-minutes: 1
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           download-from-astral-mirror: false
       - name: Run repository script unit tests
         if: needs.detect-changes.outputs.scripts-changes == 'true'
-        run: pytest --verbose --color=yes --tb=short .github/scripts .github/actions/adjust-pom-for-license-analysis .github/actions/read-db-versions
+        run: pytest --verbose --color=yes --tb=short --ignore=.github/scripts/check-dispatch-call-types .github/scripts .github/actions/adjust-pom-for-license-analysis .github/actions/read-db-versions
+      - name: Run dispatch call check unit tests
+        if: needs.detect-changes.outputs.scripts-changes == 'true'
+        run: make -C .github/scripts/check-dispatch-call-types check
       - name: Run loadtestctl unit tests
         if: needs.detect-changes.outputs.load-test-scripts-changes == 'true'
         run: make -C load-tests/loadtestctl check

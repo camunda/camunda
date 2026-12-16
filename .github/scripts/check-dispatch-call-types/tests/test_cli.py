@@ -1,20 +1,6 @@
-"""Unit tests for check_dispatch_call_types.py.
-
-Run with:
-    pytest .github/scripts/check-dispatch-call-types/test_check_dispatch_call_types.py
-"""
-
-import importlib.util
-import os
-import sys
 from pathlib import Path
 
-# Load the module by file path, so the tests do not depend on pytest's import mode.
-_SCRIPT = os.path.join(os.path.dirname(__file__), "check_dispatch_call_types.py")
-_spec = importlib.util.spec_from_file_location("check_dispatch_call_types", _SCRIPT)
-cdct = importlib.util.module_from_spec(_spec)
-sys.modules["check_dispatch_call_types"] = cdct
-_spec.loader.exec_module(cdct)
+from check_dispatch_call_types import cli
 
 CALLEE = """
 on:
@@ -37,10 +23,10 @@ def _messages(tmp_path: Path, caller: str) -> list[str]:
     (workflows / "callee.yml").write_text(CALLEE)
     caller_path = workflows / "caller.yml"
     caller_path.write_text(caller)
-    return [problem.message for problem in cdct.check_workflow(caller_path)]
+    return [problem.message for problem in cli.check_workflow(caller_path)]
 
 
-def test_should_report_number_dispatch_input_passed_to_number_input(tmp_path):
+def test_should_report_number_dispatch_input_passed_to_number_input(tmp_path: Path) -> None:
     # given
     caller = """
 on:
@@ -63,7 +49,7 @@ jobs:
     ]
 
 
-def test_should_report_workflow_call_only_input_passed_to_boolean_input(tmp_path):
+def test_should_report_workflow_call_only_input_passed_to_boolean_input(tmp_path: Path) -> None:
     # given
     caller = """
 on:
@@ -87,7 +73,7 @@ jobs:
     ]
 
 
-def test_should_report_choice_dispatch_input_passed_to_boolean_input(tmp_path):
+def test_should_report_choice_dispatch_input_passed_to_boolean_input(tmp_path: Path) -> None:
     # given
     caller = """
 on:
@@ -108,7 +94,7 @@ jobs:
     assert messages == ["`inputs.enabled` is declared as choice on workflow_dispatch"]
 
 
-def test_should_accept_boolean_dispatch_input_passed_to_boolean_input(tmp_path):
+def test_should_accept_boolean_dispatch_input_passed_to_boolean_input(tmp_path: Path) -> None:
     # given
     caller = """
 on:
@@ -129,7 +115,7 @@ jobs:
     assert messages == []
 
 
-def test_should_accept_converted_values(tmp_path):
+def test_should_accept_converted_values(tmp_path: Path) -> None:
     # given
     caller = """
 on:
@@ -155,7 +141,7 @@ jobs:
     assert messages == []
 
 
-def test_should_accept_any_value_for_string_input(tmp_path):
+def test_should_accept_any_value_for_string_input(tmp_path: Path) -> None:
     # given
     caller = """
 on:
@@ -176,7 +162,7 @@ jobs:
     assert messages == []
 
 
-def test_should_skip_workflow_without_dispatch_trigger(tmp_path):
+def test_should_skip_workflow_without_dispatch_trigger(tmp_path: Path) -> None:
     # given
     caller = """
 on:
@@ -197,7 +183,7 @@ jobs:
     assert messages == []
 
 
-def test_should_read_dispatch_trigger_from_list_form(tmp_path):
+def test_should_read_dispatch_trigger_from_list_form(tmp_path: Path) -> None:
     # given
     caller = """
 on: [push, workflow_dispatch]
@@ -215,7 +201,7 @@ jobs:
     assert messages == ["`inputs.enabled` is not declared"]
 
 
-def test_should_resolve_remote_call_of_same_repository_from_checkout(tmp_path):
+def test_should_resolve_remote_call_of_same_repository_from_checkout(tmp_path: Path) -> None:
     # given
     caller = """
 on:

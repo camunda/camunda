@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Find workflows that fail on a manual run because of what they pass to a reusable workflow.
 
 The problem
@@ -80,9 +79,9 @@ Limits
 
 Usage
 -----
-From the repository root, with the packages of `requirements.txt` installed:
+From the repository root:
 
-    .github/scripts/check-dispatch-call-types/check_dispatch_call_types.py [workflow files]
+    uv run --project .github/scripts/check-dispatch-call-types check-dispatch-call-types [workflow files]
 """
 
 from __future__ import annotations
@@ -256,8 +255,7 @@ def check_call(input_name: str, value: Any, callee: Workflow, caller: Workflow) 
 
     if caller_input.type != "boolean":
         return (
-            f"`inputs.{caller_input_name}` is declared as {caller_input.type} "
-            "on workflow_dispatch"
+            f"`inputs.{caller_input_name}` is declared as {caller_input.type} on workflow_dispatch"
         )
 
     return None
