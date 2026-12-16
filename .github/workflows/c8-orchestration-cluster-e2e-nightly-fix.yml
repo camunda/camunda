@@ -12,7 +12,7 @@
 #              While a release branch is frozen for that line, the fix PR is also labelled for
 #              backport to it when the release branch still holds the same test area.
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster Nightly Fix Agent
 

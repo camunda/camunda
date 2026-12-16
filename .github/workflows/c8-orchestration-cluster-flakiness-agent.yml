@@ -8,7 +8,7 @@
 #              fix has been validated.
 # test location: /qa/c8-orchestration-cluster-e2e-test-suite
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster - Flakiness Agent
 
@@ -72,7 +72,7 @@ permissions:
   contents: read
 
 env:
-  TEST_OWNER: '@camunda/test-automation-team'
+  TEST_OWNER: '@camunda/qa-automation-platform'
 
 jobs:
   fix:

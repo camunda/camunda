@@ -1,7 +1,7 @@
 # description: Nightly E2E tests for stable/8.8 in both Tasklist V1 and V2 modes.
 # test location: /qa/c8-orchestration-cluster-e2e-test-suite
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster Nightly 8.8 - E2E Tests
 

@@ -1,6 +1,6 @@
 # description: Runs End to End tests on the C8 Orchestration Cluster (ie, Tasklist, Operate) This workflow is run manually
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster E2E Tests On Demand
 
@@ -17,7 +17,7 @@ permissions:
 
 env:
   GHA_BEST_PRACTICES_LINTER: enabled
-  TEST_OWNER: "@camunda/test-automation-team"
+  TEST_OWNER: "@camunda/qa-automation-platform"
   TEST_PRODUCT: Orchestration Cluster
   TEST_TYPE: E2E
 
