@@ -16,6 +16,7 @@ import io.camunda.zeebe.db.ConsistencyChecksSettings;
 import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.db.impl.DbBytes;
+import io.camunda.zeebe.db.impl.DbCompositeKey;
 import io.camunda.zeebe.db.impl.DbLong;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbConfiguration;
 import io.camunda.zeebe.db.impl.rocksdb.ZeebeRocksDbFactory;
@@ -131,6 +132,15 @@ final class ZeebeRocksDbPreviousMinorIT {
       db.compactAll();
       write(db, 250_000, 270_000, 100);
       db.flush();
+      // The overwrites and deletes shadow older versions in the bottom level files. The second
+      // overwrite is in a separate file from the first, so the middle version must not show up.
+      upsertEvery1000thPlusOne(db, 270_000, SEED + 1, 100);
+      db.flush();
+      upsertEvery1000thPlusOne(db, 270_000, SEED + 2, 100);
+      deleteEvery1000thPlusTwo(db, 270_000);
+      writeLargeValues(db, 270_000, 20, 40 * 1024);
+      writeCompositeKeys(db, 270_020, 100, 3, SEED + 4, 100);
+      db.flush();
       db.createSnapshot(snapshotDir.toFile());
     }
     assertLayoutAndCompression(snapshotDir);
@@ -146,19 +156,32 @@ final class ZeebeRocksDbPreviousMinorIT {
             FAMILIES.stream().map(f -> f.name() + "=" + f.getValue()).collect(joining(",")));
 
     // then
-    final String recoveredEntries = String.valueOf(270_000 * FAMILIES.size());
-    final String extendedEntries = String.valueOf((270_000 + 2_700) * FAMILIES.size());
+    final long entriesPerFamily = 270_000 - 270 + 20 + 100 * 3;
+    final long extendedEntriesPerFamily = entriesPerFamily + 2_700;
+    final String recoveredEntries = String.valueOf(entriesPerFamily * FAMILIES.size());
+    final String extendedEntries = String.valueOf(extendedEntriesPerFamily * FAMILIES.size());
+    final String absentKeys = String.valueOf(270 * FAMILIES.size());
+    // A seek to every 97th entry, to each of the 270 deleted keys and to each of the 100 composite
+    // prefixes
+    final String recoveredSeeks =
+        String.valueOf(((entriesPerFamily - 1) / 97 + 1 + 270 + 100) * FAMILIES.size());
+    final String extendedSeeks =
+        String.valueOf(((extendedEntriesPerFamily - 1) / 97 + 1 + 270 + 100) * FAMILIES.size());
     assertThat(reported)
         .containsAllEntriesOf(
-            Map.of(
-                "scan.entries", recoveredEntries,
-                "prefixSeek.entries", recoveredEntries,
-                "get.entries", recoveredEntries,
-                "checksum.verified", "true",
-                "extend.bottomLevelFilesRewritten", "true",
-                "extended.scan.entries", extendedEntries,
-                "extended.prefixSeek.entries", extendedEntries,
-                "extended.get.entries", extendedEntries));
+            Map.ofEntries(
+                Map.entry("scan.entries", recoveredEntries),
+                Map.entry("prefixSeek.entries", recoveredEntries),
+                Map.entry("seek.positions", recoveredSeeks),
+                Map.entry("get.entries", recoveredEntries),
+                Map.entry("get.absentKeys", absentKeys),
+                Map.entry("checksum.verified", "true"),
+                Map.entry("extend.bottomLevelFilesRewritten", "true"),
+                Map.entry("extended.scan.entries", extendedEntries),
+                Map.entry("extended.prefixSeek.entries", extendedEntries),
+                Map.entry("extended.seek.positions", extendedSeeks),
+                Map.entry("extended.get.entries", extendedEntries),
+                Map.entry("extended.get.absentKeys", absentKeys)));
   }
 
   private static void write(
@@ -184,6 +207,99 @@ final class ZeebeRocksDbPreviousMinorIT {
               }
             });
       }
+    }
+  }
+
+  private static void upsertEvery1000thPlusOne(
+      final ZeebeDb<ZbColumnFamilies> db,
+      final long toIndexExclusive,
+      final long valueSeed,
+      final int valueSize) {
+    final TransactionContext context = db.createContext();
+    final DbLong key = new DbLong();
+    final DbBytes value = new DbBytes();
+    for (final ZbColumnFamilies family : FAMILIES) {
+      final var columnFamily = db.createColumnFamily(family, context, key, value);
+      context.runInTransaction(
+          () -> {
+            for (long index = 1; index < toIndexExclusive; index += 1000) {
+              key.wrapLong(index);
+              value.wrapBytes(
+                  PreviousMinorReader.value(valueSeed, family.getValue(), index, valueSize));
+              columnFamily.upsert(key, value);
+            }
+          });
+    }
+  }
+
+  private static void deleteEvery1000thPlusTwo(
+      final ZeebeDb<ZbColumnFamilies> db, final long toIndexExclusive) {
+    final TransactionContext context = db.createContext();
+    final DbLong key = new DbLong();
+    final DbBytes value = new DbBytes();
+    for (final ZbColumnFamilies family : FAMILIES) {
+      final var columnFamily = db.createColumnFamily(family, context, key, value);
+      context.runInTransaction(
+          () -> {
+            for (long index = 2; index < toIndexExclusive; index += 1000) {
+              key.wrapLong(index);
+              columnFamily.deleteExisting(key);
+            }
+          });
+    }
+  }
+
+  private static void writeLargeValues(
+      final ZeebeDb<ZbColumnFamilies> db,
+      final long fromIndex,
+      final int count,
+      final int valueSize) {
+    final TransactionContext context = db.createContext();
+    final DbLong key = new DbLong();
+    final DbBytes value = new DbBytes();
+    for (final ZbColumnFamilies family : FAMILIES) {
+      final var columnFamily = db.createColumnFamily(family, context, key, value);
+      context.runInTransaction(
+          () -> {
+            for (long index = fromIndex; index < fromIndex + count; index++) {
+              key.wrapLong(index);
+              value.wrapBytes(PreviousMinorReader.value(SEED, family.getValue(), index, valueSize));
+              columnFamily.insert(key, value);
+            }
+          });
+    }
+  }
+
+  private static void writeCompositeKeys(
+      final ZeebeDb<ZbColumnFamilies> db,
+      final long firstParent,
+      final int parents,
+      final int secondPartsPerParent,
+      final long valueSeed,
+      final int valueSize) {
+    final TransactionContext context = db.createContext();
+    final DbLong firstKey = new DbLong();
+    final DbLong secondKey = new DbLong();
+    final var key = new DbCompositeKey<>(firstKey, secondKey);
+    final DbBytes value = new DbBytes();
+    for (final ZbColumnFamilies family : FAMILIES) {
+      final var columnFamily = db.createColumnFamily(family, context, key, value);
+      context.runInTransaction(
+          () -> {
+            for (long parent = 0; parent < parents; parent++) {
+              for (long second = 0; second < secondPartsPerParent; second++) {
+                firstKey.wrapLong(firstParent + parent);
+                secondKey.wrapLong(second);
+                value.wrapBytes(
+                    PreviousMinorReader.value(
+                        valueSeed,
+                        family.getValue(),
+                        secondPartsPerParent * parent + second,
+                        valueSize));
+                columnFamily.insert(key, value);
+              }
+            }
+          });
     }
   }
 
