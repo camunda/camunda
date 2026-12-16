@@ -505,17 +505,17 @@ jobs:
       ref: ${{ inputs.ref }}
       scenario: ${{ inputs.scenario }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      ttl: ${{ inputs.ttl }}
+      ttl: ${{ fromJSON(inputs.ttl) }}
       load-test-chart-args: ${{ inputs.load-test-load }}
       platform-helm-args: ${{ inputs.platform-helm-values }}
       load-test-setup-helm-args: ${{ inputs.load-test-setup-helm-values }}
       use-stable-vms: ${{ inputs.stable-vms }}
       enable-optimize: ${{ inputs.enable-optimize }}
       enable-chaos: ${{ inputs.enable-chaos }}
-      physical-tenant-count: ${{ inputs.physical-tenant-count }}
+      physical-tenant-count: ${{ fromJSON(inputs.physical-tenant-count || 0) }}
       dual-region: ${{ inputs.dual-region }}
       physical-tenant-profiles: ${{ inputs.physical-tenant-profiles }}
-      use-pgbouncer: ${{ inputs.use-pgbouncer }}
+      use-pgbouncer: ${{ inputs.use-pgbouncer == true }}
       target-version: ${{ inputs.target-version }}
       orchestration-image-tag: ${{ inputs.orchestration-tag }}
       optimize-image-tag: ${{ inputs.optimize-tag }}
