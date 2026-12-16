@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.metrics;
 
 import static io.camunda.zeebe.backup.metrics.ObjectStoreMetricsDoc.BYTES_TRANSFERRED;
+import static io.camunda.zeebe.backup.metrics.ObjectStoreMetricsDoc.DELETE_BATCH_KEYS;
 import static io.camunda.zeebe.backup.metrics.ObjectStoreMetricsDoc.INFLIGHT;
 import static io.camunda.zeebe.backup.metrics.ObjectStoreMetricsDoc.REQUEST_DURATION;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,11 +57,28 @@ final class MeteredObjectStoreTest {
   @Test
   void shouldCountBatchDeleteAsOneRequest() {
     // when
-    store.delete(List.of("a", "b"));
+    store.delete(List.of("a", "b", "a"));
 
     // then
+    assertThat(registry.get(DELETE_BATCH_KEYS.getName()).counter().count()).isEqualTo(2);
     assertThat(requests(Operation.DELETE_BATCH, Outcome.OK)).isOne();
     assertThat(requests(Operation.DELETE, Outcome.OK)).isZero();
+  }
+
+  @Test
+  void shouldCountOnlySuccessfulBatchDeletesAndRemoveCounterOnClose() {
+    // given
+    store.delete(List.of("a"));
+    store.delete(List.of("b", "c"));
+
+    // when
+    assertThatThrownBy(() -> store.delete(List.of("d", "/invalid")))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    // then
+    assertThat(registry.get(DELETE_BATCH_KEYS.getName()).counter().count()).isEqualTo(3);
+    store.close();
+    assertThat(registry.find(DELETE_BATCH_KEYS.getName()).counter()).isNull();
   }
 
   @Test

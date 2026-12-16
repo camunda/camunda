@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.metrics;
 
 import static io.camunda.zeebe.backup.metrics.ObjectStoreMetricsDoc.BYTES_TRANSFERRED;
+import static io.camunda.zeebe.backup.metrics.ObjectStoreMetricsDoc.DELETE_BATCH_KEYS;
 import static io.camunda.zeebe.backup.metrics.ObjectStoreMetricsDoc.INFLIGHT;
 import static io.camunda.zeebe.backup.metrics.ObjectStoreMetricsDoc.REQUEST_DURATION;
 
@@ -77,7 +78,7 @@ public final class MeteredObjectStore extends ForwardingObjectStore implements A
   // meterRegistrationLock, so that no meter is registered after close().
   private final AtomicReferenceArray<Timer> durations =
       new AtomicReferenceArray<>(Operation.values().length * OUTCOME_COUNT);
-  private final AtomicReferenceArray<Counter> bytesTransferred =
+  private final AtomicReferenceArray<Counter> counters =
       new AtomicReferenceArray<>(Operation.values().length);
   private final ReentrantLock meterRegistrationLock = new ReentrantLock();
   private volatile boolean closed;
@@ -199,6 +200,10 @@ public final class MeteredObjectStore extends ForwardingObjectStore implements A
   @Override
   public void delete(final Collection<String> keys) {
     record(Operation.DELETE_BATCH, () -> super.delete(keys));
+    final var counter = operationCounter(Operation.DELETE_BATCH);
+    if (counter != null) {
+      counter.increment(keys.stream().distinct().count());
+    }
   }
 
   @Override
@@ -232,7 +237,7 @@ public final class MeteredObjectStore extends ForwardingObjectStore implements A
         }
       }
       removeAll(durations);
-      removeAll(bytesTransferred);
+      removeAll(counters);
     } finally {
       meterRegistrationLock.unlock();
     }
@@ -277,11 +282,11 @@ public final class MeteredObjectStore extends ForwardingObjectStore implements A
       request.finish(Outcome.NOT_FOUND);
       return stream;
     }
-    return Optional.of(new MeteredInputStream(stream.get(), request, bytesCounter(operation)));
+    return Optional.of(new MeteredInputStream(stream.get(), request, operationCounter(operation)));
   }
 
   private void countBytes(final Operation operation, final long bytes) {
-    final var counter = bytesCounter(operation);
+    final var counter = operationCounter(operation);
     if (counter != null) {
       counter.increment(bytes);
     }
@@ -298,14 +303,14 @@ public final class MeteredObjectStore extends ForwardingObjectStore implements A
     countBytes(operation, size);
   }
 
-  /** Returns the operation's byte counter, or {@code null} once this store is closed. */
-  private @Nullable Counter bytesCounter(final Operation operation) {
+  /** Returns the operation's counter, or {@code null} once this store is closed. */
+  private @Nullable Counter operationCounter(final Operation operation) {
     final int index = operation.ordinal();
-    final var counter = bytesTransferred.get(index);
+    final var counter = counters.get(index);
     if (counter != null && !closed) {
       return counter;
     }
-    return registerOnce(bytesTransferred, index, () -> registerBytesCounter(operation));
+    return registerOnce(counters, index, () -> registerCounter(operation));
   }
 
   /** Returns the request duration timer, or {@code null} once this store is closed. */
@@ -367,7 +372,13 @@ public final class MeteredObjectStore extends ForwardingObjectStore implements A
         .register(registry);
   }
 
-  private Counter registerBytesCounter(final Operation operation) {
+  private Counter registerCounter(final Operation operation) {
+    if (operation == Operation.DELETE_BATCH) {
+      return Counter.builder(DELETE_BATCH_KEYS.getName())
+          .description(DELETE_BATCH_KEYS.getDescription())
+          .tags(tags)
+          .register(registry);
+    }
     final var direction =
         switch (operation) {
           case PUT, PUT_FILE, PUT_STAGED_FILE -> Direction.UPLOAD;
