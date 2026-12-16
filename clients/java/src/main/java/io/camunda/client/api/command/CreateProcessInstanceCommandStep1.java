@@ -182,6 +182,22 @@ public interface CreateProcessInstanceCommandStep1
     CreateProcessInstanceCommandStep3 terminateAfterElement(final String elementId);
 
     /**
+     * Adds a runtime instruction that stubs every call activity that calls one of the given
+     * processes, instead of starting the child process instance. The instruction applies to the
+     * whole process instance tree, including call activities in child instances.
+     *
+     * <p>This instruction is only supported over REST. Sending the command over gRPC fails with an
+     * {@link IllegalStateException}; use {@link #useRest()} or enable {@code preferRestOverGrpc}.
+     * It is also not applied when {@link #withResult()} is used.
+     *
+     * @param processDefinitionIds the BPMN process ids of the called processes whose call
+     *     activities should be stubbed
+     * @return the builder for this command. Call {@link #send()} to complete the command and send
+     *     it to the broker
+     */
+    CreateProcessInstanceCommandStep3 stubCallActivities(final String... processDefinitionIds);
+
+    /**
      * When this method is called, the response to the command will be received after the process is
      * completed. The response consists of a set of variables.
      *

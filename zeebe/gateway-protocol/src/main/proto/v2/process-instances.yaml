@@ -1365,8 +1365,10 @@ components:
         propertyName: type
         mapping:
           TERMINATE_PROCESS_INSTANCE: '#/components/schemas/ProcessInstanceCreationTerminateInstruction'
+          STUB_CALL_ACTIVITIES: '#/components/schemas/ProcessInstanceCreationStubCallActivitiesInstruction'
       oneOf:
         - $ref: '#/components/schemas/ProcessInstanceCreationTerminateInstruction'
+        - $ref: '#/components/schemas/ProcessInstanceCreationStubCallActivitiesInstruction'
 
     ProcessInstanceCreationTerminateInstruction:
       type: object
@@ -1376,7 +1378,9 @@ components:
         - afterElementId
       properties:
         type:
-          description: The type of the runtime instruction
+          description: |
+            The type of the runtime instruction. If `type` is omitted, the instruction is treated
+            as `TERMINATE_PROCESS_INSTANCE`.
           type: string
           example: TERMINATE_PROCESS_INSTANCE
         afterElementId:
@@ -1388,6 +1392,38 @@ components:
       x-properties-added-in-version:
         - propertyName: type
           addedInVersion: "8.9"
+
+    ProcessInstanceCreationStubCallActivitiesInstruction:
+      type: object
+      title: Stub call activities instruction
+      description: |
+        Stubs every call activity in the process instance tree that calls one of the listed
+        processes. Instead of starting the called process, the engine creates a job of kind
+        `CALL_ACTIVITY_STUB` for the call activity, which waits until a job worker completes it.
+
+        This instruction is not applied when `awaitCompletion` is `true`.
+      additionalProperties: false
+      required:
+        - type
+        - processDefinitionIds
+      properties:
+        type:
+          description: The type of the runtime instruction, `STUB_CALL_ACTIVITIES`.
+          type: string
+          example: STUB_CALL_ACTIVITIES
+        processDefinitionIds:
+          description: |
+            The ids of the called processes (BPMN process ids). Every call activity that calls one
+            of them is stubbed.
+          type: array
+          minItems: 1
+          items:
+            $ref: 'identifiers.yaml#/components/schemas/ProcessDefinitionId'
+      x-properties-added-in-version:
+        - propertyName: type
+          addedInVersion: "8.11"
+        - propertyName: processDefinitionIds
+          addedInVersion: "8.11"
 
     CreateProcessInstanceResult:
       x-semantic-provider:

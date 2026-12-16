@@ -22,7 +22,9 @@ import static org.assertj.core.api.Assertions.entry;
 
 import io.camunda.client.api.command.ClientException;
 import io.camunda.client.api.command.CommandWithTenantStep;
+import io.camunda.client.api.command.FinalCommandStep;
 import io.camunda.client.api.response.ProcessInstanceEvent;
+import io.camunda.client.api.response.ProcessInstanceResult;
 import io.camunda.client.util.ClientTest;
 import io.camunda.client.util.JsonUtil;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.CreateProcessInstanceRequest;
@@ -361,6 +363,34 @@ public final class CreateProcessInstanceTest extends ClientTest {
                         suspend ->
                             assertThat(suspend.getAfterElementId())
                                 .isIn("elementId_A", "elementId_B")));
+  }
+
+  @Test
+  public void shouldRejectStubCallActivitiesOverGrpc() {
+    // given
+    final FinalCommandStep<ProcessInstanceEvent> command =
+        client.newCreateInstanceCommand().processDefinitionKey(123).stubCallActivities("child-a");
+
+    // when / then
+    assertThatThrownBy(command::send)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("stubCallActivities is only supported over REST");
+  }
+
+  @Test
+  public void shouldRejectStubCallActivitiesOverGrpcWithResult() {
+    // given
+    final FinalCommandStep<ProcessInstanceResult> command =
+        client
+            .newCreateInstanceCommand()
+            .processDefinitionKey(123)
+            .stubCallActivities("child-a")
+            .withResult();
+
+    // when / then
+    assertThatThrownBy(command::send)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("stubCallActivities is only supported over REST");
   }
 
   @Test

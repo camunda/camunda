@@ -11547,12 +11547,15 @@ components:
           type: string
           enum:
             - TERMINATE_PROCESS_INSTANCE
+            - STUB_CALL_ACTIVITIES
       oneOf:
         - $ref: '#/components/schemas/ProcessInstanceCreationTerminateInstruction'
+        - $ref: '#/components/schemas/ProcessInstanceCreationStubCallActivitiesInstruction'
       discriminator:
         propertyName: type
         mapping:
           TERMINATE_PROCESS_INSTANCE: '#/components/schemas/ProcessInstanceCreationTerminateInstruction'
+          STUB_CALL_ACTIVITIES: '#/components/schemas/ProcessInstanceCreationStubCallActivitiesInstruction'
     ProcessInstanceCreationTerminateInstruction:
       description: |
         Terminates the process instance after a specific BPMN element is completed or terminated.
@@ -11566,6 +11569,32 @@ components:
           example: Activity_106kosb
           allOf:
             - $ref: '#/components/schemas/ElementId'
+    ProcessInstanceCreationStubCallActivitiesInstruction:
+      type: object
+      title: Stub call activities instruction
+      description: |
+        Stubs every call activity in the process instance tree that calls one of the listed
+        processes. Instead of starting the called process, the engine creates a job of kind
+        `CALL_ACTIVITY_STUB` for the call activity, which waits until a job worker completes it.
+
+        This instruction is not applied when `awaitCompletion` is `true`.
+      additionalProperties: false
+      required:
+        - type
+        - processDefinitionIds
+      properties:
+        type:
+          description: The type of the runtime instruction, `STUB_CALL_ACTIVITIES`.
+          type: string
+          example: STUB_CALL_ACTIVITIES
+        processDefinitionIds:
+          description: |
+            The ids of the called processes (BPMN process ids). Every call activity that calls one
+            of them is stubbed.
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ProcessDefinitionId'
     CreateProcessInstanceResult:
       x-semantic-provider:
         - processInstanceKey

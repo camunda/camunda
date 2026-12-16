@@ -20,12 +20,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 
+import com.github.tomakehurst.wiremock.client.WireMock;
 import io.camunda.client.api.command.CommandWithTenantStep;
+import io.camunda.client.api.command.CreateProcessInstanceCommandStep1;
+import io.camunda.client.api.command.FinalCommandStep;
 import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.response.ProcessInstanceEvent;
 import io.camunda.client.protocol.rest.ProblemDetail;
 import io.camunda.client.protocol.rest.ProcessInstanceCreationInstruction;
+import io.camunda.client.protocol.rest.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.client.protocol.rest.ProcessInstanceCreationStartInstruction;
+import io.camunda.client.protocol.rest.ProcessInstanceCreationStubCallActivitiesInstruction;
 import io.camunda.client.protocol.rest.ProcessInstanceCreationTerminateInstruction;
 import io.camunda.client.protocol.rest.ProcessInstanceResult;
 import io.camunda.client.util.ClientRestTest;
@@ -300,11 +305,11 @@ public class CreateProcessInstanceRestTest extends ClientRestTest {
     final ProcessInstanceCreationInstruction request =
         gatewayService.getLastRequest(ProcessInstanceCreationInstruction.class);
 
-    final List<ProcessInstanceCreationTerminateInstruction> runtimeInstructionList =
+    final List<ProcessInstanceCreationRuntimeInstruction> runtimeInstructionList =
         request.getRuntimeInstructions();
     assertThat(runtimeInstructionList).hasSize(1);
     final ProcessInstanceCreationTerminateInstruction runtimeInstruction =
-        runtimeInstructionList.get(0);
+        (ProcessInstanceCreationTerminateInstruction) runtimeInstructionList.get(0);
     assertThat(runtimeInstruction.getAfterElementId()).isEqualTo(ELEMENT_ID_A);
     assertThat(runtimeInstruction.getType()).isEqualTo("TERMINATE_PROCESS_INSTANCE");
   }
@@ -327,17 +332,118 @@ public class CreateProcessInstanceRestTest extends ClientRestTest {
     final ProcessInstanceCreationInstruction request =
         gatewayService.getLastRequest(ProcessInstanceCreationInstruction.class);
 
-    final List<ProcessInstanceCreationTerminateInstruction> runtimeInstructionList =
+    final List<ProcessInstanceCreationRuntimeInstruction> runtimeInstructionList =
         request.getRuntimeInstructions();
     assertThat(runtimeInstructionList).hasSize(2);
     final ProcessInstanceCreationTerminateInstruction runtimeInstructionA =
-        runtimeInstructionList.get(0);
+        (ProcessInstanceCreationTerminateInstruction) runtimeInstructionList.get(0);
     assertThat(runtimeInstructionA.getAfterElementId()).isEqualTo(ELEMENT_ID_A);
     assertThat(runtimeInstructionA.getType()).isEqualTo("TERMINATE_PROCESS_INSTANCE");
     final ProcessInstanceCreationTerminateInstruction runtimeInstructionB =
-        runtimeInstructionList.get(1);
+        (ProcessInstanceCreationTerminateInstruction) runtimeInstructionList.get(1);
     assertThat(runtimeInstructionB.getAfterElementId()).isEqualTo(ELEMENT_ID_B);
     assertThat(runtimeInstructionB.getType()).isEqualTo("TERMINATE_PROCESS_INSTANCE");
+  }
+
+  @Test
+  public void shouldAddStubCallActivitiesInstruction() {
+    // given
+    gatewayService.onCreateProcessInstanceRequest(DUMMY_RESPONSE);
+
+    // when
+    client
+        .newCreateInstanceCommand()
+        .processDefinitionKey(123)
+        .stubCallActivities("child-a", "child-b")
+        .send()
+        .join();
+
+    // then
+    final ProcessInstanceCreationInstruction request =
+        gatewayService.getLastRequest(ProcessInstanceCreationInstruction.class);
+
+    assertThat(request.getRuntimeInstructions())
+        .hasSize(1)
+        .first()
+        .isInstanceOfSatisfying(
+            ProcessInstanceCreationStubCallActivitiesInstruction.class,
+            instruction -> {
+              assertThat(instruction.getType()).isEqualTo("STUB_CALL_ACTIVITIES");
+              assertThat(instruction.getProcessDefinitionIds())
+                  .containsExactly("child-a", "child-b");
+            });
+  }
+
+  @Test
+  public void shouldAddStubCallActivitiesAndTerminateInstructions() {
+    // given
+    gatewayService.onCreateProcessInstanceRequest(DUMMY_RESPONSE);
+
+    // when
+    client
+        .newCreateInstanceCommand()
+        .processDefinitionKey(123)
+        .terminateAfterElement(ELEMENT_ID_A)
+        .stubCallActivities("child-a")
+        .send()
+        .join();
+
+    // then
+    final ProcessInstanceCreationInstruction request =
+        gatewayService.getLastRequest(ProcessInstanceCreationInstruction.class);
+
+    assertThat(request.getRuntimeInstructions())
+        .hasSize(2)
+        .satisfiesExactly(
+            terminate ->
+                assertThat(terminate)
+                    .isInstanceOfSatisfying(
+                        ProcessInstanceCreationTerminateInstruction.class,
+                        instruction ->
+                            assertThat(instruction.getAfterElementId()).isEqualTo(ELEMENT_ID_A)),
+            stub ->
+                assertThat(stub)
+                    .isInstanceOfSatisfying(
+                        ProcessInstanceCreationStubCallActivitiesInstruction.class,
+                        instruction ->
+                            assertThat(instruction.getProcessDefinitionIds())
+                                .containsExactly("child-a")));
+  }
+
+  @Test
+  public void shouldSendTypeExactlyOncePerRuntimeInstruction() {
+    // given
+    gatewayService.onCreateProcessInstanceRequest(DUMMY_RESPONSE);
+
+    // when
+    client
+        .newCreateInstanceCommand()
+        .processDefinitionKey(123)
+        .terminateAfterElement(ELEMENT_ID_A)
+        .stubCallActivities("child-a")
+        .send()
+        .join();
+
+    // then
+    final String rawBody = RestGatewayService.getLastRequest().getBodyAsString();
+    assertThat(rawBody)
+        .containsOnlyOnce("\"type\":\"TERMINATE_PROCESS_INSTANCE\"")
+        .containsOnlyOnce("\"type\":\"STUB_CALL_ACTIVITIES\"");
+  }
+
+  @Test
+  public void shouldRejectStubCallActivitiesWhenGrpcIsSelectedAfterTheInstruction() {
+    // given
+    final CreateProcessInstanceCommandStep1 command = client.newCreateInstanceCommand();
+    final FinalCommandStep<ProcessInstanceEvent> stubbedCommand =
+        command.processDefinitionKey(123).stubCallActivities("child-a");
+    command.useGrpc();
+
+    // when / then
+    assertThatThrownBy(stubbedCommand::send)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("stubCallActivities is only supported over REST");
+    assertThat(WireMock.getAllServeEvents()).isEmpty();
   }
 
   @Test
@@ -363,11 +469,11 @@ public class CreateProcessInstanceRestTest extends ClientRestTest {
     assertThat(startInstructionList).hasSize(1);
     assertThat(startInstructionList.get(0).getElementId()).isEqualTo(ELEMENT_ID_A);
 
-    final List<ProcessInstanceCreationTerminateInstruction> runtimeInstructionList =
+    final List<ProcessInstanceCreationRuntimeInstruction> runtimeInstructionList =
         request.getRuntimeInstructions();
     assertThat(runtimeInstructionList).hasSize(1);
     final ProcessInstanceCreationTerminateInstruction runtimeInstruction =
-        runtimeInstructionList.get(0);
+        (ProcessInstanceCreationTerminateInstruction) runtimeInstructionList.get(0);
     assertThat(runtimeInstruction.getAfterElementId()).isEqualTo(ELEMENT_ID_A);
     assertThat(runtimeInstruction.getType()).isEqualTo("TERMINATE_PROCESS_INSTANCE");
   }

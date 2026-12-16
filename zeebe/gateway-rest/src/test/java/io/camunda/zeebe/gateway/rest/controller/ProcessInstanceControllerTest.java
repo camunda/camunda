@@ -581,6 +581,272 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
         .isEqualTo("Activity_2");
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("creationTargets")
+  void shouldCreateProcessInstanceWithStubCallActivitiesInstruction(
+      final String ignoredName, final String creationTarget) {
+    // given
+    givenProcessInstanceCreationSucceeds();
+    final var request =
+        """
+            {
+                %s,
+                "runtimeInstructions": [
+                    {
+                        "type": "STUB_CALL_ACTIVITIES",
+                        "processDefinitionIds": ["child-a", "child-b"]
+                    }
+                ]
+            }"""
+            .formatted(creationTarget);
+
+    // when
+    postCreateProcessInstance(request).expectStatus().isOk();
+
+    // then
+    verify(processInstanceServices).createProcessInstance(createRequestCaptor.capture(), any());
+    final var runtimeInstructions = createRequestCaptor.getValue().runtimeInstructions();
+    assertThat(runtimeInstructions).hasSize(1);
+    assertThat(runtimeInstructions.getFirst().getType())
+        .isEqualTo(RuntimeInstructionType.STUB_CALL_ACTIVITIES);
+    assertThat(runtimeInstructions.getFirst().getBpmnProcessIds())
+        .containsExactly("child-a", "child-b");
+  }
+
+  @Test
+  void shouldKeepTerminateAndStubCallActivitiesInstructionsTogether() {
+    // given
+    givenProcessInstanceCreationSucceeds();
+    final var request =
+        """
+            {
+                "processDefinitionId": "bpmnProcessId",
+                "runtimeInstructions": [
+                    { "type": "TERMINATE_PROCESS_INSTANCE", "afterElementId": "Activity_1" },
+                    { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["child-a"] }
+                ]
+            }""";
+
+    // when
+    postCreateProcessInstance(request).expectStatus().isOk();
+
+    // then
+    verify(processInstanceServices).createProcessInstance(createRequestCaptor.capture(), any());
+    final var runtimeInstructions = createRequestCaptor.getValue().runtimeInstructions();
+    assertThat(runtimeInstructions).hasSize(2);
+    assertThat(runtimeInstructions.get(0).getType())
+        .isEqualTo(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
+    assertThat(runtimeInstructions.get(0).getAfterElementId()).isEqualTo("Activity_1");
+    assertThat(runtimeInstructions.get(1).getType())
+        .isEqualTo(RuntimeInstructionType.STUB_CALL_ACTIVITIES);
+    assertThat(runtimeInstructions.get(1).getBpmnProcessIds()).containsExactly("child-a");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("invalidStubCallActivitiesInstructions")
+  void shouldRejectInvalidStubCallActivitiesInstruction(
+      final String ignoredName, final String runtimeInstructions, final String expectedDetail) {
+    // given
+    final var request =
+        """
+            {
+                "processDefinitionId": "bpmnProcessId",
+                "runtimeInstructions": %s
+            }"""
+            .formatted(runtimeInstructions);
+
+    // when / then
+    postCreateProcessInstance(request)
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo(expectedDetail);
+    verify(processInstanceServices, never()).createProcessInstance(any(), any());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("creationTargets")
+  void shouldRejectStubCallActivitiesInstructionWithoutIdsForEveryCreationVariant(
+      final String ignoredName, final String creationTarget) {
+    // given
+    final var request =
+        """
+            {
+                %s,
+                "runtimeInstructions": [ { "type": "STUB_CALL_ACTIVITIES" } ]
+            }"""
+            .formatted(creationTarget);
+
+    // when / then
+    postCreateProcessInstance(request)
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("No processDefinitionIds provided.");
+    verify(processInstanceServices, never()).createProcessInstance(any(), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        """
+        { "afterElementId": "Activity_1" }""",
+        """
+        { "type": null, "afterElementId": "Activity_1" }"""
+      })
+  void shouldTreatRuntimeInstructionWithoutTypeAsTerminate(final String runtimeInstruction) {
+    // given
+    givenProcessInstanceCreationSucceeds();
+    final var request =
+        """
+            {
+                "processDefinitionId": "bpmnProcessId",
+                "runtimeInstructions": [ %s ]
+            }"""
+            .formatted(runtimeInstruction);
+
+    // when
+    postCreateProcessInstance(request).expectStatus().isOk();
+
+    // then
+    verify(processInstanceServices).createProcessInstance(createRequestCaptor.capture(), any());
+    final var runtimeInstructions = createRequestCaptor.getValue().runtimeInstructions();
+    assertThat(runtimeInstructions).hasSize(1);
+    assertThat(runtimeInstructions.getFirst().getType())
+        .isEqualTo(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
+    assertThat(runtimeInstructions.getFirst().getAfterElementId()).isEqualTo("Activity_1");
+  }
+
+  @Test
+  void shouldRejectRuntimeInstructionWithUnknownType() {
+    // given
+    final var request =
+        """
+            {
+                "processDefinitionId": "bpmnProcessId",
+                "runtimeInstructions": [ { "type": "UNKNOWN_INSTRUCTION", "afterElementId": "a" } ]
+            }""";
+
+    // when / then
+    postCreateProcessInstance(request)
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo(
+            "Unsupported runtime instruction type 'UNKNOWN_INSTRUCTION'. Expected one of"
+                + " [TERMINATE_PROCESS_INSTANCE, STUB_CALL_ACTIVITIES].");
+    verify(processInstanceServices, never()).createProcessInstance(any(), any());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("runtimeInstructionsWithPropertyOfTheOtherVariant")
+  void shouldRejectRuntimeInstructionWithPropertyOfTheOtherVariant(
+      final String ignoredName, final String runtimeInstruction, final String offendingProperty) {
+    // given
+    final var request =
+        """
+            {
+                "processDefinitionId": "bpmnProcessId",
+                "runtimeInstructions": [ %s ]
+            }"""
+            .formatted(runtimeInstruction);
+
+    // when / then
+    postCreateProcessInstance(request)
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .value(String.class, detail -> assertThat(detail).contains(offendingProperty));
+    verify(processInstanceServices, never()).createProcessInstance(any(), any());
+  }
+
+  static Stream<Arguments> creationTargets() {
+    return Stream.of(
+        Arguments.of("by id", "\"processDefinitionId\": \"bpmnProcessId\""),
+        Arguments.of("by key", "\"processDefinitionKey\": \"123\""),
+        Arguments.of(
+            "by version tag",
+            "\"processDefinitionId\": \"bpmnProcessId\","
+                + " \"processDefinitionVersionTag\": \"release-1\""));
+  }
+
+  static Stream<Arguments> invalidStubCallActivitiesInstructions() {
+    final var illegalIdDetail =
+        "The provided processDefinitionIds contains illegal characters. It must match the pattern"
+            + " '^[\\p{L}_][\\p{L}\\p{N}_\\-.]*$'.";
+    return Stream.of(
+        Arguments.of(
+            "missing processDefinitionIds",
+            """
+            [ { "type": "STUB_CALL_ACTIVITIES" } ]""",
+            "No processDefinitionIds provided."),
+        Arguments.of(
+            "empty processDefinitionIds",
+            """
+            [ { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": [] } ]""",
+            "No processDefinitionIds provided."),
+        Arguments.of(
+            "blank id",
+            """
+            [ { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["a", " "] } ]""",
+            illegalIdDetail),
+        Arguments.of(
+            "id that breaks the process definition id pattern",
+            """
+            [ { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["1abc"] } ]""",
+            illegalIdDetail),
+        Arguments.of(
+            "two stub instructions",
+            """
+            [ { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["a"] },
+              { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["b"] } ]""",
+            "Only one runtime instruction of type STUB_CALL_ACTIVITIES is allowed, but got 2."));
+  }
+
+  static Stream<Arguments> runtimeInstructionsWithPropertyOfTheOtherVariant() {
+    return Stream.of(
+        Arguments.of(
+            "stub carrying afterElementId",
+            """
+            { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["child-a"],
+              "afterElementId": "Activity_1" }""",
+            "afterElementId"),
+        Arguments.of(
+            "terminate carrying processDefinitionIds",
+            """
+            { "type": "TERMINATE_PROCESS_INSTANCE", "afterElementId": "Activity_1",
+              "processDefinitionIds": ["child-a"] }""",
+            "processDefinitionIds"));
+  }
+
+  private void givenProcessInstanceCreationSucceeds() {
+    final var mockResponse =
+        new ProcessInstanceCreationRecord()
+            .setProcessDefinitionKey(123L)
+            .setBpmnProcessId("bpmnProcessId")
+            .setProcessInstanceKey(456L)
+            .setTenantId("<default>");
+    when(processInstanceServices.createProcessInstance(
+            any(ProcessInstanceCreateRequest.class), any()))
+        .thenReturn(CompletableFuture.completedFuture(mockResponse));
+  }
+
+  private ResponseSpec postCreateProcessInstance(final String request) {
+    return webClient
+        .post()
+        .uri(PROCESS_INSTANCES_START_URL)
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange();
+  }
+
   @Test
   void shouldCreateProcessInstancesWithResultWithProcessDefinitionKey() {
     // given

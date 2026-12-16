@@ -57,6 +57,7 @@ public final class CreateProcessInstanceWithResultCommandImpl
   private final RequestConfig.Builder httpRequestConfig;
   private final ProcessInstanceCreationInstruction httpRequestObject;
   private final CamundaClientConfiguration config;
+  private final boolean restOnlyInstruction;
 
   public CreateProcessInstanceWithResultCommandImpl(
       final JsonMapper jsonMapper,
@@ -67,8 +68,10 @@ public final class CreateProcessInstanceWithResultCommandImpl
       final HttpClient httpClient,
       final boolean preferRestOverGrpc,
       final ProcessInstanceCreationInstruction httpRequestObject,
-      final CamundaClientConfiguration config) {
+      final CamundaClientConfiguration config,
+      final boolean restOnlyInstruction) {
     this.config = config;
+    this.restOnlyInstruction = restOnlyInstruction;
     this.jsonMapper = jsonMapper;
     this.asyncStub = asyncStub;
     createProcessInstanceRequestBuilder = grpcRequestObject;
@@ -98,9 +101,12 @@ public final class CreateProcessInstanceWithResultCommandImpl
   public CamundaFuture<ProcessInstanceResult> send() {
     if (useRest) {
       return sendRestRequest();
-    } else {
-      return sendGrpcRequest();
     }
+    if (restOnlyInstruction) {
+      throw new IllegalStateException(
+          CreateProcessInstanceCommandImpl.REST_ONLY_INSTRUCTION_MESSAGE);
+    }
+    return sendGrpcRequest();
   }
 
   private CamundaFuture<ProcessInstanceResult> sendRestRequest() {

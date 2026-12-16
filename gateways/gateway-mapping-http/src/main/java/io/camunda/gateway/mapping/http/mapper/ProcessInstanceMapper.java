@@ -36,6 +36,7 @@ import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstructionById;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstructionByKey;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstructionByVersionTag;
+import io.camunda.gateway.protocol.model.ProcessInstanceCreationStubCallActivitiesInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationTerminateInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceMigrationBatchOperationRequest;
 import io.camunda.gateway.protocol.model.ProcessInstanceMigrationInstruction;
@@ -199,13 +200,25 @@ public class ProcessInstanceMapper {
   }
 
   private static List<ProcessInstanceCreationRuntimeInstruction> toRuntimeInstructions(
-      final List<ProcessInstanceCreationTerminateInstruction> instructions) {
+      final List<io.camunda.gateway.protocol.model.ProcessInstanceCreationRuntimeInstruction>
+          instructions) {
     return instructions.stream()
         .map(
             instruction ->
-                new ProcessInstanceCreationRuntimeInstruction()
-                    .setType(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
-                    .setAfterElementId(instruction.getAfterElementId()))
+                switch (instruction) {
+                  case final ProcessInstanceCreationTerminateInstruction terminate ->
+                      new ProcessInstanceCreationRuntimeInstruction()
+                          .setType(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
+                          .setAfterElementId(terminate.getAfterElementId());
+                  case final ProcessInstanceCreationStubCallActivitiesInstruction stub ->
+                      new ProcessInstanceCreationRuntimeInstruction()
+                          .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                          .setBpmnProcessIds(stub.getProcessDefinitionIds());
+                  default ->
+                      throw new IllegalStateException(
+                          "Expected a terminate or stub call activities runtime instruction, but got "
+                              + instruction);
+                })
         .toList();
   }
 
