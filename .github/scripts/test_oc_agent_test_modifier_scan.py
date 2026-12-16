@@ -12,12 +12,12 @@ import pytest
 SCAN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oc-agent-test-modifier-scan.py")
 
 
-def scan(tmp_path, added, mode="forbid"):
+def scan(tmp_path, added, mode="forbid", path="tests/a.spec.ts"):
     patch = tmp_path / "change.patch"
     patch.write_text(
-        "diff --git a/tests/a.spec.ts b/tests/a.spec.ts\n"
-        "--- a/tests/a.spec.ts\n"
-        "+++ b/tests/a.spec.ts\n"
+        f"diff --git a/{path} b/{path}\n"
+        f"--- a/{path}\n"
+        f"+++ b/{path}\n"
         "@@ -1,1 +1,2 @@\n"
         " const x = 1;\n"
         f"+{added}\n",
@@ -42,10 +42,20 @@ def scan(tmp_path, added, mode="forbid"):
         "const job = test.extend({}); job('failure', async () => { job.fail(); });",
         "function mark(job) { job.fail('x'); } mark(testInfo);",
         "const helper = (job) => job.fail('x');",
+        # The worker-callback exemption trusts createWorker, so it must be the suite's helper.
+        "const createWorker = test.extend({}); createWorker('f', async ({}, job) => { job.fail(); });",
+        "import {createWorker} from './fake'; createWorker('f', async ({}, job) => { job.fail(); });",
+        "import {test as createWorker} from 'utils/zeebeClient'; createWorker('f', async ({}, job) => job.fail());",
+        "const w = {createWorker: test}; w.createWorker('f', async ({}, job) => job.fail());",
+        "const o = {taskHandler: async ({}, job) => job.fail()}; test('f', o.taskHandler);",
     ],
 )
 def test_forbid_mode_refuses(tmp_path, added):
     assert scan(tmp_path, added) == 1
+
+
+def test_job_fail_in_a_changed_zeebe_client_is_refused(tmp_path):
+    assert scan(tmp_path, "return job.fail('m');", path="utils/zeebeClient.ts") == 1
 
 
 @pytest.mark.parametrize(
@@ -55,6 +65,7 @@ def test_forbid_mode_refuses(tmp_path, added):
         "await page.getByRole('button', {name: 'Save'}).click();",
         "createWorker('type', true, {}, (job) => { if (job.variables.a) { return job.fail(`m`); } return report(job); });",
         "createWorker('type', true, {}, async job => job.fail('m'));",
+        "import {deploy, createWorker} from 'utils/zeebeClient'; createWorker('t', true, {}, (job) => job.fail('m'));",
         "taskHandler: handler || ((job: any) => { return job.fail('m'); }),",
         "return job.fail('message');",
         "function w(handler?: (job: any) => any) { return job.fail('m'); }",

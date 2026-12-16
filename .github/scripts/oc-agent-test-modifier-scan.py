@@ -94,6 +94,17 @@ TYPE_BEFORE = re.compile(r"\?\s*:\s*$")
 WORKER_CALLBACK = re.compile(r"(?:\bcreateWorker\s*\((?:[^()]|\([^()]*\))*,"
                              r"|\btaskHandler\s*:(?:\s*[\w$.]+\s*\|\|)?)(?:\s*//[^\n]*\n)*"
                              r"\s*(?:async\s*)?\(?\s*$")
+# WORKER_CALLBACK trusts the names too, so a change that calls job.fail must
+# take createWorker only from utils/zeebeClient and must not define either.
+WORKER_NAMES = r"(?:createWorker|taskHandler)"
+WORKER_BIND = re.compile(r"\b(?:const|let|var|class|function)\s+" + WORKER_NAMES + r"\b"
+                         r"|\b" + WORKER_NAMES + r"\s*=(?![=>])"
+                         r"|\b(?:const|let|var)\s*[\[{][^=;]*\b" + WORKER_NAMES + r"\b[^=;]*="
+                         r"|\bas\s+" + WORKER_NAMES + r"\b|\bcreateWorker\s*:|\.taskHandler\b"
+                         r"|\b" + WORKER_NAMES + r"\s*\([^()]*\)\s*(?::[^{;]*)?\{")
+WORKER_IMPORT = re.compile(r"\bimport\b[^;]*?\b" + WORKER_NAMES + r"\b[^;]*")
+ZEEBE_CLIENT = re.compile(r"\bfrom\s*(['\"])(?:\.{1,2}/)*utils/zeebeClient\1")
+ZEEBE_CLIENT_PATH = re.compile(r"\bb/(?:\S*/)?utils/zeebeClient\.[jt]s$")
 
 CONFIGURE = re.compile(r"\bconfigure\s*\(")
 # A key named retries: bare, quoted, or a literal computed key, which
@@ -199,7 +210,7 @@ def main():
         runs, configure_files = added_runs(f.read().replace("\ufeff", " "))
 
     line_skips = norm_skips = 0
-    job_fail = foreign_job = False
+    job_fail = foreign_job = foreign_worker = False
     retries_files = set()
     for path, run in runs:
         line_skips += sum(len(LINE_SKIP.findall(line)) for line in run)
@@ -221,6 +232,10 @@ def main():
                 job_fail = True
             if JOB_DECL.search(text):
                 foreign_job = True
+            if (WORKER_BIND.search(text) or ZEEBE_CLIENT_PATH.search(path or "")
+                    or any(not ZEEBE_CLIENT.search(m.group(0))
+                           for m in WORKER_IMPORT.finditer(text))):
+                foreign_worker = True
             for m in JOB_PARAM.finditer(text):
                 prefix = text[:m.start()]
                 if (m.group(1) == "{" and NOT_PARAMS.search(prefix)) or TYPE_BEFORE.search(prefix):
@@ -238,6 +253,9 @@ def main():
 
     if job_fail and foreign_job:
         print("the change calls job.fail and binds job outside a Zeebe worker callback")
+        sys.exit(1)
+    if job_fail and foreign_worker:
+        print("the change calls job.fail and defines or re-binds the Zeebe worker helper")
         sys.exit(1)
 
     if configure_files & retries_files:
