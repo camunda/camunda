@@ -654,11 +654,11 @@ Consequences, measured against the shipped assets for four releases:
 
 ## The apply dry run
 
-Nothing consumes `labels.json` and `comments.json` yet: zcl still applies `version:<tag>` and a
-weekly script still comments on closed issues. The `apply` action (`apply/action.yml`) rehearses
-the replacement. It plans the writes a real apply would make, compares that plan with what zcl
-labelled, and reports the difference. It **never writes to GitHub**, and `dry-run=false` fails
-closed until a real executor exists (#57714).
+The `apply` action (`apply/action.yml`) has two modes. The default, `dry-run=true`, rehearses the
+replacement for zcl's labels and the weekly script's comments: it plans the writes a real apply
+would make, compares that plan with what zcl labelled, and reports the difference. A dry run
+**never writes to GitHub**. `dry-run=false` writes the labels; see
+[Real label writes](#real-label-writes) below.
 
 It runs in the shadow job right after the generate step, with the same read-only token.
 Its `compared` output is `false` when the comparison was skipped or no issue carried the label, and
@@ -702,6 +702,42 @@ count is usually zero; compare again after its next run.
 | No issue carries the label                                              | Warning, generator's plan shown, no comparison                         |
 | Some issue states unreadable, or comments truncated                     | Warning names them; the report marks the comment comparison incomplete |
 | API failure (permission, retries exhausted)                             | The step fails; the job summary and a warning name the apply outcome   |
+
+### Real label writes
+
+With `dry-run=false` the action adds `version:<version>` to every issue and pull request in
+`labels.json` that does not carry it yet. It reads who already has the label with the same listing
+the dry run uses, so a re-run adds nothing. If that listing cannot be read, a warning in the summary
+says so and every item is labelled, which is safe because adding a label an item carries is a no-op.
+The summary and `apply-result.json` (`existingLabelsRead: false`) then say that the added count may
+include items that already carried it. An empty `labels.json` is reported as a warning, not as
+"nothing to add", since a release with no delivered work points at the generate step. Issues and pull requests both go through
+`POST /repos/{owner}/{repo}/issues/{number}/labels`. When there is something to add, the label is
+created first if the repository lacks it (colour `8e8e8e`, like the labels zcl created); an
+"already exists" answer counts as existing, and a failed check is only a warning, because adding a
+missing label creates it anyway.
+
+Writes are made one at a time, a second apart, as GitHub asks for content-creating requests. A
+secondary rate limit (403 or 429 naming it, or carrying `retry-after`) is waited out and retried by
+the shared `fetchWithRetry`. On writes, a named `retry-after` is honoured in full and an unnamed one
+waits at least a minute; reads cap a named wait at 60 s and otherwise keep the shorter exponential
+backoff. All the waiting of one apply run, on rate limits and transient errors alike, is capped at
+**8 minutes in total**: a wait that would pass it is not taken, and that item and every later write
+fail as "Not attempted", without sending anything early while GitHub still limits the token. They
+are listed like any failed item, so a re-run picks them up, and the summary gives the number of
+retries and the total wait. With the 1 s pacing, a patch's tens of items finish well inside a
+20-minute job timeout. A bare 403 is a permission failure and is not retried. Writes do not follow redirects: a transferred issue answers with a 3xx,
+and a followed redirect would turn the POST into a GET that writes nothing, so a 3xx is a failed item. A failed item is recorded and the rest go on. The job summary gives
+the counts (added, already carried it, failed) and lists the first 100 failed items, each linked to
+its issue or pull request with its error, then "+N more"; `apply-result.json` (`schemaVersion`
+`1.0.0`) records all of them in `input-dir`. The step
+fails when any item failed, and its `applied` and `failed` outputs carry the counts.
+
+Unlike the dry run, missing or malformed input files and a generate outcome other than `success`
+fail the step: a write that quietly did nothing would read as done.
+
+**Labels only.** `comments.json` is not acted on in this mode. The weekly
+`add-release-comments-to-issues.yml` workflow still posts the "released in" comments.
 
 ---
 
@@ -771,8 +807,9 @@ fresh build.
 ```
 src/
   generate.ts        entrypoint: wires every stage, owns the worker pool and batching
-  apply-main.ts      entrypoint of the apply dry run (apply/index.ts is its pure planner)
-  apply/             planner + report (index.ts), zcl-label reader (reader.ts), orchestration (run.ts)
+  apply-main.ts      entrypoint of apply, dry run or real (apply/index.ts is its pure planner)
+  apply/             planner + reports (index.ts), label reader (reader.ts), label writer
+                     (writer.ts), orchestration (run.ts)
   range/index.ts     baseline strategy, commit→PR dedupe, merge-back and range-membership rules
   range/walk.ts      the only git calls: merge-base and the first-parent log
   resolve/index.ts   batched GraphQL: commit→PR, PR metadata, ref classification, issue close events
@@ -793,7 +830,7 @@ src/
 test/                one file per module; the pure modules need no network at all
 generate/action.yml  the generator's inputs and outputs
 generate/dist/       committed ncc bundle — rebuild with `npm run build`
-apply/action.yml     the apply dry run's inputs
+apply/action.yml     the apply action's inputs and outputs
 apply/dist/          committed ncc bundle — rebuild with `npm run build`
 ```
 

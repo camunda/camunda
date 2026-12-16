@@ -1,25 +1,32 @@
-name: Release-notes apply (dry run)
+name: Release-notes apply
 description: >
-  Compares the generator's labels.json and comments.json with the version:<tag>
-  labels zcl applied, and writes a divergence report to the job summary.
-  Read-only: it never labels or comments. Real writes are the cutover work
-  unit's job; dry-run=false fails closed until that exists.
+  Dry run (default): compares the generator's labels.json and comments.json with
+  the version:<tag> labels zcl applied, and writes a divergence report to the
+  job summary. Read-only: it never labels or comments.
+  Real apply (dry-run=false): adds version:<tag> to every issue and pull request
+  in labels.json that lacks it, creating the label if needed, and writes
+  apply-result.json. Labels only; comments.json is not acted on.
 inputs:
   token:
-    description: Token used to read issues and labels. Read-only scopes only.
+    description: >
+      Token used to read issues and labels. A dry run needs read-only scopes only.
+      A real apply also writes labels, so it needs issues and pull-requests write.
     required: true
   input-dir:
-    description: Directory holding the generator's labels.json, comments.json and changelog.json. apply-divergence.json is written here too.
+    description: Directory holding the generator's labels.json, comments.json and changelog.json. apply-divergence.json (dry run) or apply-result.json (real apply) is written here too.
     required: false
     default: '.'
   generate-outcome:
     description: >
       Outcome of the generate step (steps.<id>.outcome). When it is not
-      success the comparison is skipped with a warning. Empty means unknown.
+      success a dry run skips the comparison with a warning and a real apply
+      fails. Empty means unknown.
     required: false
     default: ''
   dry-run:
-    description: Must be true. Any other value fails, because real apply is not implemented.
+    description: >
+      'true' (default) compares only and writes nothing; 'false' writes the
+      labels. Any other value fails.
     required: false
     default: 'true'
 outputs:
@@ -28,6 +35,14 @@ outputs:
       'true' when the generator's plan was compared with what zcl and the legacy
       script did; 'false' when the comparison was skipped (missing or bad files,
       failed generate step) or showed only the generator's plan (no issue baseline).
+      Always 'false' for a real apply.
+  applied:
+    description: Real apply only. How many issues and pull requests the label was added to.
+  failed:
+    description: >
+      Real apply only. How many issues and pull requests could not be labelled.
+      The step fails when this is not 0; the items are listed in the job summary
+      and apply-result.json.
 runs:
   using: node24
   main: dist/index.js
