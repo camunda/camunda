@@ -52,7 +52,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 	} = useDecisionInstancesSearch(search);
 
 	const isRefreshing = isFetching && !isFetchingPreviousPage && !isFetchingNextPage;
-	const selection = useInstancesSelection(totalCount);
+	const selection = useInstancesSelection(totalCount, hasMoreTotalItems);
 
 	const bulkDelete = useBulkDelete({
 		selectedCount: selection.selectedCount,

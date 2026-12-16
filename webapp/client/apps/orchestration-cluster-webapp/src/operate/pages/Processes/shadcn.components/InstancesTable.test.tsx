@@ -295,4 +295,32 @@ describe('<InstancesTable /> (design system)', () => {
 
 		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 1'})).toBeChecked();
 	});
+
+	it('should select all again with one click after every row was deselected', async ({worker}) => {
+		worker.use(
+			mockInstances([
+				createProcessInstance({processInstanceKey: '1'}),
+				createProcessInstance({processInstanceKey: '2'}),
+			]),
+		);
+
+		const screen = await renderInstancesTable();
+
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 2'})).toBeVisible();
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select all instances'}));
+		await expect.element(screen.getByRole('checkbox', {name: 'Select all instances'})).toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 1'})).toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 2'})).toBeChecked();
+
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance 1'}));
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance 2'}));
+		await expect.element(screen.getByRole('checkbox', {name: 'Select all instances'})).not.toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 1'})).not.toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 2'})).not.toBeChecked();
+
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select all instances'}));
+
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 1'})).toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 2'})).toBeChecked();
+	});
 });

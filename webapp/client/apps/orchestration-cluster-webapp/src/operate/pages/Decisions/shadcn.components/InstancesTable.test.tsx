@@ -206,6 +206,35 @@ describe('<InstancesTable /> (shadcn)', () => {
 			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
 		});
 
+		it('should select all again with one click after every row was deselected', async ({worker}) => {
+			worker.use(
+				mockInstances([
+					createDecisionInstance({decisionEvaluationInstanceKey: '1'}),
+					createDecisionInstance({decisionEvaluationInstanceKey: '2'}),
+				]),
+			);
+
+			const screen = await renderInstancesTable();
+
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeVisible();
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}));
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
+
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).not.toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).not.toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).not.toBeChecked();
+
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}));
+
+			await expect.element(screen.getByText('2 items selected')).toBeVisible();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
+		});
+
 		it('should clear the selection when the filter changes', async ({worker}) => {
 			worker.use(mockInstances([createDecisionInstance({decisionEvaluationInstanceKey: '1'})]));
 

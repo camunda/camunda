@@ -1694,4 +1694,35 @@ describe('<InstancesTable />', () => {
 		await expect.element(screen.getByText('Contact the administrator if you need access.')).toBeVisible();
 		expect(document.querySelector('.cds--toast-notification--warning')).not.toBeNull();
 	});
+
+	it('should select all again with one click after every row was deselected', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '1'}), createProcessInstance({processInstanceKey: '2'})],
+					}),
+				),
+			}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: EMPTY_BATCH_OPERATION_ITEMS_RESPONSE}),
+		);
+
+		const screen = await renderInstancesTable();
+
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select all items'}), {force: true});
+		await expect.element(screen.getByRole('checkbox', {name: 'Select all items'})).toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 1'})).toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 2'})).toBeChecked();
+
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance 1'}), {force: true});
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance 2'}), {force: true});
+		await expect.element(screen.getByRole('checkbox', {name: 'Select all items'})).not.toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 1'})).not.toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 2'})).not.toBeChecked();
+
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select all items'}), {force: true});
+
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 1'})).toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 2'})).toBeChecked();
+	});
 });

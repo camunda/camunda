@@ -9,6 +9,7 @@
 import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {HttpResponse} from 'msw';
+import type {SetupWorker} from 'msw/browser';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
@@ -177,6 +178,85 @@ describe('<InstancesTable />', () => {
 			await expect
 				.element(screen.getByRole('dialog'))
 				.toMatchTextContent('10000+ instances selected for delete operation.');
+		});
+
+		it('should select all again with one click after every row was deselected', async ({worker}) => {
+			worker.use(
+				mockQueryDecisionInstancesEndpoint({
+					successResponse: HttpResponse.json(
+						createQueryDecisionInstancesResponse({
+							items: [
+								createDecisionInstance({decisionEvaluationInstanceKey: '1'}),
+								createDecisionInstance({decisionEvaluationInstanceKey: '2'}),
+							],
+						}),
+					),
+				}),
+			);
+
+			const screen = await renderInstancesTable();
+
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}), {force: true});
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
+
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}), {force: true});
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 2'}), {force: true});
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).not.toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).not.toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).not.toBeChecked();
+
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}), {force: true});
+
+			await expect.element(screen.getByText('2 items selected')).toBeVisible();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
+		});
+
+		describe('with a capped count that is only a lower bound', () => {
+			async function renderWithEveryRowExcluded(worker: SetupWorker) {
+				worker.use(
+					mockQueryDecisionInstancesEndpoint({
+						successResponse: HttpResponse.json(
+							createQueryDecisionInstancesResponse({
+								items: [
+									createDecisionInstance({decisionEvaluationInstanceKey: '1'}),
+									createDecisionInstance({decisionEvaluationInstanceKey: '2'}),
+								],
+								page: {totalItems: 2, hasMoreTotalItems: true},
+							}),
+						),
+					}),
+				);
+
+				const screen = await renderInstancesTable();
+				await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}), {force: true});
+				await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}), {force: true});
+				await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 2'}), {force: true});
+				await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).not.toBeChecked();
+				return screen;
+			}
+
+			it('should keep the truncation marker when a row is re-included after every loaded row was excluded', async ({
+				worker,
+			}) => {
+				const screen = await renderWithEveryRowExcluded(worker);
+
+				await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}), {force: true});
+
+				await expect.element(screen.getByText('1+ items selected')).toBeVisible();
+			});
+
+			it('should select all with one header click after every loaded row was excluded', async ({worker}) => {
+				const screen = await renderWithEveryRowExcluded(worker);
+
+				await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}), {force: true});
+
+				await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).toBeChecked();
+				await expect.element(screen.getByText('2+ items selected')).toBeVisible();
+			});
 		});
 
 		it('should keep the truncation marker after exclusions reduce the counted selection to one', async () => {
