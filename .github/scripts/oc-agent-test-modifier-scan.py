@@ -294,6 +294,27 @@ def added_runs(patch):
     return runs, configure_files, modifier_arg_files
 
 
+def removal_exposes_code(patch):
+    """Whether a removed line could turn unchanged lines into live code.
+
+    Deleting an unbalanced comment delimiter, an unclosed template literal or
+    a string line continuation exposes unchanged lines, such as a
+    commented-out test.skip, that the added-text scan never sees.
+    """
+    in_hunk = False
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif line.startswith("@@ "):
+            in_hunk = True
+        elif in_hunk and line.startswith("-"):
+            text = line[1:]
+            if (text.count("/*") != text.count("*/") or text.count("`") % 2
+                    or text.rstrip().endswith("\\")):
+                return True
+    return False
+
+
 def zeebe_client_worker_change(patch):
     """Whether a changed line of utils/zeebeClient touches the worker."""
     in_file = False
@@ -369,6 +390,9 @@ def main():
         print("the change defines or re-binds the Zeebe worker helper")
         sys.exit(1)
 
+    if removal_exposes_code(patch_text):
+        print("the change removes a comment or template delimiter, which can expose unchanged code")
+        sys.exit(1)
     if configure_files & retries_files:
         print("the change sets Playwright retries")
         sys.exit(1)

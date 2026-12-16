@@ -153,3 +153,25 @@ def test_removing_a_whole_skip_passes(tmp_path):
         "   test('a', async () => {});\n"
     )
     assert scan_patch(tmp_path, body) == 0
+
+
+def test_deleting_comment_delimiters_around_a_skip_is_refused(tmp_path):
+    body = (
+        "@@ -1,5 +1,3 @@\n"
+        " const x = 1;\n"
+        "-/*\n"
+        " test.skip(true, 'disabled');\n"
+        "-*/\n"
+        " const y = 2;\n"
+    )
+    assert scan_patch(tmp_path, body) == 1
+
+
+def test_deleting_a_balanced_comment_passes(tmp_path):
+    body = (
+        "@@ -1,3 +1,2 @@\n"
+        " const x = 1;\n"
+        "-/* old note */\n"
+        " const y = 2;\n"
+    )
+    assert scan_patch(tmp_path, body) == 0
