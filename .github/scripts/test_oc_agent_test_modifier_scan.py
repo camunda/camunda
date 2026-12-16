@@ -48,6 +48,10 @@ def scan(tmp_path, added, mode="forbid", path="tests/a.spec.ts"):
         "import {test as createWorker} from 'utils/zeebeClient'; createWorker('f', async ({}, job) => job.fail());",
         "const w = {createWorker: test}; w.createWorker('f', async ({}, job) => job.fail());",
         "const o = {taskHandler: async ({}, job) => job.fail()}; test('f', o.taskHandler);",
+        # Spreading copies the modifiers; destructuring takes one without a member access.
+        "const {['sk' + 'ip']: omit} = {...test}; omit('x', async () => {});",
+        "function run({skip}) { skip('x', () => {}); } run(testInfo);",
+        "const h = ({['sk' + 'ip']: s}) => s('x', () => {});",
     ],
 )
 def test_forbid_mode_refuses(tmp_path, added):
@@ -63,6 +67,8 @@ def test_job_fail_in_a_changed_zeebe_client_is_refused(tmp_path):
     [
         "const rows = Object.entries(data).map(([k, v]) => k + v);",
         "await page.getByRole('button', {name: 'Save'}).click();",
+        "const body = {...defaults, description: 'only description provided'};",
+        "const map = {[key]: value}; const {data} = await res.json();",
         "createWorker('type', true, {}, (job) => { if (job.variables.a) { return job.fail(`m`); } return report(job); });",
         "createWorker('type', true, {}, async job => job.fail('m'));",
         "import {deploy, createWorker} from 'utils/zeebeClient'; createWorker('t', true, {}, (job) => job.fail('m'));",

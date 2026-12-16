@@ -70,6 +70,13 @@ CHECKS = [
     (re.compile(r"\bObject\s*\.\s*(?:entries|keys|values|assign)\s*\(?\s*(?:" + NAMES
                 + r"|testInfo)\b"),
      "the change enumerates a test object's members"),
+    (re.compile(r"\.\.\.\s*\(?\s*(?:" + NAMES + r"|testInfo)\b"),
+     "the change spreads a test object"),
+    # A destructuring pattern, in an assignment or a parameter list, that takes
+    # a modifier by name or by a computed key from whatever it is given.
+    (re.compile(r"\{[^{}]*(?:\b(?:skip|fixme|only|fail)\b|\[[^\]]*\]\s*:)[^{}]*\}\s*"
+                r"(?:=(?![=>])|\)\s*(?::[^=;{()]*)?(?:=>|\{))"),
+     "the change destructures a modifier or a computed key"),
     (re.compile(r"\[\s*(?:" + NAMES + r"|testInfo)\s*[\],]|,\s*(?:"
                 + NAMES + r"|testInfo)\s*\]"),
      "the change puts a test object in an array"),
