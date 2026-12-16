@@ -297,20 +297,25 @@ for (const [view, documentsRole, selectedAttribute] of [
 					);
 					await openHistory();
 					const table = page.getByRole('table', {name: 'Changes of order'});
+					const newest = table.getByText('"change 0"', {exact: true});
 					const targetRow = table.getByRole('row').filter({hasText: '"change 19"'}).first();
 					await targetRow.getByRole('button', {name: 'Expand change'}).click();
-					await expect(table.getByRole('button', {name: 'Open full diff'})).toHaveCount(1);
+					await expect(table.getByRole('button', {name: 'Open full diff'})).toBeInViewport({ratio: 1});
+					await table.hover();
+					await page.mouse.wheel(0, -10000);
+					await expect(newest).toBeInViewport();
 
 					await page.getByRole('tab', {name: 'Operations Log', exact: true}).click();
+					await expect(table).toHaveCount(0);
 					await page.getByRole('tab', {name: 'Variables', exact: true}).click();
 
-					await expect(table.getByText('"change 0"', {exact: true})).toBeInViewport();
+					await expect(newest).toBeInViewport();
 					await expect(targetRow.getByRole('button', {name: 'Expand change'})).toBeVisible();
 					await expect(targetRow.getByRole('button', {name: 'Collapse change'})).toHaveCount(0);
 					await expect(table.getByRole('button', {name: 'Open full diff'})).toHaveCount(0);
 
 					await targetRow.getByRole('button', {name: 'Expand change'}).click();
-					await expect(table.getByRole('button', {name: 'Open full diff'})).toHaveCount(1);
+					await expect(table.getByRole('button', {name: 'Open full diff'})).toBeInViewport({ratio: 1});
 				},
 			);
 

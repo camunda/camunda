@@ -30,7 +30,9 @@ function scrollIntoContainerView(element: HTMLElement) {
 
 	const containerRect = container.getBoundingClientRect();
 	const elementRect = element.getBoundingClientRect();
-	const stickyHeaderHeight = container.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+	const tableHead = element.closest('table')?.tHead ?? null;
+	const hasStickyHeader = tableHead !== null && getComputedStyle(tableHead).position === 'sticky';
+	const stickyHeaderHeight = hasStickyHeader ? tableHead.getBoundingClientRect().height : 0;
 	const overflow = elementRect.bottom - containerRect.bottom;
 	if (overflow > 0) {
 		container.scrollBy({top: Math.min(overflow, elementRect.top - containerRect.top - stickyHeaderHeight)});
