@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.db.impl.rocksdb.transaction;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.db.impl.DbCompositeKey;
@@ -61,6 +63,40 @@ final class ZeebeRocksDbIterationTest {
   @AfterEach
   void tearDown() throws Exception {
     zeebeDb.close();
+  }
+
+  @Test
+  void shouldCheckEmptinessWithoutReadingValuesOrAdvancing() {
+    // given
+    columnFamily.upsert(compositeKey, DbNil.INSTANCE);
+
+    // when
+    final var empty = columnFamily.isEmpty();
+
+    // then
+    assertThat(empty).isFalse();
+    Mockito.verify(iterator, Mockito.never()).value();
+    Mockito.verify(iterator, Mockito.never()).next();
+  }
+
+  @Test
+  void shouldCountOnlyMatchingPrefixesWithoutMaterializingFullKeys() {
+    // given
+    firstKey.wrapLong(1);
+    columnFamily.upsert(compositeKey, DbNil.INSTANCE);
+    secondKey.wrapLong(2);
+    columnFamily.upsert(compositeKey, DbNil.INSTANCE);
+    firstKey.wrapLong(2);
+    columnFamily.upsert(compositeKey, DbNil.INSTANCE);
+
+    // when
+    firstKey.wrapLong(1);
+    final var count = columnFamily.countEqualPrefix(firstKey);
+
+    // then
+    assertThat(count).isEqualTo(2);
+    Mockito.verify(iterator, Mockito.never()).key();
+    Mockito.verify(iterator, Mockito.never()).value();
   }
 
   @Test
