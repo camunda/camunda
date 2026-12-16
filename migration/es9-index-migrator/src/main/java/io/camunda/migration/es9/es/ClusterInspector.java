@@ -17,6 +17,7 @@ import co.elastic.clients.elasticsearch.indices.DataStream;
 import co.elastic.clients.elasticsearch.indices.IndexSettings;
 import co.elastic.clients.elasticsearch.indices.IndexState;
 import co.elastic.clients.elasticsearch.indices.stats.IndicesStats;
+import co.elastic.clients.elasticsearch.indices.stats.ShardSequenceNumber;
 import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
 import co.elastic.clients.json.JsonData;
 import io.camunda.migration.es9.classify.PreflightChecks;
@@ -388,13 +389,18 @@ public final class ClusterInspector {
         .get(index);
   }
 
-  private static Optional<Long> primarySeqNo(final List<ShardStats> copies) {
-    return copies.stream()
-        .filter(c -> c.routing() == null || c.routing().primary())
+  private static Optional<Long> primarySeqNo(final List<ShardStats> stats) {
+    final var primaries =
+        stats.stream().filter(c -> c.routing() == null || c.routing().primary()).toList();
+    if (primaries.size() > 1) {
+      throw new IllegalStateException(
+          "Elasticsearch returned " + primaries.size() + " primary copies of one shard");
+    }
+    return primaries.stream()
         .map(ShardStats::seqNo)
         .filter(Objects::nonNull)
         .findFirst()
-        .map(n -> n.maxSeqNo());
+        .map(ShardSequenceNumber::maxSeqNo);
   }
 
   /** Whether {@code _migration/system_features} has anything left to migrate. */

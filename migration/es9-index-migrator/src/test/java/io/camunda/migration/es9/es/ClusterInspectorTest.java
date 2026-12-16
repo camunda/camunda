@@ -179,6 +179,20 @@ final class ClusterInspectorTest {
         .hasMessageContaining("no sequence number");
   }
 
+  @Test
+  void shouldRefuseAShardWithMoreThanOnePrimary() {
+    // given
+    final var shards = Map.of("0", List.of(primary(5), primary(5)));
+
+    // when / then
+    assertThatThrownBy(() -> ClusterInspector.baselines(shards, "index"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("2 primary copies");
+    assertThatThrownBy(() -> ClusterInspector.differs(shards, Map.of("0", 5L)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("2 primary copies");
+  }
+
   private static ShardStats primary(final long maxSeqNo) {
     return shard(true, maxSeqNo);
   }
