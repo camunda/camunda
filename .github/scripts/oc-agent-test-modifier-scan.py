@@ -135,6 +135,10 @@ def added_runs(patch):
     # and others, cutting an added line before its modifier.
     for line in patch.split("\n"):
         if line.startswith("diff --git "):
+            # A run that ends a file belongs to that file, not the next one.
+            if cur:
+                runs.append((path, cur))
+                cur = []
             in_hunk = False
             path, prev_context = line, ""
         elif line.startswith("@@ "):
