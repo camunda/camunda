@@ -62,6 +62,7 @@ import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
@@ -714,17 +715,16 @@ public final class RestoreValidator
       LOG.debug("The backup store exposes no object store, so no uploaded log can be restored", e);
       return Map.of();
     }
-    // footers are read on the probe threads, so no read escapes their bound or their interrupt
-    final var logView = new BackupLogView(objectStore, Runnable::run);
-    final List<Callable<Optional<UploadedLogTail>>> probes =
-        continuingPartitions.stream()
-            .<Callable<Optional<UploadedLogTail>>>map(
-                metadata -> () -> uploadedLogTail(store, logView, metadata))
-            .toList();
     final var executor =
         Executors.newFixedThreadPool(
             TAIL_PROBE_CONCURRENCY, Thread.ofVirtual().name("restore-log-tail-", 0).factory());
     try {
+      final var logView = new BackupLogView(objectStore, segmentProbes(executor));
+      final List<Callable<Optional<UploadedLogTail>>> probes =
+          continuingPartitions.stream()
+              .<Callable<Optional<UploadedLogTail>>>map(
+                  metadata -> () -> uploadedLogTail(store, logView, metadata))
+              .toList();
       final var results =
           executor.invokeAll(probes, remainingMillis(deadline), TimeUnit.MILLISECONDS);
       final var tails = new HashMap<Integer, UploadedLogTail>();
@@ -740,6 +740,27 @@ public final class RestoreValidator
     } finally {
       executor.shutdownNow();
     }
+  }
+
+  /**
+   * Partition and segment probes share the same workers. BackupLogView runs any unstarted probe
+   * inline when awaited. Bound submissions too, so tasks already run inline cannot accumulate in
+   * the queue when all workers are walking partitions.
+   */
+  private static Executor segmentProbes(final Executor executor) {
+    final var slots = new Semaphore(TAIL_PROBE_CONCURRENCY);
+    return task -> {
+      if (slots.tryAcquire()) {
+        executor.execute(
+            () -> {
+              try {
+                task.run();
+              } finally {
+                slots.release();
+              }
+            });
+      }
+    };
   }
 
   /**
