@@ -46,6 +46,7 @@ import org.springframework.core.env.StandardEnvironment;
 final class IndexOperationsTest {
 
   private static final ObjectMapper JSON = new ObjectMapper();
+  private static final IndexOperations.Precondition NO_PRECONDITION = () -> {};
   private static final String HEALTH =
       """
       {"cluster_name":"c","status":"%s","timed_out":%s,"number_of_nodes":1,
@@ -134,7 +135,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 200, TASK.formatted(true, ""));
 
     // when
-    operations().reindex("source", "tmp", () -> {});
+    operations().reindex("source", "tmp", NO_PRECONDITION);
 
     // then
     assertThat(elasticsearch.requests("GET /_tasks/n:1")).isEqualTo(3);
@@ -147,7 +148,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 500, error("illegal_state_exception"));
 
     // when / then
-    assertThatThrownBy(() -> operations().reindex("source", "tmp", () -> {}))
+    assertThatThrownBy(() -> operations().reindex("source", "tmp", NO_PRECONDITION))
         .isInstanceOf(ResponseException.class);
   }
 
@@ -161,7 +162,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 200, failed);
 
     // when / then
-    assertThatThrownBy(() -> operations().reindex("source", "tmp", () -> {}))
+    assertThatThrownBy(() -> operations().reindex("source", "tmp", NO_PRECONDITION))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("the reindex of source failed");
   }
@@ -174,7 +175,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 200, failed);
 
     // when / then
-    assertThatThrownBy(() -> operations().reindex("source", "tmp", () -> {}))
+    assertThatThrownBy(() -> operations().reindex("source", "tmp", NO_PRECONDITION))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("the reindex of source failed");
   }
@@ -187,7 +188,7 @@ final class IndexOperationsTest {
         "GET /_tasks/n:1", 200, TASK.formatted(true, "\"response\":{\"failures\":[]},"));
 
     // when / then
-    assertThatCode(() -> operations().reindex("source", "tmp", () -> {}))
+    assertThatCode(() -> operations().reindex("source", "tmp", NO_PRECONDITION))
         .doesNotThrowAnyException();
   }
 
@@ -200,7 +201,7 @@ final class IndexOperationsTest {
         "GET /_tasks/n:1", 200, TASK.formatted(true, "\"response\":{\"failures\":[]},"));
 
     // when / then
-    assertThatCode(() -> operations(fastRetries()).reindex("source", "tmp", () -> {}))
+    assertThatCode(() -> operations(fastRetries()).reindex("source", "tmp", NO_PRECONDITION))
         .doesNotThrowAnyException();
     assertThat(elasticsearch.requests("POST /_reindex")).isEqualTo(2);
   }
@@ -211,7 +212,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("POST /_reindex", 504, error("gateway_timeout_exception"));
 
     // when / then
-    assertThatThrownBy(() -> operations(fastRetries()).reindex("source", "tmp", () -> {}))
+    assertThatThrownBy(() -> operations(fastRetries()).reindex("source", "tmp", NO_PRECONDITION))
         .isInstanceOf(IOException.class);
     assertThat(elasticsearch.requests("POST /_reindex")).isEqualTo(1);
   }
@@ -220,13 +221,7 @@ final class IndexOperationsTest {
   void shouldNotStartTheReindexOnARetryAfterATakeover() {
     // given: the first request is rejected, and the pod is superseded while it backs off
     elasticsearch.answer("POST /_reindex", 503, error("unavailable_shards_exception"));
-    final var attempts = new AtomicInteger();
-    final IndexOperations.Precondition takenOverOnTheSecondAttempt =
-        () -> {
-          if (attempts.incrementAndGet() == 2) {
-            throw new IllegalStateException("superseded");
-          }
-        };
+    final var takenOverOnTheSecondAttempt = takenOverOnTheSecondAttempt();
 
     // when / then
     assertThatThrownBy(
@@ -239,13 +234,7 @@ final class IndexOperationsTest {
   void shouldNotWriteTheMarkerOnARetryAfterATakeover() {
     // given: the first write is rejected, and the pod is superseded while it backs off
     elasticsearch.answer("PUT /idx/_mapping", 503, error("unavailable_shards_exception"));
-    final var attempts = new AtomicInteger();
-    final IndexOperations.Precondition takenOverOnTheSecondAttempt =
-        () -> {
-          if (attempts.incrementAndGet() == 2) {
-            throw new IllegalStateException("superseded");
-          }
-        };
+    final var takenOverOnTheSecondAttempt = takenOverOnTheSecondAttempt();
 
     // when / then
     assertThatThrownBy(
@@ -333,6 +322,16 @@ final class IndexOperationsTest {
 
   private IndexOperations operations(final Retrier retrier) {
     return operations(retrier, Clock.systemUTC());
+  }
+
+  /** A pod that is superseded while it backs off: the first attempt passes, the second does not. */
+  private static IndexOperations.Precondition takenOverOnTheSecondAttempt() {
+    final var attempts = new AtomicInteger();
+    return () -> {
+      if (attempts.incrementAndGet() == 2) {
+        throw new IllegalStateException("superseded");
+      }
+    };
   }
 
   private IndexOperations operations(final Clock clock) {
