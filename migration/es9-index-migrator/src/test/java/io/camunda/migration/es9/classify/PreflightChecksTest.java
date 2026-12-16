@@ -18,6 +18,7 @@ import io.camunda.migration.es9.model.IndexInfo;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -160,7 +161,7 @@ final class PreflightChecksTest {
   @Test
   void shouldBlockMissingSourceNextToCopyThatHasNoSwapStarted() {
     // given
-    final var missing = new TmpCopy.Source(false, false, false, false, false);
+    final var missing = TmpCopy.Source.missing();
 
     // when / then
     assertThat(PreflightChecks.tmpBlockers(List.of(copy(false, missing))))
@@ -224,5 +225,33 @@ final class PreflightChecksTest {
         "es9-migration-tmp-analytics_state",
         new TmpCopy.Marker("analytics_state", Map.of("0", 5L), swapStarted, swapStarted),
         source);
+  }
+
+  @Test
+  void shouldBlockAMarkerlessCopyWhoseSourceIsNotCopied() {
+    // when
+    final var blockers =
+        PreflightChecks.markerlessCopyBlockers(
+            List.of("es9-migration-tmp-gone", "es9-migration-tmp-copied"), Set.of("copied"));
+
+    // then
+    assertThat(blockers)
+        .singleElement()
+        .satisfies(
+            blocker ->
+                assertThat(blocker)
+                    .isEqualTo(
+                        ReasonCode.UNKNOWN_INDEX.with(
+                            "es9-migration-tmp-gone has no readable marker and its source is not"
+                                + " a pre-8 index to copy")));
+  }
+
+  @Test
+  void shouldNotBlockAMarkerlessCopyWhoseSourceIsCopiedAgain() {
+    // when / then
+    assertThat(
+            PreflightChecks.markerlessCopyBlockers(
+                List.of("es9-migration-tmp-copied"), Set.of("copied")))
+        .isEmpty();
   }
 }

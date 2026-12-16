@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 /** One test per row of the crash-recovery table of the plan. */
 final class ResumeTest {
 
-  private static final Source MISSING = new Source(false, false, false, false, false);
+  private static final Source MISSING = Source.missing();
   private static final Source OLD = new Source(true, true, true, false, false);
   private static final Source OLD_CHANGED = new Source(true, true, true, false, true);
   private static final Source CLONE = new Source(true, false, true, true, false);

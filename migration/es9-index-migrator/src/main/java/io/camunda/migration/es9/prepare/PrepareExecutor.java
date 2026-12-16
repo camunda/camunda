@@ -16,6 +16,7 @@ import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.command.TerminationMessage;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ClusterInspector.MarkerScan;
+import io.camunda.migration.es9.es.ClusterInspector.TmpMarked;
 import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.StateStore;
 import io.camunda.migration.es9.model.Group;
@@ -131,7 +132,13 @@ public final class PrepareExecutor {
       final boolean noWork)
       throws IOException {
     final var blockers = new ArrayList<>(streamBlockers(classified));
-    blockers.addAll(markerlessCopyBlockers(classified, markers));
+    blockers.addAll(
+        PreflightChecks.markerlessCopyBlockers(
+            markers.copies().stream().filter(c -> c.marker() == null).map(TmpMarked::name).toList(),
+            classified.stream()
+                .filter(c -> c.action() == Action.COPY)
+                .map(c -> c.index().name())
+                .collect(Collectors.toSet())));
     blockers.addAll(PreflightChecks.tmpBlockers(copies));
     blockers.addAll(unusableCopyBlockers(copies));
     final var budget = inspector.shardBudget();
@@ -140,28 +147,6 @@ public final class PrepareExecutor {
         PreflightChecks.blockers(
             classified, budget.currentShards(), budget.limit(), noWork ? 0 : requiredFreeShards));
     return blockers;
-  }
-
-  /**
-   * A temporary copy without a readable marker is deleted only when its source is a pre-8 index
-   * that is copied again. Otherwise, it may hold the only copy of the data. This needs a human to
-   * decide.
-   */
-  private static List<String> markerlessCopyBlockers(
-      final List<Classification> classified, final MarkerScan markers) {
-    final var toCopy =
-        classified.stream()
-            .filter(c -> c.action() == Action.COPY)
-            .map(c -> c.index().name())
-            .collect(Collectors.toSet());
-    return markers.copies().stream()
-        .filter(c -> c.marker() == null && !toCopy.contains(TmpCopy.sourceName(c.name())))
-        .map(
-            c ->
-                ReasonCode.UNKNOWN_INDEX.with(
-                    c.name()
-                        + " has no readable marker and its source is not a pre-8 index to copy"))
-        .toList();
   }
 
   /** Finishing an interrupted swap clones the copy, which a closed or red copy cannot be. */
@@ -185,7 +170,7 @@ public final class PrepareExecutor {
   private static boolean needsClone(final TmpCopy copy) {
     final var source = copy.source();
     return copy.marker().swapStarted()
-        && (!source.exists() || source.pre8() || (!source.carriesMarker() && !source.nonEmpty()));
+        && (!source.exists() || source.pre8() || (!source.cloneOfTheCopy() && !source.nonEmpty()));
   }
 
   private Set<Group> groupsWithWork(final List<Classification> classified, final MarkerScan markers)

@@ -244,7 +244,7 @@ public final class ClusterInspector {
       final var isCopy = name.startsWith(TmpCopy.TMP_PREFIX);
       if (isCopy) {
         copies.add(new TmpMarked(name, raw == null ? null : parseMarker(raw)));
-      } else if (isOurs(name, raw)) {
+      } else if (isSourceOf(name, raw == null ? null : parseMarker(raw))) {
         marked.add(name);
       }
     }
@@ -280,25 +280,21 @@ public final class ClusterInspector {
   public CopyState copyState(final String source) throws IOException {
     final var tmp = TmpCopy.tmpName(source);
     final var copyExists = nameInUse(tmp);
-    final var raw = copyExists ? markerOf(tmp) : null;
-    final var marker = raw == null ? null : parseMarker(raw);
+    final var marker = copyExists ? markerOf(tmp) : null;
     final var sourceState =
         inspectSource(
-            source, marker == null ? null : marker.baselines(), isOurs(source, markerOf(source)));
+            source,
+            marker == null ? null : marker.baselines(),
+            isSourceOf(source, markerOf(source)));
     return new CopyState(marker, copyExists, sourceState);
   }
 
-  /**
-   * Whether the marker is a readable one that names the index as its source, as the marker that a
-   * clone inherits from its copy does. Any other marker is not ours to act on.
-   */
-  private static boolean isOurs(final String index, final @Nullable JsonData marker) {
-    final var parsed = marker == null ? null : parseMarker(marker);
-    return parsed != null && parsed.sourceName().equals(index);
+  private static boolean isSourceOf(final String index, final TmpCopy.@Nullable Marker marker) {
+    return marker != null && marker.sourceName().equals(index);
   }
 
-  /** The marker in the mapping of the index, or null when it has none or the index is missing. */
-  private @Nullable JsonData markerOf(final String index) throws IOException {
+  /** The readable marker of the index, or null when it has none or the index is missing. */
+  private TmpCopy.@Nullable Marker markerOf(final String index) throws IOException {
     final var mappings =
         retrier
             .call(
@@ -313,16 +309,17 @@ public final class ClusterInspector {
                                     .ignoreUnavailable(true)))
             .mappings()
             .get(index);
-    return mappings == null ? null : mappings.mappings().meta().get(TmpCopy.Marker.KEY);
+    final var raw = mappings == null ? null : mappings.mappings().meta().get(TmpCopy.Marker.KEY);
+    return raw == null ? null : parseMarker(raw);
   }
 
   /**
    * @param baselines those of the copy's marker; without them nothing can be compared, so the
    *     source counts as unchanged
-   * @param carriesMarker whether the source's own mapping carries the marker
+   * @param hasOwnMarker whether the source's own mapping carries a marker that names it
    */
   private TmpCopy.Source inspectSource(
-      final String name, final @Nullable Map<String, Long> baselines, final boolean carriesMarker)
+      final String name, final @Nullable Map<String, Long> baselines, final boolean hasOwnMarker)
       throws IOException {
     final boolean indexExists = nameInUse(name);
     final var state =
@@ -333,23 +330,23 @@ public final class ClusterInspector {
                 .get(name)
             : null;
     if (state == null) {
-      return new TmpCopy.Source(false, false, false, false, false);
+      return TmpCopy.Source.missing();
     }
     final var pre8 = createdVersion(name, indexSettings(name, state)) < FIRST_ES8_INDEX_VERSION;
     // a clone whose shards have not started has no mapping yet, so no marker, but it names its
     // source: it is still ours
-    final var ours =
-        carriesMarker || isResizedFrom(indexSettings(name, state), TmpCopy.tmpName(name));
+    final var cloneOfTheCopy =
+        hasOwnMarker || isResizedFrom(indexSettings(name, state), TmpCopy.tmpName(name));
     if (isClosedOrUnreadable(name)) {
       LOG.warn(
           "source index {} of a temporary copy is closed or unreadable, assuming it changed", name);
-      return new TmpCopy.Source(true, pre8, true, ours, true);
+      return TmpCopy.Source.unreadable(pre8, cloneOfTheCopy);
     }
     return new TmpCopy.Source(
         true,
         pre8,
         exactDocCount(name) > 0,
-        ours,
+        cloneOfTheCopy,
         pre8 && baselines != null && changedSince(name, baselines));
   }
 
