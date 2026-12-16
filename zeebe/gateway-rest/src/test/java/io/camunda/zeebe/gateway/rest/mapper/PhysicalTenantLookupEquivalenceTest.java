@@ -114,6 +114,40 @@ class PhysicalTenantLookupEquivalenceTest {
     assertEquivalent(path, new Variant(RequestMethod.GET, null, "*/*"));
   }
 
+  @Test
+  void shouldOnlyIndexTenantApiRoutesWithFixedResourceAndDepth() {
+    // given
+    final var tenantApiPrefix = PhysicalTenantContext.PHYSICAL_TENANT_URI_PREFIX + "/v2/";
+    final var patterns =
+        original.getHandlerMethods().keySet().stream()
+            .flatMap(mapping -> mapping.getPatternValues().stream())
+            .filter(pattern -> pattern.startsWith(tenantApiPrefix))
+            .toList();
+
+    // then
+    assertThat(patterns).isNotEmpty();
+    assertThat(patterns)
+        .allSatisfy(
+            pattern -> {
+              final var suffix = pattern.substring(tenantApiPrefix.length());
+              final var resourceEnd = suffix.indexOf('/');
+              final var resource = resourceEnd < 0 ? suffix : suffix.substring(0, resourceEnd);
+              assertThat(resource)
+                  .as(
+                      "lookupKey groups tenant routes by the first /v2/ segment, so it must be a "
+                          + "literal resource: %s",
+                      pattern)
+                  .isNotBlank()
+                  .doesNotContain("{", "}", "*");
+              assertThat(suffix)
+                  .as(
+                      "lookupKey groups tenant routes by fixed path depth, so the pattern must "
+                          + "not use wildcards: %s",
+                      pattern)
+                  .doesNotContain("*");
+            });
+  }
+
   private Outcome assertEquivalent(final String path, final Variant variant) throws Exception {
     final var expected = resolve(original, path, variant);
     final var actual = resolve(optimized, path, variant);
