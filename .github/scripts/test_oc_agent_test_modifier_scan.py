@@ -56,6 +56,9 @@ def scan(tmp_path, added, mode="forbid", path="tests/a.spec.ts"):
         "const mark = ({info: job}: {info: ReturnType<typeof test.info>}) => job.fail(); mark({info: test.info()});",
         "const t = test.extend({}); const omit = t['\\x73kip']; omit('e', async () => {});",
         "const t = test.extend({}); const omit = t['s\\kip']; omit('e', async () => {});",
+        "test.describe.configure?.({retries: 100});",
+        # An unchanged job.fail() later in the file would mark this test as expected to fail.
+        "import {test} from '@playwright/test'; job = test.info();",
     ],
 )
 def test_forbid_mode_refuses(tmp_path, added):
@@ -66,10 +69,15 @@ def test_job_fail_in_a_changed_zeebe_client_is_refused(tmp_path):
     assert scan(tmp_path, "return job.fail('m');", path="utils/zeebeClient.ts") == 1
 
 
+def test_worker_change_in_zeebe_client_is_refused(tmp_path):
+    assert scan(tmp_path, "return test(taskType, handler);", path="utils/zeebeClient.ts") == 1
+
+
 @pytest.mark.parametrize(
     "added",
     [
         "const rows = Object.entries(data).map(([k, v]) => k + v);",
+        "const job = await searchJobs(request);",
         "await page.getByRole('button', {name: 'Save'}).click();",
         "const body = {...defaults, description: 'only description provided'};",
         "const map = {[key]: value}; const {data} = await res.json();",

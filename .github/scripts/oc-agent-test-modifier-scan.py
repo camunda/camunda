@@ -70,6 +70,11 @@ CHECKS = [
     (re.compile(r"\bObject\s*\.\s*(?:entries|keys|values|assign)\s*\(?\s*(?:" + NAMES
                 + r"|testInfo)\b"),
      "the change enumerates a test object's members"),
+    # An unchanged job.fail() becomes Playwright's expected-failure marker
+    # once job is bound to a test object.
+    (re.compile(r"(?:(?<![\w$.])job\s*(?::[^=;\n]*)?=(?![=>])|:\s*job\b[^;\n]*?=(?![=>]))"
+                r"[^;\n]*\b(?:" + NAMES + r"|testInfo|info)\b"),
+     "the change binds job to a test object"),
     (re.compile(r"\.\.\.\s*\(?\s*(?:" + NAMES + r"|testInfo)\b"),
      "the change spreads a test object"),
     # A destructuring pattern, in an assignment or a parameter list, that takes
@@ -113,6 +118,8 @@ WORKER_BIND = re.compile(r"\b(?:const|let|var|class|function)\s+" + WORKER_NAMES
 WORKER_IMPORT = re.compile(r"\bimport\b[^;]*?\b" + WORKER_NAMES + r"\b[^;]*")
 ZEEBE_CLIENT = re.compile(r"\bfrom\s*(['\"])(?:\.{1,2}/)*utils/zeebeClient\1")
 ZEEBE_CLIENT_PATH = re.compile(r"\bb/(?:\S*/)?utils/zeebeClient\.[jt]s$")
+# A changed line of utils/zeebeClient that touches the worker or its job.
+ZEEBE_CLIENT_WORKER_LINE = re.compile(r"\b(?:job|createWorker|taskHandler|handler|test|testInfo)\b")
 
 # A string literal, or literals joined with +, that spells a modifier name is
 # only useful as a computed key: t['sk' + 'ip'] reaches skip without a call.
@@ -199,6 +206,8 @@ def strip_comments(text):
 def normalise(text):
     text = re.sub(r"\[\s*(['\"`])([A-Za-z_$][\w$]*)\1\s*\]", r".\2", text)
     text = re.sub(r"\(\s*(" + NAMES + r"|testInfo)\s*(?:as\s+\w+\s*)?\)", r"\1", text)
+    # An optional call, f?.(x), calls f like f(x) does.
+    text = re.sub(r"\s*\?\.\s*\(", "(", text)
     text = re.sub(r"\s*(?:\?\.|!\.|\.)\s*", ".", text)
     text = re.sub(r"\.\s*\[", "[", text)
     text = re.sub(r"(\w)\s+\[", r"\1[", text)
@@ -264,12 +273,25 @@ def added_runs(patch):
     return runs, configure_files, modifier_arg_files
 
 
+def zeebe_client_worker_change(patch):
+    """Whether a changed line of utils/zeebeClient touches the worker."""
+    in_file = False
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            in_file = bool(ZEEBE_CLIENT_PATH.search(line))
+        elif (in_file and line[:1] in ("+", "-") and not line.startswith(("+++", "---"))
+              and ZEEBE_CLIENT_WORKER_LINE.search(line[1:])):
+            return True
+    return False
+
+
 def main():
     if len(sys.argv) != 3 or sys.argv[2] not in ("forbid", "skip"):
         sys.exit("usage: oc-agent-test-modifier-scan.py <patch> <forbid|skip>")
     with open(sys.argv[1], encoding="utf-8", errors="replace") as f:
         # U+FEFF is whitespace in JavaScript but not to Python's \s.
-        runs, configure_files, modifier_arg_files = added_runs(f.read().replace("\ufeff", " "))
+        patch_text = f.read().replace("\ufeff", " ")
+    runs, configure_files, modifier_arg_files = added_runs(patch_text)
 
     line_skips = norm_skips = 0
     job_fail = foreign_job = foreign_worker = False
@@ -297,7 +319,7 @@ def main():
                 job_fail = True
             if JOB_DECL.search(text):
                 foreign_job = True
-            if (WORKER_BIND.search(text) or ZEEBE_CLIENT_PATH.search(path or "")
+            if (WORKER_BIND.search(text)
                     or any(not ZEEBE_CLIENT.search(m.group(0))
                            for m in WORKER_IMPORT.finditer(text))):
                 foreign_worker = True
@@ -319,8 +341,10 @@ def main():
     if job_fail and foreign_job:
         print("the change calls job.fail and binds job outside a Zeebe worker callback")
         sys.exit(1)
-    if job_fail and foreign_worker:
-        print("the change calls job.fail and defines or re-binds the Zeebe worker helper")
+    # A re-bound worker helper turns unchanged job.fail() calls in its
+    # callbacks into test modifiers, so it is refused whatever else changes.
+    if foreign_worker or zeebe_client_worker_change(patch_text):
+        print("the change defines or re-binds the Zeebe worker helper")
         sys.exit(1)
 
     if configure_files & retries_files:
