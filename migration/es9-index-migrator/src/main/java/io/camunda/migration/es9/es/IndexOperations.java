@@ -69,7 +69,7 @@ public final class IndexOperations {
    */
   public void create(final String index, final String settings, final TypeMapping mappings)
       throws IOException {
-    retrier.call(
+    retrier.callNonIdempotent(
         "create " + index,
         () ->
             client
@@ -107,7 +107,7 @@ public final class IndexOperations {
     final var options =
         client._transportOptions().toBuilder().setHeader("X-Opaque-Id", opaqueId).build();
     final var taskId =
-        retrier.call(
+        retrier.callNonIdempotent(
             "start the reindex of " + source,
             () ->
                 Objects.requireNonNull(
@@ -237,7 +237,7 @@ public final class IndexOperations {
       final Map<String, JsonData> settings,
       final Map<String, Alias> aliases)
       throws IOException {
-    retrier.call(
+    retrier.callNonIdempotent(
         "clone " + index,
         () ->
             client

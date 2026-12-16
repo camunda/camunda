@@ -99,6 +99,65 @@ final class RetrierTest {
     assertThat(calls).hasValue(2);
   }
 
+  @ParameterizedTest
+  @ValueSource(ints = {429, 503})
+  void shouldRetryARequestThatElasticsearchRejected(final int status) throws IOException {
+    // given
+    final var calls = new AtomicInteger();
+
+    // when
+    final var result =
+        retry.callNonIdempotent(
+            "start",
+            () -> {
+              if (calls.incrementAndGet() < 2) {
+                throw failure(status);
+              }
+              return status;
+            });
+
+    // then
+    assertThat(result).isEqualTo(status);
+    assertThat(calls).hasValue(2);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {502, 504})
+  void shouldNotRetryARequestThatMayHaveBeenApplied(final int status) {
+    // given
+    final var calls = new AtomicInteger();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                retry.callNonIdempotent(
+                    "start",
+                    () -> {
+                      calls.incrementAndGet();
+                      throw failure(status);
+                    }))
+        .isInstanceOf(ElasticsearchException.class);
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void shouldNotRetryABrokenConnectionOfARequestThatMustNotRunTwice() {
+    // given
+    final var calls = new AtomicInteger();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                retry.callNonIdempotent(
+                    "start",
+                    () -> {
+                      calls.incrementAndGet();
+                      throw new IOException("connection reset");
+                    }))
+        .isInstanceOf(IOException.class);
+    assertThat(calls).hasValue(1);
+  }
+
   @Test
   void shouldRetryAGatewayAnswerWithoutAnEsErrorBody() throws IOException {
     // given

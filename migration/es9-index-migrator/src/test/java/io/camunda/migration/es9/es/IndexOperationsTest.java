@@ -185,6 +185,31 @@ final class IndexOperationsTest {
   }
 
   @Test
+  void shouldStartTheReindexAgainWhenElasticsearchRejectedTheFirstRequest() {
+    // given
+    elasticsearch.answer("POST /_reindex", 503, error("unavailable_shards_exception"));
+    elasticsearch.answer("POST /_reindex", 200, "{\"task\":\"n:1\"}");
+    elasticsearch.answer(
+        "GET /_tasks/n:1", 200, TASK.formatted(true, "\"response\":{\"failures\":[]},"));
+
+    // when / then
+    assertThatCode(() -> operations(fastRetries()).reindex("source", "tmp"))
+        .doesNotThrowAnyException();
+    assertThat(elasticsearch.requests("POST /_reindex")).isEqualTo(2);
+  }
+
+  @Test
+  void shouldNotStartTheReindexAgainWhenTheFirstRequestMayHaveRun() {
+    // given
+    elasticsearch.answer("POST /_reindex", 504, error("gateway_timeout_exception"));
+
+    // when / then
+    assertThatThrownBy(() -> operations(fastRetries()).reindex("source", "tmp"))
+        .isInstanceOf(IOException.class);
+    assertThat(elasticsearch.requests("POST /_reindex")).isEqualTo(1);
+  }
+
+  @Test
   void shouldRetryASettingThatWasAnsweredWithATransientError() throws IOException {
     // given
     elasticsearch.answer("PUT /idx/_settings", 503, error("unavailable_shards_exception"));
