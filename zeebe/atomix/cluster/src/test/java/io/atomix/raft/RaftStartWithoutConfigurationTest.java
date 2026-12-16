@@ -364,6 +364,30 @@ final class RaftStartWithoutConfigurationTest {
     assertThat(createServer(id1).startWithoutConfiguration(9).join()).isNotNull();
   }
 
+  @Test
+  void shouldNotOverwriteTheMetadataOfTheRunningServerWhenAStartIsRejected() {
+    // given a running server, and a second server of its directory that read the metadata before
+    // the running one stored a newer term
+    final var protocol = protocolFactory.newServerProtocol(id1);
+    final var first = createServer(id1, protocol);
+    first.startWithoutConfiguration(INCARNATION).orTimeout(10, TimeUnit.SECONDS).join();
+    final var second = createServer(id1, protocol);
+    configure(
+        configuration(
+            List.of(member(id1, Type.PASSIVE, INCARNATION), member(id2, Type.ACTIVE, 0))));
+    assertThat(onRaftThread(first, () -> first.getContext().getMetaStore().loadTerm()))
+        .isEqualTo(3);
+
+    // when the start of the second server is rejected
+    assertThatThrownBy(() -> second.startWithoutConfiguration(8).join())
+        .hasRootCauseInstanceOf(IllegalStateException.class);
+
+    // then the stored term is still the one of the running server
+    try (final var meta = storage(id1).openMetaStore()) {
+      assertThat(meta.loadTerm()).isEqualTo(3);
+    }
+  }
+
   private void assertStillWithoutConfiguration(final RaftServer server) {
     assertThat(server.getRole()).isEqualTo(Role.INACTIVE);
     assertThat(onRaftThread(server, () -> server.getContext().getCluster().getConfiguration()))
@@ -405,13 +429,16 @@ final class RaftStartWithoutConfigurationTest {
     return createServer(id, protocolFactory.newServerProtocol(id));
   }
 
+  private RaftStorage storage(final MemberId id) {
+    return RaftStorage.builder(meterRegistry)
+        .withDirectory(tmp.resolve(id.id()).toFile())
+        .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
+        .withMaxSegmentSize(1024 * 10)
+        .build();
+  }
+
   private RaftServer createServer(final MemberId id, final RaftServerProtocol protocol) {
-    final var storage =
-        RaftStorage.builder(meterRegistry)
-            .withDirectory(tmp.resolve(id.id()).toFile())
-            .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
-            .withMaxSegmentSize(1024 * 10)
-            .build();
+    final var storage = storage(id);
     final var partitionConfig =
         new RaftPartitionConfig()
             .setElectionTimeout(Duration.ofMillis(500))
