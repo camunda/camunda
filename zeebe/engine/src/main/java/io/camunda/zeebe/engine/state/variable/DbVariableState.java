@@ -238,30 +238,42 @@ public class DbVariableState implements MutableVariableState {
   public DirectBuffer getVariablesAsDocument(
       final long scopeKey, final Collection<DirectBuffer> names) {
 
+    writer.wrap(documentResultBuffer, 0);
+    writer.reserveMapHeader();
+    final int written = writeRequestedVariables(scopeKey, names);
+    writer.writeReservedMapHeader(0, written);
+
+    resultView.wrap(documentResultBuffer, 0, writer.getOffset());
+    return resultView;
+  }
+
+  private int writeRequestedVariables(final long scopeKey, final Collection<DirectBuffer> names) {
+    // A single point lookup per scope avoids decoding unrelated variables. For multiple names
+    // keep the scan order, regardless of the order in which the names were requested.
+    if (names.size() == 1) {
+      final var name = names.iterator().next();
+      final var value = getVariable(scopeKey, name);
+      if (value == null) {
+        return 0;
+      }
+      writer.writeString(name);
+      writer.writeRaw(value);
+      return 1;
+    }
+
     variablesToCollect.clear();
     variablesToCollect.addAll(names);
-
-    writer.wrap(documentResultBuffer, 0);
-
-    writer.reserveMapHeader();
-
-    final MutableInteger written = new MutableInteger(0);
+    final int requested = variablesToCollect.size();
     visitVariables(
         scopeKey,
         name -> variablesToCollect.contains(name.getBuffer()),
         (name, value) -> {
           writer.writeString(name.getBuffer());
           writer.writeRaw(value.getValue());
-
           variablesToCollect.remove(name.getBuffer());
-          written.increment();
         },
         variablesToCollect::isEmpty);
-
-    writer.writeReservedMapHeader(0, written.get());
-
-    resultView.wrap(documentResultBuffer, 0, writer.getOffset());
-    return resultView;
+    return requested - variablesToCollect.size();
   }
 
   @Override
@@ -361,13 +373,12 @@ public class DbVariableState implements MutableVariableState {
       final BooleanSupplier completionCondition) {
     long currentScope = scopeKey;
 
-    boolean completed;
     do {
-      completed = visitVariablesLocal(currentScope, filter, variableConsumer, completionCondition);
-
+      if (visitVariablesLocal(currentScope, filter, variableConsumer, completionCondition)) {
+        return;
+      }
       currentScope = getParentScopeKey(currentScope);
-
-    } while (!completed && currentScope >= 0);
+    } while (currentScope >= 0);
   }
 
   /**
