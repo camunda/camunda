@@ -30,7 +30,6 @@ import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.migration.VersionCompatibilityCheck;
-import io.camunda.zeebe.util.migration.VersionCompatibilityCheck.CheckResult;
 import io.camunda.zeebe.util.migration.VersionCompatibilityCheck.CheckResult.Compatible;
 import io.camunda.zeebe.util.migration.VersionCompatibilityCheck.CheckResult.Incompatible;
 import io.camunda.zeebe.util.migration.VersionCompatibilityCheck.CheckResult.Indeterminate;
@@ -117,28 +116,40 @@ public class DbMigratorImpl implements DbMigrator {
     final var checkResult = VersionCompatibilityCheck.check(migratedByVersion, currentVersion);
     var initializationOnly = false;
     switch (checkResult) {
+      case final Compatible.SameVersion same -> {
+        LOGGER.trace("Snapshot is from the same version as the current version: {}", same);
+        LOGGER.debug("No migrations to run, snapshot is the same as current version");
+        return MigrationsPerformed.none();
+      }
+      case final Compatible compatible ->
+          LOGGER.debug("Snapshot is compatible with current version: {}", compatible);
+
+      case final Indeterminate.PreviousVersionUnknown unknown -> {
+        LOGGER.trace(
+            "Snapshot is from an unknown version, not checking compatibility with current version: {}",
+            unknown);
+        LOGGER.debug("Snapshot is empty, only initialization migrations will be run.");
+        initializationOnly = true;
+      }
+      case final Indeterminate indeterminate ->
+          LOGGER.warn(
+              "Could not check compatibility of snapshot with current version: {}", indeterminate);
+
+      case final Incompatible.UseOfPreReleaseVersion preRelease ->
+          refuse("Cannot upgrade to or from a pre-release version: %s".formatted(preRelease));
       case final Incompatible.MinorDowngrade downgrade
-      when isRollbackBeforeBehaviorVersionCommit(downgrade):
+          when isRollbackBeforeBehaviorVersionCommit(downgrade) -> {
         LOGGER.info(
             ROLLBACK_BEFORE_BEHAVIOR_VERSION_COMMIT_MESSAGE,
             downgrade.from(),
             downgrade.to(),
             describeCommittedBehaviorVersion());
         return MigrationsPerformed.none();
-      case final Indeterminate.PreviousVersionUnknown unknown:
-        LOGGER.trace(
-            "Snapshot is from an unknown version, not checking compatibility with current version: {}",
-            unknown);
-        LOGGER.debug("Snapshot is empty, only initialization migrations will be run.");
-        initializationOnly = true;
-        break;
-      case final Compatible.SameVersion compatible:
-        LOGGER.trace("Snapshot is from the same version as the current version: {}", compatible);
-        LOGGER.debug("No migrations to run, snapshot is the same as current version");
-        return MigrationsPerformed.none();
-      default:
-        verifyCompatibility(checkResult);
-        break;
+      }
+      case final Incompatible incompatible ->
+          refuse(
+              "Snapshot is not compatible with current version: %s%s"
+                  .formatted(incompatible, describeNewerCommittedBehaviorVersion()));
     }
     logPreview(migrationTasks, initializationOnly);
 
@@ -210,35 +221,12 @@ public class DbMigratorImpl implements DbMigrator {
     return "; the behavior version %s is committed".formatted(committedBehaviorVersion);
   }
 
-  private void verifyCompatibility(final CheckResult checkResult) {
-    switch (checkResult) {
-      case final Indeterminate indeterminate ->
-          LOGGER.warn(
-              "Could not check compatibility of snapshot with current version: {}", indeterminate);
-      case final Incompatible.UseOfPreReleaseVersion preRelease -> {
-        final String errorMsg =
-            "Cannot upgrade to or from a pre-release version: %s".formatted(preRelease);
-        if (versionCheckRestrictionEnabled) {
-          throw new IllegalStateException(errorMsg);
-        } else {
-          LOGGER.warn(
-              "Detected issue with migration, but ignoring as configured. Details: '{}'", errorMsg);
-        }
-      }
-      case final Incompatible incompatible -> {
-        final String errorMsg =
-            "Snapshot is not compatible with current version: %s%s"
-                .formatted(incompatible, describeNewerCommittedBehaviorVersion());
-        if (versionCheckRestrictionEnabled) {
-          throw new IllegalStateException(errorMsg);
-        } else {
-          LOGGER.warn(
-              "Detected issue with migration, but ignoring as configured. Details: '{}'", errorMsg);
-        }
-      }
-      case final Compatible compatible ->
-          LOGGER.debug("Snapshot is compatible with current version: {}", compatible);
+  private void refuse(final String errorMsg) {
+    if (versionCheckRestrictionEnabled) {
+      throw new IllegalStateException(errorMsg);
     }
+    LOGGER.warn(
+        "Detected issue with migration, but ignoring as configured. Details: '{}'", errorMsg);
   }
 
   private void markMigrationsAsCompleted() {
