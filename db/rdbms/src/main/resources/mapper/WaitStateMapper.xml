@@ -160,7 +160,7 @@
     VALUES (#{waitStateKey}, #{rootProcessInstanceKey}, #{processInstanceKey},
             #{elementInstanceKey}, #{elementId}, #{elementType}, #{waitStateType},
             #{processDefinitionId}, #{details, jdbcType=CLOB}, #{tenantId}, #{partitionId},
-            #{startDate})
+            #{startDate, jdbcType=TIMESTAMP})
   </insert>
 
   <update id="update" parameterType="io.camunda.db.rdbms.write.domain.WaitStateDbModel">
