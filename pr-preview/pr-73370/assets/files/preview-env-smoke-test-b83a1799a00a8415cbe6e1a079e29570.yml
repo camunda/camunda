@@ -583,7 +583,7 @@ jobs:
       # version, Teleport tunnel, env health), so they page the monorepo CI medic.
       - name: Notify on deploy failure
         if: steps.failed.outputs.has_deploy == 'true'
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ steps.secrets.outputs.SLACK_TOPMONOREPOCI_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -613,7 +613,7 @@ jobs:
       # #top-monorepo-ci (destination + handle agreed with QA).
       - name: Notify on smoke-test failure
         if: steps.failed.outputs.has_test == 'true'
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ steps.secrets.outputs.SLACK_TOPMONOREPOCI_WEBHOOK_URL }}
           webhook-type: incoming-webhook
