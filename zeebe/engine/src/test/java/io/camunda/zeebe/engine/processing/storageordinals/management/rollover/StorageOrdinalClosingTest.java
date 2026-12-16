@@ -29,7 +29,8 @@ import org.junit.Test;
 
 public final class StorageOrdinalClosingTest {
 
-  private static final Duration ROLLOVER_INTERVAL = Duration.ofSeconds(10);
+  private static final Duration ROLLOVER_INTERVAL =
+      FixedStorageOrdinalRolloverStrategy.DEFAULT_ROLLOVER_DELAY;
 
   @Rule
   public final EngineRule engine =
