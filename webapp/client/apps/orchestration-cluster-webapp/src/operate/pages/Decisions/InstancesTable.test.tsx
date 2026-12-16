@@ -214,9 +214,7 @@ describe('<InstancesTable />', () => {
 			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
 		});
 
-		it('should select all with one header click after every loaded row was excluded from a capped count', async ({
-			worker,
-		}) => {
+		it('should clear a capped selection before reselecting excluded rows', async ({worker}) => {
 			worker.use(
 				mockQueryDecisionInstancesEndpoint({
 					successResponse: HttpResponse.json(
@@ -232,14 +230,21 @@ describe('<InstancesTable />', () => {
 			);
 
 			const screen = await renderInstancesTable();
-			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}), {force: true});
+			const header = screen.getByRole('checkbox', {name: 'Select all rows'});
+			const row = screen.getByRole('checkbox', {name: 'Select row 2'});
+			await userEvent.click(header, {force: true});
 			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}), {force: true});
-			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 2'}), {force: true});
-			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).not.toBeChecked();
+			await userEvent.click(row, {force: true});
+			await expect.element(header).toBePartiallyChecked();
 
-			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}), {force: true});
+			await userEvent.click(header, {force: true});
+			await expect.element(header).not.toBePartiallyChecked();
+			await expect.element(header).not.toBeChecked();
+			await expect.element(row).not.toBeChecked();
 
-			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).toBeChecked();
+			await userEvent.click(header, {force: true});
+			await expect.element(header).toBeChecked();
+			await expect.element(row).toBeChecked();
 			await expect.element(screen.getByText('2+ items selected')).toBeVisible();
 		});
 

@@ -381,4 +381,33 @@ describe('<InstancesTable /> (design system)', () => {
 			await expect.element(screen.getByRole('checkbox', {name: 'Select instance C'})).toBeChecked();
 		},
 	);
+
+	it('should clear the selection when a refresh leaves only a partial page of excluded rows', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+		const instance = createProcessInstance({processInstanceKey: 'B'});
+		worker.use(mockInstances([createProcessInstance({processInstanceKey: 'A'}), instance]));
+		const screen = await renderInstancesTable();
+		const header = screen.getByRole('checkbox', {name: 'Select all instances'});
+		const firstRow = screen.getByRole('checkbox', {name: 'Select instance A'});
+		const secondRow = screen.getByRole('checkbox', {name: 'Select instance B'});
+		await expect.element(secondRow).toBeVisible();
+		await userEvent.click(header);
+		await userEvent.click(firstRow);
+		await userEvent.click(secondRow);
+		await expect.element(header).toHaveAttribute('aria-checked', 'false');
+
+		worker.use(mockInstances([instance], {totalItems: 2, hasMoreTotalItems: false}));
+		await vi.advanceTimersByTimeAsync(5000);
+		await expect.element(firstRow).not.toBeInTheDocument();
+		await expect.element(header).toBePartiallyChecked();
+		await expect.element(secondRow).not.toBeChecked();
+
+		await userEvent.click(header);
+		await expect.element(header).toHaveAttribute('aria-checked', 'false');
+		await expect.element(secondRow).not.toBeChecked();
+
+		await userEvent.click(header);
+		await expect.element(header).toBeChecked();
+		await expect.element(secondRow).toBeChecked();
+	});
 });
