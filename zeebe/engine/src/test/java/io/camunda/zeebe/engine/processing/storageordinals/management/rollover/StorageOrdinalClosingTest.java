@@ -103,7 +103,7 @@ public final class StorageOrdinalClosingTest {
   }
 
   @Test
-  public void shouldNotCloseStorageOrdinalThatAStrategyManages() {
+  public void shouldNotSendCloseCommandForStorageOrdinalWithRolloverStrategy() {
     // given
     advanceUntilRolledOver(11);
     advanceUntilRolledOver(22);
