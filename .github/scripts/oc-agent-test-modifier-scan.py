@@ -766,12 +766,38 @@ def track_modifier_call(state, line, unchanged):
         text += "\n" + norm
     else:
         return None, False
-    depth = 1
-    for c in text:
-        depth += (c == "(") - (c == ")")
-        if depth == 0:
-            return None, False
+    if call_closed(text):
+        return None, False
     return text, from_context
+
+
+def call_closed(text):
+    """Whether text, which follows a call's "(", closes that call. Brackets in
+    strings do not count; those in a template's ${...} do."""
+    depth, quote, stack, i = 1, None, [], 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif quote == "`" and text.startswith("${", i):
+                stack.append(depth)
+                quote, i = None, i + 1
+            elif c == quote:
+                quote = None
+            elif c == "\n" and quote != "`":
+                quote = None
+        elif c in "'\"`":
+            quote = c
+        elif c == "}" and stack and depth == stack[-1]:
+            stack.pop()
+            quote = "`"
+        else:
+            depth += (c == "(") - (c == ")")
+            if depth == 0:
+                return True
+        i += 1
+    return False
 
 _CALL_STATES = {}
 

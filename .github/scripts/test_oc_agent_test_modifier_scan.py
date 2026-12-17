@@ -862,3 +862,16 @@ def test_an_unrelated_edit_next_to_a_local_predicate_passes(tmp_path):
     (root / "tests" / "a.spec.ts").write_text(LOCAL_PREDICATE, encoding="utf-8")
     body = "@@ -7,1 +7,1 @@\n-  const a = 1;\n+  const a = 2;\n"
     assert scan_with_root(tmp_path, root, body) == 0
+
+
+@pytest.mark.parametrize("guard", ["')'.length === 0 ||", "`)${''}`.length === 0 ||"])
+def test_a_quoted_paren_does_not_close_an_existing_skip(tmp_path, guard):
+    body = (
+        "@@ -1,4 +1,4 @@\n"
+        "   test.skip(\n"
+        f"     {guard}\n"
+        "-    false,\n"
+        "+    true,\n"
+        "     'reason',\n"
+    )
+    assert scan_patch(tmp_path, body) == 1
