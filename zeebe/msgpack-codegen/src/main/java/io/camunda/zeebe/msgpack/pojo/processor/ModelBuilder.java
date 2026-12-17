@@ -20,8 +20,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import javax.annotation.processing.ProcessingEnvironment;
+import javax.lang.model.AnnotatedConstruct;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -466,7 +466,10 @@ final class ModelBuilder {
           "Elements of the list %s must have a concrete type, not a wildcard or a type variable"
               .formatted(field));
     }
-    // compares the erased element, so type annotations like @Nullable do not matter
+    if (hasNullableAnnotation(argument)) {
+      throw new IllegalArgumentException(
+          "Elements of the list %s must not be @Nullable".formatted(field));
+    }
     if (isType(argument, DIRECT_BUFFER)) {
       return new ListElement(ListElement.Kind.STRING, DIRECT_BUFFER, false, PojoKind.NONE, null);
     }
@@ -554,8 +557,11 @@ final class ModelBuilder {
 
   /** {@code @Nullable} on the field itself, or on its type (jspecify's is a type annotation). */
   private static boolean isNullable(final Element field) {
-    return Stream.concat(
-            field.getAnnotationMirrors().stream(), field.asType().getAnnotationMirrors().stream())
+    return hasNullableAnnotation(field) || hasNullableAnnotation(field.asType());
+  }
+
+  private static boolean hasNullableAnnotation(final AnnotatedConstruct type) {
+    return type.getAnnotationMirrors().stream()
         .anyMatch(
             a ->
                 ((TypeElement) a.getAnnotationType().asElement())

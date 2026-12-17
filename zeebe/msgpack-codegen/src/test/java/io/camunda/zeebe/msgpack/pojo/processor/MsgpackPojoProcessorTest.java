@@ -498,7 +498,9 @@ final class MsgpackPojoProcessorTest {
   @Test
   void shouldAcceptAListOfTypeAnnotatedBuffers() throws Exception {
     // given
-    final var codec = codecOf("final List<@Nullable DirectBuffer> ids = new ArrayList<>();");
+    final var codec =
+        codecOf(
+            "final List<@org.jspecify.annotations.NonNull DirectBuffer> ids = new ArrayList<>();");
     final var source = codec.newInstance();
     ((List<DirectBuffer>) get(source, "ids")).add(utf8("a"));
     ((List<DirectBuffer>) get(source, "ids")).add(utf8("b"));

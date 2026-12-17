@@ -192,6 +192,18 @@ final class MsgpackPojoProcessorRejectionTest {
         fields("@Document @Raw DirectBuffer doc = Decoding.EMPTY;", "doc", "cannot be combined"),
         fields("@Document @Binary DirectBuffer doc = Decoding.EMPTY;", "doc", "cannot be combined"),
         fields("@Document final DirectBuffer doc = Decoding.EMPTY;", "doc", "must not be final"),
+        fields(
+            "final List<@Nullable DirectBuffer> ids = new ArrayList<>();",
+            "ids",
+            "must not be @Nullable"),
+        fields(
+            "final List<List<@Nullable String>> ids = new ArrayList<>();",
+            "ids",
+            "must not be @Nullable"),
+        fields(
+            "final List<@Nullable List<Long>> ids = new ArrayList<>();",
+            "ids",
+            "must not be @Nullable"),
         // lists of nested objects
         fields("List<Inner> key = new ArrayList<>();", "key", "must be final"),
         fields("final List<Double> items = new ArrayList<>();", "Unsupported type", "items"),
