@@ -83,6 +83,27 @@ final class RaftStartWithoutConfigurationTest {
   }
 
   @Test
+  void shouldGenerateItsIncarnationAndKeepItAfterARestart() {
+    // given a server without data
+    final var server = createServer(id1);
+
+    // when
+    server.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
+
+    // then it has an incarnation that no initial member has, and that it stored
+    final var incarnation = server.getContext().getLocalIncarnation();
+    assertThat(incarnation).isNotZero();
+    assertThat(onRaftThread(server, () -> server.getContext().getMetaStore().loadIncarnation()))
+        .hasValue(incarnation);
+
+    // and it is the same incarnation after a restart
+    stop(server);
+    final var restarted = createServer(id1);
+    restarted.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
+    assertThat(restarted.getContext().getLocalIncarnation()).isEqualTo(incarnation);
+  }
+
+  @Test
   void shouldNotVotePollOrStartAnElection() {
     // given
     final var server = startWithoutConfiguration(INCARNATION);
@@ -238,11 +259,11 @@ final class RaftStartWithoutConfigurationTest {
     assertThat(onRaftThread(server, () -> server.getContext().getMetaStore().loadConfiguration()))
         .isNull();
 
-    // and after a restart, it is again a server without a configuration, of the given incarnation
+    // and after a restart, it is again a server without a configuration, of the same incarnation
     stop(server);
-    final var restarted = startWithoutConfiguration(INCARNATION + 1);
+    final var restarted = startWithoutConfiguration(INCARNATION);
     assertStillWithoutConfiguration(restarted);
-    assertThat(restarted.getContext().getLocalIncarnation()).isEqualTo(INCARNATION + 1);
+    assertThat(restarted.getContext().getLocalIncarnation()).isEqualTo(INCARNATION);
   }
 
   @Test
@@ -263,10 +284,11 @@ final class RaftStartWithoutConfigurationTest {
                             member(id1, Type.ACTIVE, INCARNATION), member(id2, Type.ACTIVE, 0)))));
           }
         };
+    storeIncarnation(INCARNATION);
     final var server = createServer(id1, protocol);
 
     // when
-    server.startWithoutConfiguration(INCARNATION).orTimeout(10, TimeUnit.SECONDS).join();
+    server.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
 
     // then the configuration is checked like one for a server without a configuration
     assertThat(response.get()).succeedsWithin(Duration.ofSeconds(10));
@@ -337,15 +359,16 @@ final class RaftStartWithoutConfigurationTest {
   void shouldFailASecondStartOnTheSameDirectoryWhileTheFirstServerIsOpen() {
     // given a server, and a broker whose other servers of the member share its protocol
     final var protocol = protocolFactory.newServerProtocol(id1);
+    storeIncarnation(INCARNATION);
     final var first = createServer(id1, protocol);
-    first.startWithoutConfiguration(INCARNATION).orTimeout(10, TimeUnit.SECONDS).join();
+    first.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
 
     // when a second server starts on the same directory, without a configuration or by joining
     final var withoutConfiguration = createServer(id1, protocol);
     final var joining = createServer(id1, protocol);
 
     // then both fail, and the first keeps running and answering
-    assertThatThrownBy(() -> withoutConfiguration.startWithoutConfiguration(8).join())
+    assertThatThrownBy(() -> withoutConfiguration.startWithoutConfiguration().join())
         .hasRootCauseInstanceOf(IllegalStateException.class);
     assertThatThrownBy(
             () -> joining.join(Type.PASSIVE, List.of(id2)).orTimeout(5, TimeUnit.SECONDS).join())
@@ -364,7 +387,7 @@ final class RaftStartWithoutConfigurationTest {
 
     // and a start succeeds once the first server is shut down
     stop(first);
-    assertThat(createServer(id1).startWithoutConfiguration(9).join()).isNotNull();
+    assertThat(createServer(id1).startWithoutConfiguration().join()).isNotNull();
   }
 
   @Test
@@ -372,8 +395,9 @@ final class RaftStartWithoutConfigurationTest {
     // given a running server, and a second server of its directory that read the metadata before
     // the running one stored a newer term
     final var protocol = protocolFactory.newServerProtocol(id1);
+    storeIncarnation(INCARNATION);
     final var first = createServer(id1, protocol);
-    first.startWithoutConfiguration(INCARNATION).orTimeout(10, TimeUnit.SECONDS).join();
+    first.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
     final var second = createServer(id1, protocol);
     configure(
         configuration(
@@ -382,7 +406,7 @@ final class RaftStartWithoutConfigurationTest {
         .isEqualTo(3);
 
     // when the start of the second server is rejected
-    assertThatThrownBy(() -> second.startWithoutConfiguration(8).join())
+    assertThatThrownBy(() -> second.startWithoutConfiguration().join())
         .hasRootCauseInstanceOf(IllegalStateException.class);
 
     // then the stored term is still the one of the running server
@@ -453,8 +477,8 @@ final class RaftStartWithoutConfigurationTest {
       log.flush();
     }
 
-    // when it restarts, again without data as far as its caller knows
-    final var restarted = startWithoutConfiguration(INCARNATION + 1);
+    // when it restarts, again without a stored configuration
+    final var restarted = startWithoutConfiguration(INCARNATION);
 
     // then it must not be a voter, as it has no record of the votes of its earlier life
     final var vote =
@@ -524,10 +548,24 @@ final class RaftStartWithoutConfigurationTest {
         });
   }
 
+  /** Starts a server on the directory of member 1, which has the given incarnation. */
   private RaftServer startWithoutConfiguration(final long incarnation) {
+    storeIncarnation(incarnation);
     final var server = createServer(id1);
-    server.startWithoutConfiguration(incarnation).orTimeout(10, TimeUnit.SECONDS).join();
+    server.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
     return server;
+  }
+
+  /**
+   * Gives the directory of member 1 the incarnation that a server without data would generate, so
+   * that a test knows it. A directory that has one keeps it.
+   */
+  private void storeIncarnation(final long incarnation) {
+    try (final var meta = storage(id1).openMetaStore()) {
+      if (meta.loadIncarnation().isEmpty()) {
+        meta.storeIncarnation(incarnation);
+      }
+    }
   }
 
   private RaftServer createServer(final MemberId id) {

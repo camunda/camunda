@@ -66,12 +66,12 @@ final class RaftPartitionStartTest {
   @Test
   void shouldNotOpenTheDirectoryOfARunningServer() throws IOException {
     // given a partition whose server runs
-    newPartition().startWithoutConfiguration(1, managementService, snapshotStore).join();
+    newPartition().startWithoutConfiguration(managementService, snapshotStore).join();
     final var metaFile = metaFile();
     final FileTime written = Files.getLastModifiedTime(metaFile);
 
     // when another partition of the same directory starts a server
-    final var start = newPartition().startWithoutConfiguration(2, managementService, snapshotStore);
+    final var start = newPartition().startWithoutConfiguration(managementService, snapshotStore);
 
     // then it fails without opening the files that the running server writes
     assertThat(start)

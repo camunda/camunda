@@ -327,18 +327,19 @@ public interface RaftServer {
 
   /**
    * Starts this raft server without a configuration, as an {@link RaftMember.Type#INACTIVE} member
-   * with the given incarnation. The server does not vote, poll or take entries until the leader
-   * sends it a configuration in which it is a {@link RaftMember.Type#PASSIVE} member of this
-   * incarnation; it then stores the configuration and becomes passive. A server that has a stored
-   * configuration, for example after a restart, starts from it instead.
+   * with an incarnation of its own. A server without data generates the incarnation and stores it
+   * before it answers anything, so it has the same one when it starts again. The server does not
+   * vote, poll or take entries until the leader sends it a configuration in which it is a {@link
+   * RaftMember.Type#PASSIVE} member of this incarnation; it then stores the configuration and
+   * becomes passive. A server whose stored configuration has it, for example after a restart,
+   * starts from it instead.
    *
    * <p>The future completes when the server has started, not when it has a configuration. It fails
    * while another server of the same storage directory exists that has not been shut down.
    *
-   * @param incarnation the life of the local member that this server stands for
    * @return A completable future to be completed once the server has started.
    */
-  CompletableFuture<RaftServer> startWithoutConfiguration(long incarnation);
+  CompletableFuture<RaftServer> startWithoutConfiguration();
 
   /**
    * Starts this raft server by joining an existing replication group as an {@link
