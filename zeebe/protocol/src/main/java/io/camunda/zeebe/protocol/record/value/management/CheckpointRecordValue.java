@@ -66,4 +66,12 @@ public interface CheckpointRecordValue extends RecordValue {
   default int getNumberOfPartitions() {
     return 0;
   }
+
+  /**
+   * @return the checkpoint creation time in epoch milliseconds, or {@code -1} if not recorded
+   */
+  @Value.Default
+  default long getCheckpointTimestamp() {
+    return -1L;
+  }
 }

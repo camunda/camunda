@@ -16,6 +16,7 @@ import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -76,6 +77,7 @@ public final class CheckpointRecordsProcessor
   private final Set<CheckpointListener> checkpointListeners = new CopyOnWriteArraySet<>();
   private final CheckpointMetrics metrics;
   private final UploadProgress uploadProgress;
+  private final BackupFormatGate formatGate;
   private @Nullable DbCheckpointState checkpointState;
   private @Nullable DbCheckpointMetadataState checkpointMetadataState;
   private @Nullable DbBackupRangeState backupRangeState;
@@ -100,6 +102,21 @@ public final class CheckpointRecordsProcessor
     this(backupManager, registry, trackBackupMetadata, uploadProgress, false);
   }
 
+  public CheckpointRecordsProcessor(
+      final BackupManager backupManager,
+      final MeterRegistry registry,
+      final boolean trackBackupMetadata,
+      final UploadProgress uploadProgress,
+      final boolean syncMetadataOnMarker) {
+    this(
+        backupManager,
+        registry,
+        trackBackupMetadata,
+        uploadProgress,
+        syncMetadataOnMarker,
+        BackupFormatGate.alwaysLegacy());
+  }
+
   /**
    * @param syncMetadataOnMarker whether creating a marker checkpoint writes the backup metadata;
    *     only takes effect with {@code trackBackupMetadata}, which records markers in it
@@ -109,7 +126,9 @@ public final class CheckpointRecordsProcessor
       final MeterRegistry registry,
       final boolean trackBackupMetadata,
       final UploadProgress uploadProgress,
-      final boolean syncMetadataOnMarker) {
+      final boolean syncMetadataOnMarker,
+      final BackupFormatGate formatGate) {
+    this.formatGate = formatGate;
     this.backupManager = backupManager;
     this.trackBackupMetadata = trackBackupMetadata;
     this.syncMetadataOnMarker = trackBackupMetadata && syncMetadataOnMarker;
@@ -178,7 +197,8 @@ public final class CheckpointRecordsProcessor
             metrics,
             checkpointCreatedEventApplier,
             trackBackupMetadata,
-            syncMetadataOnMarker);
+            syncMetadataOnMarker,
+            formatGate);
 
     checkpointConfirmBackupProcessor =
         new CheckpointConfirmBackupProcessor(

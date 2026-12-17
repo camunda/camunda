@@ -37,10 +37,12 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -211,8 +213,15 @@ final class LowRpoMarkerRestoreIT {
     try (final var client = broker.newClientBuilder().build()) {
       deployProcess(client);
       createdUntilMarker.addAll(createInstances(client, PARTITION_COUNT));
-      takeAndAwaitBackup(backupActuator);
-      from = Instant.now();
+      final var backupId = takeAndAwaitBackup(backupActuator);
+      // The range must start when every partition took its checkpoint, not when uploads finished.
+      from =
+          IntStream.rangeClosed(1, PARTITION_COUNT)
+              .mapToObj(partition -> new BackupIdentifierImpl(0, partition, backupId))
+              .map(
+                  id -> store.getStatus(id).join().descriptor().orElseThrow().checkpointTimestamp())
+              .max(Comparator.naturalOrder())
+              .orElseThrow();
 
       createdUntilMarker.addAll(createInstances(client, PARTITION_COUNT));
       marker = awaitUploadedMarkerAfter(store, PARTITION_COUNT, latestCheckpointId(backupActuator));
