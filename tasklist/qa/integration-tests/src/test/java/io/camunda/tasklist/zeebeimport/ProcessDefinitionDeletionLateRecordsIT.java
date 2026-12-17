@@ -32,11 +32,15 @@ import io.camunda.tasklist.zeebeimport.v870.record.value.JobRecordValueImpl;
 import io.camunda.tasklist.zeebeimport.v870.record.value.UserTaskRecordValueImpl;
 import io.camunda.tasklist.zeebeimport.v870.record.value.deployment.DeployedProcessImpl;
 import io.camunda.zeebe.protocol.v870.record.Record;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import org.elasticsearch.action.admin.indices.settings.put.UpdateSettingsRequest;
 import org.elasticsearch.action.bulk.BulkRequest;
+import org.elasticsearch.client.RequestOptions;
 import org.elasticsearch.client.RestHighLevelClient;
+import org.elasticsearch.common.settings.Settings;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -203,7 +207,9 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
   @Test
   void shouldDeleteTaskImportedRightBeforeProcessDefinitionDeletion() throws Exception {
     // given the task is written, but no refresh has made it searchable yet
+    disableAutomaticRefresh(taskTemplate.getFullQualifiedName());
     importRecords(jobRecord("CREATED"), jobRecord("COMPLETED"));
+    assertThat(runtimeTasks()).describedAs("task not searchable yet").isEmpty();
 
     // when
     importRecords(processRecord("FULLY_DELETED"));
@@ -211,6 +217,23 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
 
     // then
     assertThat(runtimeTasks()).isEmpty();
+  }
+
+  private void disableAutomaticRefresh(final String index) throws IOException {
+    if (TestUtil.isOpenSearch()) {
+      applicationContext
+          .getBean("tasklistOsClient", OpenSearchClient.class)
+          .indices()
+          .putSettings(r -> r.index(index).settings(t -> t.refreshInterval(i -> i.time("-1"))));
+    } else {
+      applicationContext
+          .getBean("tasklistEsClient", RestHighLevelClient.class)
+          .indices()
+          .putSettings(
+              new UpdateSettingsRequest(index)
+                  .settings(Settings.builder().put("index.refresh_interval", "-1")),
+              RequestOptions.DEFAULT);
+    }
   }
 
   private List<TaskEntity> runtimeTasks() {
