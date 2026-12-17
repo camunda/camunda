@@ -54,6 +54,7 @@ import io.camunda.exporter.rdbms.handlers.UsageMetricExportHandler;
 import io.camunda.exporter.rdbms.handlers.UserExportHandler;
 import io.camunda.exporter.rdbms.handlers.UserTaskExportHandler;
 import io.camunda.exporter.rdbms.handlers.VariableExportHandler;
+import io.camunda.exporter.rdbms.handlers.VariableHistoryExportHandler;
 import io.camunda.exporter.rdbms.handlers.batchoperation.BatchOperationChunkExportHandler;
 import io.camunda.exporter.rdbms.handlers.batchoperation.BatchOperationCreatedExportHandler;
 import io.camunda.exporter.rdbms.handlers.batchoperation.BatchOperationInitializedExportHandler;
@@ -373,6 +374,13 @@ public class RdbmsExporterWrapper implements Exporter {
 
     if (config.getAuditLog().isEnabled()) {
       registerAuditLogHandlers(rdbmsWriters, builder, config, partitionId);
+      // the history follows the audit log check, so it is registered only with the audit log
+      if (config.getAuditLog().isVariableHistoryEnabled()) {
+        builder.withHandler(
+            ValueType.VARIABLE,
+            new VariableHistoryExportHandler(
+                rdbmsWriters.getVariableHistoryWriter(), config.getAuditLog()));
+      }
     }
 
     if (config.getWaitState().isEnabled()) {
