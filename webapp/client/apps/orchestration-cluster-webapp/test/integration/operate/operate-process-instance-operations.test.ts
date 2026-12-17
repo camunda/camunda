@@ -161,6 +161,7 @@ test('should retain root cancellation guidance and collapsed keyboard focus', as
 	);
 	await page.setViewportSize({width: 1024, height: 768});
 	await operateProcessInstancePage.goto(instance.processInstanceKey);
+	await expect(page.getByText('The element has no variables')).toBeVisible();
 	await operateProcessInstancePage.actionsMenu.focus();
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('menuitem', {name: 'Resume'})).toBeEnabled();
