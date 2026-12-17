@@ -9,6 +9,7 @@ package io.camunda.zeebe.db.impl.rocksdb.transaction;
 
 import static io.camunda.zeebe.db.impl.ZeebeDbConstants.ZB_DB_BYTE_ORDER;
 import static io.camunda.zeebe.protocol.ZbColumnFamilies.TIMERS;
+import static io.camunda.zeebe.protocol.ZbColumnFamilies.VARIABLES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -106,7 +107,8 @@ final class ColumnFamilyEmptinessTest {
     key.wrapLong(7);
     value.wrapLong(42);
     final var snapshot = dir.resolve("snapshot").toFile();
-    try (final var db = factory.createDb(dir.resolve("db").toFile())) {
+    try (final var db =
+        (ZeebeTransactionDb<ZbColumnFamilies>) factory.createDb(dir.resolve("db").toFile())) {
       final var context = db.createContext();
       final var writer = db.createColumnFamily(TIMERS, context, new DbLong(), new DbLong());
       final var reader =
@@ -127,10 +129,13 @@ final class ColumnFamilyEmptinessTest {
 
       writer.upsert(key, value);
       assertThat(reader.get(key, DbLong::new).getValue()).isEqualTo(42);
+      // Seeking the unused VARIABLES prefix lands on the committed TIMERS key, not end-of-DB.
+      assertThat(db.isKnownEmpty(VARIABLES.getValue())).isTrue();
       db.createSnapshot(snapshot);
     }
 
-    try (final var reopened = factory.createDb(snapshot)) {
+    try (final var reopened = (ZeebeTransactionDb<ZbColumnFamilies>) factory.createDb(snapshot)) {
+      assertThat(reopened.isKnownEmpty(VARIABLES.getValue())).isTrue();
       final var reader =
           reopened.createColumnFamily(TIMERS, reopened.createContext(), new DbLong(), new DbLong());
       // A miss on a different key does not prove the family is empty.
