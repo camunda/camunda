@@ -354,11 +354,10 @@ git log --since=<YYYY-MM-DD> --oneline -- <module-path>   # e.g. operate/ identi
 gh search code --repo camunda/camunda "<aria-label / data-testid / endpoint>" --limit 5 --json path
 ```
 
-> **Nightly fix and unskip verify agents:** you have no `gh` and no network. Your workspace
-> holds 30 days of history, so pin with `agent-ro git log`, `agent-ro git show` and
-> `agent-ro git grep` instead of the API calls below. The nightly fix agent takes the boundary
-> SHAs from `/tmp/nightly-history/<run id>.json` (the `head_sha` of the last green and the
-> first red run).
+> **Nightly fix agent:** you have no `gh` and no network. Your workspace holds 30 days of
+> history, so pin with `agent-ro git log`, `agent-ro git show` and `agent-ro git grep` instead
+> of the API calls below, and take the boundary SHAs from `/tmp/nightly-history/<run id>.json`
+> (the `head_sha` of the last green and the first red run).
 
 Bound the window with when the test first went red, and inspect the **entire** pass→fail commit
 range for a functional product change. **The CI checkout is a shallow clone (`fetch-depth: 1`), so
