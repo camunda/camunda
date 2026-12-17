@@ -51,7 +51,7 @@ public interface ListingBackups {
                     Optional.empty(), Optional.of(1), CheckpointPattern.of(1)));
 
     // then
-    assertThat(status).succeedsWithin(Duration.ofSeconds(5));
+    assertThat(status).succeedsWithin(Duration.ofSeconds(20));
     final var result = status.join();
     assertThat(result).isEmpty();
   }

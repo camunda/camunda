@@ -7,10 +7,10 @@
  */
 package io.camunda.zeebe.backup.s3;
 
+import static io.camunda.zeebe.backup.s3.S3BackupStoreTests.s3MockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
-import io.camunda.zeebe.backup.s3.S3BackupConfig.Builder;
 import io.camunda.zeebe.backup.s3.util.S3TestBackupProvider;
 import io.camunda.zeebe.test.testcontainers.S3MockTestContainer;
 import io.camunda.zeebe.util.VersionUtil;
@@ -44,14 +44,7 @@ public class S3MockLegacyMd5IT implements S3BackupStoreTests {
 
   @BeforeAll
   static void setupBucket() {
-    final var config =
-        new Builder()
-            .withBucketName(BUCKET_NAME)
-            .withEndpoint(S3.externalEndpoint())
-            .withRegion(S3.region())
-            .withCredentials(S3.accessKey(), S3.secretKey())
-            .forcePathStyleAccess(true)
-            .build();
+    final var config = s3MockConfig(S3, BUCKET_NAME).build();
     try (final var client = S3BackupStore.buildClient(config)) {
       client.createBucket(CreateBucketRequest.builder().bucket(config.bucketName()).build()).join();
     }
@@ -61,15 +54,7 @@ public class S3MockLegacyMd5IT implements S3BackupStoreTests {
   void setup(final TestInfo testInfo) {
     final String basePath = RandomStringUtils.randomAlphabetic(10).toLowerCase();
     config =
-        new Builder()
-            .withBucketName(BUCKET_NAME)
-            .withBasePath(basePath)
-            .withEndpoint(S3.externalEndpoint())
-            .withRegion(S3.region())
-            .withCredentials(S3.accessKey(), S3.secretKey())
-            .forcePathStyleAccess(true)
-            .withSupportLegacyMd5(true)
-            .build();
+        s3MockConfig(S3, BUCKET_NAME).withBasePath(basePath).withSupportLegacyMd5(true).build();
     client = S3BackupStore.buildClient(config, List.of(observer));
     store = new S3BackupStore(config, client);
 
