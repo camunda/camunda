@@ -493,6 +493,23 @@ public class CreateProcessInstanceRestTest extends ClientRestTest {
   }
 
   @Test
+  public void shouldRejectStubCallActivitiesAddedAfterWithResult() {
+    // given
+    final CreateProcessInstanceCommandStep1.CreateProcessInstanceCommandStep3 step3 =
+        client.newCreateInstanceCommand().processDefinitionKey(123);
+    final FinalCommandStep<?> command = step3.withResult();
+
+    // when
+    step3.stubCallActivities("child-a");
+
+    // then
+    assertThatThrownBy(command::send)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("stubCallActivities is not supported with withResult()");
+    assertThat(WireMock.getAllServeEvents()).isEmpty();
+  }
+
+  @Test
   public void shouldAddStartAndRuntimeInstructions() {
     // given
     gatewayService.onCreateProcessInstanceRequest(DUMMY_RESPONSE);
