@@ -27,6 +27,10 @@ import org.slf4j.Logger;
 public class ProcessInstanceDeleterJob implements BackgroundTask {
   private static final Map<String, String> PROCESS_INSTANCE_FILTER =
       Map.of(ListViewTemplate.JOIN_RELATION, ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION);
+  private static final Map<String, String> VARIABLES_FILTER =
+      Map.of(ListViewTemplate.JOIN_RELATION, ListViewTemplate.VARIABLES_JOIN_RELATION);
+  private static final Map<String, String> ACTIVITIES_FILTER =
+      Map.of(ListViewTemplate.JOIN_RELATION, ListViewTemplate.ACTIVITIES_JOIN_RELATION);
 
   private final TargetIndexLocator targetIndexLocator;
   private final DeletionRepository deletionRepository;
@@ -58,8 +62,10 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
       dependantDeletes.add(new TemplateDeletes(dependant));
     }
     // we can delete the non-process instance documents at the same time as the other dependent
-    // docs.
-    dependantDeletes.add(new TemplateDeletes(listViewTemplate, Map.of(), PROCESS_INSTANCE_FILTER));
+    // docs. we can do this in parallel as they should not overlap with each other
+    dependantDeletes.add(new TemplateDeletes(listViewTemplate, VARIABLES_FILTER, Map.of()));
+    dependantDeletes.add(new TemplateDeletes(listViewTemplate, ACTIVITIES_FILTER, Map.of()));
+
     this.metrics = metrics;
     this.logger = logger;
     this.executor = executor;

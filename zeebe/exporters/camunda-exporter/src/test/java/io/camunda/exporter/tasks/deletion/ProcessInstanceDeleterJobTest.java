@@ -120,7 +120,19 @@ class ProcessInstanceDeleterJobTest {
                         List.of("1", "2"),
                         "rootProcessInstanceKey",
                         List.of("3")))
-                .exclusion("joinRelation", "processInstance"),
+                .inclusion("joinRelation", "variable"),
+            executor);
+    inOrder
+        .verify(repository)
+        .deleteDocumentsById(
+            "operate-list-view-8.3.0_ord00001",
+            FilterByKeysQuery.of(
+                    Map.of(
+                        "processInstanceKey",
+                        List.of("1", "2"),
+                        "rootProcessInstanceKey",
+                        List.of("3")))
+                .inclusion("joinRelation", "activity"),
             executor);
 
     // deleting descedants of the root process instances, but not the root process instances
@@ -185,7 +197,14 @@ class ProcessInstanceDeleterJobTest {
         .deleteDocumentsById(
             "operate-list-view-8.3.0_ord00001",
             FilterByKeysQuery.of("processInstanceKey", List.of("1", "2"))
-                .exclusion("joinRelation", "processInstance"),
+                .inclusion("joinRelation", "variable"),
+            executor);
+    inOrder
+        .verify(repository)
+        .deleteDocumentsById(
+            "operate-list-view-8.3.0_ord00001",
+            FilterByKeysQuery.of("processInstanceKey", List.of("1", "2"))
+                .inclusion("joinRelation", "activity"),
             executor);
 
     // deleting the process instances themselves
