@@ -106,7 +106,7 @@ safe-outputs:
     continue-on-error: false
     engine:
       id: copilot
-      model: detection
+      model: sonnet
 ---
 
 # CI Change Cost Impact Analysis
