@@ -7,6 +7,7 @@
  */
 package io.camunda.service;
 
+import static io.camunda.service.SecretTestSupport.sameThreadExecutorProvider;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -65,7 +66,7 @@ class DocumentServicesAuthorizationCheckerDelegationTest {
             registryA,
             checkerA,
             enabledConfig,
-            mock(ApiServicesExecutorProvider.class),
+            sameThreadExecutorProvider(),
             null);
     servicesB =
         new DocumentServices(
@@ -75,7 +76,7 @@ class DocumentServicesAuthorizationCheckerDelegationTest {
             registryB,
             checkerB,
             enabledConfig,
-            mock(ApiServicesExecutorProvider.class),
+            sameThreadExecutorProvider(),
             null);
   }
 
