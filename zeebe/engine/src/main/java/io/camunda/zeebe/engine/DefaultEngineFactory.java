@@ -34,7 +34,7 @@ import io.camunda.zeebe.engine.state.migration.DbMigratorImpl;
 import io.camunda.zeebe.engine.state.processing.DbBannedInstanceState;
 import io.camunda.zeebe.engine.state.query.StateQueryService;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.stream.api.ClusterContext;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import java.time.InstantSource;
@@ -152,7 +152,7 @@ public final class DefaultEngineFactory implements EngineFactory {
     return violations;
   }
 
-  private static <C, R extends UnifiedRecordValue> void collectViolations(
+  private static <C, R extends MsgpackRecordValue> void collectViolations(
       final Map<String, List<String>> violations,
       final String entityType,
       final EntityInitializationConfigurer<C, R> configurer,

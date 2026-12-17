@@ -9,6 +9,7 @@ package io.camunda.zeebe.protocol.impl.record;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.camunda.zeebe.msgpack.Recyclable;
+import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.value.AsyncRequestRecord;
 import io.camunda.zeebe.protocol.impl.record.value.adhocsubprocess.AdHocSubProcessInstructionRecord;
@@ -118,6 +119,9 @@ public interface MsgpackRecordValue extends RecordValue, BufferReader, BufferWri
   @Override
   @JsonIgnore
   int getLength();
+
+  /** Reads into an already reset value, leaving the caller's reader at the decode position. */
+  void read(MsgPackReader reader);
 
   /** Reads the whole buffer. */
   default void wrap(final DirectBuffer buffer) {
