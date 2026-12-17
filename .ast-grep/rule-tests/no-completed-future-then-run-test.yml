@@ -1,0 +1,8 @@
+id: no-completed-future-then-run
+valid:
+  - CompletableFuture.runAsync(task, executor);
+  - return CompletableFuture.completedFuture(null);
+  - future.thenRun(task);
+invalid:
+  - CompletableFuture.completedFuture(null).thenRun(task);
+  - CompletableFuture.completedFuture(value).thenRun(this::doStop);

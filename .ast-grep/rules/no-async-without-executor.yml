@@ -1,0 +1,26 @@
+# Forbids the CompletableFuture *Async methods that take no Executor and whose arity is 1.
+# Without an Executor these methods run on ForkJoinPool.commonPool(), not on the current thread
+# or executor. That starves the common pool with blocking work and drops thread-bound context
+# such as the physical tenant. Pass an Executor, or use the non-Async variant to stay on the
+# completing thread.
+# Companion rule for the two-argument methods: no-async-without-executor-binary.yml
+id: no-async-without-executor
+language: java
+severity: error
+message: "Async method called without an Executor: it runs on ForkJoinPool.commonPool()."
+note: |
+  Pass an explicit Executor: future.thenApplyAsync(fn, executor).
+  To stay on the completing thread, use the non-Async variant: future.thenApply(fn).
+  See .agents/skills/fix-ast-grep-findings/references/wrong-executor.md.
+files:
+  - "**/src/main/**/*.java"
+ignores:
+  - "optimize/**"
+rule:
+  kind: method_invocation
+  any:
+    - pattern: $RECEIVER.$METHOD($ARG)
+    - pattern: $METHOD($ARG)
+constraints:
+  METHOD:
+    regex: ^(runAsync|supplyAsync|thenApplyAsync|thenAcceptAsync|thenRunAsync|thenComposeAsync|handleAsync|whenCompleteAsync|exceptionallyAsync|exceptionallyComposeAsync)$

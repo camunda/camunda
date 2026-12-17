@@ -1,0 +1,17 @@
+id: no-async-without-executor
+valid:
+  - CompletableFuture.runAsync(task, executor);
+  - CompletableFuture.supplyAsync(() -> value, executor);
+  - future.thenApplyAsync(fn, executor);
+  - future.handleAsync((result, error) -> result, executor);
+  - future.thenApply(fn);
+  - runAsync(task, executor);
+invalid:
+  - CompletableFuture.runAsync(task);
+  - CompletableFuture.supplyAsync(() -> value);
+  - future.thenApplyAsync(fn);
+  - future.thenComposeAsync(this::next);
+  - future.handleAsync((result, error) -> result);
+  - future.whenCompleteAsync((result, error) -> {});
+  - future.exceptionallyAsync(error -> null);
+  - runAsync(task);
