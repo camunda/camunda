@@ -143,6 +143,24 @@ final class ClusterBehaviorTest {
   }
 
   @Test
+  void shouldStoreOneWordWhenTheSetHoldsOnlyOrdinalZero() {
+    // when the highest ordinal is 0, the lowest that a set can have
+    final var behavior = ClusterBehavior.ofOrdinals(V1, 0);
+
+    // then
+    assertThat(behavior.firstUnsupportedCapability())
+        .as("first ordinal missing from the set")
+        .isEqualTo(1);
+    assertThat(behavior.lastWord()).as("index of the last stored word").isZero();
+    assertThat(behavior.capabilityBitmask())
+        .as("stored words: the padding one for ordinal 0")
+        .containsExactly(1L);
+    assertThat(behavior)
+        .as("set that a decoder builds from the same stored fields")
+        .isEqualTo(new ClusterBehavior(1, new long[] {1L}, V1));
+  }
+
+  @Test
   void shouldStoreTheWordsAfterAFirstWordThatStartsOnAWordBoundary() {
     // given
     final int[] ordinals = concat(range(0, 64), 66, 192);
@@ -252,6 +270,25 @@ final class ClusterBehaviorTest {
 
     // then
     assertThat(a).as("same ordinals and same version").isEqualTo(b).hasSameHashCodeAs(b);
+  }
+
+  @Test
+  void shouldBeEqualToItself() {
+    // given
+    final var behavior = ClusterBehavior.ofOrdinals(V1, 0, 2);
+
+    // when, then
+    assertThat(behavior).as("the same instance").isEqualTo(behavior);
+  }
+
+  @Test
+  void shouldNotBeEqualToNullOrAnotherType() {
+    // given
+    final var behavior = ClusterBehavior.ofOrdinals(V1, 0, 2);
+
+    // when, then
+    assertThat(behavior).as("compared with null").isNotEqualTo(null);
+    assertThat(behavior).as("compared with its own version").isNotEqualTo(V1);
   }
 
   @Test
