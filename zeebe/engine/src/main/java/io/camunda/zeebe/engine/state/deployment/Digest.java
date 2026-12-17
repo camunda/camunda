@@ -8,24 +8,33 @@
 package io.camunda.zeebe.engine.state.deployment;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.BinaryProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
 
-public class Digest extends UnpackedObject implements DbValue {
-  private final BinaryProperty digestProp = new BinaryProperty("digest");
+@MsgpackObject
+@NullMarked
+public final class Digest extends MsgpackBufferValue<Digest> implements DbValue {
+  @Binary final RequiredBuffer digest = new RequiredBuffer();
 
-  public Digest() {
-    super(1);
-    declareProperty(digestProp);
-  }
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public DirectBuffer get() {
-    return digestProp.getValue();
+    return digest.get();
   }
 
   public Digest set(final DirectBuffer digest) {
-    digestProp.setValue(digest);
+    this.digest.set(digest);
     return this;
+  }
+
+  @Override
+  protected MsgpackCodec<Digest> codec() {
+    return DigestCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<Digest> ops() {
+    return DigestOps.INSTANCE;
   }
 }

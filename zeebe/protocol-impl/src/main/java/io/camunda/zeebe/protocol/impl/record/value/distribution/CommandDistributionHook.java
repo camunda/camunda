@@ -39,7 +39,6 @@ public final class CommandDistributionHook extends UnpackedObject {
   private final ObjectProperty<UnifiedRecordValue> commandValueProperty =
       new ObjectProperty<>(COMMAND_VALUE_KEY, new UnifiedRecordValue(10));
   private final MsgPackWriter commandValueWriter = new MsgPackWriter();
-  private final MsgPackReader commandValueReader = new MsgPackReader();
 
   public CommandDistributionHook() {
     super(4);
@@ -83,9 +82,8 @@ public final class CommandDistributionHook extends UnpackedObject {
     final int encodedLength = commandValue.getLength();
     valueBuffer.wrap(new byte[encodedLength]);
     commandValue.write(valueBuffer, 0);
-    commandValueProperty
-        .getValue()
-        .read(commandValueReader.wrap(valueBuffer, 0, encodedLength));
+    final var reader = new MsgPackReader();
+    commandValueProperty.getValue().read(reader.wrap(valueBuffer, 0, encodedLength));
     return this;
   }
 

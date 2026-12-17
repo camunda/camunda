@@ -1,0 +1,10 @@
+{
+  "slotId" : {
+    "type" : "int",
+    "hasDefault" : false
+  },
+  "version" : {
+    "type" : "int",
+    "hasDefault" : false
+  }
+}

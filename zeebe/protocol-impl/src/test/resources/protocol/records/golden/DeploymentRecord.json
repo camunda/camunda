@@ -23,10 +23,6 @@
     "type" : "list<object<ProcessMetadata>>",
     "hasDefault" : true
   },
-  "reconstructionKey" : {
-    "type" : "long",
-    "hasDefault" : true
-  },
   "resourceMetadata" : {
     "type" : "list<object<ResourceMetadataRecord>>",
     "hasDefault" : true

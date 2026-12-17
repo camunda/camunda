@@ -10,67 +10,78 @@ package io.camunda.zeebe.protocol.impl.record.value.decision;
 import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import io.camunda.zeebe.msgpack.property.BinaryProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.record.value.EvaluatedOutputValue;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
 
-public final class EvaluatedOutputRecord extends UnifiedRecordValue
-    implements EvaluatedOutputValue {
+@MsgpackObject
+@NullMarked
+public final class EvaluatedOutputRecord extends MsgpackBufferValue<EvaluatedOutputRecord>
+    implements MsgpackRecordValue, EvaluatedOutputValue {
 
-  private final StringProperty outputIdProp = new StringProperty("outputId");
-  private final StringProperty outputNameProp = new StringProperty("outputName", "");
-  private final BinaryProperty outputValueProp = new BinaryProperty("outputValue");
+  final RequiredBuffer outputId = new RequiredBuffer();
+  DirectBuffer outputName = Decoding.EMPTY;
 
-  public EvaluatedOutputRecord() {
-    super(3);
-    declareProperty(outputIdProp).declareProperty(outputNameProp).declareProperty(outputValueProp);
-  }
+  @Binary final RequiredBuffer outputValue = new RequiredBuffer();
+
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   @Override
   public String getOutputId() {
-    return bufferAsString(outputIdProp.getValue());
+    return bufferAsString(outputId.get());
   }
 
   public EvaluatedOutputRecord setOutputId(final String outputId) {
-    outputIdProp.setValue(outputId);
+    this.outputId.set(BufferUtil.wrapString(outputId));
     return this;
   }
 
   @Override
   public String getOutputName() {
-    return bufferAsString(outputNameProp.getValue());
+    return bufferAsString(outputName);
   }
 
   public EvaluatedOutputRecord setOutputName(final String outputName) {
-    outputNameProp.setValue(outputName);
+    this.outputName = BufferUtil.wrapString(outputName);
     return this;
   }
 
   @Override
   public String getOutputValue() {
-    return MsgPackConverter.convertToJson(outputValueProp.getValue());
+    return MsgPackConverter.convertToJson(outputValue.get());
   }
 
   public EvaluatedOutputRecord setOutputValue(final DirectBuffer outputValue) {
-    outputValueProp.setValue(outputValue);
+    this.outputValue.set(outputValue);
     return this;
   }
 
   @JsonIgnore
   public DirectBuffer getOutputValueBuffer() {
-    return outputValueProp.getValue();
+    return outputValue.get();
   }
 
   @JsonIgnore
   public DirectBuffer getOutputIdBuffer() {
-    return outputIdProp.getValue();
+    return outputId.get();
   }
 
   @JsonIgnore
   public DirectBuffer getOutputNameBuffer() {
-    return outputNameProp.getValue();
+    return outputName;
+  }
+
+  @Override
+  protected MsgpackCodec<EvaluatedOutputRecord> codec() {
+    return EvaluatedOutputRecordCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<EvaluatedOutputRecord> ops() {
+    return EvaluatedOutputRecordOps.INSTANCE;
   }
 }

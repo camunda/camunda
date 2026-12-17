@@ -1854,7 +1854,7 @@ final class JsonSerializableToJsonTest {
       // with the element that caused the variable operation
       {
         "VariableRecord",
-        (Supplier<UnifiedRecordValue>)
+        (Supplier<MsgpackRecordValue>)
             () -> {
               final String name = "x";
               final String value = "1";
@@ -1906,7 +1906,7 @@ final class JsonSerializableToJsonTest {
       // with the item of a multi-instance output collection that the variable operation filled
       {
         "VariableRecord",
-        (Supplier<UnifiedRecordValue>)
+        (Supplier<MsgpackRecordValue>)
             () -> {
               final String name = "x";
               final String value = "[1,null]";
@@ -3109,7 +3109,7 @@ final class JsonSerializableToJsonTest {
       },
       {
         "CommandDistributionRecord with Process Name",
-        (Supplier<UnifiedRecordValue>)
+        (Supplier<MsgpackRecordValue>)
             () -> {
               final var deploymentRecord = new DeploymentRecord();
               deploymentRecord
@@ -6851,7 +6851,7 @@ final class JsonSerializableToJsonTest {
       /////////////////////////////////////////////////////////////////////////////////////////////
       {
         "ProcessRecord with Process Name",
-        (Supplier<UnifiedRecordValue>)
+        (Supplier<MsgpackRecordValue>)
             () -> {
               final String resourceName = "resource";
               final String processName = "Test Process";

@@ -59,9 +59,7 @@ public class RecordGoldenFilesTest {
   @MethodSource("recordSources")
   void recordsShouldMatchGoldenFiles(final RegisteredRecord record) throws IOException {
     final Path goldenFile = GOLDEN_FILES_FOLDER.resolve(record.simpleName() + ".json");
-    final String sourceContent = Files.readString(record.sourcePath());
-    final Map<String, PropertySchema> sourceProps =
-        extractSchema(sourceContent, record.simpleName(), RecordGoldenFilesTest::readSource);
+    final var sourceProps = currentSchema(record);
 
     assertGoldenFileExists(record, goldenFile, sourceProps);
 
@@ -69,6 +67,21 @@ public class RecordGoldenFilesTest {
 
     validateGoldenProperties(goldenProps, sourceProps);
     validateNewProperties(record, goldenProps, sourceProps, goldenFile);
+  }
+
+  private static Map<String, PropertySchema> currentSchema(final RegisteredRecord record)
+      throws IOException {
+    final var source = Files.readString(record.sourcePath());
+    if (source.lines().noneMatch(line -> line.startsWith("@MsgpackObject"))) {
+      return extractSchema(source, record.simpleName(), RecordGoldenFilesTest::readSource);
+    }
+
+    final var generated =
+        Path.of(
+            System.getProperty("msgpack.generatedSources", "target/generated-sources/annotations"));
+    final var pkg = Path.of("src/main/java").relativize(record.sourcePath().getParent());
+    final var schema = generated.resolve(pkg).resolve(record.simpleName() + ".json");
+    return fromJson(Files.readString(schema));
   }
 
   @Test

@@ -8,23 +8,34 @@
 package io.camunda.zeebe.engine.state.migration;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.BinaryProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
 
-public class TemporaryVariables extends UnpackedObject implements DbValue {
-  private final BinaryProperty valueProp = new BinaryProperty("temporaryVariables");
+@MsgpackObject
+@NullMarked
+public final class TemporaryVariables extends MsgpackBufferValue<TemporaryVariables>
+    implements DbValue {
 
-  public TemporaryVariables() {
-    super(1);
-    declareProperty(valueProp);
-  }
+  @Binary final RequiredBuffer temporaryVariables = new RequiredBuffer();
+
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public DirectBuffer get() {
-    return valueProp.getValue();
+    return temporaryVariables.get();
   }
 
   public void set(final DirectBuffer value) {
-    valueProp.setValue(value);
+    temporaryVariables.set(value);
+  }
+
+  @Override
+  protected MsgpackCodec<TemporaryVariables> codec() {
+    return TemporaryVariablesCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<TemporaryVariables> ops() {
+    return TemporaryVariablesOps.INSTANCE;
   }
 }
