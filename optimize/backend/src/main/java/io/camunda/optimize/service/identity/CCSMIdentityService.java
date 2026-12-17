@@ -14,8 +14,8 @@ import io.camunda.optimize.dto.optimize.UserDto;
 import io.camunda.optimize.dto.optimize.query.IdentitySearchResultResponseDto;
 import io.camunda.optimize.service.security.AuthCookieService;
 import io.camunda.optimize.service.security.CCSMTokenService;
+import io.camunda.optimize.service.security.access.ManagementIdentityUserLookupCondition;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
-import io.camunda.optimize.service.util.configuration.condition.CCSMCondition;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Collections;
 import java.util.List;
@@ -26,7 +26,7 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
 @Component
-@Conditional(CCSMCondition.class)
+@Conditional(ManagementIdentityUserLookupCondition.class)
 public class CCSMIdentityService extends AbstractIdentityService {
 
   private static final Logger LOG = org.slf4j.LoggerFactory.getLogger(CCSMIdentityService.class);

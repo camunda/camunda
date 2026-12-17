@@ -18,6 +18,7 @@ import io.camunda.optimize.service.identity.AbstractIdentityService;
 import io.camunda.optimize.service.util.RootUrlGenerator;
 import java.util.Map;
 import java.util.Optional;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.springframework.stereotype.Component;
 
@@ -61,7 +62,15 @@ public class OnboardingEmailNotificationService {
       final ProcessOverviewDto overviewDto = optProcessOverview.get();
       final String ownerId = overviewDto.getOwner();
       final Optional<UserDto> optProcessOwner = identityService.getUserById(ownerId);
-      if (optProcessOwner.isPresent()) {
+      if (!identityService.looksUsersUp()
+          && optProcessOwner.isPresent()
+          && StringUtils.isBlank(optProcessOwner.get().getEmail())) {
+        LOG.warn(
+            "No email address is known for the owner {} of process {}, therefore no onboarding"
+                + " email will be sent.",
+            ownerId,
+            processKey);
+      } else if (optProcessOwner.isPresent()) {
         final UserDto processOwner = optProcessOwner.get();
         final String definitionName =
             definitionService

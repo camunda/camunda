@@ -44,6 +44,14 @@ public abstract class AbstractIdentityService implements ConfigurationReloadable
     initializeAuthorizations(configurationService);
   }
 
+  /**
+   * Whether users are looked up in a user directory. When they are not, a user is only what was
+   * typed in, and has an email address only if that was typed in.
+   */
+  public boolean looksUsersUp() {
+    return true;
+  }
+
   private static void initializeAuthorizations(final ConfigurationService configurationService) {
     final List<AuthorizationType> initializedDefaultUserAuthorizations = new ArrayList<>();
     initializeUserAuthorizationsForAuthorizationType(

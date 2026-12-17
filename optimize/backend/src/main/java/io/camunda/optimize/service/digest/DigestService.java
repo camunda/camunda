@@ -203,6 +203,16 @@ public class DigestService implements ConfigurationReloadable {
   private void composeAndSendDigestEmail(
       final ProcessOverviewDto overviewDto, final List<KpiResultDto> currentKpiReportResults) {
     final Optional<UserDto> processOwner = identityService.getUserById(overviewDto.getOwner());
+    if (!identityService.looksUsersUp()
+        && processOwner.isPresent()
+        && StringUtils.isBlank(processOwner.get().getEmail())) {
+      LOG.warn(
+          "No email address is known for the owner {} of process {}, therefore no digest email"
+              + " will be sent.",
+          overviewDto.getOwner(),
+          overviewDto.getProcessDefinitionKey());
+      return;
+    }
     final String definitionName =
         definitionService
             .getLatestCachedDefinitionOnAnyTenant(

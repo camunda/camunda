@@ -18,6 +18,7 @@ import io.camunda.optimize.license.LicenseType;
 import io.camunda.optimize.rest.cloud.CloudSaasMetaInfoService;
 import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
 import io.camunda.optimize.service.metadata.OptimizeVersionService;
+import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.tenant.TenantService;
 import io.camunda.optimize.service.util.ValidationHelper;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
@@ -153,6 +154,9 @@ public class UIConfigurationService {
   }
 
   private boolean isUserSearchAvailable(final OptimizeProfile optimizeProfile) {
-    return !CCSM.equals(optimizeProfile) || identity.users().isAvailable();
+    // The switch is asked first: with it off, Management Identity must not be called at all.
+    return !CCSM.equals(optimizeProfile)
+        || CslAccessStoreCondition.isActive(environment)
+        || identity.users().isAvailable();
   }
 }

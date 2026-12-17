@@ -13,6 +13,10 @@ import static io.camunda.optimize.service.util.configuration.ConfigurationServic
 import static io.camunda.optimize.service.util.configuration.ConfigurationServiceConstants.ELASTICSEARCH_DATABASE_PROPERTY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import io.camunda.identity.sdk.Identity;
@@ -33,6 +37,7 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -82,6 +87,13 @@ public class UIConfigurationServiceTest {
   @BeforeAll
   public static void beforeAll() {
     testDate = OffsetDateTime.parse(TEST_DATE_STRING);
+  }
+
+  @BeforeEach
+  public void useTheDefaultsOfTheEnvironment() {
+    lenient()
+        .when(environment.getProperty(anyString(), eq(Boolean.class), any()))
+        .thenAnswer(invocation -> invocation.getArgument(2));
   }
 
   @ParameterizedTest
