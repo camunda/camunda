@@ -8,7 +8,17 @@
 
 import styled, {css} from 'styled-components';
 import {styles} from '@carbon/type';
-import {Button, InlineLoading, InlineNotification, Link, Select, Stack, TableHeader, TableRow} from '@carbon/react';
+import {
+	Button,
+	Callout,
+	InlineLoading,
+	InlineNotification,
+	Link,
+	Select,
+	Stack,
+	TableHeader,
+	TableRow,
+} from '@carbon/react';
 import {createLink} from '@tanstack/react-router';
 import {
 	Add,
@@ -290,6 +300,10 @@ const MigrationSummaryNotification = styled(InlineNotification)`
 	max-width: unset;
 `;
 
+const MigrationEmbeddedFormWarning = styled(Callout)`
+	max-inline-size: unset;
+`;
+
 const MigrationSummary = styled(Stack)`
 	p {
 		${styles.bodyCompact01};
@@ -339,6 +353,7 @@ export {
 	MigrationCheckmarkFilled,
 	MigrationTargetSelect,
 	MigrationSummaryNotification,
+	MigrationEmbeddedFormWarning,
 	MigrationSummary,
 	MigrationInlineLoading,
 	MigrationIconContainer,

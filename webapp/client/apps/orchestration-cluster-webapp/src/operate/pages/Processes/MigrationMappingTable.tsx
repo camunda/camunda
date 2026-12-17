@@ -9,7 +9,6 @@
 import {useId, useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {
-	Callout,
 	Link,
 	SelectItem,
 	Stack,
@@ -28,6 +27,7 @@ import {ErrorMessage} from '#/operate/shared/ErrorMessage/ErrorMessage';
 import {getTargetChoices, hasEmbeddedForm, isCamundaUserTask, type MigrationElements} from './migrationMapping';
 import {
 	MigrationArrowRight,
+	MigrationEmbeddedFormWarning,
 	MigrationCheckmarkFilled,
 	MigrationIconContainer,
 	MigrationMapping,
@@ -200,7 +200,7 @@ function MigrationMappingTable({
 			)}
 			{isTargetSelected && hasEmbeddedFormMigration && (
 				<Tile>
-					<Callout
+					<MigrationEmbeddedFormWarning
 						kind="warning"
 						subtitle={<span id={embeddedFormWarningId}>{t('operate.processes.migration.embeddedFormWarning')}</span>}
 						lowContrast
@@ -212,7 +212,7 @@ function MigrationMappingTable({
 						>
 							{t('operate.processes.migration.embeddedFormLink')}
 						</Link>
-					</Callout>
+					</MigrationEmbeddedFormWarning>
 				</Tile>
 			)}
 		</MigrationMapping>
