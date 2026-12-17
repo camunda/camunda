@@ -200,7 +200,7 @@
 
   <delete id="deleteByDecisionRequirementsKeys" databaseId="postgresql">
     DELETE FROM ${prefix}DECISION_DEFINITION
-    WHERE ctid IN (SELECT ctid
+    WHERE DECISION_DEFINITION_KEY IN (SELECT DECISION_DEFINITION_KEY
                    FROM ${prefix}DECISION_DEFINITION
                    WHERE DECISION_REQUIREMENTS_KEY IN
                    <foreach collection="decisionRequirementsKeys" item="key" open="(" separator="," close=")">

@@ -190,7 +190,7 @@
 
   <delete id="deleteByProcessDefinitionKeys" databaseId="postgresql">
     DELETE FROM ${prefix}AGENT_DEFINITION
-    WHERE ctid IN (SELECT ctid
+    WHERE AGENT_DEFINITION_KEY IN (SELECT AGENT_DEFINITION_KEY
                    FROM ${prefix}AGENT_DEFINITION
                    WHERE PROCESS_DEFINITION_KEY IN
                    <foreach collection="processDefinitionKeys" item="key" open="(" separator="," close=")">

@@ -670,7 +670,7 @@
   <sql id="historyCleanup" databaseId="postgresql">
     DELETE
     FROM ${prefix}${tableName}
-    WHERE ctid IN (SELECT ctid
+    WHERE BATCH_OPERATION_KEY IN (SELECT BATCH_OPERATION_KEY
                    FROM ${prefix}${tableName}
                    WHERE HISTORY_CLEANUP_DATE &lt; #{cleanupDate}
       LIMIT #{limit})
