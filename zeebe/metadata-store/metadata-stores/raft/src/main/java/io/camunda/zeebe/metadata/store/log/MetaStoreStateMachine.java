@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -129,6 +130,40 @@ public final class MetaStoreStateMachine extends Actor {
 
   public WatchRegistry watches() {
     return watches;
+  }
+
+  /**
+   * Reads the state on the actor: after the replay of the log, after every entry applied before the
+   * read runs, and after every watch registered before the call. A read on a view that stalled
+   * fails with the reason, as its state no longer follows the log.
+   */
+  public <T> ActorFuture<T> read(final Function<StoreState, T> reader) {
+    if (closed) {
+      return CompletableActorFuture.completedExceptionally(closedException());
+    }
+    final var future = new CompletableActorFuture<T>();
+    // tracked like a waiter, so that the closing fails a read whose job the actor discards
+    pending.add(future);
+    future.onComplete((ignored, error) -> pending.remove(future), Runnable::run);
+    if (closed) {
+      failClosed(future);
+      return future;
+    }
+    // not run: called from the actor, run puts the read in front of a watch registered just before
+    actor.submit(
+        () -> {
+          final var reason = stalled;
+          if (reason != null) {
+            future.completeExceptionally(reason);
+            return;
+          }
+          try {
+            future.complete(reader.apply(state));
+          } catch (final RuntimeException e) {
+            future.completeExceptionally(e);
+          }
+        });
+    return future;
   }
 
   /**

@@ -110,21 +110,16 @@ public final class RaftClusterMetadataStore implements ClusterMetadataStore, Nam
   }
 
   /**
-   * Reads the state that the replica holds now, without going through the actor of the machine: the
-   * state is immutable, so any thread can read it. A read is not ordered after the watches that the
-   * caller registered before it: an entry applied in between reaches the watch only if the watch
-   * was already registered on the actor.
+   * Reads the state on the actor of the machine, so that a read comes after the replay of the log
+   * and after the watches that the caller registered before it: an entry applied in between is
+   * either seen by the read or reaches the watch.
    */
   private <T> ActorFuture<T> read(final Function<StoreState, T> reader) {
     final var unavailable = unavailable();
     if (unavailable != null) {
       return CompletableActorFuture.completedExceptionally(unavailable);
     }
-    try {
-      return CompletableActorFuture.completed(reader.apply(machine.state()));
-    } catch (final ClusterMetadataStoreException e) {
-      return CompletableActorFuture.completedExceptionally(e);
-    }
+    return machine.read(reader);
   }
 
   /** A watch on a view that stalled would only end at once, whereas the API throws. */
