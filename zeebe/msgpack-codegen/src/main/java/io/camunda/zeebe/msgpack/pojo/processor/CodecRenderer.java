@@ -288,7 +288,7 @@ final class CodecRenderer {
            * The key of the first property without a value, or null. Non-nullable enums and strings
            * are checked only on write: they have a default unless assigned null.
            */
-          private static String firstUnset(final $pojo v, final boolean write) {
+          private static java.lang.String firstUnset(final $pojo v, final boolean write) {
         $checks\
             return null;
           }

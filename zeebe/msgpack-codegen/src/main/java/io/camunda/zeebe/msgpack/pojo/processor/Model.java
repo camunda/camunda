@@ -16,11 +16,12 @@ import org.jspecify.annotations.Nullable;
  */
 record Model(String pkg, String name, List<Property> properties, @Nullable String unknownField) {
 
-  /** A single-type import in a generated class takes precedence over a POJO in its package. */
+  /**
+   * Always fully qualified: a single-type import in a generated class takes precedence over a POJO
+   * in its package, and the generated code imports several classes that a POJO could be named
+   * after.
+   */
   String typeName() {
-    return switch (name) {
-      case "BinaryValue", "DocumentValue", "PackedValue", "StringValue" -> pkg + "." + name;
-      default -> name;
-    };
+    return pkg + "." + name;
   }
 }

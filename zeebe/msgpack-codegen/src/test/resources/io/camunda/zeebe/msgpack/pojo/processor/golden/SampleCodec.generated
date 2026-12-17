@@ -17,7 +17,7 @@ import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
 
 /** Generated, stateless and thread-safe. */
-public final class SampleCodec implements MsgpackCodec<Sample> {
+public final class SampleCodec implements MsgpackCodec<sample.Sample> {
   public static final SampleCodec INSTANCE = new SampleCodec();
 
   private static final DirectBuffer KEY_0 = BufferUtil.wrapString("key");
@@ -51,7 +51,7 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
   private SampleCodec() {}
 
   @Override
-  public int write(final MsgPackWriter w, final Sample v) {
+  public int write(final MsgPackWriter w, final sample.Sample v) {
     Decoding.verifyForWrite(firstUnset(v, true));
     final int n = w.getOffset();
     w.writeMapHeader(17 + v.unknown.count());
@@ -112,7 +112,7 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
   }
 
   @Override
-  public int getLength(final Sample v) {
+  public int getLength(final sample.Sample v) {
     Decoding.verifyForLength(firstUnset(v, true));
     int n = MsgPackWriter.getEncodedMapHeaderLength(17 + v.unknown.count());
     n += MsgPackWriter.getEncodedStringLength(KEY_0.capacity());
@@ -172,7 +172,7 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
   }
 
   @Override
-  public void read(final MsgPackReader r, final Sample target) {
+  public void read(final MsgPackReader r, final sample.Sample target) {
     final int size = r.readMapHeader();
     int hint = 0;
     for (int i = 0; i < size; i++) {
@@ -259,7 +259,7 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
    * The key of the first property without a value, or null. Non-nullable enums and strings
    * are checked only on write: they have a default unless assigned null.
    */
-  private static String firstUnset(final Sample v, final boolean write) {
+  private static java.lang.String firstUnset(final sample.Sample v, final boolean write) {
     if (write && v.kind == null) {
       return "kind";
     }

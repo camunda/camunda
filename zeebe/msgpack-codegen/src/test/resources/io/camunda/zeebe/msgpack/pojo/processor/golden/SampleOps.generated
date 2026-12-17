@@ -15,17 +15,17 @@ import io.camunda.zeebe.msgpack.value.PackedValue;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 
-/** Generated and stateless. The operations on {@link Sample} besides reading and writing. */
-public final class SampleOps implements MsgpackOps<Sample> {
+/** Generated and stateless. The operations on {@link sample.Sample} besides reading and writing. */
+public final class SampleOps implements MsgpackOps<sample.Sample> {
   public static final SampleOps INSTANCE = new SampleOps();
 
-  private static final Sample DEFAULTS = new Sample();
+  private static final sample.Sample DEFAULTS = new sample.Sample();
 
   private SampleOps() {}
 
   /** Restores the field initializers. */
   @Override
-  public void reset(final Sample target) {
+  public void reset(final sample.Sample target) {
     target.key = DEFAULTS.key;
     target.count = DEFAULTS.count;
     target.flag = DEFAULTS.flag;
@@ -62,7 +62,7 @@ public final class SampleOps implements MsgpackOps<Sample> {
 
   /** Deep copy of the stored properties, see {@link MsgpackOps#copy}. */
   @Override
-  public void copy(final Sample source, final Sample target) {
+  public void copy(final sample.Sample source, final sample.Sample target) {
     if (source == target) {
       return;
     }
@@ -110,7 +110,7 @@ public final class SampleOps implements MsgpackOps<Sample> {
 
   /** Equality of the stored properties, see {@link MsgpackOps#equals}. */
   @Override
-  public boolean equals(final Sample a, final Sample b) {
+  public boolean equals(final sample.Sample a, final sample.Sample b) {
     if (a == b) {
       return true;
     }
@@ -206,11 +206,11 @@ public final class SampleOps implements MsgpackOps<Sample> {
 
   /** Hash code of the stored properties, see {@link MsgpackOps#hashCode}. */
   @Override
-  public int hashCode(final Sample v) {
+  public int hashCode(final sample.Sample v) {
     int h = 1;
-    h = 31 * h + Long.hashCode(v.key);
+    h = 31 * h + java.lang.Long.hashCode(v.key);
     h = 31 * h + v.count;
-    h = 31 * h + Boolean.hashCode(v.flag);
+    h = 31 * h + java.lang.Boolean.hashCode(v.flag);
     h = 31 * h + BufferUtil.contentsHash(v.name);
     h = 31 * h + BufferUtil.contentsHash(v.payload);
     h = 31 * h + BufferUtil.contentsHash(v.raw);
@@ -223,15 +223,15 @@ public final class SampleOps implements MsgpackOps<Sample> {
     }
     h = 31 * h + v.versions.size();
     for (int i0 = 0; i0 < v.versions.size(); i0++) {
-      h = 31 * h + Long.hashCode(v.versions.get(i0));
+      h = 31 * h + java.lang.Long.hashCode(v.versions.get(i0));
     }
     h = 31 * h + v.counts.size();
     for (int i0 = 0; i0 < v.counts.size(); i0++) {
-      h = 31 * h + Integer.hashCode(v.counts.getInt(i0));
+      h = 31 * h + java.lang.Integer.hashCode(v.counts.getInt(i0));
     }
     h = 31 * h + v.keys.size();
     for (int i0 = 0; i0 < v.keys.size(); i0++) {
-      h = 31 * h + Long.hashCode(v.keys.getLong(i0));
+      h = 31 * h + java.lang.Long.hashCode(v.keys.getLong(i0));
     }
     h = 31 * h + sample.InnerOps.INSTANCE.hashCode(v.inner);
     h = 31 * h + v.items.size();
@@ -245,14 +245,14 @@ public final class SampleOps implements MsgpackOps<Sample> {
 
   /** JSON of the stored properties, see {@link MsgpackOps#toString}. */
   @Override
-  public String toString(final Sample v) {
-    final StringBuilder sb = new StringBuilder();
+  public java.lang.String toString(final sample.Sample v) {
+    final java.lang.StringBuilder sb = new java.lang.StringBuilder();
     appendTo(sb, v);
     return sb.toString();
   }
 
   /** Appends {@link #toString} to a builder, for the string of a nested value. */
-  public void appendTo(final StringBuilder sb, final Sample v) {
+  public void appendTo(final java.lang.StringBuilder sb, final sample.Sample v) {
     sb.append('{');
     final int start = sb.length();
     if (sb.length() > start) {

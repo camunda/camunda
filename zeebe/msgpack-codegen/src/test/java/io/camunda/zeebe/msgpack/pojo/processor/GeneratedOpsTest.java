@@ -112,6 +112,30 @@ final class GeneratedOpsTest {
   }
 
   @Test
+  void shouldCompilePojosNamedAfterGeneratedImports() {
+    // given classes whose names shadow the imports of the generated code
+    final var decoding = pojo("Decoding", "long key = 42L;");
+    final var bufferUtil = pojo("BufferUtil", "long key = 42L;");
+    // the shared imports name DirectBuffer, so this class uses a minimal import list
+    final var directBuffer =
+        new InMemoryCompiler.Source(
+            "sample.DirectBuffer",
+            "package sample;\n"
+                + "import io.camunda.zeebe.msgpack.pojo.*;\n"
+                + "import io.camunda.zeebe.msgpack.pojo.annotation.*;\n"
+                + InMemoryCompiler.pojoClass(
+                    "DirectBuffer",
+                    "long key = 42L; final UnknownProperties unknown = new UnknownProperties();"));
+    final var stringBuilder = pojo("StringBuilder", "long key = 42L;");
+
+    // when
+    final var result = compile(decoding, bufferUtil, directBuffer, stringBuilder);
+
+    // then
+    assertThat(result.errors()).isEmpty();
+  }
+
+  @Test
   void shouldHonorNestedCopyOverridesAndCopyPlainRecyclables() throws Exception {
     // given
     final var result =

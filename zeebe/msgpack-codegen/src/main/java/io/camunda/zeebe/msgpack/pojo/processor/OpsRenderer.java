@@ -309,14 +309,14 @@ final class OpsRenderer {
         """
           /** JSON of the stored properties, see {@link MsgpackOps#toString}. */
           @Override
-          public String toString(final $pojo v) {
-            final StringBuilder sb = new StringBuilder();
+          public java.lang.String toString(final $pojo v) {
+            final java.lang.StringBuilder sb = new java.lang.StringBuilder();
             appendTo(sb, v);
             return sb.toString();
           }
 
           /** Appends {@link #toString} to a builder, for the string of a nested value. */
-          public void appendTo(final StringBuilder sb, final $pojo v) {
+          public void appendTo(final java.lang.StringBuilder sb, final $pojo v) {
             sb.append('{');
             final int start = sb.length();
         $body\
@@ -336,10 +336,11 @@ final class OpsRenderer {
     for (final var p : m.properties()) {
       final var hash =
           switch (p.type()) {
-            case LONG -> "Long.hashCode(v.$field)";
+            case LONG -> "java.lang.Long.hashCode(v.$field)";
             case INT -> "v.$field";
-            case BOOLEAN -> "Boolean.hashCode(v.$field)";
-            case REQUIRED_LONG -> "(v.$field.isSet() ? Long.hashCode(v.$field.get()) : -1)";
+            case BOOLEAN -> "java.lang.Boolean.hashCode(v.$field)";
+            case REQUIRED_LONG ->
+                "(v.$field.isSet() ? java.lang.Long.hashCode(v.$field.get()) : -1)";
             case REQUIRED_INT -> "(v.$field.isSet() ? v.$field.get() : -1)";
             case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING, ENUM ->
                 "java.util.Objects.hashCode(v.$field)";
@@ -483,8 +484,8 @@ final class OpsRenderer {
         switch (e.kind()) {
           case STRING -> fill("h = 31 * h + BufferUtil.contentsHash($x);\n", "$x", x);
           case JAVA_STRING -> fill("h = 31 * h + $x.hashCode();\n", "$x", x);
-          case LONG -> fill("h = 31 * h + Long.hashCode($x);\n", "$x", x);
-          case INT -> fill("h = 31 * h + Integer.hashCode($x);\n", "$x", x);
+          case LONG -> fill("h = 31 * h + java.lang.Long.hashCode($x);\n", "$x", x);
+          case INT -> fill("h = 31 * h + java.lang.Integer.hashCode($x);\n", "$x", x);
           // nothing for a BaseValue, as its hash code is not used, see hashCodeMethod
           case ITEM ->
               e.pojo()

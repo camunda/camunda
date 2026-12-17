@@ -107,7 +107,7 @@ final class OpsRendererTest {
 
   /** The body of {@code reset}. */
   private static String resetMethod(final String ops) {
-    final var start = ops.indexOf("public void reset(final Sample target) {");
+    final var start = ops.indexOf("public void reset(final sample.Sample target) {");
     return ops.substring(start, ops.indexOf("\n  }\n", start) + 1);
   }
 
