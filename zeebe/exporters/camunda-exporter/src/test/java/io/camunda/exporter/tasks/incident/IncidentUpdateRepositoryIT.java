@@ -52,6 +52,7 @@ import io.camunda.webapps.schema.entities.post.PostImporterActionType;
 import io.camunda.webapps.schema.entities.post.PostImporterQueueEntity;
 import io.camunda.zeebe.exporter.api.ExporterException;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.test.util.junit.RegressionTest;
 import java.io.IOException;
 import java.time.Duration;
@@ -72,6 +73,7 @@ import java.util.stream.Stream;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.assertj.core.groups.Tuple;
 import org.awaitility.Awaitility;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -214,6 +216,29 @@ abstract class IncidentUpdateRepositoryIT {
         e ->
             batchRequest.add(
                 TargetIndex.mainIndex(postImporterQueueTemplate.getFullQualifiedName()), e));
+    batchRequest.executeWithRefresh();
+  }
+
+  private PostImporterQueueEntity pendingUpdate(
+      final @Nullable Integer ordinal, final long key, final long position) {
+    return newPendingUpdate().setStorageOrdinal(ordinal).setKey(key).setPosition(position);
+  }
+
+  /**
+   * Indexes each entry the way the exporter does: entries without an ordinal, or with the main
+   * index ordinal, go to the main queue index; all others go to their own ordinal index.
+   */
+  private void indexPendingUpdates(final PostImporterQueueEntity... entries)
+      throws PersistenceException {
+    final var batchRequest = clientAdapter.createBatchRequest();
+    for (final var entry : entries) {
+      final var ordinal = entry.getStorageOrdinal();
+      final var target =
+          ordinal == null || ordinal == StorageOrdinalRelated.MAIN_INDEX
+              ? TargetIndex.mainIndex(postImporterQueueTemplate.getFullQualifiedName())
+              : TargetIndex.ordinalIndex(postImporterQueueTemplate.getFullQualifiedName(), ordinal);
+      batchRequest.add(target, entry);
+    }
     batchRequest.executeWithRefresh();
   }
 
@@ -470,6 +495,135 @@ abstract class IncidentUpdateRepositoryIT {
         Awaitility.await()
             .until(() -> metadata.getIncidentQueueState().fromPosition() == incidentUpdatePosition);
       }
+    }
+  }
+
+  // Keys and positions are unique across all entries: keys because the batch keeps only the
+  // latest update per key, positions because log positions are unique per partition regardless
+  // of ordinal.
+  @DisabledIfSystemProperty(
+      named = SearchDBExtension.TEST_INTEGRATION_OPENSEARCH_AWS_URL,
+      matches = "^(?=\\s*\\S).*$",
+      disabledReason = "Excluding from AWS OS IT CI")
+  @Nested
+  final class GetPendingIncidentsBatchWithOrdinalsTest {
+    private static final @Nullable Integer NO_ORDINAL = null;
+    private static final int ORDINAL = 3;
+    private static final int OTHER_ORDINAL = 7;
+
+    @Test
+    void shouldFindUpdatesFromUnknownOrdinal() throws PersistenceException {
+      // given - ORDINAL is not in the queue state, and its entries sit below the main position
+      final var repository = createRepository();
+      indexPendingUpdates(
+          pendingUpdate(ORDINAL, 31L, 2L),
+          pendingUpdate(ORDINAL, 32L, 3L),
+          pendingUpdate(NO_ORDINAL, 1L, 4L),
+          pendingUpdate(NO_ORDINAL, 2L, 6L));
+
+      // when
+      final var batch = repository.getPendingIncidentsBatch(IncidentQueueState.of(5L), 10);
+
+      // then
+      assertThat(batch)
+          .succeedsWithin(REQUEST_TIMEOUT)
+          .extracting(b -> b.newIncidentStates().keySet())
+          .asInstanceOf(InstanceOfAssertFactories.collection(Long.class))
+          .containsExactlyInAnyOrder(31L, 32L, 2L);
+    }
+
+    @Test
+    void shouldUseFromPositionOfKnownOrdinal() throws PersistenceException {
+      // given - the main position is lower than ORDINAL's, so falling back to it would
+      // wrongly return ORDINAL's entries at positions 2 and 4
+      final var repository = createRepository();
+      indexPendingUpdates(
+          pendingUpdate(ORDINAL, 31L, 2L),
+          pendingUpdate(ORDINAL, 32L, 4L),
+          pendingUpdate(ORDINAL, 33L, 5L),
+          pendingUpdate(ORDINAL, 34L, 6L),
+          pendingUpdate(NO_ORDINAL, 1L, 3L),
+          pendingUpdate(NO_ORDINAL, 2L, 7L));
+
+      // when
+      final var batch =
+          repository.getPendingIncidentsBatch(IncidentQueueState.of(1L, Map.of(ORDINAL, 4L)), 10);
+
+      // then
+      assertThat(batch)
+          .succeedsWithin(REQUEST_TIMEOUT)
+          .extracting(b -> b.newIncidentStates().keySet())
+          .asInstanceOf(InstanceOfAssertFactories.collection(Long.class))
+          .containsExactlyInAnyOrder(33L, 34L, 1L, 2L);
+    }
+
+    @Test
+    void shouldNotApplyOrdinalPositionToMainIndex() throws PersistenceException {
+      // given - ORDINAL's position is lower than the main one, so applying it to the main
+      // index would wrongly return the main entry at position 2
+      final var repository = createRepository();
+      indexPendingUpdates(
+          pendingUpdate(NO_ORDINAL, 1L, 2L),
+          pendingUpdate(NO_ORDINAL, 2L, 6L),
+          pendingUpdate(ORDINAL, 31L, 7L));
+
+      // when
+      final var batch =
+          repository.getPendingIncidentsBatch(IncidentQueueState.of(5L, Map.of(ORDINAL, 1L)), 10);
+
+      // then
+      assertThat(batch)
+          .succeedsWithin(REQUEST_TIMEOUT)
+          .extracting(b -> b.newIncidentStates().keySet())
+          .asInstanceOf(InstanceOfAssertFactories.collection(Long.class))
+          .containsExactlyInAnyOrder(2L, 31L);
+    }
+
+    @Test
+    void shouldTreatExplicitMainOrdinalAsMainIndex() throws PersistenceException {
+      // given - entries explicitly marked with the main index ordinal must use the main
+      // position, not be picked up from the start by the unknown ordinal clause
+      final var repository = createRepository();
+      indexPendingUpdates(
+          pendingUpdate(StorageOrdinalRelated.MAIN_INDEX, 1L, 2L),
+          pendingUpdate(NO_ORDINAL, 2L, 3L),
+          pendingUpdate(StorageOrdinalRelated.MAIN_INDEX, 3L, 6L));
+
+      // when
+      final var batch = repository.getPendingIncidentsBatch(IncidentQueueState.of(5L), 10);
+
+      // then
+      assertThat(batch)
+          .succeedsWithin(REQUEST_TIMEOUT)
+          .extracting(b -> b.newIncidentStates().keySet())
+          .asInstanceOf(InstanceOfAssertFactories.collection(Long.class))
+          .containsExactly(3L);
+    }
+
+    @Test
+    void shouldCombineKnownUnknownAndMainEntries() throws PersistenceException {
+      // given - main known at 10, ORDINAL known at 4, OTHER_ORDINAL unknown
+      final var repository = createRepository();
+      indexPendingUpdates(
+          pendingUpdate(NO_ORDINAL, 1L, 9L),
+          pendingUpdate(NO_ORDINAL, 2L, 11L),
+          pendingUpdate(ORDINAL, 31L, 3L),
+          pendingUpdate(ORDINAL, 32L, 5L),
+          pendingUpdate(OTHER_ORDINAL, 71L, 2L));
+      final var queueState = IncidentQueueState.of(10L, Map.of(ORDINAL, 4L));
+
+      // when
+      final var batch = repository.getPendingIncidentsBatch(queueState, 10);
+      final var count = repository.getCountOfPendingIncidentUpdates(queueState);
+
+      // then
+      assertThat(batch)
+          .succeedsWithin(REQUEST_TIMEOUT)
+          .returns(11L, PendingIncidentUpdateBatch::highestPosition)
+          .extracting(b -> b.newIncidentStates().keySet())
+          .asInstanceOf(InstanceOfAssertFactories.collection(Long.class))
+          .containsExactlyInAnyOrder(2L, 32L, 71L);
+      assertThat(count).succeedsWithin(REQUEST_TIMEOUT).isEqualTo(3);
     }
   }
 
