@@ -98,10 +98,19 @@ record ContainerCpuCapacity(BigDecimal quota, BigDecimal period) {
 
   private ContainerCpuCapacity limitByRootQuota(final Path cgroupRoot) {
     return readCgroupV2Quota(cgroupRoot)
-        .or(() -> readCgroupV1Quota(cgroupRoot.resolve("cpu,cpuacct")))
-        .or(() -> readCgroupV1Quota(cgroupRoot.resolve("cpu")))
+        .or(() -> readCgroupV1RootQuota(cgroupRoot))
         .map(this::min)
         .orElse(this);
+  }
+
+  private static Optional<ContainerCpuCapacity> readCgroupV1RootQuota(final Path cgroupRoot) {
+    for (final var mount : CGROUP_V1_CPU_MOUNTS) {
+      final var quota = readCgroupV1Quota(cgroupRoot.resolve(mount));
+      if (quota.isPresent()) {
+        return quota;
+      }
+    }
+    return Optional.empty();
   }
 
   private static List<String> readLines(final Path file) {
@@ -161,6 +170,9 @@ record ContainerCpuCapacity(BigDecimal quota, BigDecimal period) {
   }
 
   private static Path mountPath(final String field) {
+    // mountinfo escapes space, tab, newline and backslash as octal sequences (see proc(5)),
+    // so a mount point like "/cpu mount" appears as "/cpu\\040mount" and must be decoded
+    // before it can be used as a filesystem path.
     return Path.of(
         field
             .replace("\\040", " ")

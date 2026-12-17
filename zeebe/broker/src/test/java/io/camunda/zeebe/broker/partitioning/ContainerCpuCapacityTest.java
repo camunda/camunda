@@ -80,7 +80,7 @@ final class ContainerCpuCapacityTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"cpu", "cpu,cpuacct"})
+  @ValueSource(strings = {"cpu", "cpu,cpuacct", "cpuacct,cpu"})
   void shouldReadV1RootQuotaWithoutCpuMembership(final String mount) throws IOException {
     // given a zero-period v2 entry must not mask the usable v1 fallback
     Files.writeString(root.resolve("cgroup"), "4:memory:/other");
