@@ -14,11 +14,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.BrokerMemberId;
-import io.camunda.cluster.PhysicalTenantIds;
-import io.camunda.cluster.PhysicalTenantLifecycleRegistry;
-import io.camunda.cluster.PhysicalTenantLifecycleState;
+import io.camunda.cluster.PhysicalTenantLifecycleStatus;
 import io.camunda.cluster.SecondaryStorageReadiness;
-import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.client.api.BrokerClusterState;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
@@ -26,142 +23,74 @@ import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.gateway.health.Status;
 import io.camunda.zeebe.gateway.impl.SpringGatewayBridge;
 import io.camunda.zeebe.protocol.record.PartitionHealthStatus;
-import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.SpringApplication;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class PhysicalTenantLifecycleConfigurationTest {
 
-  private static final String TENANT = "test-tenant";
-  private static final BrokerMemberId LEADER = BrokerMemberId.from(0);
-  private final BrokerClusterState topology = mock(BrokerClusterState.class);
-  private final BrokerTopologyManager manager = mock(BrokerTopologyManager.class);
-
-  private ApplicationContextRunner baseRunner() {
-    when(manager.getTopology(TENANT)).thenReturn(topology);
-    when(topology.getBrokers()).thenReturn(List.of(LEADER));
-    when(topology.getPartitions()).thenReturn(List.of(1));
-    return new ApplicationContextRunner()
-        .withUserConfiguration(
-            PhysicalTenantLifecycleConfiguration.class, UnifiedConfiguration.class)
-        .withBean(PhysicalTenantIds.class, () -> () -> Set.of(TENANT))
-        .withBean(BrokerTopologyManager.class, () -> manager);
-  }
+  private final PhysicalTenantLifecycleConfiguration configuration =
+      new PhysicalTenantLifecycleConfiguration();
 
   @Test
-  void shouldRequireBrokerStartupAndAHealthyLeaderWithoutSecondaryStorage() {
+  void shouldTransitionFixedTenantsToRunningWhenTheApplicationIsReady() {
     // given
+    final var registry = configuration.physicalTenantLifecycleRegistry(() -> Set.of("a", "b"));
+    final var ready = mock(ApplicationReadyEvent.class);
+    when(ready.getTimestamp()).thenReturn(1234L);
+    assertThat(registry.statuses())
+        .containsOnlyKeys("a", "b")
+        .allSatisfy((id, status) -> assertThat(status.state()).isEqualTo(STARTING));
+
+    // when
+    configuration.onApplicationReady(ready);
+
+    // then
+    final var running =
+        new PhysicalTenantLifecycleStatus(RUNNING, Instant.ofEpochMilli(1234L), null);
+    assertThat(registry.statuses()).isEqualTo(Map.of("a", running, "b", running));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"broker", "gateway"})
+  void shouldRequireAStartedCommandPathEvenWithAHealthyLeader(final String role) {
+    // given
+    final var beans = new DefaultListableBeanFactory();
+    final var broker = new SpringBrokerBridge();
+    final var gateway = new SpringGatewayBridge();
     final var service = mock(BrokerHealthCheckService.class);
-    final var bridge = new SpringBrokerBridge();
-    bridge.registerBrokerHealthCheckServiceSupplier(() -> service);
+    broker.registerBrokerHealthCheckServiceSupplier(() -> service);
+    beans.registerSingleton(role, role.equals("broker") ? broker : gateway);
+    final var manager = mock(BrokerTopologyManager.class);
+    final var topology = mock(BrokerClusterState.class);
+    final var leader = BrokerMemberId.from(0);
+    when(manager.getTopology("a")).thenReturn(topology);
+    when(topology.getBrokers()).thenReturn(List.of(leader));
+    when(topology.getPartitions()).thenReturn(List.of(1));
+    when(topology.getLeaderForPartition(1)).thenReturn(leader);
+    when(topology.getPartitionHealth(leader, 1)).thenReturn(PartitionHealthStatus.HEALTHY);
+    beans.registerSingleton("manager", manager);
+    configuration.onApplicationReady(mock(ApplicationReadyEvent.class));
+    final var indicator =
+        configuration.physicalTenantsHealthIndicator(
+            configuration.physicalTenantLifecycleRegistry(() -> Set.of("a")),
+            beans.getBeanProvider(BrokerTopologyManager.class),
+            beans.getBeanProvider(SpringBrokerBridge.class),
+            beans.getBeanProvider(SpringGatewayBridge.class),
+            SecondaryStorageReadiness.ALWAYS_READY);
+    assertThat(indicator.health().getStatus().getCode()).isEqualTo("DOWN");
 
-    baseRunner()
-        .withUserConfiguration(SecondaryStorageReadinessConfiguration.class)
-        .withPropertyValues("camunda.data.secondary-storage.type=none")
-        .withBean(SpringBrokerBridge.class, () -> bridge)
-        .run(
-            context -> {
-              final var registry = context.getBean(PhysicalTenantLifecycleRegistry.class);
-              final var indicator = context.getBean(PhysicalTenantLifecycleHealthIndicator.class);
-              advertiseHealthyLeader();
-              assertThat(state(registry)).isEqualTo(STARTING);
+    // when
+    when(service.isBrokerStarted()).thenReturn(true);
+    gateway.registerGatewayStatusSupplier(() -> Status.RUNNING);
 
-              // when
-              context.publishEvent(
-                  new ApplicationReadyEvent(
-                      new SpringApplication(), new String[0], context, Duration.ZERO));
-
-              // then
-              assertThat(state(registry)).isEqualTo(RUNNING);
-              assertThat(indicator.health().getStatus().getCode()).isEqualTo("DOWN");
-              when(service.isBrokerStarted()).thenReturn(true);
-              assertThat(indicator.health().getStatus().getCode()).isEqualTo("UP");
-            });
-  }
-
-  @Test
-  void shouldKeepRunningWhileStorageReadinessChanges() {
-    // given
-    final var bridge = new SpringGatewayBridge();
-    final var storage = mock(SecondaryStorageReadiness.class);
-    baseRunner()
-        .withBean(SpringGatewayBridge.class, () -> bridge)
-        .withBean(SecondaryStorageReadiness.class, () -> storage)
-        .run(
-            context -> {
-              final var registry = context.getBean(PhysicalTenantLifecycleRegistry.class);
-              assertThat(state(registry)).isEqualTo(STARTING);
-
-              // when
-              context.publishEvent(
-                  new ApplicationReadyEvent(
-                      new SpringApplication(), new String[0], context, Duration.ZERO));
-
-              // then
-              final var running = registry.statuses().get(TENANT);
-              assertThat(running.state()).isEqualTo(RUNNING);
-              advertiseHealthyLeader();
-              final var indicator = context.getBean(PhysicalTenantLifecycleHealthIndicator.class);
-              assertThat(indicator.health().getStatus().getCode()).isEqualTo("DOWN");
-              bridge.registerGatewayStatusSupplier(() -> Status.RUNNING);
-              assertThat(indicator.health().getStatus().getCode()).isEqualTo("DEGRADED");
-              when(storage.isReady(TENANT)).thenReturn(true);
-              assertThat(indicator.health().getStatus().getCode()).isEqualTo("UP");
-              assertThat(registry.statuses().get(TENANT)).isEqualTo(running);
-            });
-  }
-
-  @Test
-  void shouldKeepRunningWhileLeaderHealthChanges() {
-    // given
-    final var bridge = new SpringGatewayBridge();
-    bridge.registerGatewayStatusSupplier(() -> Status.RUNNING);
-    baseRunner()
-        .withBean(SpringGatewayBridge.class, () -> bridge)
-        .withBean(SecondaryStorageReadiness.class, () -> SecondaryStorageReadiness.ALWAYS_READY)
-        .run(
-            context -> {
-              when(topology.getPartitions()).thenReturn(List.of(1, 2));
-              final var registry = context.getBean(PhysicalTenantLifecycleRegistry.class);
-              assertThat(state(registry)).isEqualTo(STARTING);
-
-              // when
-              context.publishEvent(
-                  new ApplicationReadyEvent(
-                      new SpringApplication(), new String[0], context, Duration.ZERO));
-
-              // then
-              final var running = registry.statuses().get(TENANT);
-              assertThat(running.state()).isEqualTo(RUNNING);
-              advertiseHealthyLeader();
-              final var indicator = context.getBean(PhysicalTenantLifecycleHealthIndicator.class);
-              assertThat(indicator.health().getStatus().getCode()).isEqualTo("DEGRADED");
-              when(topology.getLeaderForPartition(2)).thenReturn(LEADER);
-              when(topology.getPartitionHealth(LEADER, 2)).thenReturn(PartitionHealthStatus.DEAD);
-              assertThat(indicator.health().getStatus().getCode()).isEqualTo("DEGRADED");
-              when(topology.getPartitionHealth(LEADER, 1))
-                  .thenReturn(PartitionHealthStatus.UNHEALTHY);
-              assertThat(indicator.health().getStatus().getCode()).isEqualTo("DOWN");
-              assertThat(registry.statuses().get(TENANT)).isEqualTo(running);
-              advertiseHealthyLeader();
-              when(topology.getPartitionHealth(LEADER, 2))
-                  .thenReturn(PartitionHealthStatus.HEALTHY);
-              assertThat(indicator.health().getStatus().getCode()).isEqualTo("UP");
-              assertThat(registry.statuses().get(TENANT)).isEqualTo(running);
-            });
-  }
-
-  private void advertiseHealthyLeader() {
-    when(topology.getLeaderForPartition(1)).thenReturn(LEADER);
-    when(topology.getPartitionHealth(LEADER, 1)).thenReturn(PartitionHealthStatus.HEALTHY);
-  }
-
-  private static PhysicalTenantLifecycleState state(
-      final PhysicalTenantLifecycleRegistry registry) {
-    return registry.statuses().get(TENANT).state();
+    // then
+    assertThat(indicator.health().getStatus().getCode()).isEqualTo("UP");
   }
 }
