@@ -786,8 +786,6 @@ test.describe.serial('Process Instance Migration', () => {
   });
 
   test('Migrated message events', async ({
-    page,
-    operateFiltersPanelPage,
     operateProcessesPage,
     operateDiagramPage,
   }) => {
@@ -795,20 +793,10 @@ test.describe.serial('Process Instance Migration', () => {
     const targetVersion = testProcesses.processV3.version.toString();
 
     await test.step('Navigate to first migrated process instance', async () => {
-      await operateFiltersPanelPage.selectProcess(targetBpmnProcessId);
-      await operateFiltersPanelPage.selectVersion(targetVersion);
-
-      await waitForAssertion({
-        assertion: async () => {
-          await expect(operateProcessesPage.resultsText.first()).toBeVisible();
-        },
-        onFailure: async () => {
-          await page.reload();
-        },
-        maxRetries: 4,
-      });
-
-      await operateProcessesPage.clickProcessInstanceLink();
+      await operateProcessesPage.openFirstInstanceOfProcess(
+        targetBpmnProcessId,
+        targetVersion,
+      );
       await operateDiagramPage.resetDiagramZoomButton.click();
     });
 
@@ -924,7 +912,6 @@ test.describe.serial('Process Instance Migration', () => {
 
   test('Migrated signal elements', async ({
     page,
-    operateFiltersPanelPage,
     operateProcessesPage,
     operateDiagramPage,
   }) => {
@@ -932,20 +919,10 @@ test.describe.serial('Process Instance Migration', () => {
     const targetVersion = testProcesses.processV3.version.toString();
 
     await test.step('Navigate to migrated process instance', async () => {
-      await operateFiltersPanelPage.selectProcess(targetBpmnProcessId);
-      await operateFiltersPanelPage.selectVersion(targetVersion);
-
-      await waitForAssertion({
-        assertion: async () => {
-          await expect(operateProcessesPage.resultsText.first()).toBeVisible();
-        },
-        onFailure: async () => {
-          await page.reload();
-        },
-        maxRetries: 4,
-      });
-
-      await operateProcessesPage.clickProcessInstanceLink();
+      await operateProcessesPage.openFirstInstanceOfProcess(
+        targetBpmnProcessId,
+        targetVersion,
+      );
       // The diagram can take longer than the suite's 10s actionTimeout to
       // render after navigating in, which fails the very next action
       // (clicking "Reset diagram zoom") with a locator timeout rather than
@@ -975,8 +952,6 @@ test.describe.serial('Process Instance Migration', () => {
   });
 
   test('Migrated multi instance elements', async ({
-    page,
-    operateFiltersPanelPage,
     operateProcessesPage,
     operateDiagramPage,
   }) => {
@@ -984,21 +959,11 @@ test.describe.serial('Process Instance Migration', () => {
     const targetVersion = testProcesses.processV3.version.toString();
 
     await test.step('Navigate to migrated process instance', async () => {
-      await operateFiltersPanelPage.selectProcess(targetBpmnProcessId);
-      await operateFiltersPanelPage.selectVersion(targetVersion);
-
-      await waitForAssertion({
-        assertion: async () => {
-          await expect(page.getByText('3 results')).toBeVisible({
-            timeout: 30000,
-          });
-        },
-        onFailure: async () => {
-          await page.reload();
-        },
-      });
-
-      await operateProcessesPage.clickProcessInstanceLink();
+      await operateProcessesPage.openFirstInstanceOfProcess(
+        targetBpmnProcessId,
+        targetVersion,
+        MANUAL_MIGRATION_INSTANCE_COUNT,
+      );
       await operateDiagramPage.resetDiagramZoomButton.click();
     });
 
