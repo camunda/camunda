@@ -67,15 +67,20 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   // and responses, and that peers compare with the one their configuration has for it. It belongs
   // to the data of this server and is kept in the meta store, next to the term and the vote. No
   // configuration changes it: a configuration that has the member with another incarnation is about
-  // another life of the member. It is null until the server starts, and until then the server takes
-  // no part in Raft: see RaftContext#acceptRequest.
+  // another life of the member. It is null only for a server without a stored one, until it starts.
   private volatile Long localIncarnation;
+  // Until the server starts, it takes no part in Raft: see RaftContext#acceptRequest.
+  private volatile boolean started;
 
   public RaftClusterContext(final MemberId localMemberId, final RaftContext raft) {
     final Instant time = Instant.now();
     localMember =
         new DefaultRaftMember(localMemberId, RaftMember.Type.PASSIVE, time).setCluster(this);
     this.raft = checkNotNull(raft, "context cannot be null");
+    // read here and not at the start, so that what the server answers before the start already
+    // carries its incarnation and does not count for another one
+    final var stored = raft.getMetaStore().loadIncarnation();
+    localIncarnation = stored.isPresent() ? stored.getAsLong() : null;
   }
 
   @Override
@@ -119,14 +124,18 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
               // configurations take effect as soon as they are appended, so an appended but not
               // yet committed configuration must survive a restart. Only if neither source has a
               // configuration, configure the server with the user provided configuration.
-              start(0);
-              reloadStoredConfiguration();
-              reloadConfigurationFromLog();
-              if (configuration == null) {
-                createInitialConfig(members);
+              try {
+                start(0);
+                reloadStoredConfiguration();
+                reloadConfigurationFromLog();
+                if (configuration == null) {
+                  createInitialConfig(members);
+                }
+                raft.transition(localMember.getType());
+                bootstrapFuture.complete(null);
+              } catch (final Exception e) {
+                bootstrapFuture.completeExceptionally(e);
               }
-              raft.transition(localMember.getType());
-              bootstrapFuture.complete(null);
             });
 
     return bootstrapFuture;
@@ -160,13 +169,13 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    * with. It can be read from any thread.
    */
   public boolean isStarted() {
-    return localIncarnation != null;
+    return started;
   }
 
   /**
    * Returns the incarnation of the local member: the life of this member that a request or a
-   * response of this server stands for. It is 0 until the start, when the server only rejects
-   * requests. It can be read from any thread.
+   * response of this server stands for. It is 0 for a server without a stored one until it starts,
+   * when it only rejects requests. It can be read from any thread.
    */
   public long getLocalIncarnation() {
     final var incarnation = localIncarnation;
@@ -184,15 +193,11 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    */
   public void start(final long incarnationWithoutData) {
     raft.checkThread();
-    if (localIncarnation != null) {
-      return;
+    if (localIncarnation == null) {
+      raft.getMetaStore().storeIncarnation(incarnationWithoutData);
+      localIncarnation = incarnationWithoutData;
     }
-    final var metaStore = raft.getMetaStore();
-    final var stored = metaStore.loadIncarnation();
-    if (stored.isEmpty()) {
-      metaStore.storeIncarnation(incarnationWithoutData);
-    }
-    localIncarnation = stored.orElse(incarnationWithoutData);
+    started = true;
   }
 
   /** Replaces the incarnation of a running server, which only a test does. */

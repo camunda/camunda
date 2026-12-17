@@ -59,6 +59,8 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   // volatile to avoid synchronizing on the whole meta store when reading this single value
   private volatile long lastFlushedIndex;
   private volatile long commitIndex;
+  // kept here so that reading it does not reload the buffer, which holds the pending commit index
+  private volatile long incarnation;
 
   public MetaStore(final RaftStorage storage, final MeterRegistry meterRegistry)
       throws IOException {
@@ -92,8 +94,8 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
       // all bytes in the empty file are now 0
       lastFlushedIndex = MetaEncoder.lastFlushedIndexNullValue();
       commitIndex = MetaEncoder.commitIndexNullValue();
-      record =
-          new MetaStoreRecord(0, lastFlushedIndex, commitIndex, "", MetaStoreRecord.NO_INCARNATION);
+      incarnation = MetaStoreRecord.NO_INCARNATION;
+      record = new MetaStoreRecord(0, lastFlushedIndex, commitIndex, "", incarnation);
     }
 
     // After a failed write, the page cache may hold data that never reached the disk, and a restart
@@ -115,6 +117,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
       record = serializer.readRecord();
       lastFlushedIndex = record.lastFlushedIndex();
       commitIndex = record.commitIndex();
+      incarnation = record.incarnation();
     }
     // rewrite meta file with current schema
     initializeMetaBuffer(record);
@@ -201,15 +204,14 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     log.debug("Store incarnation {}", incarnation);
     serializer.writeIncarnation(incarnation);
     writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
+    this.incarnation = incarnation;
   }
 
   /**
    * Loads the incarnation of this server. It is empty for a new directory and for one written by a
    * version that did not store it.
    */
-  public synchronized OptionalLong loadIncarnation() {
-    readMetaFromFile();
-    final var incarnation = serializer.readIncarnation();
+  public OptionalLong loadIncarnation() {
     return incarnation == MetaStoreRecord.NO_INCARNATION
         ? OptionalLong.empty()
         : OptionalLong.of(incarnation);

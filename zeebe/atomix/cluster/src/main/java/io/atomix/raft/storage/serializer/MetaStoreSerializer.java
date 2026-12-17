@@ -241,11 +241,6 @@ public class MetaStoreSerializer {
     metaEncoder.incarnation(incarnation);
   }
 
-  public long readIncarnation() {
-    metaDecoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerDecoder);
-    return metaDecoder.incarnation();
-  }
-
   public MetaStoreRecord readRecord() {
     metaDecoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerDecoder);
     final var term = metaDecoder.term();

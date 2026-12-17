@@ -34,6 +34,8 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class RaftIncarnationStartAndStepDownTest {
 
@@ -308,6 +310,87 @@ final class RaftIncarnationStartAndStepDownTest {
     assertThat(server.getCluster().getConfiguration().index()).isOne();
     assertThat(server.getLocalIncarnation()).isEqualTo(7);
     assertThat(server.getMetaStore().loadIncarnation()).hasValue(7);
+  }
+
+  @Test
+  void shouldStepDownWhenTheOtherVoterIsAnotherIncarnationThatIsNotStarted() throws Exception {
+    // given a leader, and a server with the data of incarnation 7 that is not started
+    storeIncarnation(1, 7);
+    raft =
+        new ControllableRaftContexts(
+            2,
+            config -> {
+              config.setMaxQuorumResponseTimeout(QUORUM_TIMEOUT);
+              config.setMinStepDownFailureCount(3);
+            });
+    raft.setup(directory, new Random(1), List.of(0));
+    final var leader = raft.getRaftContext(0);
+    assertThat(leader.isLeader()).isTrue();
+
+    // when a configuration makes incarnation 0 of that member a voter, and the server rejects
+    // every request because it is not started
+    final var now = Instant.now();
+    leader
+        .getRaftRole()
+        .onReconfigure(
+            ReconfigureRequest.builder()
+                .from("0")
+                .withMembers(
+                    List.<RaftMember>of(
+                        new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, now),
+                        new DefaultRaftMember(PEER, Type.ACTIVE, now)))
+                .withIndex(0)
+                .withTerm(leader.getCluster().getConfigurationTerm())
+                .build());
+    raft.runUntilDone(0);
+    awaitQuorumTimeout();
+    for (int round = 0; round < 20 && leader.isLeader(); round++) {
+      deliver(1);
+      deliver(0);
+      raft.tickHeartbeatTimeout(0);
+      raft.runUntilDone(0);
+    }
+
+    // then its rejections do not count as contact with incarnation 0, and the leader steps down
+    assertThat(raft.getRaftContext(1).getCluster().isStarted()).isFalse();
+    assertThat(leader.isLeader()).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0L, 7L})
+  void shouldJoinAsTheIncarnationOfItsData(final long incarnation) throws Exception {
+    // given a leader, and a server with the data of the incarnation
+    storeIncarnation(1, incarnation);
+    raft = new ControllableRaftContexts(2);
+    raft.setup(directory, new Random(1), List.of(0));
+    final var leader = raft.getRaftContext(0);
+    final var joining = raft.getRaftContext(1);
+
+    // when
+    final var joined = joining.getCluster().join(Type.ACTIVE, List.of(MemberId.from("0")));
+    raft.runUntilDone(1);
+    for (int round = 0; round < 25 && !joined.isDone(); round++) {
+      deliver(0);
+      deliver(1);
+      raft.tickHeartbeatTimeout(0);
+      raft.runUntilDone(0);
+    }
+
+    // then the leader has it as that incarnation, so its answers count and the join completes
+    assertThat(leader.getCluster().getExpectedIncarnation(PEER)).hasValue(incarnation);
+    assertThat(joined).isCompleted();
+  }
+
+  /** Gives the directory of the member an incarnation, before its server is created. */
+  private void storeIncarnation(final int member, final long incarnation) throws Exception {
+    final var registry = new SimpleMeterRegistry();
+    final var storage =
+        RaftStorage.builder(registry)
+            .withDirectory(directory.resolve(String.valueOf(member)).toFile())
+            .build();
+    try (final var metaStore = new MetaStore(storage, registry)) {
+      metaStore.storeIncarnation(incarnation);
+    }
   }
 
   /**

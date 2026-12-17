@@ -113,7 +113,10 @@ public final class ReconfigurationHelper {
           // retry join any way.
           final var joining =
               new DefaultRaftMember(
-                  raftContext.getCluster().getLocalMember().memberId(), type, Instant.now());
+                  raftContext.getCluster().getLocalMember().memberId(),
+                  type,
+                  Instant.now(),
+                  raftContext.getLocalIncarnation());
           final var knownAssistingMembers =
               clusterMembers.stream()
                   .filter(memberId -> !memberId.equals(joining.memberId()))

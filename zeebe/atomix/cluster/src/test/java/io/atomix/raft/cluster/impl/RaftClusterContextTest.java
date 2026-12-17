@@ -10,6 +10,7 @@ package io.atomix.raft.cluster.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -23,6 +24,7 @@ import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.protocol.JoinResponse;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.RaftServerProtocol;
+import io.atomix.raft.storage.StorageException;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogUncommittedReader;
@@ -1054,6 +1056,23 @@ final class RaftClusterContextTest {
     // then it applies the configuration, but a configuration does not say which life it is
     assertThat(context.getConfiguration().index()).isEqualTo(2);
     assertThat(context.getLocalIncarnation()).isZero();
+  }
+
+  @Test
+  void shouldFailTheBootstrapWhenTheIncarnationCannotBeStored() {
+    // given a meta store that fails to store the incarnation
+    final var raft = raftWithStoredConfiguration(null);
+    final var failure = new StorageException("incarnation write failed");
+    final var metaStore = raft.getMetaStore();
+    doThrow(failure).when(metaStore).storeIncarnation(0L);
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+
+    // when
+    final var bootstrap = context.bootstrap(List.of());
+
+    // then the caller learns it, and the server is not started
+    assertThat(bootstrap).isCompletedExceptionally();
+    assertThat(context.isStarted()).isFalse();
   }
 
   @Test

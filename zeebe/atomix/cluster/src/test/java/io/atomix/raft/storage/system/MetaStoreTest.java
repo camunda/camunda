@@ -287,6 +287,22 @@ class MetaStoreTest {
     }
 
     @Test
+    void shouldKeepAPendingCommitIndexWhenTheIncarnationIsRead() throws IOException {
+      // given a commit index that is not written yet: it is written with the next flushed index
+      metaStore.storeIncarnation(0L);
+      metaStore.storeCommitIndex(12L);
+
+      // when
+      metaStore.loadIncarnation();
+      metaStore.storeLastFlushedIndex(12L);
+      metaStore.close();
+      metaStore = new MetaStore(storage, meterRegistry);
+
+      // then
+      assertThat(metaStore.commitIndex()).isEqualTo(12L);
+    }
+
+    @Test
     void shouldNotReplaceTheStoredIncarnation() {
       // given
       metaStore.storeIncarnation(7L);
