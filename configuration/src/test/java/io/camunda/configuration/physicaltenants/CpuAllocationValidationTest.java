@@ -50,10 +50,11 @@ class CpuAllocationValidationTest {
   }
 
   @Test
-  void shouldIgnoreShareAndSamplePeriodWhenModeIsNone() {
-    // given mode=none with pools off, non-positive minimum share, missing share, non-positive
-    // share, and share below minimum
+  void shouldIgnoreCpuAllocationSettingsWhenModeIsNone() {
+    // given mode=none with pools off, invalid reserved fraction, non-positive minimum share,
+    // missing share, non-positive share, and share below minimum
     final CpuAllocation root = rootAllocation(CpuAllocationMode.NONE, -1.0, null);
+    root.setReservedFraction(1.5);
     root.setSamplePeriod(Duration.ZERO);
     final Map<String, Camunda> tenants =
         Map.of(

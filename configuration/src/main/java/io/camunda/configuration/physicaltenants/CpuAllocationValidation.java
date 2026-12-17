@@ -42,14 +42,15 @@ public final class CpuAllocationValidation {
       final CpuAllocation rootAllocation,
       final boolean tenantPoolsEnabled,
       final Map<String, Camunda> resolvedByTenant) {
+    final CpuAllocationMode mode = rootAllocation.getMode();
+    if (mode == CpuAllocationMode.NONE) {
+      return;
+    }
+
     final double reserved = rootAllocation.getReservedFraction();
     if (!Double.isFinite(reserved) || reserved < 0 || reserved >= 1) {
       throw new UnifiedConfigurationException(
           "camunda.system.cpu-allocation.reserved-fraction must be in [0, 1), but was " + reserved);
-    }
-    final CpuAllocationMode mode = rootAllocation.getMode();
-    if (mode == CpuAllocationMode.NONE) {
-      return;
     }
 
     if (!tenantPoolsEnabled) {
