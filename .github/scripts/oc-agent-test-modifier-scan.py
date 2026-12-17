@@ -33,10 +33,15 @@ CHECKS = [
     (re.compile(r"\\u[0-9A-Fa-f{]|\\x[0-9A-Fa-f]{2}"),
      "the change uses a unicode or hex escape, which can spell an identifier"),
     # Setting a test's expected status marks a failure as expected without a modifier,
-    # also through wrapping parentheses, a non-null assertion or a type cast.
-    (re.compile(r"\.\s*expectedStatus(?:\s*\)|\s*!(?!=)|\s+(?:as|satisfies)\s+[^=();]*?(?=\s*\)))*"
+    # also through wrapping parentheses, a non-null assertion or a type cast; its
+    # status and errors, written in an afterEach, report a failed test as passed.
+    # The suite writes none of these fields on any object.
+    (re.compile(r"\.\s*(?:expectedStatus|status|errors?)\b(?:\s*\)|\s*!(?!=)|\s+(?:as|satisfies)\s+[^=();]*?(?=\s*\)))*"
                 r"\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?|<<|>>>?)?=(?!=)"),
-     "the change sets a test's expectedStatus"),
+     "the change sets a test's expectedStatus, status or errors"),
+    (re.compile(r"\.\s*errors\s*(?:\?\.|!\.|\.)\s*(?:length\s*=(?!=)|(?:splice|pop|shift|fill|copyWithin)\b)"
+                r"|\bdelete\s+[^;]*\.\s*(?:expectedStatus|status|errors?)\b"),
+     "the change empties or deletes a test's errors or status"),
     # A built-in read by a computed key, or handed out whole, reaches its
     # mutation APIs under a name no rule spells: Object[('a' + 'ssign') as 'assign'].
     (re.compile(r"(?<![\w$.])(?:Object|Reflect|globalThis|global|window|self)\s*(?:\?\.)?\s*\["

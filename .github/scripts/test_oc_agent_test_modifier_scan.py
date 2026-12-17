@@ -1029,3 +1029,18 @@ def test_a_spread_or_computed_key_outside_configure_passes(tmp_path, added):
 ])
 def test_a_rest_parameter_reaching_test_info_is_refused(tmp_path, added, refused):
     assert scan(tmp_path, added) == refused
+
+
+@pytest.mark.parametrize("added, refused", [
+    ("test.afterEach(async ({}, info) => { info.status = 'passed'; info.errors = []; });", 1),
+    ("test('t', async () => { test.info().status = 'passed'; });", 1),
+    ("test.afterEach(async ({}, info) => { info.error = undefined; });", 1),
+    ("test.afterEach(async ({}, info) => { info.errors.length = 0; });", 1),
+    ("test.afterEach(async ({}, info) => { info.errors.splice(0); });", 1),
+    ("test.afterEach(async ({}, info) => { delete info.error; });", 1),
+    ("test.afterEach(async ({}, info) => { if (info.status !== 'passed') { await shot(); } });", 0),
+    ("expect(response.status()).toBe(200);", 0),
+    ("const ok = info.errors.length === 0;", 0),
+])
+def test_writing_a_test_outcome_field_is_refused(tmp_path, added, refused):
+    assert scan(tmp_path, added) == refused
