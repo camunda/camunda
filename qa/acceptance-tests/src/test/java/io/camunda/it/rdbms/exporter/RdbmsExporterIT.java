@@ -2288,6 +2288,8 @@ class RdbmsExporterIT {
         .build();
   }
 
+  // TODO camunda/pdp-3517-variable-trace#158: read the rows with VariableHistoryDbReader once it
+  // can search. It applies the table prefix, while this query assumes none, as this IT sets none.
   private List<HistoryRow> historyRowsOf(final long variableKey) throws SQLException {
     try (final var connection = dataSource.getConnection();
         final var statement =
