@@ -82,6 +82,8 @@ public final class Es9MigratorApp {
           LOG.error("Exiting with {}: {}", exitCode.code(), reason);
       case ModeResult.NeedsHumanUnclean(final var reason) ->
           LOG.error("Exiting with {}: {}", exitCode.code(), reason);
+      case ModeResult.Superseded(final var reason) ->
+          LOG.warn("Exiting with {} so that it can be retried: {}", exitCode.code(), reason);
       case final ModeResult.Done ignored -> LOG.info("Done, exiting with {}", exitCode.code());
     }
     return exitCode.code();

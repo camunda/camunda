@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.model.TmpCopy;
@@ -62,28 +63,39 @@ public final class IndexCopier {
   private final IndexOperations ops;
   private final ClusterInspector inspector;
   private final IndexDeleter deleter;
+  private final Fence fence;
 
   public IndexCopier(
-      final IndexOperations ops, final ClusterInspector inspector, final IndexDeleter deleter) {
+      final IndexOperations ops,
+      final ClusterInspector inspector,
+      final IndexDeleter deleter,
+      final Fence fence) {
     this.ops = ops;
     this.inspector = inspector;
     this.deleter = deleter;
+    this.fence = fence;
   }
 
   /**
-   * Copies the index, redoing it once when the verification fails.
+   * Copies the index, redoing it once per Job when the verification fails. The redo is counted in
+   * the state document, so a retried pod of the same Job does not get another one. Every pod makes
+   * one full copy before it looks at the count, so a Job that keeps crashing can make more than two
+   * copies of an index.
    *
    * @return whether the index was rewritten; when false the index is untouched and no temporary
    *     copy is left
    */
   boolean copy(final String source) throws IOException {
-    for (int attempt = 1; attempt <= 2; attempt++) {
-      if (copyOnce(source)) {
-        return true;
-      }
-      LOG.warn("the copy of {} did not verify (attempt {})", source, attempt);
+    if (copyOnce(source)) {
+      return true;
     }
-    return false;
+    if (fence.state().redo().getOrDefault(source, 0) > 0) {
+      LOG.warn("the copy of {} did not verify and this Job has redone it already", source);
+      return false;
+    }
+    LOG.warn("the copy of {} did not verify, redoing it once", source);
+    fence.write(doc -> doc.withRedoOf(source));
+    return copyOnce(source);
   }
 
   private boolean copyOnce(final String source) throws IOException {

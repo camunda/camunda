@@ -10,14 +10,18 @@ package io.camunda.migration.es9.migrate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
+import co.elastic.clients.elasticsearch.indices.DataStream;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.classify.IndexClassifier;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.es.Retrier;
+import io.camunda.migration.es9.es.StateStore;
+import io.camunda.migration.es9.es.TestFences;
 import io.camunda.migration.es9.migrate.MigrateExecutor.CleanupResult;
 import io.camunda.migration.es9.model.Group;
 import java.io.IOException;
@@ -157,9 +161,63 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
   }
 
   @Test
+  void shouldDeleteNothingAndExitUncleanWhenAnotherJobHoldsTheState() throws Exception {
+    // given
+    restore(LISTED, COPIED_OC);
+    final var executor = executor();
+    TestFences.acquired(client, "other-job");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result)
+        .isInstanceOfSatisfying(
+            ModeResult.NeedsHumanUnclean.class,
+            unclean -> assertThat(unclean.reason()).startsWith(ReasonCode.SUPERSEDED.code()));
+    assertThat(existing()).containsExactlyInAnyOrder(LISTED, COPIED_OC);
+  }
+
+  @Test
+  void shouldDeleteNothingAndBeSupersededWhenAPodOfTheSameJobHoldsTheState() throws Exception {
+    // given
+    restore(LISTED, COPIED_OC);
+    final var executor = executor();
+    TestFences.acquired(client, "job");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result)
+        .isEqualTo(
+            new ModeResult.Superseded(
+                ReasonCode.SUPERSEDED.with(
+                    "the state document is held by another pod of job job")));
+    assertThat(existing()).containsExactlyInAnyOrder(LISTED, COPIED_OC);
+  }
+
+  @Test
+  void shouldDeleteNothingAndBeSupersededWhenTheStateDocumentIsGone() throws Exception {
+    // given
+    restore(LISTED, COPIED_OC);
+    final var executor = executor();
+    client.delete(d -> d.index(StateStore.INDEX).id(StateStore.DOC_ID));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result)
+        .isEqualTo(
+            new ModeResult.Superseded(ReasonCode.SUPERSEDED.with("the state document is missing")));
+    assertThat(existing()).containsExactlyInAnyOrder(LISTED, COPIED_OC);
+  }
+
+  @Test
   void shouldNotTreatADeleteOfAGoneIndexOrStreamAsAnError() throws Exception {
     // given
-    final var deleter = new IndexDeleter(client, new Retrier());
+    final var deleter = new IndexDeleter(client, new Retrier(), fence());
 
     // when
     deleter.deleteIndex(LISTED);
@@ -174,16 +232,25 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
     return executor.cleanup(group, executor.classify());
   }
 
-  private static MigrateExecutor executor() {
+  private static Fence fence() throws IOException {
+    return TestFences.acquired(client, "job");
+  }
+
+  private static MigrateExecutor executor() throws IOException {
+    return executor(fence());
+  }
+
+  private static MigrateExecutor executor(final Fence fence) {
     final var retrier = new Retrier();
     final var inspector = new ClusterInspector(client, retrier);
-    final var deleter = new IndexDeleter(client, retrier);
+    final var deleter = new IndexDeleter(client, retrier, fence);
     return new MigrateExecutor(
         inspector,
         deleter,
         new IndexClassifier(),
         new IndexCopier(
-            new IndexOperations(client, retrier, settings(Map.of())), inspector, deleter));
+            new IndexOperations(client, retrier, settings(Map.of())), inspector, deleter, fence),
+        fence);
   }
 
   private static List<String> existing() throws IOException {
@@ -203,7 +270,7 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
         .getDataStream(g -> g.name("*").expandWildcards(ExpandWildcard.All))
         .dataStreams()
         .stream()
-        .map(s -> s.name())
+        .map(DataStream::name)
         .filter(STREAMS::contains)
         .toList();
   }

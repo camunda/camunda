@@ -7,6 +7,7 @@
  */
 package io.camunda.migration.es9.es;
 
+import java.util.HashMap;
 import java.util.Map;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -27,8 +28,20 @@ public record StateDoc(
     String token, String job, String outcome, @Nullable String hold, Map<String, Integer> redo) {
 
   public static final String RUNNING = "running";
+  public static final String DONE = "done";
 
   public static StateDoc fresh(final String token, final String job, final @Nullable String hold) {
     return new StateDoc(token, job, RUNNING, hold, Map.of());
+  }
+
+  public StateDoc withOutcome(final String newOutcome) {
+    return new StateDoc(token, job, newOutcome, hold, redo);
+  }
+
+  /** The document with one more automatic redo counted for the index. */
+  public StateDoc withRedoOf(final String index) {
+    final var counts = new HashMap<>(redo);
+    counts.merge(index, 1, Integer::sum);
+    return new StateDoc(token, job, outcome, hold, Map.copyOf(counts));
   }
 }
