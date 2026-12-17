@@ -9,8 +9,17 @@
 import {BasePage} from './BasePage';
 
 class LoginPage extends BasePage {
-	async goto() {
-		return this.page.goto('/operate/login');
+	async goto(redirect?: string) {
+		const search = redirect === undefined ? '' : `?${new URLSearchParams({redirect})}`;
+		return this.page.goto(`/operate/login${search}`);
+	}
+
+	get operateTitle() {
+		return this.page.getByRole('heading', {name: 'Operate'});
+	}
+
+	get showPasswordButton() {
+		return this.page.getByRole('button', {name: /show password/i});
 	}
 
 	get submitButton() {
