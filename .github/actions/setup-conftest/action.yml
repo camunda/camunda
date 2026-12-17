@@ -1,0 +1,28 @@
+---
+# owner: @camunda/engineering-operations
+name: Set up conftest
+
+description: Installs conftest and adds it to the PATH of the job.
+
+inputs:
+  version:
+    description: The conftest version to install.
+    required: false
+    # renovate: datasource=github-tags depName=open-policy-agent/conftest
+    default: '0.71.1'
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CONFTEST_VERSION: ${{ inputs.version }}
+        CONFTEST_DIR: ${{ runner.temp }}/conftest-bin
+      run: |
+        "${GITHUB_ACTION_PATH}/../../scripts/download-with-retry.sh" \
+          "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" \
+          "${RUNNER_TEMP}/conftest.tar.gz"
+        mkdir -p "${CONFTEST_DIR}"
+        tar xzf "${RUNNER_TEMP}/conftest.tar.gz" -C "${CONFTEST_DIR}" conftest
+        rm -f "${RUNNER_TEMP}/conftest.tar.gz"
+        echo "${CONFTEST_DIR}" >> "${GITHUB_PATH}"

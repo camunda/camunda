@@ -315,6 +315,7 @@ runs:
           - '.github/workflows/**'
           - '.github/actionlint*'
           - '.github/conftest-*.rego'
+          - '.github/conftest/**'
           - '.github/scripts/download-with-retry.sh'
 
         renovate-config-change:
@@ -351,6 +352,7 @@ runs:
         maven-change:
           - 'bom/**'
           - '.github/conftest-pom/**'
+          - '.github/actions/setup-conftest/**'
           - 'build-tools/**'
           - 'dist/**'
           - 'parent/**'
@@ -447,6 +449,7 @@ runs:
           - '.github/workflows/**'
           - '.github/actionlint*'
           - '.github/conftest-*.rego'
+          - '.github/conftest/**'
 
   # dorny/paths-filter negation patterns are broken (dorny/paths-filter#200,
   # micromatch/picomatch#154): each pattern is an independent OR'd matcher, so

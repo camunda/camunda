@@ -231,8 +231,8 @@ jobs:
       target-version: ${{ inputs.target-version }}
       orchestration-tag: ${{ inputs.orchestration-tag }}
       reuse-tag: ${{ inputs.reuse-tag }}
-      # A dispatch through the API (gh workflow run) sends every input as a string, and a typed input of the
-      # called workflow rejects a string. Round trip through JSON to get the number or boolean back.
+      # A manual dispatch passes number inputs as strings, and a typed input of the called workflow
+      # rejects a string. Round trip through JSON to get the number back.
       ttl: ${{ fromJSON(format('{0}', inputs.ttl)) }}
       # The scenario of the daily stress test, which is validated every day. More scenarios (e.g.
       # realistic) need a measured capacity of their own first.
@@ -254,7 +254,7 @@ jobs:
       load-test-setup-helm-values: >-
         --set k6.tests.default.enabled=false
         --set k6.tests.data-read.enabled=false
-      stable-vms: ${{ fromJSON(format('{0}', inputs.stable-vms)) }}
+      stable-vms: ${{ inputs.stable-vms }}
       # Optimize is not part of the measurement and would add load of its own.
       enable-optimize: false
       enable-chaos: false
