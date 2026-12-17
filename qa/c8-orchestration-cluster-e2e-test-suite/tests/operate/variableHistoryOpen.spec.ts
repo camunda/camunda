@@ -81,11 +81,12 @@ test.describe('Variable History - open the history after a user edit', () => {
         operateVariableHistoryPage.changeCell(0, 'actor'),
       ).toHaveText(/^demo\s*User$/);
       await expect(
-        operateVariableHistoryPage.changeCell(0, 'operation'),
-      ).toHaveText('Variables set');
-      await expect(
         operateVariableHistoryPage.changeCell(0, 'value'),
       ).toHaveText('2');
+      await operateVariableHistoryPage.expandChange(0);
+      await expect(operateVariableHistoryPage.changeOperation).toHaveText(
+        'Variables set',
+      );
     });
 
     await test.step('Go back to the variables', async () => {
