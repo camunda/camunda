@@ -119,10 +119,9 @@ public class DefaultRaftServer implements RaftServer {
   }
 
   @Override
-  public CompletableFuture<RaftServer> startWithoutConfiguration(final long incarnation) {
+  public CompletableFuture<RaftServer> startWithoutConfiguration() {
     // the start registers the handlers itself, once the server knows it has no configuration
-    return start(
-        () -> context.getCluster().startWithoutConfiguration(incarnation), true, false, false);
+    return start(() -> context.getCluster().startWithoutConfiguration(), true, false, false);
   }
 
   @Override

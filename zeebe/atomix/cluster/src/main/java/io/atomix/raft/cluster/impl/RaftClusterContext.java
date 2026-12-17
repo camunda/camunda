@@ -32,6 +32,7 @@ import io.atomix.raft.utils.JointConsensusVoteQuorum;
 import io.atomix.raft.utils.SimpleVoteQuorum;
 import io.atomix.raft.utils.VoteQuorum;
 import io.camunda.zeebe.util.VisibleForTesting;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -56,6 +57,7 @@ import org.slf4j.LoggerFactory;
 public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private static final Logger LOGGER = LoggerFactory.getLogger(RaftClusterContext.class);
 
+  private static final SecureRandom INCARNATIONS = new SecureRandom();
   private final RaftContext raft;
   private final DefaultRaftMember localMember;
   private final Map<MemberId, RaftMemberContext> remoteMemberContexts = new HashMap<>();
@@ -145,26 +147,26 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   /**
-   * Starts this server without a configuration: as an inactive member with the given incarnation,
-   * which neither votes nor polls nor takes entries, until the leader sends a configuration that
-   * has it as a passive member of this incarnation (see {@code InactiveRole#onConfigure}). A server
-   * whose stored configuration has the member, for example after a restart, starts from it and the
-   * newer configuration entries of its log instead, and follows the incarnation of that
-   * configuration.
+   * Starts this server without a configuration: as an inactive member with an incarnation of its
+   * own, which neither votes nor polls nor takes entries, until the leader sends a configuration
+   * that has it as a passive member of this incarnation (see {@code InactiveRole#onConfigure}). A
+   * server without data generates its incarnation and stores it first, so that it is the same
+   * incarnation if it starts again before it has a configuration. A server whose stored
+   * configuration has the member, for example after a restart, starts from it and the newer
+   * configuration entries of its log instead.
    *
-   * <p>Only a stored configuration can say that the data is of this life of the member: it is
-   * stored once committed, and this server accepts only a configuration with its own incarnation. A
+   * <p>Only a stored configuration can say that the server was admitted: it is stored once
+   * committed, and this server accepts only a configuration with its own incarnation. A
    * configuration entry without it can be one that the leader replicated from before this life,
-   * with an earlier incarnation of the member as a voter, and a stored configuration without the
-   * member says nothing about its incarnation.
+   * with an earlier incarnation of the member as a voter.
    */
-  public CompletableFuture<Void> startWithoutConfiguration(final long incarnation) {
+  public CompletableFuture<Void> startWithoutConfiguration() {
     final var started = new CompletableFuture<Void>();
     raft.getThreadContext()
         .execute(
             () -> {
               try {
-                start(incarnation);
+                start(newIncarnation());
                 reloadStoredConfiguration();
                 if (hasLocalMember(configuration)) {
                   reloadConfigurationFromLog();
@@ -176,12 +178,25 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                 // a configuration
                 raft.registerHandlers();
                 raft.transition(localMember.getType());
+                completeStart();
                 started.complete(null);
               } catch (final Exception e) {
                 started.completeExceptionally(e);
               }
             });
     return started;
+  }
+
+  /**
+   * Returns a random incarnation for a server without data. It is never 0, the incarnation of the
+   * members that a cluster starts with.
+   */
+  private static long newIncarnation() {
+    long incarnation;
+    do {
+      incarnation = INCARNATIONS.nextLong();
+    } while (incarnation == 0);
+    return incarnation;
   }
 
   /**
