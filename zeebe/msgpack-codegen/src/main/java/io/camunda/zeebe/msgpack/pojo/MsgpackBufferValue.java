@@ -76,7 +76,8 @@ public abstract class MsgpackBufferValue<T extends MsgpackBufferValue<T>>
    * Replaces the stored properties by a deep copy of the ones of {@code source}: no mutable state
    * is shared, so the source may be modified or its buffer reused afterwards. Buffer bytes are
    * copied; immutable Java strings are shared. State that is not stored ({@link Ignore}) is not
-   * copied: override this method to copy it as well, and call {@code super}.
+   * copied. An override can call {@code super} and invalidate derived state. Generated parent
+   * copies also call this method for nested buffer values and list items.
    */
   public void copyFrom(final T source) {
     ops().copy(source, self());

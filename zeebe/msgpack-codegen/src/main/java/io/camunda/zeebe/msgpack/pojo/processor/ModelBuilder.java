@@ -294,7 +294,8 @@ final class ModelBuilder {
     final var javaType = javaType(mirror, kind);
     final var pojo =
         kind == Type.NESTED
-            && ((DeclaredType) mirror).asElement().getAnnotation(MsgpackPojo.class) != null;
+            ? pojoKind((TypeElement) ((DeclaredType) mirror).asElement())
+            : PojoKind.NONE;
     return new Property(
         keyLiteral, kind, fieldName, javaType, inPlace, presence, sanitized, pojo, element);
   }
@@ -450,10 +451,10 @@ final class ModelBuilder {
    */
   private @Nullable ListElement elementOf(final TypeMirror list, final String field) {
     if (isType(list, INT_ARRAY_LIST)) {
-      return new ListElement(ListElement.Kind.INT, "int", true, false, null);
+      return new ListElement(ListElement.Kind.INT, "int", true, PojoKind.NONE, null);
     }
     if (isType(list, LONG_ARRAY_LIST)) {
-      return new ListElement(ListElement.Kind.LONG, "long", true, false, null);
+      return new ListElement(ListElement.Kind.LONG, "long", true, PojoKind.NONE, null);
     }
     final var arguments = ((DeclaredType) list).getTypeArguments();
     if (arguments.size() != 1) {
@@ -467,16 +468,16 @@ final class ModelBuilder {
     }
     // compares the erased element, so type annotations like @Nullable do not matter
     if (isType(argument, DIRECT_BUFFER)) {
-      return new ListElement(ListElement.Kind.STRING, DIRECT_BUFFER, false, false, null);
+      return new ListElement(ListElement.Kind.STRING, DIRECT_BUFFER, false, PojoKind.NONE, null);
     }
     if (isType(argument, JAVA_STRING)) {
-      return new ListElement(ListElement.Kind.JAVA_STRING, JAVA_STRING, false, false, null);
+      return new ListElement(ListElement.Kind.JAVA_STRING, JAVA_STRING, false, PojoKind.NONE, null);
     }
     if (isType(argument, "java.lang.Long")) {
-      return new ListElement(ListElement.Kind.LONG, "java.lang.Long", false, false, null);
+      return new ListElement(ListElement.Kind.LONG, "java.lang.Long", false, PojoKind.NONE, null);
     }
     if (isType(argument, "java.lang.Integer")) {
-      return new ListElement(ListElement.Kind.INT, "java.lang.Integer", false, false, null);
+      return new ListElement(ListElement.Kind.INT, "java.lang.Integer", false, PojoKind.NONE, null);
     }
     if (argument.getKind() != TypeKind.DECLARED) {
       return null;
@@ -486,11 +487,15 @@ final class ModelBuilder {
       return inner == null
           ? null
           : new ListElement(
-              ListElement.Kind.LIST, LIST + "<" + inner.javaType() + ">", false, false, inner);
+              ListElement.Kind.LIST,
+              LIST + "<" + inner.javaType() + ">",
+              false,
+              PojoKind.NONE,
+              inner);
     }
     final var item = (TypeElement) ((DeclaredType) argument).asElement();
-    final var pojo = item.getAnnotation(MsgpackPojo.class) != null;
-    if (pojo || isBaseValue(item)) {
+    final var pojo = pojoKind(item);
+    if (pojo != PojoKind.NONE || isBaseValue(item)) {
       requireNotGeneric(item, field);
       requirePublicConstructor(item, field);
       return new ListElement(
@@ -556,6 +561,18 @@ final class ModelBuilder {
                 ((TypeElement) a.getAnnotationType().asElement())
                     .getQualifiedName()
                     .contentEquals(NULLABLE));
+  }
+
+  private PojoKind pojoKind(final TypeElement type) {
+    if (type.getAnnotation(MsgpackPojo.class) == null) {
+      return PojoKind.NONE;
+    }
+    final var types = processingEnv.getTypeUtils();
+    final var base = processingEnv.getElementUtils().getTypeElement(BUFFER_VALUE);
+    return base != null
+            && types.isAssignable(type.asType(), types.getDeclaredType(base, type.asType()))
+        ? PojoKind.BUFFER_VALUE
+        : PojoKind.PLAIN;
   }
 
   private boolean isBaseValue(final TypeElement element) {

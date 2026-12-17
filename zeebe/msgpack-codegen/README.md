@@ -114,8 +114,10 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   stored properties. The target shares no mutable state with the source. It copies buffer bytes
   and list items, but can share immutable Java strings. A nested value that
   is not a POJO and has no copy of its own is copied by writing it to a new array and reading it
-  back. `@Ignore`d fields are not copied: a class with such state overrides `copyFrom` and
-  calls `super`.
+  back. Generated ops do not copy `@Ignore`d fields. For nested `MsgpackBufferValue` fields and
+  list items, the parent calls the child's `copyFrom`, so an override can call `super` and
+  invalidate derived state. For plain `Recyclable` POJOs the parent calls `ChildOps.INSTANCE.copy`
+  directly; avoid caching derived values in those classes.
 - `equals` and `hashCode` of `MsgpackBufferValue` (`NameOps.INSTANCE.equals`/`hashCode`) compare the stored
   properties by content, like `UnpackedObject` does: buffers by their bytes, lists by
   their elements, unknown properties by their bytes. A nested `BaseValue` is compared with its

@@ -112,6 +112,56 @@ final class GeneratedOpsTest {
   }
 
   @Test
+  void shouldHonorNestedCopyOverridesAndCopyPlainRecyclables() throws Exception {
+    // given
+    final var result =
+        compile(
+            pojo(
+                "Child",
+                """
+            String text = "initial";
+            @Ignore String cached = "INITIAL";
+            @Override public void copyFrom(Child source) {
+              super.copyFrom(source);
+              cached = text.toUpperCase(Locale.ROOT);
+            }
+            """),
+            InMemoryCompiler.source(
+                "Plain",
+                """
+            @MsgpackPojo(unknownProperties = false)
+            public final class Plain implements io.camunda.zeebe.msgpack.Recyclable {
+              int value;
+              @Override public void reset() { PlainOps.INSTANCE.reset(this); }
+            }
+            """),
+            pojo(
+                "Parent",
+                """
+            final Child child = new Child();
+            final List<Child> items = new ArrayList<>();
+            final Plain plain = new Plain();
+            """));
+    assertThat(result.errors()).isEmpty();
+    final var constructor = result.load("sample.Parent").getConstructor();
+    final var source = constructor.newInstance();
+    final var target = constructor.newInstance();
+    set(get(source, "child"), "text", "new");
+    final var item = result.load("sample.Child").getConstructor().newInstance();
+    set(item, "text", "item");
+    ((List<Object>) get(source, "items")).add(item);
+    set(get(source, "plain"), "value", 42);
+
+    // when
+    copy(source, target);
+
+    // then
+    assertThat(get(get(target, "child"), "cached")).isEqualTo("NEW");
+    assertThat(get(((List<?>) get(target, "items")).getFirst(), "cached")).isEqualTo("ITEM");
+    assertThat(get(get(target, "plain"), "value")).isEqualTo(42);
+  }
+
+  @Test
   void shouldCopyEveryKindOfProperty() throws Exception {
     // given
     final var source = read(message(0));

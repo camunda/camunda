@@ -91,12 +91,12 @@ public final class SampleOps implements MsgpackOps<Sample> {
     for (int i0 = 0; i0 < source.keys.size(); i0++) {
       target.keys.addLong(source.keys.getLong(i0));
     }
-    sample.InnerOps.INSTANCE.copy(source.inner, target.inner);
+    target.inner.copyFrom(source.inner);
     Decoding.copyValue(source.legacy, target.legacy);
     target.items.clear();
     for (int i0 = 0; i0 < source.items.size(); i0++) {
       final sample.Inner e0 = new sample.Inner();
-      sample.InnerOps.INSTANCE.copy(source.items.get(i0), e0);
+      e0.copyFrom(source.items.get(i0));
       target.items.add(e0);
     }
     target.legacyItems.clear();

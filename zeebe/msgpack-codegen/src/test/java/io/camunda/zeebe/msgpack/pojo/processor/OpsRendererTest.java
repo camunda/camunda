@@ -22,9 +22,9 @@ import org.junit.jupiter.api.Test;
 final class OpsRendererTest {
 
   private static final ListElement LONG =
-      new ListElement(Kind.LONG, "java.lang.Long", false, false, null);
+      new ListElement(Kind.LONG, "java.lang.Long", false, PojoKind.NONE, null);
   private static final ListElement LONGS =
-      new ListElement(Kind.LIST, "java.util.List<java.lang.Long>", false, false, LONG);
+      new ListElement(Kind.LIST, "java.util.List<java.lang.Long>", false, PojoKind.NONE, LONG);
 
   @Test
   void shouldResetAHolderByResettingIt() {
@@ -67,14 +67,14 @@ final class OpsRendererTest {
             "counts",
             "org.agrona.collections.IntArrayList",
             Presence.DEFAULT,
-            new ListElement(Kind.INT, "int", true, false, null));
+            new ListElement(Kind.INT, "int", true, PojoKind.NONE, null));
     final var keys =
         property(
             Type.LIST,
             "keys",
             "org.agrona.collections.LongArrayList",
             Presence.DEFAULT,
-            new ListElement(Kind.LONG, "long", true, false, null));
+            new ListElement(Kind.LONG, "long", true, PojoKind.NONE, null));
 
     // when
     final var ops = OpsRenderer.ops(new Model("sample", "Sample", List.of(counts, keys), null));
@@ -122,6 +122,6 @@ final class OpsRendererTest {
       final Presence presence,
       final ListElement element) {
     return new Property(
-        "\"" + field + "\"", type, field, javaType, false, presence, false, false, element);
+        "\"" + field + "\"", type, field, javaType, false, presence, false, PojoKind.NONE, element);
   }
 }

@@ -19,8 +19,7 @@ import org.jspecify.annotations.Nullable;
  *     being replaced by a new view
  * @param presence whether and how the property can be unset
  * @param sanitized the value must not appear in a string representation
- * @param pojo a nested value is a generated POJO, whose {@code <Name>Ops} is called directly;
- *     otherwise it is a {@code BaseValue}
+ * @param pojoKind how to copy a generated POJO, or {@code NONE} for other types
  * @param element the element of a {@link Type#LIST}, null for the other types
  */
 record Property(
@@ -31,8 +30,12 @@ record Property(
     boolean inPlace,
     Presence presence,
     boolean sanitized,
-    boolean pojo,
+    PojoKind pojoKind,
     @Nullable ListElement element) {
+
+  boolean pojo() {
+    return pojoKind != PojoKind.NONE;
+  }
 
   ListElement listElement() {
     return Objects.requireNonNull(element);

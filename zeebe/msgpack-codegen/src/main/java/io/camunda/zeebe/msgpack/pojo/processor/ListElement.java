@@ -19,12 +19,15 @@ import org.jspecify.annotations.Nullable;
  *     {@code java.util.List<java.lang.Long>}
  * @param unboxed a primitive in an agrona {@code IntArrayList} or {@code LongArrayList}, which has
  *     methods that do not box it
- * @param pojo an item that is a generated POJO, whose {@code <Name>Ops} is called directly;
- *     otherwise it is a {@code BaseValue}
+ * @param pojoKind how to copy a generated POJO, or {@code NONE} for other types
  * @param element the element of an element that is a list, null for the other kinds
  */
 record ListElement(
-    Kind kind, String javaType, boolean unboxed, boolean pojo, @Nullable ListElement element) {
+    Kind kind, String javaType, boolean unboxed, PojoKind pojoKind, @Nullable ListElement element) {
+
+  boolean pojo() {
+    return pojoKind != PojoKind.NONE;
+  }
 
   ListElement inner() {
     return Objects.requireNonNull(element);

@@ -117,6 +117,15 @@ final class OpsRenderer {
     };
   }
 
+  private static String copyNested(
+      final PojoKind kind, final String type, final String source, final String target) {
+    return switch (kind) {
+      case BUFFER_VALUE -> "%s.copyFrom(%s)".formatted(target, source);
+      case PLAIN -> "%sOps.INSTANCE.copy(%s, %s)".formatted(type, source, target);
+      case NONE -> "Decoding.copyValue(%s, %s)".formatted(source, target);
+    };
+  }
+
   /** Generates {@code copy(source, target)}. */
   private static String copy(final Model m) {
     final var body = new StringBuilder();
@@ -135,9 +144,9 @@ final class OpsRenderer {
             }
             case LIST -> "    target.$field.clear();\n$list";
             case NESTED ->
-                p.pojo()
-                    ? "    $typeOps.INSTANCE.copy(source.$field, target.$field);\n"
-                    : "    Decoding.copyValue(source.$field, target.$field);\n";
+                "    "
+                    + copyNested(p.pojoKind(), "$type", "source.$field", "target.$field")
+                    + ";\n";
           };
       final var list =
           p.type() == Type.LIST
@@ -395,14 +404,7 @@ final class OpsRenderer {
                   "$y",
                   y,
                   "$copy",
-                  fill(
-                      e.pojo() ? "$typeOps.INSTANCE.copy($x, $y)" : "Decoding.copyValue($x, $y)",
-                      "$type",
-                      e.javaType(),
-                      "$x",
-                      x,
-                      "$y",
-                      y),
+                  copyNested(e.pojoKind(), e.javaType(), x, y),
                   "$target",
                   target);
           case LIST ->
