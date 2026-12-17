@@ -236,6 +236,20 @@ describe('hook decisions', () => {
     }
     assert.equal(protectedCommandAllowed('node optimize/scripts/harness/gate.mjs status'), true);
   });
+
+  it('should recognise the harness however a command spells its path', () => {
+    for (const no of ['cd optimize/scripts/harness && node gate.mjs maintenance on', 'cd optimize/scripts && node harness/gate.mjs maintenance on', 'cd optimize/scripts && rm -r harness', 'node optimize/scripts//harness/gate.mjs abort', 'git -C optimize/scripts/harness checkout .', 'node gate.mjs maintenance on']) {
+      assert.equal(decideBash(no, config).code, 2, no);
+    }
+    // The working directory counts too: inside the harness every command reaches it.
+    assert.equal(decideBash('node -e "require(\'fs\').rmSync(\'lib.mjs\')"', config, false, 'optimize/scripts/harness').code, 2);
+    assert.equal(decideBash('rm -r harness', config, false, 'optimize/scripts').code, 2);
+    assert.equal(decideBash('cat lib.mjs | head -5', config, false, 'optimize/scripts/harness').code, 0);
+    for (const ok of ['git commit -m "docs: describe the test harness of the importer"', 'cd optimize/backend && ls', './mvnw test -pl optimize/backend']) {
+      assert.equal(decideBash(ok, config).code, 0, ok);
+    }
+    assert.equal(decideBash('./mvnw test -pl backend', config, false, 'optimize').code, 0);
+  });
 });
 
 describe('conventions on added lines', async () => {

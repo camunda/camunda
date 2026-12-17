@@ -47,12 +47,25 @@ export function decideEdit(path, state, config, maintenance = false) {
   }
 }
 
-/** Pure decision for a shell command. */
-export function decideBash(command, config, maintenance = false) {
+// The harness named by any spelling of its path: with or without the trailing slash, or by the
+// name of one of its scripts after a cd into a parent directory.
+const HARNESS_NAMES = /scripts[\\/]+harness\b|optimize-harness|\b(gate|hook|ticket|mutation|conventions|risk)\.mjs\b|\bharness\.(config\.json|test\.mjs)\b/;
+const CD_TOWARDS_HARNESS = /\b(cd|pushd)\s+\S*(optimize|scripts)\b/;
+
+/** Does a shell command, run in `cwd` (repo-relative), reach the harness or its state? */
+export function touchesHarness(command, config, cwd = '') {
+  const dir = cwd.replace(/\/+$/, '');
+  if (config.protectedPaths.some((p) => dir === p.replace(/\/+$/, '') || dir.startsWith(p))) return true;
+  if (config.protectedPaths.some((p) => command.includes(p.replace(/\/+$/, ''))) || HARNESS_NAMES.test(command)) return true;
+  const onTheWay = config.protectedPaths.some((p) => dir !== '' && p.startsWith(`${dir}/`)) || CD_TOWARDS_HARNESS.test(command);
+  return onTheWay && /\bharness\b/.test(command);
+}
+
+/** Pure decision for a shell command run in `cwd` (repo-relative). */
+export function decideBash(command, config, maintenance = false, cwd = '') {
   if (maintenance) return allow();
-  const touches = config.protectedPaths.some((p) => command.includes(p)) || command.includes('optimize-harness');
-  if (!touches || protectedCommandAllowed(command)) return allow();
-  return block('This command touches the delivery harness or its state. Agents may only read it and run: ticket.mjs check|selfcheck, gate.mjs start|red|green|review|status, mutation.mjs, conventions.mjs, risk.mjs, harness.test.mjs. Anything else is for the user to run.');
+  if (!touchesHarness(command, config, cwd) || protectedCommandAllowed(command)) return allow();
+  return block('This command touches the delivery harness or its state. Agents may only read it and run, from the repository root and by full path: ticket.mjs check|selfcheck, gate.mjs start|red|green|review|status, mutation.mjs, conventions.mjs, risk.mjs, harness.test.mjs. Anything else is for the user to run.');
 }
 
 /**
@@ -110,7 +123,7 @@ function main(event) {
     // Without a baseline the first command's own writes would become the allowed state.
     if (!maintenance && !existsSync(guardPath(root))) blessProduction(root, config);
   }
-  if (event === 'pre-bash') return decideBash(input?.tool_input?.command ?? '', config, maintenance);
+  if (event === 'pre-bash') return decideBash(input?.tool_input?.command ?? '', config, maintenance, relPath(root, resolve(input.cwd ?? root)));
   if (maintenance && ['post-bash', 'stop'].includes(event)) {
     blessProduction(root, config); // what a person allowed during maintenance is the new baseline
     return allow();
