@@ -48,7 +48,7 @@ final class InMemoryCompiler {
       """
       package sample;
       import io.camunda.zeebe.msgpack.pojo.*;
-      import io.camunda.zeebe.msgpack.pojo.annotation.*;
+      import io.camunda.zeebe.msgpack.pojo.*;
       import java.util.*;
       import org.agrona.DirectBuffer;
       import org.agrona.collections.IntArrayList;

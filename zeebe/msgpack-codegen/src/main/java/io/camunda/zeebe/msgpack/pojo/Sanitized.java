@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.zeebe.msgpack.pojo.annotation;
+package io.camunda.zeebe.msgpack.pojo;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -13,12 +13,14 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Sets the map key of a stored field. Without this annotation, the key is the field name. The key
- * is part of the stored format. Keys must not be empty and must be unique in the class.
+ * Marks a stored field of a {@link MsgpackObject} whose value is sensitive and must not appear in a
+ * string representation, like a property declared with {@code sanitized()}. The stored format is
+ * not affected: the value is written and read as any other.
+ *
+ * <p>The generated {@code toString} prints {@code "***"} instead of the value. Unlike a nested
+ * {@code UnpackedObject}, which only masks its own properties at the top level, the value is also
+ * masked when its POJO is nested in another one.
  */
 @Retention(RetentionPolicy.CLASS)
 @Target(ElementType.FIELD)
-public @interface Key {
-  /** The map key. */
-  String value();
-}
+public @interface Sanitized {}

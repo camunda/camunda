@@ -7,7 +7,7 @@
  */
 package io.camunda.zeebe.msgpack.pojo.processor;
 
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
+import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 

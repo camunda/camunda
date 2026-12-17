@@ -9,7 +9,7 @@ package io.camunda.microbenchmarks.msgpack;
 
 import io.camunda.zeebe.msgpack.Recyclable;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
+import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
 
 @MsgpackObject
 public final class PojoBatchOperationItem implements Recyclable {

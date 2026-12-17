@@ -14,7 +14,7 @@ import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
 import io.camunda.zeebe.msgpack.pojo.RequiredBuffer;
 import io.camunda.zeebe.msgpack.pojo.RequiredLong;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
-import io.camunda.zeebe.msgpack.pojo.annotation.*;
+import io.camunda.zeebe.msgpack.pojo.*;
 import org.agrona.DirectBuffer;
 
 /** Like {@link VariableInstance}, both the key and the binary value are required. */

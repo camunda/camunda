@@ -7,7 +7,7 @@
  */
 package io.camunda.zeebe.msgpack.pojo;
 
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
+import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
 
 /**
  * The {@code long} field of a {@link MsgpackObject} that has no default, like a {@code
