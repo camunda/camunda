@@ -15,7 +15,7 @@ import io.camunda.zeebe.msgpack.pojo.RequiredBuffer;
 import io.camunda.zeebe.msgpack.pojo.RequiredInt;
 import io.camunda.zeebe.msgpack.pojo.RequiredLong;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
-import io.camunda.zeebe.msgpack.pojo.annotation.*;
+import io.camunda.zeebe.msgpack.pojo.*;
 import java.util.ArrayList;
 import java.util.List;
 import org.agrona.DirectBuffer;

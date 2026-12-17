@@ -11,7 +11,7 @@ import io.camunda.zeebe.msgpack.pojo.annotation.Binary;
 import io.camunda.zeebe.msgpack.pojo.annotation.Document;
 import io.camunda.zeebe.msgpack.pojo.annotation.Ignore;
 import io.camunda.zeebe.msgpack.pojo.annotation.Key;
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
+import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
 import io.camunda.zeebe.msgpack.pojo.annotation.Raw;
 import io.camunda.zeebe.msgpack.pojo.annotation.Sanitized;
 import java.util.ArrayList;
