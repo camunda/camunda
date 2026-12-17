@@ -174,9 +174,6 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                   localMember.update(Type.INACTIVE, Instant.now());
                   startedWithoutConfiguration = true;
                 }
-                // only now, so that a configure request is checked as one for a server without
-                // a configuration
-                raft.registerHandlers();
                 raft.transition(localMember.getType());
                 completeStart();
                 started.complete(null);
@@ -208,9 +205,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   private boolean hasLocalMember(final Configuration configuration) {
-    return configuration != null
-        && configuration.allMembers().stream()
-            .anyMatch(member -> member.memberId().equals(localMember.memberId()));
+    return configuration != null && configuration.hasMember(localMember.memberId());
   }
 
   @Override
