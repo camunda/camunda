@@ -313,7 +313,12 @@ public final class CamundaBackgroundTaskManagerFactory {
         tasks.add(buildProcessInstanceToBeArchivedCountJob());
       }
     }
-    if (history.getRetention().isEnabled()) {
+    // for backwards compatibility we will only enable the PI deleter it PI history is also enabled
+    // this may change in the future (once the archiver is removed), but clients may be relying on
+    // this behavior (which would effectively exempt PIs from any retention policy when using the
+    // archiver)
+    // see https://github.com/camunda/camunda/issues/73850
+    if (history.getRetention().isEnabled() && history.isProcessInstanceEnabled()) {
       tasks.add(buildProcessInstanceDeleterJob());
     }
     tasks.add(buildUsageMetricsArchiverJob());

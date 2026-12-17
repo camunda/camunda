@@ -191,7 +191,7 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
     final var tasks = getTasksFromManager(taskManager);
     assertThat(tasks)
         .as("Should always schedule incident and usage metrics tasks regardless of PI config")
-        .hasSize(12)
+        .hasSize(11)
         .anyMatch(task -> isTaskOfType(task, IncidentUpdateTask.class))
         .anyMatch(task -> isTaskOfType(task, PendingIncidentUpdateCountTask.class))
         .anyMatch(task -> isTaskOfType(task, UsageMetricArchiverJob.class))
@@ -202,13 +202,13 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
         .anyMatch(task -> isTaskOfType(task, BatchOperationUpdateTask.class))
         .anyMatch(task -> isTaskOfType(task, ApplyRolloverPeriodJob.class))
         .anyMatch(task -> isTaskOfType(task, HistoryDeletionJob.class))
-        .anyMatch(task -> isTaskOfType(task, AuditLogArchiverJob.class))
-        .anyMatch(task -> isTaskOfType(task, ProcessInstanceDeleterJob.class));
+        .anyMatch(task -> isTaskOfType(task, AuditLogArchiverJob.class));
   }
 
   @Test
-  void shouldScheduleProcessInstanceDeleterJobWhenRetentionEnabled() {
+  void shouldScheduleProcessInstanceDeleterJobWhenRetentionAndProcessInstanceHistoryEnabled() {
     // given
+    config.getHistory().setProcessInstanceEnabled(true);
     config.getHistory().getRetention().setEnabled(true);
 
     // when
@@ -224,6 +224,7 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
   @Test
   void shouldNotScheduleProcessInstanceDeleterJobWhenRetentionDisabled() {
     // given
+    config.getHistory().setProcessInstanceEnabled(true);
     config.getHistory().getRetention().setEnabled(false);
 
     // when
@@ -237,8 +238,26 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
   }
 
   @Test
+  void shouldNotScheduleProcessInstanceDeleterJobWhenProcessInstanceHistoryDisabled() {
+    // given
+    config.getHistory().setProcessInstanceEnabled(false);
+    config.getHistory().getRetention().setEnabled(true);
+
+    // when
+    final var taskManager = factory.build();
+
+    // then
+    final var tasks = getTasksFromManager(taskManager);
+    assertThat(tasks)
+        .as(
+            "Should not schedule ProcessInstanceDeleterJob when process instance history is disabled")
+        .noneMatch(task -> isTaskOfType(task, ProcessInstanceDeleterJob.class));
+  }
+
+  @Test
   void shouldScheduleProcessInstanceDeleterJobOnEveryPartition() {
     // given
+    config.getHistory().setProcessInstanceEnabled(true);
     config.getHistory().getRetention().setEnabled(true);
     final var otherPartitionFactory = createFactory(PARTITION_ID + 1);
 
