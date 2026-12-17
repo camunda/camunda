@@ -10,8 +10,11 @@ package io.atomix.raft.protocol;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftError;
 import io.atomix.raft.partition.impl.RaftNamespaces;
 import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.utils.serializer.Namespace;
+import io.atomix.utils.serializer.Namespaces;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -141,6 +144,45 @@ final class RaftIncarnationProtocolTest {
     assertThat(pollResponseRead.term()).isEqualTo(3);
   }
 
+  @Test
+  void shouldLetAMemberWithoutIncarnationsReadTheMessagesThatCarryOne() {
+    // given a writer that knows incarnations, and a reader whose messages do not have the field,
+    // with the same serializer settings and registration ids as the Raft protocol
+    final var writer = namespace(VoteRequest.class, VoteResponse.class);
+    final var reader =
+        namespace(VoteRequestWithoutIncarnation.class, VoteResponseWithoutIncarnation.class);
+    final var vote = new VoteRequest(3, "1", 7, 2);
+    vote.stampIncarnation(6);
+    final var voteResponse = new VoteResponse(Status.OK, null, 3, true);
+    voteResponse.stampIncarnation(7);
+
+    // when
+    final VoteRequestWithoutIncarnation voteRead = reader.deserialize(writer.serialize(vote));
+    final VoteResponseWithoutIncarnation voteResponseRead =
+        reader.deserialize(writer.serialize(voteResponse));
+
+    // then the reader skips the incarnation, and reads every other field
+    assertThat(voteRead.term).isEqualTo(3);
+    assertThat(voteRead.candidate).isEqualTo("1");
+    assertThat(voteRead.lastLogIndex).isEqualTo(7);
+    assertThat(voteRead.lastLogTerm).isEqualTo(2);
+    assertThat(voteResponseRead.status).isEqualTo(Status.OK);
+    assertThat(voteResponseRead.term).isEqualTo(3);
+    assertThat(voteResponseRead.voted).isTrue();
+  }
+
+  private static Namespace namespace(final Class<?> request, final Class<?> response) {
+    return new Namespace.Builder()
+        .register(Namespaces.BASIC)
+        .nextId(Namespaces.BEGIN_USER_CUSTOM_ID)
+        .register(Status.class)
+        .register(RaftError.class)
+        .register(RaftError.Type.class)
+        .register(request)
+        .register(response)
+        .build();
+  }
+
   private static <T> T read(final String hex) {
     return RaftNamespaces.RAFT_PROTOCOL.deserialize(HexFormat.of().parseHex(hex));
   }
@@ -148,5 +190,21 @@ final class RaftIncarnationProtocolTest {
   private static <T> T roundTrip(final T message) {
     return RaftNamespaces.RAFT_PROTOCOL.deserialize(
         RaftNamespaces.RAFT_PROTOCOL.serialize(message));
+  }
+
+  /** A vote request as a member that does not know incarnations has it. */
+  private static final class VoteRequestWithoutIncarnation {
+    private long term;
+    private String candidate;
+    private long lastLogIndex;
+    private long lastLogTerm;
+  }
+
+  /** A vote response as a member that does not know incarnations has it. */
+  private static final class VoteResponseWithoutIncarnation {
+    private Status status;
+    private RaftError error;
+    private long term;
+    private boolean voted;
   }
 }
