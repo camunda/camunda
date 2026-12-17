@@ -40,6 +40,22 @@ final class DbVariableStateTest {
   private static final long PARENT_SCOPE_KEY = 2L;
 
   @Test
+  void shouldSkipScopeReadsWhenNoVariableNamesAreRequested() {
+    // given
+    final ZeebeDb<ZbColumnFamilies> db = mock(ZeebeDb.class);
+    final var columnFamily = mock(ColumnFamily.class);
+    when(db.createColumnFamily(any(), any(), any(), any())).thenReturn(columnFamily);
+    final var state = new DbVariableState(db, mock(TransactionContext.class));
+
+    // when
+    final var document = state.getVariablesAsDocument(CHILD_SCOPE_KEY, List.of());
+
+    // then
+    assertEquality(document, "{}");
+    verifyNoInteractions(columnFamily);
+  }
+
+  @Test
   void shouldReadSingleRequestedVariableFromNearestScope(final @TempDir File directory)
       throws Exception {
     // given

@@ -248,6 +248,10 @@ public class DbVariableState implements MutableVariableState {
   }
 
   private int writeRequestedVariables(final long scopeKey, final Collection<DirectBuffer> names) {
+    if (names.isEmpty()) {
+      return 0;
+    }
+
     // A single point lookup per scope avoids decoding unrelated variables. For multiple names
     // keep the scan order, regardless of the order in which the names were requested.
     if (names.size() == 1) {
