@@ -281,6 +281,41 @@
     </sql>
   </changeSet>
 
+  <!-- The next stage rows reference their stage, so deleting a stage removes them; the case
+       cascade reaches them through the stage. The case foreign key goes first: mssql rejects
+       two cascade paths to one table. Raw SQL: the rolling-upgrade validator rejects foreign
+       key changes, and no older version writes to these unreleased tables. -->
+  <changeSet id="drop_case_stage_next_case_foreign_key" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <foreignKeyConstraintExists foreignKeyTableName="${prefix}CASE_STAGE_NEXT"
+        foreignKeyName="${prefix}FK_CASE_STAGE_NEXT_CASE"/>
+    </preConditions>
+    <sql dbms="mysql,mariadb">
+      ALTER TABLE ${prefix}CASE_STAGE_NEXT
+      DROP FOREIGN KEY ${prefix}FK_CASE_STAGE_NEXT_CASE
+    </sql>
+    <sql dbms="postgresql,h2,oracle,mssql">
+      ALTER TABLE ${prefix}CASE_STAGE_NEXT
+      DROP CONSTRAINT ${prefix}FK_CASE_STAGE_NEXT_CASE
+    </sql>
+  </changeSet>
+
+  <changeSet id="add_case_stage_next_stage_foreign_key" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <foreignKeyConstraintExists foreignKeyTableName="${prefix}CASE_STAGE_NEXT"
+          foreignKeyName="${prefix}FK_CASE_STAGE_NEXT_STAGE"/>
+      </not>
+    </preConditions>
+    <sql>
+      ALTER TABLE ${prefix}CASE_STAGE_NEXT
+      ADD CONSTRAINT ${prefix}FK_CASE_STAGE_NEXT_STAGE
+      FOREIGN KEY (CASE_KEY, ELEMENT_ID)
+      REFERENCES ${prefix}CASE_STAGE (CASE_KEY, ELEMENT_ID)
+      ON DELETE CASCADE
+    </sql>
+  </changeSet>
+
   <changeSet id="add_display_name_to_user_task" author="camunda">
     <preConditions onFail="MARK_RAN">
       <not>

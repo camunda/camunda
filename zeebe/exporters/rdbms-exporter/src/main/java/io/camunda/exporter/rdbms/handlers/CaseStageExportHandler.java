@@ -28,7 +28,9 @@ public class CaseStageExportHandler implements RdbmsExportHandler<CaseStageRecor
           CaseStageIntent.CREATED,
           CaseStageIntent.ACTIVATED,
           CaseStageIntent.COMPLETED,
-          CaseStageIntent.TERMINATED);
+          CaseStageIntent.TERMINATED,
+          CaseStageIntent.MIGRATED,
+          CaseStageIntent.DELETED);
 
   private final CaseWriter caseWriter;
 
@@ -47,19 +49,24 @@ public class CaseStageExportHandler implements RdbmsExportHandler<CaseStageRecor
     final var value = record.getValue();
     final var state = CaseStageState.valueOf(value.getState().name());
 
-    if (record.getIntent() == CaseStageIntent.CREATED) {
-      caseWriter.createStage(
-          new CaseStageDbModel.CaseStageDbModelBuilder()
-              .caseKey(value.getCaseKey())
-              .elementId(value.getElementId())
-              .name(value.getName())
-              .start(value.isStart())
-              .alternative(value.isAlternative())
-              .state(state)
-              .nextStageIds(List.copyOf(value.getNextStageIds()))
-              .build());
-    } else {
-      caseWriter.updateStageState(value.getCaseKey(), value.getElementId(), state);
+    switch ((CaseStageIntent) record.getIntent()) {
+      case CREATED -> caseWriter.createStage(toDbModel(value, state));
+      case MIGRATED -> caseWriter.migrateStage(toDbModel(value, state));
+      case DELETED -> caseWriter.deleteStage(value.getCaseKey(), value.getElementId());
+      default -> caseWriter.updateStageState(value.getCaseKey(), value.getElementId(), state);
     }
+  }
+
+  private static CaseStageDbModel toDbModel(
+      final CaseStageRecordValue value, final CaseStageState state) {
+    return new CaseStageDbModel.CaseStageDbModelBuilder()
+        .caseKey(value.getCaseKey())
+        .elementId(value.getElementId())
+        .name(value.getName())
+        .start(value.isStart())
+        .alternative(value.isAlternative())
+        .state(state)
+        .nextStageIds(List.copyOf(value.getNextStageIds()))
+        .build();
   }
 }

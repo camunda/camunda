@@ -27,6 +27,7 @@ public class CaseExportHandler implements RdbmsExportHandler<CaseRecordValue> {
       Set.of(
           CaseIntent.CREATED,
           CaseIntent.BUSINESS_ID_ASSIGNED,
+          CaseIntent.MIGRATED,
           CaseIntent.SUSPENDED,
           CaseIntent.RESUMED,
           CaseIntent.COMPLETED,
@@ -68,6 +69,8 @@ public class CaseExportHandler implements RdbmsExportHandler<CaseRecordValue> {
       case BUSINESS_ID_ASSIGNED ->
           caseWriter.updateBusinessId(
               value.getCaseKey(), ExportUtil.emptyToNull(value.getBusinessId()));
+      case MIGRATED ->
+          caseWriter.updateProcessDefinitionId(value.getCaseKey(), value.getBpmnProcessId());
       default -> caseWriter.updateState(value.getCaseKey(), state);
     }
   }

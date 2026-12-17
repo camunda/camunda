@@ -9,6 +9,8 @@ package io.camunda.db.rdbms.write.service;
 
 import io.camunda.db.rdbms.sql.CaseMapper;
 import io.camunda.db.rdbms.sql.CaseMapper.CaseBusinessIdDto;
+import io.camunda.db.rdbms.sql.CaseMapper.CaseProcessDefinitionIdDto;
+import io.camunda.db.rdbms.sql.CaseMapper.CaseStageKeyDto;
 import io.camunda.db.rdbms.sql.CaseMapper.CaseStageStateDto;
 import io.camunda.db.rdbms.sql.CaseMapper.CaseStateDto;
 import io.camunda.db.rdbms.write.domain.CaseDbModel;
@@ -63,6 +65,32 @@ public class CaseWriter extends ProcessInstanceDependant implements RdbmsWriter 
         caseKey,
         "CaseMapper.updateStageState",
         new CaseStageStateDto(caseKey, elementId, state));
+  }
+
+  public void updateProcessDefinitionId(final long caseKey, final String processDefinitionId) {
+    enqueue(
+        WriteStatementType.UPDATE,
+        caseKey,
+        "CaseMapper.updateProcessDefinitionId",
+        new CaseProcessDefinitionIdDto(caseKey, processDefinitionId));
+  }
+
+  /** Overwrites the stage, then replaces its next stages, so none survives a shrinking list. */
+  public void migrateStage(final CaseStageDbModel stage) {
+    final var key = new CaseStageKeyDto(stage.caseKey(), stage.elementId());
+    enqueue(WriteStatementType.UPDATE, stage.caseKey(), "CaseMapper.updateStage", stage);
+    enqueue(WriteStatementType.DELETE, stage.caseKey(), "CaseMapper.deleteStageNext", key);
+    if (!stage.nextStageIds().isEmpty()) {
+      enqueue(WriteStatementType.INSERT, stage.caseKey(), "CaseMapper.insertStageNext", stage);
+    }
+  }
+
+  public void deleteStage(final long caseKey, final String elementId) {
+    enqueue(
+        WriteStatementType.DELETE,
+        caseKey,
+        "CaseMapper.deleteStage",
+        new CaseStageKeyDto(caseKey, elementId));
   }
 
   private void enqueue(

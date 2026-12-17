@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
 import io.camunda.db.rdbms.read.service.CaseDbReader;
+import io.camunda.db.rdbms.write.domain.CaseStageDbModel;
 import io.camunda.it.rdbms.db.util.CamundaRdbmsInvocationContextProviderExtension;
 import io.camunda.it.rdbms.db.util.CamundaRdbmsTestApplication;
 import io.camunda.search.entities.CaseEntity;
@@ -330,6 +331,124 @@ public class CaseIT {
     rdbmsWriters.getCaseWriter().updateBusinessId(caseModel.caseKey(), newBusinessId);
     rdbmsWriters.flush();
     assertThat(getByKey(reader, caseModel.caseKey()).businessId()).isEqualTo(newBusinessId);
+  }
+
+  @TestTemplate
+  public void shouldUpdateProcessDefinitionIdAndAuthorizeAgainstIt(
+      final CamundaRdbmsTestApplication testApplication) {
+    final var rdbmsWriters = testApplication.getRdbmsService().createWriter(PARTITION_ID);
+    final var reader = testApplication.getRdbmsService().getCaseReader();
+    final var caseModel = createAndSaveCase(rdbmsWriters, b -> b);
+    final var newProcessDefinitionId = "migrated-" + nextStringId();
+    final var query = CaseQuery.of(q -> q);
+
+    rdbmsWriters
+        .getCaseWriter()
+        .updateProcessDefinitionId(caseModel.caseKey(), newProcessDefinitionId);
+    rdbmsWriters.flush();
+
+    assertThat(getByKey(reader, caseModel.caseKey()).processDefinitionId())
+        .isEqualTo(newProcessDefinitionId);
+    final var newAccess =
+        reader.search(
+            query,
+            resourceAccessChecksFromResourceIds(
+                AuthorizationResourceType.PROCESS_DEFINITION, newProcessDefinitionId));
+    final var oldAccess =
+        reader.search(
+            query,
+            resourceAccessChecksFromResourceIds(
+                AuthorizationResourceType.PROCESS_DEFINITION, caseModel.processDefinitionId()));
+    assertThat(newAccess.items())
+        .extracting(CaseEntity::caseKey)
+        .containsExactly(caseModel.caseKey());
+    assertThat(oldAccess.items()).isEmpty();
+  }
+
+  @TestTemplate
+  public void shouldMigrateStage(final CamundaRdbmsTestApplication testApplication) {
+    final var rdbmsWriters = testApplication.getRdbmsService().createWriter(PARTITION_ID);
+    final var reader = testApplication.getRdbmsService().getCaseReader();
+    final var caseModel =
+        createAndSaveCase(
+            rdbmsWriters,
+            b -> b,
+            new CaseStageDbModel(
+                0L, "A", "Old name", false, false, CaseStageState.NOT_STARTED, List.of("B", "C")));
+
+    rdbmsWriters
+        .getCaseWriter()
+        .migrateStage(
+            new CaseStageDbModel(
+                caseModel.caseKey(),
+                "A",
+                "New name",
+                true,
+                true,
+                CaseStageState.ACTIVE,
+                List.of("B")));
+    rdbmsWriters.flush();
+
+    final var stages = getByKey(reader, caseModel.caseKey()).stages();
+    assertThat(stages).hasSize(1);
+    final var stage = stages.getFirst();
+    assertThat(stage.name()).isEqualTo("New name");
+    assertThat(stage.start()).isTrue();
+    assertThat(stage.alternative()).isTrue();
+    assertThat(stage.state()).isEqualTo(CaseStageState.ACTIVE);
+    assertThat(stage.nextStageIds()).containsExactly("B");
+  }
+
+  @TestTemplate
+  public void shouldDeleteStageAndItsNextStages(final CamundaRdbmsTestApplication testApplication) {
+    final var rdbmsWriters = testApplication.getRdbmsService().createWriter(PARTITION_ID);
+    final var reader = testApplication.getRdbmsService().getCaseReader();
+    final var caseModel =
+        createAndSaveCase(
+            rdbmsWriters,
+            b -> b,
+            createStage(0, "A", CaseStageState.NOT_STARTED, "B"),
+            createStage(0, "B", CaseStageState.NOT_STARTED));
+
+    rdbmsWriters.getCaseWriter().deleteStage(caseModel.caseKey(), "A");
+    rdbmsWriters.flush();
+
+    assertThat(getByKey(reader, caseModel.caseKey()).stages())
+        .extracting(CaseStageEntity::elementId)
+        .containsExactly("B");
+
+    rdbmsWriters
+        .getCaseWriter()
+        .createStage(createStage(caseModel.caseKey(), "A", CaseStageState.NOT_STARTED, "C"));
+    rdbmsWriters.flush();
+
+    final var recreated =
+        getByKey(reader, caseModel.caseKey()).stages().stream()
+            .filter(s -> s.elementId().equals("A"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(recreated.nextStageIds()).containsExactly("C");
+  }
+
+  @TestTemplate
+  public void shouldRecreateStageDeletedInTheSameFlush(
+      final CamundaRdbmsTestApplication testApplication) {
+    final var rdbmsWriters = testApplication.getRdbmsService().createWriter(PARTITION_ID);
+    final var reader = testApplication.getRdbmsService().getCaseReader();
+    final var caseModel =
+        createAndSaveCase(
+            rdbmsWriters, b -> b, createStage(0, "A", CaseStageState.NOT_STARTED, "B"));
+
+    rdbmsWriters.getCaseWriter().deleteStage(caseModel.caseKey(), "A");
+    rdbmsWriters
+        .getCaseWriter()
+        .createStage(createStage(caseModel.caseKey(), "A", CaseStageState.ACTIVE, "C"));
+    rdbmsWriters.flush();
+
+    final var stages = getByKey(reader, caseModel.caseKey()).stages();
+    assertThat(stages).hasSize(1);
+    assertThat(stages.getFirst().state()).isEqualTo(CaseStageState.ACTIVE);
+    assertThat(stages.getFirst().nextStageIds()).containsExactly("C");
   }
 
   private static CaseEntity getByKey(final CaseDbReader reader, final long caseKey) {
