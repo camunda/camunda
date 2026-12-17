@@ -400,6 +400,48 @@ final class S3BackupStoreListTest {
     assertThat(readManifests).isEmpty();
   }
 
+  @Test
+  void shouldNotStartLegacyMembersWhenCurrentListingHasAlreadyFailed() {
+    // given
+    final var failure = new RuntimeException("Cannot list backups");
+    listingGates = Map.of("manifests/1/700/", CompletableFuture.failedFuture(failure));
+
+    // when
+    final var statuses = store.list(EXACT_CHECKPOINT);
+
+    // then
+    assertThatThrownBy(() -> statuses.get(5, TimeUnit.SECONDS)).hasRootCause(failure);
+    assertThat(requests)
+        .extracting(ListObjectsV2Request::prefix)
+        .containsExactly("manifests/1/700/");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"manifests/,''", "'',manifests/"})
+  void shouldStopExactListingsAfterEitherLayoutFails(
+      final String failingPrefix, final String pendingPrefix) {
+    // given
+    final var wildcard =
+        new BackupIdentifierWildcardImpl(
+            Optional.empty(), Optional.empty(), CheckpointPattern.of(700));
+    final var failed = new CompletableFuture<Void>();
+    final var pending = new CompletableFuture<Void>();
+    listingGates = Map.of(failingPrefix, failed, pendingPrefix, pending);
+    final var failure = new RuntimeException("Cannot list backups");
+
+    // when
+    final var statuses = store.list(wildcard);
+    failed.completeExceptionally(failure);
+    assertThatThrownBy(() -> statuses.get(5, TimeUnit.SECONDS)).hasRootCause(failure);
+    pending.complete(null);
+
+    // then: neither a continuation page nor a member listing should start
+    assertThat(requests)
+        .extracting(ListObjectsV2Request::prefix)
+        .containsExactlyInAnyOrder("manifests/", "");
+    assertThat(readManifests).isEmpty();
+  }
+
   @ParameterizedTest
   @CsvSource({"ASCENDING,699", "DESCENDING,701"})
   void shouldListBothLayoutsConcurrentlyForAnExactCheckpoint(final Order order, final long cursor) {
@@ -432,7 +474,7 @@ final class S3BackupStoreListTest {
     // when
     final var statuses = store.list(wildcard).join();
 
-    // then: one current page, two root pages and one member listing per legacy partition
+    // then: two current pages, two root pages and one member listing per legacy partition
     assertThat(statuses)
         .extracting(BackupStatus::id)
         .containsExactlyInAnyOrder(
@@ -442,7 +484,7 @@ final class S3BackupStoreListTest {
             new BackupIdentifierImpl(1, 3, 700));
     assertThat(requests)
         .extracting(ListObjectsV2Request::prefix)
-        .containsExactlyInAnyOrder("manifests/", "", "", "1/700/", "2/700/");
+        .containsExactlyInAnyOrder("manifests/", "manifests/", "", "", "1/700/", "2/700/");
   }
 
   @Test
@@ -468,7 +510,8 @@ final class S3BackupStoreListTest {
             new BackupIdentifierImpl(1, 3, 700));
     assertThat(requests)
         .extracting(ListObjectsV2Request::prefix)
-        .containsExactlyInAnyOrder("manifests/", "", "", "1/", "1/", "2/", "1/700/", "2/700/");
+        .containsExactlyInAnyOrder(
+            "manifests/", "manifests/", "", "", "1/", "1/", "2/", "1/700/", "2/700/");
   }
 
   private ListObjectsV2Response respondTo(final ListObjectsV2Request request) {
@@ -505,12 +548,13 @@ final class S3BackupStoreListTest {
       }
     }
     if (prefix.equals("manifests/") && !delimited) {
-      return objects(
-          List.of(
-              "manifests/1/0/1/manifest.json",
-              "manifests/1/700/0/manifest.json", // also present in the legacy layout
-              "manifests/3/700/1/manifest.json"),
-          null);
+      return token == null
+          ? objects(List.of("manifests/1/0/1/manifest.json"), "current-page-2")
+          : objects(
+              List.of(
+                  "manifests/1/700/0/manifest.json", // also present in the legacy layout
+                  "manifests/3/700/1/manifest.json"),
+              null);
     }
     if (prefix.isEmpty() && delimited) {
       return token == null
