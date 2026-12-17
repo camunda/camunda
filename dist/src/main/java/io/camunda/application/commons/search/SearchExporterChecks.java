@@ -8,8 +8,8 @@
 package io.camunda.application.commons.search;
 
 import io.camunda.application.commons.exporter.RefreshableExporters.Check;
+import io.camunda.search.connect.configuration.ConnectConfiguration;
 import io.camunda.search.connect.es.ElasticsearchConnector;
-import io.camunda.search.connect.jackson.JacksonConfiguration;
 import io.camunda.search.connect.os.OpensearchConnector;
 import io.camunda.search.connect.plugin.PluginRepository;
 import io.camunda.zeebe.broker.exporter.context.ExporterConfiguration;
@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 
 /**
@@ -63,28 +65,33 @@ public final class SearchExporterChecks {
       throws Exception {
     final var connect =
         config(io.camunda.exporter.config.ExporterConfiguration.class, args).getConnect();
-    final var elasticsearch = connect.getTypeEnum().isElasticSearch();
-    final var check =
-        SearchConnectionCheck.readingSchemaVersion(elasticsearch, connect.getIndexPrefix(), false);
-    final var objectMapper = new JacksonConfiguration(connect).createObjectMapper();
     try (final var plugins = new PluginRepository();
         final var provider = connect.isAwsEnabled() ? credentials.get() : null;
-        final Closeable transport =
-            elasticsearch
-                ? new ElasticsearchConnector(connect, objectMapper, plugins)
-                    .createClient()
-                    ._transport()
-                : OpensearchConnector.builder()
-                    .configuration(connect)
-                    .credentialsProvider(provider)
-                    .awsTransportCredentials(provider)
-                    .objectMapper(objectMapper)
-                    .pluginRepository(plugins)
-                    .build()
-                    .createClient()
-                    ._transport()) {
-      check.check(transport);
+        final var transport = camundaExporterTransport(connect, plugins, provider)) {
+      SearchConnectionCheck.readingSchemaVersion(
+              connect.getTypeEnum().isElasticSearch(), connect.getIndexPrefix(), false)
+          .check(transport);
     }
+  }
+
+  private static Closeable camundaExporterTransport(
+      final ConnectConfiguration connect,
+      final PluginRepository plugins,
+      final @Nullable AwsCredentialsProvider provider) {
+    if (connect.getTypeEnum().isElasticSearch()) {
+      return ElasticsearchConnector.builder()
+          .configuration(connect)
+          .pluginRepository(plugins)
+          .build()
+          .createClient()
+          ._transport();
+    }
+    final var connector =
+        OpensearchConnector.builder().configuration(connect).pluginRepository(plugins);
+    if (provider != null) {
+      connector.credentialsProvider(provider).awsTransportCredentials(provider);
+    }
+    return connector.build().createClient()._transport();
   }
 
   /** Check authentication only: the exporter may have write-only access to its indices. */
