@@ -1,11 +1,11 @@
-# Reliability review guidelines: clients, gateway and configuration
+# Reliability review guidelines
 
-> **Audience:** engineers who change or review the Java client, the gateway or configuration
-> defaults. The `reliability-review` skill reads this document to review such changes.
+> **Audience:** engineers who write or review code that calls other services, runs on shared
+> threads or ships defaults. The `reliability-review` skill reads this document to review changes.
 
-These rules describe how client, gateway and configuration code should behave when something
-goes wrong: a dependency is slow, an instance restarts, the cluster is overloaded. Each rule says
-what to look for in a change, the failure it prevents, and when it does not apply.
+These rules describe how code should behave when something goes wrong: a dependency is slow, an
+instance restarts, the cluster is overloaded. Each rule says what to look for in a change, the
+failure it prevents, and when it does not apply.
 
 Source review finds code-level signals early. It cannot tell how severe a problem is in a real
 deployment, or whether a fix fully works. Load tests and Chaos Days establish that (see
@@ -23,21 +23,9 @@ hypothesis worth a test, not a measured result.
 
 ## 1. Scope
 
-The rules apply to changes in:
-
-- the Java client: `clients/java/`
-- the gateway: `zeebe/gateway/`, `zeebe/gateway-grpc/`, `zeebe/gateway-rest/`, and the HTTP
-  mapping they share, `gateways/gateway-mapping-http/` — the REST error path ends there, in
-  `GatewayErrorMapper`, so a review that stopped at the module boundary could not see how a
-  failure is mapped or logged
-- configuration and its defaults: `configuration/`, `dist/src/main/config/defaults.yaml`, client
-  defaults set by the Spring Boot starters in `clients/`, and the broker's own config classes in
-  `zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/configuration/` — backpressure
-  settings live there and decide what a client sees as overload, and rule 9.2 compares a setting
-  with its counterpart, which it cannot do when only one side can trigger a review
-
-Out of scope for now: broker internals other than those config classes, the engine, exporters,
-the webapps and the MCP gateway `gateways/gateway-mcp/`.
+The rules are general: they apply to any code that calls over the network, runs on shared threads
+or ships defaults, including the communication between brokers and gateways. The files the
+`reliability-review` skill reviews are narrower on purpose; see its Scope section.
 
 ## 2. How to read a rule
 
@@ -68,6 +56,10 @@ it: "in scenario S3" means "in a network partition".
   beyond what tests use.
 - **S7 Long uptime:** the process runs for days or weeks, through many reconnects and restarts of
   its dependencies.
+
+The rules that follow are the pitfalls to check for while walking a change through these
+scenarios. They are grouped by topic, and each rule's failure scenario names the scenario it
+shows up in.
 
 ## 4. Timeouts and deadlines
 
