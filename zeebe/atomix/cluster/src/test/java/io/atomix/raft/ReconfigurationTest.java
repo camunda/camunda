@@ -2812,13 +2812,17 @@ final class ReconfigurationTest {
     void shouldKeepTheIncarnationWhenAMemberIsDemoted(@TempDir final Path tmp) {
       // given - a follower of a nonzero incarnation
       final var members = startWithMembershipFields(tmp);
-      final var demoted =
-          members.stream()
-              .filter(member -> !member.isLeader())
-              .filter(member -> !member.cluster().getLocalMember().memberId().id().equals("1"))
-              .findFirst()
-              .orElseThrow();
+      final var demoted = members.get(1);
       final var demotedId = demoted.cluster().getLocalMember().memberId();
+      assertThat(demotedId.id()).isEqualTo("2");
+      Awaitility.await("another member than the one of the nonzero incarnation is the leader")
+          .untilAsserted(
+              () -> {
+                if (demoted.isLeader()) {
+                  demoted.stepDown().join();
+                }
+                assertThat(getLeaderServer(members)).isPresent().get().isNotSameAs(demoted);
+              });
 
       // when
       assertThat(demoted.cluster().getLocalMember().demote(Type.PASSIVE))

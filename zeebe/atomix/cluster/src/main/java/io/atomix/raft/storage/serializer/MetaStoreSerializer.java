@@ -31,6 +31,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.OptionalLong;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 
@@ -238,7 +239,7 @@ public class MetaStoreSerializer {
 
   public void writeIncarnation(final long incarnation) {
     metaEncoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerEncoder);
-    metaEncoder.incarnation(incarnation);
+    metaEncoder.incarnation(incarnation).hasIncarnation(BooleanType.TRUE);
   }
 
   public MetaStoreRecord readRecord() {
@@ -247,9 +248,13 @@ public class MetaStoreSerializer {
     final var lastFlushedIndex = metaDecoder.lastFlushedIndex();
     final var commitIndex = commitIndexOrDefault(metaDecoder.commitIndex());
     final var votedFor = metaDecoder.votedForLength() == 0 ? null : metaDecoder.votedFor();
-    // a file of a version without the field reads as the null value: no incarnation
-    return new MetaStoreRecord(
-        term, lastFlushedIndex, commitIndex, votedFor, metaDecoder.incarnation());
+    // a file of a version without the fields has no incarnation: every value of the incarnation
+    // field is a valid incarnation, so a field of its own says whether there is one
+    final var incarnation =
+        BooleanType.TRUE.equals(metaDecoder.hasIncarnation())
+            ? OptionalLong.of(metaDecoder.incarnation())
+            : OptionalLong.empty();
+    return new MetaStoreRecord(term, lastFlushedIndex, commitIndex, votedFor, incarnation);
   }
 
   public void writeRecord(final MetaStoreRecord record) {
@@ -258,7 +263,8 @@ public class MetaStoreSerializer {
         .term(record.term())
         .lastFlushedIndex(record.lastFlushedIndex())
         .commitIndex(record.commitIndex())
-        .incarnation(record.incarnation())
+        .incarnation(record.incarnation().orElse(0))
+        .hasIncarnation(record.incarnation().isPresent() ? BooleanType.TRUE : BooleanType.FALSE)
         .votedFor(record.votedFor());
   }
 

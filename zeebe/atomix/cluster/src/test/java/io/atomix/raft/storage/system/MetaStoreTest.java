@@ -255,7 +255,7 @@ class MetaStoreTest {
     }
 
     @ParameterizedTest
-    @ValueSource(longs = {0L, 7L, Long.MAX_VALUE})
+    @ValueSource(longs = {0L, 7L, -1L, Long.MIN_VALUE, Long.MAX_VALUE})
     void shouldLoadTheStoredIncarnationAfterRestart(final long incarnation) throws IOException {
       // given
       metaStore.storeIncarnation(incarnation);

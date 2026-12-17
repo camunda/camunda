@@ -113,6 +113,7 @@
     <field name="lastFlushedIndex" id="1" type="uint64"/>
     <field name="commitIndex" id="3" type="uint64" sinceVersion="4"/>
     <field name="incarnation" id="4" type="uint64" sinceVersion="6"/>
+    <field name="hasIncarnation" id="5" type="BooleanType" sinceVersion="6"/>
     <data name="votedFor" id="2" type="varDataEncoding"/>
   </sbe:message>
 

@@ -60,7 +60,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   private volatile long lastFlushedIndex;
   private volatile long commitIndex;
   // kept here so that reading it does not reload the buffer, which holds the pending commit index
-  private volatile long incarnation;
+  private volatile OptionalLong incarnation = OptionalLong.empty();
 
   public MetaStore(final RaftStorage storage, final MeterRegistry meterRegistry)
       throws IOException {
@@ -94,7 +94,6 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
       // all bytes in the empty file are now 0
       lastFlushedIndex = MetaEncoder.lastFlushedIndexNullValue();
       commitIndex = MetaEncoder.commitIndexNullValue();
-      incarnation = MetaStoreRecord.NO_INCARNATION;
       record = new MetaStoreRecord(0, lastFlushedIndex, commitIndex, "", incarnation);
     }
 
@@ -190,9 +189,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
    * @throws IllegalStateException if another incarnation is already stored
    */
   public synchronized void storeIncarnation(final long incarnation) {
-    Preconditions.checkArgument(
-        incarnation != MetaStoreRecord.NO_INCARNATION, "incarnation is the reserved null value");
-    final var stored = loadIncarnation();
+    final var stored = this.incarnation;
     if (stored.isPresent()) {
       Preconditions.checkState(
           stored.getAsLong() == incarnation,
@@ -204,7 +201,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     log.debug("Store incarnation {}", incarnation);
     serializer.writeIncarnation(incarnation);
     writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
-    this.incarnation = incarnation;
+    this.incarnation = OptionalLong.of(incarnation);
   }
 
   /**
@@ -212,9 +209,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
    * version that did not store it.
    */
   public OptionalLong loadIncarnation() {
-    return incarnation == MetaStoreRecord.NO_INCARNATION
-        ? OptionalLong.empty()
-        : OptionalLong.of(incarnation);
+    return incarnation;
   }
 
   @Override
