@@ -941,6 +941,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           role: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_ROLE
           # Primary shards for the sequence flow index (sequence-flow).
           sequence-flow: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_SEQUENCEFLOW
+          # Primary shards for the storage ordinal index (storage-ordinal).
+          storage-ordinal: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_STORAGEORDINAL
           # Primary shards for the user task index (task).
           task: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_TASK
           # Primary shards for the task variable snapshot index (task-variable).
@@ -1193,6 +1195,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           role: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_ROLE
           # Primary shards for the sequence flow index (sequence-flow).
           sequence-flow: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_SEQUENCEFLOW
+          # Primary shards for the storage ordinal index (storage-ordinal).
+          storage-ordinal: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_STORAGEORDINAL
           # Primary shards for the user task index (task).
           task: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_TASK
           # Primary shards for the task variable snapshot index (task-variable).

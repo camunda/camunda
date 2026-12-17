@@ -1,0 +1,13 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "id": {
+        "type": "keyword"
+      },
+      "storageOrdinal": {
+        "type": "integer"
+      }
+    }
+  }
+}

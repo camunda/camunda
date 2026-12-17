@@ -1167,6 +1167,7 @@ public class SchemaManagerIT {
             newPrefix + "-camunda-audit-log-8.9.0_",
             newPrefix + "-camunda-audit-log-cleanup-8.9.0_",
             newPrefix + "-camunda-history-deletion-8.9.0_",
+            newPrefix + "-camunda-storage-ordinal-8.11.0_",
             newPrefix + "-camunda-agent-instance-8.10.0_",
             newPrefix + "-camunda-agent-history-8.10.0_",
             newPrefix + "-camunda-agent-definition-8.10.0_",
