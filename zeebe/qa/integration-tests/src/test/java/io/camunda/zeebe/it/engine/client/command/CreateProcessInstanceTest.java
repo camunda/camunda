@@ -17,12 +17,15 @@ import io.camunda.client.api.command.ClientStatusException;
 import io.camunda.client.api.command.CreateProcessInstanceCommandStep1;
 import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.response.ProcessInstanceEvent;
+import io.camunda.client.api.worker.CallActivityStubs;
 import io.camunda.zeebe.it.util.ZeebeResourcesHelper;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.JobKind;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
@@ -516,7 +519,12 @@ public final class CreateProcessInstanceTest {
     final var testProcessId = "process-" + testInfo.getTestMethod().get().getName();
     final var processDefinitionKey =
         resourcesHelper.deployProcess(
-            Bpmn.createExecutableProcess(testProcessId).startEvent().endEvent().done(), true);
+            Bpmn.createExecutableProcess(testProcessId)
+                .startEvent()
+                .callActivity("call", c -> c.zeebeProcessId("child-a"))
+                .endEvent()
+                .done(),
+            true);
 
     // when
     final var instance =
@@ -543,13 +551,21 @@ public final class CreateProcessInstanceTest {
               assertThat(instruction.getBpmnProcessIds()).containsExactly("child-a");
             });
 
+    final var stubJob =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withJobKind(JobKind.CALL_ACTIVITY_STUB)
+            .getFirst();
+    assertThat(stubJob.getValue().getType()).isEqualTo(CallActivityStubs.jobType("child-a"));
+
+    client.newCompleteCommand(stubJob.getKey()).send().join();
     assertThat(
             RecordingExporter.processInstanceRecords()
                 .withProcessInstanceKey(processInstanceKey)
                 .withIntent(ProcessInstanceIntent.ELEMENT_COMPLETED)
                 .withElementType(BpmnElementType.PROCESS)
                 .exists())
-        .describedAs("Expect that the process instance completes")
+        .describedAs("Expect that the process instance completes once the stub job is completed")
         .isTrue();
   }
 
