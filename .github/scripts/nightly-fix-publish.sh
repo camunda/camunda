@@ -440,8 +440,11 @@ while [ "${MODE:-}" = workflow ] && IFS= read -r id; do
       '[.items[]? | select(.user.login == "qa-processes[bot]")
         | select((.body // "") | split("\n") | any(. == $line))] | .[0].number // empty' \
       2>/dev/null || echo "")
+  number=""
   if [ -n "$existing" ]; then
-    gh api "repos/${REPO}/issues/${existing}/comments" -F "body=@${work}/proposal.md" --silent && number="$existing"
+    if gh api "repos/${REPO}/issues/${existing}/comments" -F "body=@${work}/proposal.md" --silent; then
+      number="$existing"
+    fi
   else
     number=$(gh api "repos/${REPO}/issues" -f "title=ci: proposed fix for the ${VERSION} nightly — $(field "$id" .title | one_line)" \
       -F "body=@${work}/proposal.md" -f "labels[]=kind/task" -f "labels[]=area/build" --jq .number) || number=""
