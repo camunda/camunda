@@ -249,7 +249,8 @@ class ProcessDefinitionSuspensionResumeProcessorTest {
                     .setBpmnProcessId(PROCESS_ID)
                     .setTenantId(TENANT_ID));
     when(processState.getProcessByKeyAndTenant(key, TENANT_ID)).thenReturn(process);
-    when(processState.getProcessByProcessIdAndVersion(any(), eq(version), eq(TENANT_ID)))
+    when(processState.getProcessMetadataByKeyAndTenant(key, TENANT_ID)).thenReturn(process);
+    when(processState.getProcessMetadataByProcessIdAndVersion(any(), eq(version), eq(TENANT_ID)))
         .thenReturn(process);
     return process;
   }

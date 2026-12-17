@@ -27,9 +27,12 @@ import io.camunda.zeebe.util.collection.Tuple;
 import java.util.EnumMap;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 
 public final class PersistedProcess extends UnpackedObject
     implements DbValue, ProjectionOf<Tuple<ProcessRecord, Long>, PersistedProcess> {
+
+  private static final DirectBuffer EMPTY_RESOURCE = new UnsafeBuffer(new byte[0]);
   private static final long NO_DEPLOYMENT_KEY = -1L;
   private final IntegerProperty versionProp = new IntegerProperty("version", -1);
   private final LongProperty keyProp = new LongProperty("key", -1L);
@@ -88,6 +91,26 @@ public final class PersistedProcess extends UnpackedObject
               entry.setSlotId(slotId);
               entry.setVersion(version);
             });
+  }
+
+  /**
+   * Returns an independent copy of everything but the BPMN resource, which is left empty. For
+   * readers that only need the metadata, this avoids copying the resource, the largest part of the
+   * process.
+   */
+  public PersistedProcess copyWithoutResource() {
+    // a view of its own, because the property rewraps the view it returns on the next set
+    final DirectBuffer resource = new UnsafeBuffer(getResource());
+    resourceProp.setValue(EMPTY_RESOURCE);
+    try {
+      final var buffer = new UnsafeBuffer(new byte[getLength()]);
+      write(buffer, 0);
+      final var copy = new PersistedProcess();
+      copy.wrap(buffer, 0, buffer.capacity());
+      return copy;
+    } finally {
+      resourceProp.setValue(resource);
+    }
   }
 
   /**

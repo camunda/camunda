@@ -296,8 +296,9 @@ public final class ProcessDefinitionSuspensionBehavior {
   /**
    * One version by BPMN process ID and version, or all versions by BPMN process ID only.
    *
-   * <p>All versions are looked up one at a time as the caller iterates, so the full models of
-   * earlier versions can be released while later ones are processed.
+   * <p>All versions are looked up one at a time as the caller iterates, and only by their metadata:
+   * suspending and resuming needs no model, and parsing each one would cost about a millisecond per
+   * version that is not cached.
    */
   private Either<Rejection, Iterator<DeployedProcess>> findVersionsById(
       final ProcessDefinitionSuspensionRecord value) {
@@ -323,7 +324,7 @@ public final class ProcessDefinitionSuspensionBehavior {
         processState.getKnownProcessVersions(value.getBpmnProcessId(), tenantId).stream()
             .map(
                 version ->
-                    processState.getProcessByProcessIdAndVersion(
+                    processState.getProcessMetadataByProcessIdAndVersion(
                         bpmnProcessId, version.intValue(), tenantId))
             .filter(Objects::nonNull)
             .iterator();
@@ -504,7 +505,10 @@ public final class ProcessDefinitionSuspensionBehavior {
         .distribute(command);
   }
 
-  /** The versions of the command with the given outcome, looked up on this partition. */
+  /**
+   * The versions of the command with the given outcome, looked up on this partition by their
+   * metadata only, like {@link #findVersionsById}.
+   */
   Iterator<DeployedProcess> findVersionsWithOutcome(
       final ProcessDefinitionSuspensionRecord value,
       final ProcessDefinitionSuspensionOutcome outcome) {
@@ -513,7 +517,8 @@ public final class ProcessDefinitionSuspensionBehavior {
         .filter(version -> version.getOutcome() == outcome)
         .map(
             version ->
-                processState.getProcessByKeyAndTenant(version.getProcessDefinitionKey(), tenantId))
+                processState.getProcessMetadataByKeyAndTenant(
+                    version.getProcessDefinitionKey(), tenantId))
         .filter(Objects::nonNull)
         .iterator();
   }

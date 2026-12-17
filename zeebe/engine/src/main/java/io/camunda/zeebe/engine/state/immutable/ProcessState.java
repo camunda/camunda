@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 
 public interface ProcessState {
 
@@ -40,6 +41,20 @@ public interface ProcessState {
   Optional<DeployedProcess> findLatestActiveProcessVersionBefore(
       DirectBuffer processId, int version, String tenantId);
 
+  /**
+   * The metadata of the given version, such as its key, state and version tag, read without parsing
+   * its BPMN model. Meant for readers that need no model, since parsing it takes about a
+   * millisecond, which can add up when walking many versions.
+   *
+   * <p>A version that is cached is returned with its model. Any other version has none: {@link
+   * DeployedProcess#getProcess()} is {@code null} and {@link DeployedProcess#getResource()} is
+   * empty. Use {@link #getProcessByProcessIdAndVersion} if the executable process is needed.
+   *
+   * @return the version's metadata, or {@code null} if the version does not exist
+   */
+  @Nullable DeployedProcess getProcessMetadataByProcessIdAndVersion(
+      DirectBuffer processId, int version, final String tenantId);
+
   DeployedProcess getProcessByProcessIdAndVersion(
       DirectBuffer processId, int version, final String tenantId);
 
@@ -55,6 +70,15 @@ public interface ProcessState {
 
   DeployedProcess getProcessByProcessIdAndDeploymentKey(
       DirectBuffer processId, long deploymentKey, final String tenantId);
+
+  /**
+   * The metadata of the process with the given key, read without parsing its BPMN model, like
+   * {@link #getProcessMetadataByProcessIdAndVersion}: it has a model only if it is cached. Use
+   * {@link #getProcessByKeyAndTenant} if the executable process is needed.
+   *
+   * @return the process's metadata, or {@code null} if there is no process with this key
+   */
+  @Nullable DeployedProcess getProcessMetadataByKeyAndTenant(long key, String tenantId);
 
   DeployedProcess getProcessByKeyAndTenant(long key, String tenantId);
 
