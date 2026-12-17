@@ -509,18 +509,33 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       final ReadConfigurationRequest request) {
     raft.checkThread();
     logRequest(request);
+    // a leader that a quorum no longer follows answers with a configuration that may be stale, so
+    // it answers only once a quorum confirmed it is still the leader of its term
+    final long term = raft.getTerm();
+    return appender
+        .appendEntries()
+        .handle(
+            (ignored, error) ->
+                error != null || !raft.isLeader() || raft.getTerm() != term
+                    ? ReadConfigurationResponse.builder()
+                        .withStatus(Status.ERROR)
+                        .withError(Type.NO_LEADER, "Expected to be the leader, but lost a quorum")
+                        .build()
+                    : currentConfigurationResponse())
+        .thenApply(this::logResponse);
+  }
+
+  private ReadConfigurationResponse currentConfigurationResponse() {
     final var configuration = raft.getCluster().configurationView();
-    final var response =
-        configuration == null
-            ? ReadConfigurationResponse.builder()
-                .withStatus(Status.ERROR)
-                .withError(Type.UNAVAILABLE, "Expected a configuration, but the leader has none")
-                .build()
-            : ReadConfigurationResponse.builder()
-                .withStatus(Status.OK)
-                .withConfiguration(configuration)
-                .build();
-    return CompletableFuture.completedFuture(logResponse(response));
+    return configuration == null
+        ? ReadConfigurationResponse.builder()
+            .withStatus(Status.ERROR)
+            .withError(Type.UNAVAILABLE, "Expected a configuration, but the leader has none")
+            .build()
+        : ReadConfigurationResponse.builder()
+            .withStatus(Status.OK)
+            .withConfiguration(configuration)
+            .build();
   }
 
   @Override

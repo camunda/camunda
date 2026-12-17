@@ -156,7 +156,13 @@ public class DefaultRaftServer implements RaftServer {
                         (response, error) -> {
                           // a member that rejects this one as fenced fences it, as for any other
                           // request, and an answer of a member that cannot take part is no answer
-                          final var failure = context.responseError(through, response, error);
+                          // any member may relay the answer of the leader, also an incarnation
+                          // that this member does not know yet
+                          final var checked = context.responseError(through, response, error);
+                          final var failure =
+                              checked instanceof RaftContext.UnexpectedIncarnationException
+                                  ? null
+                                  : checked;
                           if (failure != null) {
                             future.completeExceptionally(failure);
                           } else if (response.status() == RaftResponse.Status.OK) {
