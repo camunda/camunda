@@ -183,11 +183,14 @@ public final class ReconfigurationHelper {
               "Sent join request to all known members, but all failed. No more members left."));
       return;
     }
+    final var request = JoinRequest.builder().withJoiningMember(joining).build();
+    request.stampIncarnation(joining.incarnation());
     raftContext
         .getProtocol()
-        .join(receiver, JoinRequest.builder().withJoiningMember(joining).build())
+        .join(receiver, request)
         .whenCompleteAsync(
-            (response, error) -> {
+            (response, sendError) -> {
+              final var error = raftContext.responseError(receiver, response, sendError);
               if (error != null) {
                 final var cause = error.getCause();
                 if (cause instanceof NoSuchMemberException

@@ -744,8 +744,8 @@ final class LeaderAppender {
 
     sendFencedNotices();
 
-    // If there are no other active members in the cluster, simply complete the append operation.
-    if (raft.getCluster().getReplicationTargets().isEmpty()) {
+    // Fenced targets receive notices only, so no append response will complete a heartbeat.
+    if (raft.getCluster().getReplicationTargets().stream().noneMatch(this::canReplicateTo)) {
       return CompletableFuture.completedFuture(null);
     }
 
@@ -984,9 +984,7 @@ final class LeaderAppender {
     }
 
     // A fenced member gets no entries. It gets the fenced notice instead, see sendFencedNotices.
-    if (raft.isSystemPartition()
-        && raft.getCluster()
-            .isFencedAndLeft(member.getMember().memberId(), member.getMember().incarnation())) {
+    if (!canReplicateTo(member)) {
       return;
     }
 
@@ -1026,6 +1024,12 @@ final class LeaderAppender {
     else if (member.canAppend()) {
       sendAppendRequest(member, buildAppendRequest(member, -1));
     }
+  }
+
+  private boolean canReplicateTo(final RaftMemberContext member) {
+    return !raft.isSystemPartition()
+        || !raft.getCluster()
+            .isFenced(member.getMember().memberId(), member.getMember().incarnation());
   }
 
   private boolean hasMoreEntries(final RaftMemberContext member) {
