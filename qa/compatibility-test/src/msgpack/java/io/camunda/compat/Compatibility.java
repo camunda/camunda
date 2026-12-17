@@ -15,6 +15,7 @@ import io.camunda.zeebe.engine.state.instance.TaskListenerIndicesRecord;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeTaskListenerEventType;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageRecord;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationPropertiesImpl;
@@ -334,6 +335,10 @@ final class Compatibility {
       return data;
     }
     if (value instanceof Enum<?> e) return e.name();
+    // AwaitProcessInstanceResultMetadata.fetchVariables() now returns the buffers directly.
+    if (value instanceof StringValue string) {
+      return semantic(string.getValue());
+    }
     if (value instanceof DirectBuffer buffer) {
       final byte[] bytes = new byte[buffer.capacity()];
       buffer.getBytes(0, bytes);
