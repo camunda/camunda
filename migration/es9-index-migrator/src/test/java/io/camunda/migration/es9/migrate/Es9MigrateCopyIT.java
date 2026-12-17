@@ -12,6 +12,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
+import co.elastic.clients.elasticsearch._types.Slices;
+import co.elastic.clients.elasticsearch._types.SlicesCalculation;
 import co.elastic.clients.elasticsearch.cluster.HealthRequest;
 import co.elastic.clients.elasticsearch.indices.CreateIndexRequest;
 import co.elastic.clients.elasticsearch.indices.DeleteIndexRequest;
@@ -1061,6 +1063,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
             r ->
                 r.source(s -> s.index(DATED).size(1))
                     .dest(d -> d.index(TmpCopy.tmpName(DATED)))
+                    .slices(Slices.of(sl -> sl.computed(SlicesCalculation.Auto)))
                     .requestsPerSecond(fast ? -1f : 1f)
                     .maxDocs(maxDocs)
                     .waitForCompletion(false))
