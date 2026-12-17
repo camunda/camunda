@@ -263,11 +263,54 @@ export function renderReport(r) {
   return lines.join('\n');
 }
 
+/**
+ * Java source with its comments blanked (`code`), and with comments and literals blanked (`bare`).
+ * Comments and literals are read in one pass, because each can contain what looks like the other:
+ * "https://x" is not a comment, and a quote inside a comment opens no string. Both results keep
+ * every offset and line break of the source.
+ */
+export function blankJava(source) {
+  const code = source.split('');
+  const bare = source.split('');
+  const blank = (chars, from, to) => {
+    for (let k = from; k < to; k++) if (chars[k] !== '\n') chars[k] = ' ';
+  };
+  const n = source.length;
+  for (let i = 0; i < n; ) {
+    let end = -1;
+    let comment = true;
+    if (source.startsWith('//', i)) {
+      end = source.indexOf('\n', i);
+      if (end < 0) end = n;
+    } else if (source.startsWith('/*', i)) {
+      end = source.indexOf('*/', i + 2);
+      end = end < 0 ? n : end + 2;
+    } else if (source.startsWith('"""', i)) {
+      comment = false;
+      end = i + 3;
+      while (end < n && !source.startsWith('"""', end)) end += source[end] === '\\' ? 2 : 1;
+      end = Math.min(n, end + 3);
+    } else if (source[i] === '"' || source[i] === "'") {
+      comment = false;
+      end = i + 1;
+      while (end < n && source[end] !== source[i] && source[end] !== '\n') end += source[end] === '\\' ? 2 : 1;
+      end = Math.min(n, end + 1);
+    }
+    if (end < 0) {
+      i++;
+      continue;
+    }
+    if (comment) blank(code, i, end);
+    blank(bare, i, end);
+    i = end;
+  }
+  return { code: code.join(''), bare: bare.join('') };
+}
+
 /** Java test source -> [{ method, tags }] for methods that carry a scenario tag (class-level tags count for every test). */
 export function scenarioTestsInSource(source) {
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, '');
-  // Same length, literals blanked: braces and parentheses inside a string must not count.
-  const bare = code.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (l) => ' '.repeat(l.length));
+  // `bare` has the literals blanked too: braces and parentheses inside a string must not count.
+  const { code, bare } = blankJava(source);
   const tagRe = /@Tag\(\s*"(scenario-\d+-\d+)"\s*\)/g;
   const tagsOf = (text) => [...text.matchAll(tagRe)].map((m) => m[1]);
   const annotation = String.raw`(?:@\w+(?:\([^)]*\))?\s*)`;
@@ -517,9 +560,24 @@ export function blessProduction(root, config) {
 }
 
 /**
- * Production files changed since the last blessed state: uncommitted ones, and ones a new commit
- * brought in with content that was never blessed. A checkout, pull or rebase is not a change made
- * here, so only a head that moved by a commit is inspected. Returns [] and blesses when clean.
+ * The commits made since HEAD was at `blessedHead`, as [before, after] pairs, from reflog entries
+ * given newest first as { sha, subject }. Each commit is compared with the commit it replaced or
+ * followed, so an amended commit counts although it does not descend from the blessed one. A
+ * checkout, pull or rebase is not a change made here and yields no pair.
+ */
+export function commitsSince(entries, blessedHead) {
+  const seen = entries.findIndex((e) => e.sha === blessedHead);
+  const recent = seen < 0 ? entries : entries.slice(0, seen + 1);
+  const pairs = [];
+  for (let i = 0; i + 1 < recent.length; i++) {
+    if (/^commit\b/.test(recent[i].subject)) pairs.push([recent[i + 1].sha, recent[i].sha]);
+  }
+  return pairs;
+}
+
+/**
+ * Production files changed since the last blessed state: uncommitted ones, and ones a commit made
+ * since then brought in with content that was never blessed. Returns [] and blesses when clean.
  */
 export function productionChanges(root, config) {
   const blessed = existsSync(guardPath(root)) ? JSON.parse(readFileSync(guardPath(root), 'utf8')) : null;
@@ -529,21 +587,37 @@ export function productionChanges(root, config) {
   }
   const now = productionNow(root, config);
   const changed = new Set(guardViolations(blessed.dirty, now.dirty));
-  if (now.head !== blessed.head && /^commit\b/.test(git(['reflog', '-1', '--format=%gs'], root))) {
-    let files = [];
-    try {
-      git(['merge-base', '--is-ancestor', blessed.head, now.head], root);
-      files = git(['diff', '--name-only', '--no-renames', blessed.head, now.head, '--', ...config.scopePaths], root).split('\n');
-    } catch {
-      files = [];
-    }
-    for (const f of files.filter((x) => x && isProduction(x, config))) {
+  if (now.head !== blessed.head) {
+    const entries = git(['reflog', '-100', '--format=%H%x09%gs'], root).split('\n').filter(Boolean).map((l) => ({ sha: l.slice(0, l.indexOf('\t')), subject: l.slice(l.indexOf('\t') + 1) }));
+    const files = commitsSince(entries, blessed.head).flatMap(([before, after]) => git(['diff', '--name-only', '--no-renames', before, after, '--', ...config.scopePaths], root).split('\n'));
+    for (const f of new Set(files.filter((x) => x && isProduction(x, config)))) {
       const content = readIfExists(join(root, f));
       if ((content === null ? 'deleted' : sha256(content)) !== blessed.dirty[f]) changed.add(f);
     }
   }
   if (changed.size === 0) blessProduction(root, config);
   return [...changed].sort();
+}
+
+/**
+ * Files in scope with uncommitted changes, with the hash of their content. Taken when a ticket
+ * starts: what was already lying there unchanged is not the ticket's work.
+ */
+export function uncommittedSnapshot(root, config) {
+  const out = {};
+  const status = git(['status', '--porcelain=v1', '--untracked-files=all', '--no-renames', '--', ...config.scopePaths], root).split('\n');
+  for (const line of status) {
+    const f = line.slice(3).replace(/^"|"$/g, '');
+    if (!f || !inScope(f, config)) continue;
+    const content = readIfExists(join(root, f));
+    out[f] = content === null ? 'deleted' : sha256(content);
+  }
+  return out;
+}
+
+/** Files of a start snapshot that still have the content they had then. */
+export function untouchedSince(snapshot, current) {
+  return Object.keys(snapshot ?? {}).filter((f) => current[f] === snapshot[f]).sort();
 }
 
 /** Module that owns a file: the nearest directory with a pom.xml that is not below src/. */

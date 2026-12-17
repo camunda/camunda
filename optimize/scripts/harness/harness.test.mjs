@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { changedLines, compileErrorFiles, compileErrors, guardViolations, isHarnessState, isReportOf, mutantId, worstStatus, openMutants, parseFeature, parseMutations, parseTestReport, parseTicket, parseVerdict, protectedCommandAllowed, scenarioTestsInSource, validateDefinition } from './lib.mjs';
+import { blankJava, changedLines, commitsSince, compileErrorFiles, compileErrors, guardViolations, isHarnessState, isReportOf, mutantId, worstStatus, openMutants, parseFeature, parseMutations, parseTestReport, parseTicket, parseVerdict, protectedCommandAllowed, scenarioTestsInSource, untouchedSince, validateDefinition } from './lib.mjs';
 import { decideBash, decideEdit } from './hook.mjs';
 import { uncommittedInputs } from './mutation.mjs';
 
@@ -259,6 +259,34 @@ describe('hook decisions', () => {
     const files = ['optimize/backend/src/main/java/io/camunda/optimize/A.java', 'optimize/backend/src/test/java/io/camunda/optimize/ATest.java', 'optimize/AGENTS.md', 'optimize/client/src/App.tsx', 'zeebe/engine/src/main/java/B.java', ''];
     assert.deepEqual(uncommittedInputs(files, config), ['optimize/backend/src/main/java/io/camunda/optimize/A.java', 'optimize/backend/src/test/java/io/camunda/optimize/ATest.java']);
     assert.deepEqual(uncommittedInputs(['optimize/AGENTS.md'], config), []);
+  });
+
+  it('should not take a comment marker inside a Java string for a comment', () => {
+    const src = 'class T {\n @Test @Tag("scenario-7-1") void a() { String u = "https://x"; }\n @Test @Tag("scenario-7-2") void b() { missing(); }\n @ParameterizedTest @ValueSource(strings = {"a//b", "/* c"}) @Tag("scenario-7-3")\n void c(String s) { /* } */ }\n}';
+    assert.deepEqual(scenarioTestsInSource(src).map((t) => [t.method, t.tags, t.span]), [['a', ['scenario-7-1'], [2, 2]], ['b', ['scenario-7-2'], [3, 3]], ['c', ['scenario-7-3'], [4, 5]]]);
+  });
+
+  it('should blank Java comments and literals without moving anything', () => {
+    const src = 'a = "x//y"; // "q"\nb = \'"\'; /* {\n } */ c = """\n {" """;';
+    const { code, bare } = blankJava(src);
+    assert.equal(code, 'a = "x//y";       \nb = \'"\';     \n      c = """\n {" """;');
+    assert.equal(bare, 'a =       ;       \nb =    ;     \n      c =    \n       ;');
+    assert.equal(bare.length, src.length);
+  });
+
+  it('should inspect an amended commit although it does not descend from the blessed one', () => {
+    const reflog = [{ sha: 'c2', subject: 'commit (amend): x' }, { sha: 'c1', subject: 'commit: x' }, { sha: 'b0', subject: 'checkout: moving from main to work' }, { sha: 'a0', subject: 'pull: Fast-forward' }];
+    assert.deepEqual(commitsSince(reflog, 'c1'), [['c1', 'c2']]);
+    assert.deepEqual(commitsSince(reflog, 'b0'), [['c1', 'c2'], ['b0', 'c1']]);
+    // A checkout or pull moved HEAD, but nothing was committed here.
+    assert.deepEqual(commitsSince(reflog.slice(2), 'a0'), []);
+    // The blessed commit is no longer in the reflog: every commit in it is inspected.
+    assert.deepEqual(commitsSince(reflog, 'gone'), [['c1', 'c2'], ['b0', 'c1']]);
+  });
+
+  it('should keep out of the review what lay unchanged since the ticket started', () => {
+    assert.deepEqual(untouchedSince({ 'optimize/AGENTS.md': 'h1', 'optimize/A.java': 'h2', 'optimize/gone.md': 'h3' }, { 'optimize/AGENTS.md': 'h1', 'optimize/A.java': 'h9' }), ['optimize/AGENTS.md']);
+    assert.deepEqual(untouchedSince(undefined, { 'optimize/AGENTS.md': 'h1' }), []);
   });
 
   it('should recognise the harness however a command spells its path', () => {

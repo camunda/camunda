@@ -25,7 +25,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { blessProduction, featurePathFor, findScenarioTests, inputsFingerprint, git, inScope, loadConfig, maintenancePath, normalize, parseVerdict, productionSnapshot, readIfExists, readState, repoRoot, run, runScenarioTests, sha256, stateDir, writeState } from './lib.mjs';
+import { blessProduction, featurePathFor, findScenarioTests, inputsFingerprint, git, inScope, loadConfig, maintenancePath, normalize, parseVerdict, productionSnapshot, readIfExists, readState, repoRoot, run, runScenarioTests, sha256, stateDir, uncommittedSnapshot, untouchedSince, writeState } from './lib.mjs';
 import { checkTicket } from './ticket.mjs';
 
 const out = (code, message) => ({ code, message });
@@ -52,6 +52,7 @@ export function start(root, ticket, opts = {}) {
     scenarios: report.scenarios,
     ticketBody: body,
     productionAtStart: productionSnapshot(root, head, config),
+    uncommittedAtStart: uncommittedSnapshot(root, config),
     fixRounds: 0,
     stopBlocks: 0,
     reviews: [],
@@ -175,8 +176,11 @@ function principles() {
 
 function reviewPrompt(root, state, config) {
   const scope = config.scopePaths;
-  const diff = git(['diff', state.startHead, '--', ...scope], root);
-  const untracked = git(['ls-files', '--others', '--exclude-standard', '--', ...scope], root).split('\n').filter((f) => f && inScope(f, config) && !f.startsWith(config.featureDir) && !f.startsWith('optimize/scripts/'));
+  // The reviewer judges the ticket's work: not the harness, and not what was already lying
+  // uncommitted and unchanged when the ticket started.
+  const notTheTicket = [...config.protectedPaths.map((p) => p.replace(/\/+$/, '')), ...untouchedSince(state.uncommittedAtStart, uncommittedSnapshot(root, config))];
+  const diff = git(['diff', state.startHead, '--', ...scope, ...notTheTicket.map((p) => `:(exclude,literal)${p}`)], root);
+  const untracked = git(['ls-files', '--others', '--exclude-standard', '--', ...scope], root).split('\n').filter((f) => f && inScope(f, config) && !f.startsWith(config.featureDir) && !f.startsWith('optimize/scripts/') && !notTheTicket.includes(f));
   const added = untracked.map((f) => `--- new file: ${f}\n${readIfExists(join(root, f)) ?? ''}`).join('\n');
   return [
     `You are reviewing the implementation of ticket #${state.ticket} in the Optimize module. You did not write it.`,
@@ -199,7 +203,9 @@ export function review(root) {
   };
   if (stale()) return backToGreen();
   const round = state.reviews.length + 1;
-  const argv = [...config.review.command, '--json-schema', JSON.stringify(VERDICT_SCHEMA), '--tools', 'Read,Grep,Glob'];
+  // The reviewer starts with the repository's rules and three read-only tools, without the
+  // connectors and skills of whoever runs it: those can fill its context before it reads a line.
+  const argv = [...config.review.command, '--json-schema', JSON.stringify(VERDICT_SCHEMA), '--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--disable-slash-commands'];
   const r = run(argv, { cwd: root, env: reviewerEnv(), timeoutSeconds: config.review.timeoutSeconds, input: reviewPrompt(root, state, config) });
   let verdict = null;
   try {
