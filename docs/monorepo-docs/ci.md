@@ -199,6 +199,7 @@ To include a workflow [fitting the criteria](#workflow-inclusion-criteria) into 
    * The output have the same name as the new job it triggers.
    * The output condition should reuse existing filters and combine them as needed.
    * If no matching existing filter, add a new one in a step.
+   * If a filter uses negated patterns (`!path`), set `predicate-quantifier: 'some-with-excludes'` on that step. It is a step-wide setting: under the default `some` quantifier a `!pattern` matches everything *except* that pattern instead of excluding it. Every step that uses a negation must set it. For exclusions stored in an external file (such as `.github/scripts/ci-relevance/excluded-paths.txt`), filter the file list in a script instead — the quantifier only handles inline patterns.
    * Adjust the [`detect-changes` job](https://github.com/camunda/camunda/blob/b46d8ba974152d7b2cf1f1f5dac9585657fda7cb/.github/workflows/ci.yml#L25) to re-expose the new `output` under the same name.
 2. **CI Check:** Relies on the previous step to run the new job only if relevant files changed. Add the new job defintion to the [ci.yml](https://github.com/camunda/camunda/blob/main/.github/workflows/ci.yml) file, by:
    * Following this pattern:
