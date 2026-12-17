@@ -13,6 +13,7 @@ import io.github.jopenlibs.vault.EnvironmentLoader;
 import io.github.jopenlibs.vault.Vault;
 import io.github.jopenlibs.vault.VaultConfig;
 import io.github.jopenlibs.vault.VaultException;
+import io.github.jopenlibs.vault.response.AuthResponse;
 import java.io.IOException;
 import java.io.Serial;
 import java.net.http.HttpClient;
@@ -49,10 +50,9 @@ import org.jspecify.annotations.Nullable;
  *   <li>When {@code caBundlePath} is set, exactly the certificates in that PEM file are trusted,
  *       instead of the JVM's CAs.
  *   <li>The namespace, when set, is sent with every call, signing in included.
- *   <li>{@code callTimeout} bounds connecting and the wait for each answer's headers. The driver
- *       takes that timeout in whole seconds only, so it is rounded up: rounding down would turn a
- *       sub-second timeout into 0, which the driver treats as no timeout. Reading an answer's body
- *       is not bounded by it: {@link #bounded} bounds a whole call.
+ *   <li>{@code callTimeout} limits connecting and the wait for each answer's headers, in whole
+ *       seconds rounded up, as the driver treats 0 as no timeout. It does not limit reading the
+ *       body: {@link #bounded} limits the caller's wait for a whole call.
  *   <li>The driver's retry loop is off: it sleeps on the calling thread, and the engine's scheduler
  *       owns retrying an unavailable store.
  * </ul>
@@ -102,8 +102,8 @@ final class HashiCorpVaultClients implements AutoCloseable {
   }
 
   /**
-   * Runs one call to Vault, bounded as a whole by the store's call timeout, which the driver's own
-   * timeout is not: that one ends at the answer's headers.
+   * Runs one call to Vault, waiting for it at most the store's call timeout, see {@link
+   * CallTimeout}.
    *
    * @param what what the call does, for the failure message, e.g. {@code "sign in"}
    * @throws VaultException what the call throws
@@ -145,6 +145,63 @@ final class HashiCorpVaultClients implements AutoCloseable {
   }
 
   /**
+   * Signs in with AppRole on the configured auth mount.
+   *
+   * @throws SignInRefusedException if Vault answers 400, 401 or 403
+   * @throws SecretStoreUnavailableException if signing in fails otherwise; the message holds the
+   *     HTTP status or kind of I/O failure only, as the driver's message can embed Vault's answer
+   */
+  Vault loginWithAppRole(final String roleId, final String secretId) {
+    return signIn(
+        "sign in with AppRole",
+        () ->
+            create(null)
+                .auth()
+                .loginByAppRole(encodeSegments(config.authMount()), roleId, secretId));
+  }
+
+  /** Signs in with a Kubernetes service account token; fails as {@link #loginWithAppRole}. */
+  Vault loginWithKubernetes(final String role, final String jwt) {
+    return signIn(
+        "sign in with Kubernetes",
+        () ->
+            create(null)
+                .auth()
+                // unlike AppRole, the driver takes the whole auth path here, not the mount
+                .loginByKubernetes(role, jwt, "auth/" + encodeSegments(config.authMount())));
+  }
+
+  private Vault signIn(final String what, final VaultCall<AuthResponse> login) {
+    final AuthResponse response;
+    try {
+      response = bounded(what, login);
+    } catch (final VaultException e) {
+      // no cause: the driver's message for an HTTP error embeds the response body
+      final var message = "HashiCorp Vault is unavailable: cannot " + what + ": " + describe(e);
+      final var status = e.getHttpStatusCode();
+      if (status == 400 || status == 401 || status == 403) {
+        throw new SignInRefusedException(message);
+      }
+      throw new SecretStoreUnavailableException(message);
+    }
+    final var token = response.getAuthClientToken();
+    if (token == null || token.isBlank()) {
+      throw new SecretStoreUnavailableException(
+          "HashiCorp Vault is unavailable: the answer to " + what + " holds no token");
+    }
+    return create(token);
+  }
+
+  private static String describe(final VaultException e) {
+    final var status = e.getHttpStatusCode();
+    if (status != 0) {
+      return "HTTP " + status;
+    }
+    final var cause = e.getCause();
+    return "no usable answer (" + (cause != null ? cause : e).getClass().getSimpleName() + ")";
+  }
+
+  /**
    * The driver path of an entry: the mount, then the path inside it, with every segment
    * percent-encoded so that it reaches Vault as written.
    *
@@ -159,9 +216,8 @@ final class HashiCorpVaultClients implements AutoCloseable {
   }
 
   /**
-   * Stops the shared {@link HttpClient}, aborting calls in flight: {@link HttpClient#close()} would
-   * wait for them, and one whose body stalls is bounded by no timeout. Calls still waiting in
-   * {@link #bounded} are interrupted.
+   * Stops the shared {@link HttpClient}, aborting calls in flight ({@link HttpClient#close()} would
+   * wait for a stalled body), and interrupts callers waiting in {@link #bounded}.
    */
   @Override
   public void close() {
