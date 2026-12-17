@@ -301,7 +301,9 @@ public final class S3BackupStore implements BackupStore {
                             updateManifestObject(
                                     backup.id(), manifest -> manifest.asFailed(throwable))
                                 // Mark the returned future as failed.
-                                .thenCompose(ignore -> CompletableFuture.failedStage(throwable))))
+                                .thenCompose(ignore -> CompletableFuture.failedStage(throwable)),
+                        executor),
+            executor)
         // Discard status, it's either COMPLETED or the future is completed exceptionally
         .thenApply(ignored -> null);
   }
@@ -349,8 +351,10 @@ public final class S3BackupStore implements BackupStore {
                     .exceptionallyComposeAsync(
                         throwable ->
                             failUnlessDeleted(completed.id(), throwable)
-                                .thenCompose(ignore -> CompletableFuture.failedStage(throwable)))
-                    .thenComposeAsync(ignored -> expectStillCompleted(completed.id())))
+                                .thenCompose(ignore -> CompletableFuture.failedStage(throwable)),
+                        executor)
+                    .thenComposeAsync(ignored -> expectStillCompleted(completed.id()), executor),
+            executor)
         .thenApply(ignored -> null);
   }
 
@@ -372,7 +376,8 @@ public final class S3BackupStore implements BackupStore {
             completed ->
                 replicationAwaiter
                     .awaitReplication(List.of(manifestKey(completed)), deadline)
-                    .thenComposeAsync(ignored -> expectStillCompleted(id)));
+                    .thenComposeAsync(ignored -> expectStillCompleted(id), executor),
+            executor);
   }
 
   private static CompletedBackupManifest expectCompletedToAwaitReplication(
@@ -420,7 +425,8 @@ public final class S3BackupStore implements BackupStore {
                   case COMPLETED, IN_PROGRESS ->
                       writeManifestObject(manifest.asFailed(failure)).thenApply(ignored -> null);
                   default -> CompletableFuture.<Void>completedFuture(null);
-                })
+                },
+            executor)
         .exceptionally(
             error -> {
               LOG.atWarn()
@@ -439,13 +445,15 @@ public final class S3BackupStore implements BackupStore {
               final var deadline = replicationAwaiter.deadline();
               return replicationAwaiter
                   .awaitReplication(contents.objectKeys(), deadline)
-                  .thenComposeAsync(ignored -> markCompleted(contents))
+                  .thenComposeAsync(ignored -> markCompleted(contents), executor)
                   .thenComposeAsync(
                       completed ->
                           replicationAwaiter
                               .awaitReplication(List.of(manifestKey(completed)), deadline)
-                              .thenApply(ignored -> completed));
-            });
+                              .thenApply(ignored -> completed),
+                      executor);
+            },
+            executor);
   }
 
   private CompletableFuture<UploadedContents> uploadContents(final Backup backup) {
@@ -517,11 +525,13 @@ public final class S3BackupStore implements BackupStore {
         .thenComposeAsync(
             manifest ->
                 listObjects(manifest, Directory.CONTENTS)
-                    .thenComposeAsync(this::deleteBackupObjects)
+                    .thenComposeAsync(this::deleteBackupObjects, executor)
                     .thenComposeAsync(
                         ignored ->
                             listObjects(manifest, Directory.MANIFESTS)
-                                .thenComposeAsync(this::deleteBackupObjects)));
+                                .thenComposeAsync(this::deleteBackupObjects, executor),
+                        executor),
+            executor);
   }
 
   @Override
@@ -542,8 +552,10 @@ public final class S3BackupStore implements BackupStore {
                           manifest.snapshotFiles(),
                           targetFolder),
                       (segments, snapshot) ->
-                          new BackupImpl(id, manifest.descriptor(), snapshot, segments));
-            });
+                          new BackupImpl(id, manifest.descriptor(), snapshot, segments),
+                      executor);
+            },
+            executor);
   }
 
   @Override
@@ -567,7 +579,8 @@ public final class S3BackupStore implements BackupStore {
                 manifest instanceof final InProgressBackupManifest inProgress
                     ? writeManifestObject(inProgress.asFailed(failureReason))
                         .<Void>thenApply(ignored -> null)
-                    : CompletableFuture.<Void>completedFuture(null));
+                    : CompletableFuture.<Void>completedFuture(null),
+            executor);
   }
 
   @Override
@@ -647,7 +660,8 @@ public final class S3BackupStore implements BackupStore {
               if (err != null) {
                 throw new ConfigurationException("Failed to connect to S3", err);
               }
-            })
+            },
+            executor)
         .thenApply(ignore -> null);
   }
 
@@ -687,7 +701,8 @@ public final class S3BackupStore implements BackupStore {
   }
 
   private CompletableFuture<List<ObjectIdentifier>> listBackupObjects(final String prefix) {
-    final var aggregator = new AsyncAggregatingSubscriber<ObjectIdentifier>(SCAN_PARALLELISM);
+    final var aggregator =
+        new AsyncAggregatingSubscriber<ObjectIdentifier>(SCAN_PARALLELISM, executor);
     client
         .listObjectsV2Paginator(req -> req.bucket(config.bucketName()).prefix(prefix))
         .contents()
@@ -712,7 +727,7 @@ public final class S3BackupStore implements BackupStore {
     CompletableFuture<Void> result = CompletableFuture.completedFuture(null);
     for (int i = 0; i < size; i += MAX_DELETE_BATCH_SIZE) {
       final var batch = list.subList(i, Math.min(i + MAX_DELETE_BATCH_SIZE, size));
-      result = result.thenComposeAsync(ignored -> deleteBatch(batch));
+      result = result.thenComposeAsync(ignored -> deleteBatch(batch), executor);
     }
     return result;
   }
@@ -734,7 +749,8 @@ public final class S3BackupStore implements BackupStore {
                         + response.errors());
               }
               return null;
-            });
+            },
+            executor);
   }
 
   /**
@@ -798,7 +814,7 @@ public final class S3BackupStore implements BackupStore {
       return CompletableFuture.completedFuture(Map.of(exact.checkpointId(), prefixes));
     }
     final var checkpoints =
-        new AsyncAggregatingSubscriber<List<LegacyCheckpoint>>(SCAN_PARALLELISM);
+        new AsyncAggregatingSubscriber<List<LegacyCheckpoint>>(SCAN_PARALLELISM, executor);
     SdkPublisher.fromIterable(partitions)
         .map(prefix -> listLegacyCheckpoints(prefix, pattern))
         .subscribe(checkpoints);
@@ -883,7 +899,7 @@ public final class S3BackupStore implements BackupStore {
             .flatMap(List::stream)
             .toList();
     final var legacyMembers =
-        new AsyncAggregatingSubscriber<List<BackupIdentifier>>(SCAN_PARALLELISM);
+        new AsyncAggregatingSubscriber<List<BackupIdentifier>>(SCAN_PARALLELISM, executor);
     SdkPublisher.fromIterable(selectedLegacy)
         .map(prefix -> listLegacyMembers(wildcard, prefix))
         .subscribe(legacyMembers);
@@ -915,7 +931,7 @@ public final class S3BackupStore implements BackupStore {
   }
 
   private CompletableFuture<List<BackupStatus>> readStatuses(final List<BackupIdentifier> ids) {
-    final var statuses = new AsyncAggregatingSubscriber<BackupStatus>(SCAN_PARALLELISM);
+    final var statuses = new AsyncAggregatingSubscriber<BackupStatus>(SCAN_PARALLELISM, executor);
     SdkPublisher.fromIterable(ids).map(this::readStatus).subscribe(statuses);
     return statuses.result().thenApply(List::copyOf);
   }
@@ -1076,7 +1092,9 @@ public final class S3BackupStore implements BackupStore {
 
   CompletableFuture<ValidBackupManifest> updateManifestObject(
       final BackupIdentifier id, final Function<Manifest, ValidBackupManifest> update) {
-    return readManifestObject(id).thenApply(update).thenComposeAsync(this::writeManifestObject);
+    return readManifestObject(id)
+        .thenApply(update)
+        .thenComposeAsync(this::writeManifestObject, executor);
   }
 
   CompletableFuture<ValidBackupManifest> writeManifestObject(final ValidBackupManifest manifest) {

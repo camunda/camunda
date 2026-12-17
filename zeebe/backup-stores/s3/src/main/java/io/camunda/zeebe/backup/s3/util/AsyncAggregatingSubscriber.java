@@ -12,6 +12,7 @@ import static java.util.Objects.requireNonNull;
 import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Phaser;
 import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Subscriber;
@@ -24,8 +25,9 @@ import org.slf4j.LoggerFactory;
  * org.reactivestreams.Publisher<CompletableFuture>}.
  *
  * <p>Once the subscription is started, multiple futures are requested from the publisher. New
- * futures are requested whenever a future completes. The maximum number of requested futures must
- * be provided in {@link AsyncAggregatingSubscriber#AsyncAggregatingSubscriber(long parallelism)}}
+ * futures are requested whenever a future completes. The maximum number of requested futures and
+ * the executor for callbacks must be provided to {@link
+ * AsyncAggregatingSubscriber#AsyncAggregatingSubscriber(long, Executor)}.
  *
  * <p>If a futures completes exceptionally, the result is completed exceptionally.
  */
@@ -41,9 +43,11 @@ public class AsyncAggregatingSubscriber<T> implements Subscriber<CompletableFutu
   final Phaser phaser = new Phaser(1); // arrives in result()
   private @Nullable Subscription subscription;
   private final long parallelism;
+  private final Executor executor;
 
-  public AsyncAggregatingSubscriber(final long parallelism) {
+  public AsyncAggregatingSubscriber(final long parallelism, final Executor executor) {
     this.parallelism = parallelism;
+    this.executor = executor;
   }
 
   @Override
@@ -73,7 +77,8 @@ public class AsyncAggregatingSubscriber<T> implements Subscriber<CompletableFutu
             requireNonNull(subscription, "Subscription not set").cancel();
           }
           return null;
-        });
+        },
+        executor);
   }
 
   @Override
@@ -93,7 +98,7 @@ public class AsyncAggregatingSubscriber<T> implements Subscriber<CompletableFutu
    * @return A future that is completed with the results once all of them have been collected.
    */
   public CompletableFuture<Collection<T>> result() {
-    return CompletableFuture.supplyAsync(phaser::arriveAndAwaitAdvance)
+    return CompletableFuture.supplyAsync(phaser::arriveAndAwaitAdvance, executor)
         .thenCompose(
             ignored -> {
               resultsFuture.complete(results);
