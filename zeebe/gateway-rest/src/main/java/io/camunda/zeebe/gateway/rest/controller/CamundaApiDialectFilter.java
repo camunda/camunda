@@ -31,7 +31,7 @@ import org.springframework.web.util.UriUtils;
 import org.springframework.web.util.UrlPathHelper;
 
 /**
- * Writes the {@code Camunda-API-Dialect} response header on Orchestration Cluster REST ({@code
+ * Writes the {@code Camunda-Api-Dialect} response header on Orchestration Cluster REST ({@code
  * /v2/**}) responses, successful or error, except {@code 401 Unauthorized}; redirects (3xx) do not
  * reliably carry it.
  *
@@ -76,7 +76,7 @@ import org.springframework.web.util.UrlPathHelper;
  */
 public final class CamundaApiDialectFilter extends HttpFilter {
 
-  public static final String CAMUNDA_API_DIALECT_HEADER = "Camunda-API-Dialect";
+  public static final String CAMUNDA_API_DIALECT_HEADER = "Camunda-Api-Dialect";
 
   private static final Pattern MAJOR_MINOR = Pattern.compile("^(\\d+\\.\\d+)(?:[.\\-+].*)?$");
   private static final String V2_PREFIX = "/v2";

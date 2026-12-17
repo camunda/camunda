@@ -38,7 +38,7 @@ components:
     Forbidden:
       description: Forbidden. The request is not allowed.
       headers:
-        Camunda-API-Dialect:
+        Camunda-Api-Dialect:
           $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
@@ -48,7 +48,7 @@ components:
     InvalidData:
       description: The provided data is not valid.
       headers:
-        Camunda-API-Dialect:
+        Camunda-Api-Dialect:
           $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
@@ -58,7 +58,7 @@ components:
     InternalServerError:
       description: An internal error occurred while processing the request.
       headers:
-        Camunda-API-Dialect:
+        Camunda-Api-Dialect:
           $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
@@ -73,7 +73,7 @@ components:
         Clients are recommended to eventually retry those requests after a backoff period.
         You can learn more about the backpressure mechanism here: https://docs.camunda.io/docs/components/zeebe/technical-concepts/internal-processing/#handling-backpressure .
       headers:
-        Camunda-API-Dialect:
+        Camunda-Api-Dialect:
           $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
@@ -96,7 +96,7 @@ components:
         - retry with backoff after transient failures
         - fail without retries if a problem persists
       headers:
-        Camunda-API-Dialect:
+        Camunda-Api-Dialect:
           $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
@@ -116,7 +116,7 @@ components:
         The server cannot process the request because the media type (Content-Type) of the request payload is not supported
         by the server for the requested resource and method.
       headers:
-        Camunda-API-Dialect:
+        Camunda-Api-Dialect:
           $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:

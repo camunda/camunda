@@ -209,7 +209,7 @@ class CamundaApiDialectFilterTest {
       })
   void shouldSetCamundaApiDialectOnPercentEncodedV2Paths(final String uri) throws Exception {
     // given — Spring routes the decoded path; clients that encode a path segment must still
-    // see Camunda-API-Dialect or they will treat this cluster as one that predates the header
+    // see Camunda-Api-Dialect or they will treat this cluster as one that predates the header
     final var request = new MockHttpServletRequest("GET", uri);
     final var response = new MockHttpServletResponse();
 
@@ -473,7 +473,7 @@ class CamundaApiDialectFilterTest {
     // when
     filter.doFilter(request, response, chain);
 
-    // then — the wrapper is what withholds Camunda-API-Dialect on 401
+    // then — the wrapper is what withholds Camunda-Api-Dialect on 401
     verify(chain).doFilter(any(HttpServletRequest.class), any(HttpServletResponseWrapper.class));
   }
 
@@ -495,7 +495,7 @@ class CamundaApiDialectFilterTest {
   @Test
   void shouldRegisterBeforePhysicalTenantStatusScopeFilter() {
     // PhysicalTenantStatusScopeFilter returns 404 without continuing the chain. A tied
-    // order that places it first skips this filter, so Camunda-API-Dialect must be strictly
+    // order that places it first skips this filter, so Camunda-Api-Dialect must be strictly
     // earlier than the other pre-security filters (and still before Spring Security at -100).
     assertThat(ApiFiltersConfiguration.CAMUNDA_API_DIALECT_FILTER_ORDER)
         .isLessThan(ApiFiltersConfiguration.PHYSICAL_TENANT_FILTER_ORDER)

@@ -77,7 +77,7 @@ public class ApiFiltersConfiguration {
   }
 
   /**
-   * Writes {@code Camunda-API-Dialect} on Orchestration Cluster REST responses, except 401s. See
+   * Writes {@code Camunda-Api-Dialect} on Orchestration Cluster REST responses, except 401s. See
    * {@link CamundaApiDialectFilter}.
    */
   @Bean
