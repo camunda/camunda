@@ -83,7 +83,7 @@ class PhysicalTenantLifecycleHealthIndicatorTest {
     assertThat(indicator.health().getStatus().getCode()).isEqualTo("UP");
 
     // when/then
-    statuses.put("b", new PhysicalTenantLifecycleStatus(FAILED, SINCE, null));
+    runningTenant("b", PartitionHealthStatus.UNHEALTHY, true);
     assertThat(indicator.health().getStatus().getCode()).isEqualTo("DEGRADED");
     statuses.put("a", new PhysicalTenantLifecycleStatus(FAILED, SINCE, null));
     assertThat(indicator.health().getStatus().getCode()).isEqualTo("DOWN");

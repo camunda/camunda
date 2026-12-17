@@ -35,6 +35,10 @@ public class PhysicalTenantLifecycleConfiguration {
   private volatile PhysicalTenantLifecycleStatus nodeLifecycle =
       new PhysicalTenantLifecycleStatus(PhysicalTenantLifecycleState.STARTING, Instant.now(), null);
 
+  /**
+   * Fixed tenants finish local startup with the application. RUNNING does not imply UP: the health
+   * indicator checks command and storage readiness separately for each tenant.
+   */
   @EventListener
   void onApplicationReady(final ApplicationReadyEvent event) {
     nodeLifecycle =
@@ -62,13 +66,15 @@ public class PhysicalTenantLifecycleConfiguration {
     return new PhysicalTenantLifecycleHealthIndicator(
         registry,
         () ->
-            isCommandPathStarted(brokerBridge.getIfAvailable(), gatewayBridge.getIfAvailable())
+            isNodeCommandPathStarted(brokerBridge.getIfAvailable(), gatewayBridge.getIfAvailable())
                 ? topologyManager.getIfAvailable()
                 : null,
         storageReadiness);
   }
 
-  private static boolean isCommandPathStarted(
+  // Broker readiness includes all tenants. Check only node startup here so one tenant's
+  // unavailable partitions cannot make another tenant report DOWN.
+  private static boolean isNodeCommandPathStarted(
       final @Nullable SpringBrokerBridge broker, final @Nullable SpringGatewayBridge gateway) {
     if (broker != null) {
       return broker
