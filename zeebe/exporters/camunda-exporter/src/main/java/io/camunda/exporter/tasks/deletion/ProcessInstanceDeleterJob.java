@@ -37,6 +37,7 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
   private final TemplateDeletes processInstanceDeletes;
   private final TemplateDeletes subProcessInstanceDeletes;
   private final List<TemplateDeletes> dependantDeletes;
+  private final TemplateDeletes nonProcessInstanceDeletes;
   private final CamundaExporterMetrics metrics;
   private final Logger logger;
   private final Executor executor;
@@ -66,6 +67,10 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
     dependantDeletes.add(new TemplateDeletes(listViewTemplate, VARIABLES_FILTER, Map.of()));
     dependantDeletes.add(new TemplateDeletes(listViewTemplate, ACTIVITIES_FILTER, Map.of()));
 
+    // catch all for anything else that isn't process instance, variable for activity
+    nonProcessInstanceDeletes =
+        new TemplateDeletes(listViewTemplate, Map.of(), PROCESS_INSTANCE_FILTER);
+
     this.metrics = metrics;
     this.logger = logger;
     this.executor = executor;
@@ -85,6 +90,7 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
     }
 
     return deleteDependants(batch)
+        .thenComposeAsync(ignore -> delete(nonProcessInstanceDeletes, batch), executor)
         .thenComposeAsync(
             // Deletes the descendant process instances of the batch's root process instances, but
             // not the root process instances themselves. We need to ensure that the root process
