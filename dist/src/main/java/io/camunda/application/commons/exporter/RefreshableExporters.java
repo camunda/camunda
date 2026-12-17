@@ -33,14 +33,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Validates new credentials and restarts affected exporters when a tenant's configuration secrets
- * change.
+ * Restarts affected exporters when a tenant's configuration secrets change. Only built-in exporters
+ * validate new credentials before restarting.
  */
 public final class RefreshableExporters implements AutoCloseable {
 
   private static final Logger LOG = LoggerFactory.getLogger(RefreshableExporters.class);
   private static final Duration CHECK_TIMEOUT = Duration.ofMinutes(1);
   private static final Duration RESTART_TIMEOUT = Duration.ofMinutes(1);
+  private static final Check NO_CHECK = args -> {};
 
   private final List<AutoCloseable> registrations;
 
@@ -51,7 +52,7 @@ public final class RefreshableExporters implements AutoCloseable {
   /**
    * @param configurations resolved tenant configurations
    * @param exporters exporters loaded by the broker, grouped by tenant
-   * @param checks validation callbacks for exporters; those without a check are skipped
+   * @param checks validation callbacks for built-in exporters; those without a check are skipped
    */
   public static RefreshableExporters register(
       final Map<String, Camunda> configurations,
@@ -72,7 +73,8 @@ public final class RefreshableExporters implements AutoCloseable {
                 if (arguments.isEmpty()) {
                   return;
                 }
-                final var check = checks.apply(exporter);
+                final var check =
+                    isCustom(exporter) ? Optional.of(NO_CHECK) : checks.apply(exporter);
                 if (check.isPresent()) {
                   registrations.add(
                       clients.register(
@@ -102,14 +104,26 @@ public final class RefreshableExporters implements AutoCloseable {
         });
   }
 
+  private static boolean isCustom(final ExporterCfg exporter) {
+    return SecretReferenceProperties.exporterArguments(exporter.getClassName()).isEmpty();
+  }
+
   /**
-   * Maps configuration properties to exporter arguments. The Camunda exporter can inherit its
-   * username and password from secondary storage unless explicitly overridden.
+   * Maps configuration properties to argument paths (map keys and list indices). Custom exporters
+   * accept references in any string argument. The Camunda exporter can inherit its username and
+   * password from secondary storage unless explicitly overridden.
    */
-  private static Map<String, String> arguments(
+  private static Map<String, List<Object>> arguments(
       final Camunda configuration, final String exporterId, final ExporterCfg exporter) {
-    final Map<String, String> arguments = new LinkedHashMap<>();
+    final Map<String, List<Object>> arguments = new LinkedHashMap<>();
     final var own = configuration.getData().getExporters().get(exporterId);
+    final var prefix = "data.exporters.%s.args".formatted(exporterId);
+    if (isCustom(exporter)) {
+      if (own != null && own.getArgs() != null) {
+        textArguments(own.getArgs(), prefix, List.of(), arguments);
+      }
+      return arguments;
+    }
     final var secondaryStorage = configuration.getData().getSecondaryStorage();
     final var database = secondaryStorage.getDocumentBasedDatabase();
     final var configuredFromSecondaryStorage =
@@ -123,16 +137,48 @@ public final class RefreshableExporters implements AutoCloseable {
             argument -> {
               final var configured = own == null ? null : argumentPath(own.getArgs(), argument);
               final var bound = argumentPath(exporter.getArgs(), argument);
-              final var path = bound == null ? argument : bound;
+              final List<Object> path =
+                  List.of((Object[]) (bound == null ? argument : bound).split("\\."));
               if (configured != null) {
-                arguments.put("data.exporters.%s.args.%s".formatted(exporterId, configured), path);
+                arguments.put(prefix + "." + configured, path);
               } else if (configuredFromSecondaryStorage) {
-                final var field = argument.substring(argument.lastIndexOf('.') + 1);
                 arguments.put(
-                    "data.secondary-storage.%s.%s".formatted(database.databaseName(), field), path);
+                    "data.secondary-storage.%s.%s"
+                        .formatted(database.databaseName(), path.getLast()),
+                    path);
               }
             });
     return arguments;
+  }
+
+  /**
+   * Preserve Spring's binding: a list uses {@code hosts[0]}, but a list bound as a map uses {@code
+   * hosts.0}.
+   */
+  private static void textArguments(
+      final @Nullable Object value,
+      final String property,
+      final List<Object> path,
+      final Map<String, List<Object>> arguments) {
+    switch (value) {
+      case final String ignored -> arguments.put(property, path);
+      case final Map<?, ?> map ->
+          map.forEach(
+              (key, nested) ->
+                  textArguments(nested, property + "." + key, append(path, key), arguments));
+      case final List<?> list -> {
+        for (var i = 0; i < list.size(); i++) {
+          textArguments(list.get(i), property + "[" + i + "]", append(path, i), arguments);
+        }
+      }
+      case null, default -> {}
+    }
+  }
+
+  private static List<Object> append(final List<Object> path, final Object step) {
+    final List<Object> appended = new ArrayList<>(path);
+    appended.add(step);
+    return List.copyOf(appended);
   }
 
   /** Secret tracking uses the original spelling; the broker may have normalized its copy. */
@@ -158,20 +204,38 @@ public final class RefreshableExporters implements AutoCloseable {
 
   @SuppressWarnings("unchecked")
   private static void putValue(
-      final Map<String, @Nullable Object> args, final String argument, final String value) {
-    final var keys = argument.split("\\.");
-    var map = args;
-    for (var i = 0; i < keys.length - 1; i++) {
-      map =
-          (Map<String, @Nullable Object>)
-              map.compute(
-                  keys[i],
-                  (key, nested) ->
-                      nested instanceof final Map<?, ?> existing
+      final Map<String, @Nullable Object> args, final List<Object> path, final String value) {
+    Object container = args;
+    for (var i = 0; i < path.size(); i++) {
+      final var step = path.get(i);
+      final var last = i == path.size() - 1;
+      if (container instanceof final Map<?, ?> map && step instanceof final String key) {
+        final var nested = (Map<String, @Nullable Object>) map;
+        if (last) {
+          nested.put(key, value);
+        } else {
+          container =
+              nested.compute(
+                  key,
+                  (ignored, existing) ->
+                      existing instanceof Map<?, ?> || existing instanceof List<?>
                           ? existing
                           : new LinkedHashMap<String, @Nullable Object>());
+        }
+      } else if (container instanceof final List<?> list
+          && step instanceof final Integer index
+          && index < list.size()) {
+        final var nested = (List<@Nullable Object>) list;
+        if (last) {
+          nested.set(index, value);
+        } else {
+          container = nested.get(index);
+        }
+      } else {
+        throw new IllegalStateException(
+            "The exporter's arguments have no place for the value at " + path);
+      }
     }
-    map.put(keys[keys.length - 1], value);
   }
 
   private static Map<String, @Nullable Object> copy(final @Nullable Map<String, ?> args) {
@@ -252,7 +316,7 @@ public final class RefreshableExporters implements AutoCloseable {
 
     private final String physicalTenantId;
     private final String exporterId;
-    private final Map<String, String> arguments;
+    private final Map<String, List<Object>> arguments;
     private final Check check;
     private final Restart restart;
     private Map<String, @Nullable Object> args;
@@ -260,7 +324,7 @@ public final class RefreshableExporters implements AutoCloseable {
     private Exporter(
         final String physicalTenantId,
         final String exporterId,
-        final Map<String, String> arguments,
+        final Map<String, List<Object>> arguments,
         final Map<String, @Nullable Object> args,
         final Check check,
         final Restart restart) {
@@ -287,9 +351,9 @@ public final class RefreshableExporters implements AutoCloseable {
       final var next = copy(args);
       values.forEach(
           (property, value) -> {
-            final var argument = arguments.get(property);
-            if (argument != null) {
-              putValue(next, argument, value);
+            final var path = arguments.get(property);
+            if (path != null) {
+              putValue(next, path, value);
             }
           });
       validate(check, next, name(), CHECK_TIMEOUT);

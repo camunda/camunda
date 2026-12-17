@@ -15,6 +15,7 @@ import io.camunda.security.api.model.config.initialization.ConfiguredUser;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import io.camunda.zeebe.exporter.support.ExporterConfigMergeSupport;
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -78,24 +79,33 @@ public final class SecretReferenceProperties {
   }
 
   /**
-   * Checks whether an exporter property such as {@code
-   * data.exporters.camundaexporter.args.connect.password} accepts a secret reference.
+   * Built-in exporters accept references only in listed arguments. Custom exporters accept them in
+   * any string argument.
    */
   public static boolean acceptsReference(final Camunda camunda, final String property) {
-    return exporterArgument(camunda, property).isPresent();
+    return exporterArgument(camunda, property)
+        .map(ExporterArgument::acceptsReference)
+        .orElse(false);
   }
 
+  /**
+   * Checks built-in credentials and explicit {@code credential-arguments}. The broker checks
+   * {@code @CredentialArguments} after loading the exporter class.
+   */
   public static boolean isCredential(final Camunda camunda, final String property) {
-    return exporterArgument(camunda, property).orElse(false);
+    return exporterArgument(camunda, property).map(ExporterArgument::isCredential).orElse(false);
   }
 
-  /** Returns the argument paths and credential flags from {@link #EXPORTER_ARGUMENTS}. */
+  /**
+   * Returns the argument paths and credential flags from {@link #EXPORTER_ARGUMENTS}, or an empty
+   * map for custom exporters.
+   */
   public static Map<String, Boolean> exporterArguments(final @Nullable String className) {
     return className == null ? Map.of() : EXPORTER_ARGUMENTS.getOrDefault(className, Map.of());
   }
 
-  /** Returns the credential flag, or empty if the argument doesn't accept secret references. */
-  private static Optional<Boolean> exporterArgument(final Camunda camunda, final String property) {
+  private static Optional<ExporterArgument> exporterArgument(
+      final Camunda camunda, final String property) {
     if (!property.startsWith(EXPORTERS)) {
       return Optional.empty();
     }
@@ -106,16 +116,20 @@ public final class SecretReferenceProperties {
       final var exporter =
           camunda.getData().getExporters().get(property.substring(EXPORTERS.length(), end));
       if (exporter != null) {
-        final var argument =
-            normalizeExporterArgument(property.substring(end + ARGUMENTS.length()));
-        return Optional.ofNullable(exporterArguments(exporter.getClassName()).get(argument));
+        final var listed = exporter.getCredentialArguments();
+        return Optional.of(
+            new ExporterArgument(
+                property.substring(end + ARGUMENTS.length()),
+                exporterArguments(exporter.getClassName()),
+                listed == null ? List.of() : listed));
       }
     }
     return Optional.empty();
   }
 
   /**
-   * Matches the broker's binding of built-in exporter keys, not exporter IDs or custom map keys.
+   * Matches the broker's spelling of configuration properties. Only use this to compare argument
+   * names, never to rewrite exporter IDs or keys in a custom exporter's arguments.
    */
   public static String normalizeExporterArgument(final String path) {
     return ExporterConfigMergeSupport.normalizeKey(path);
@@ -123,5 +137,24 @@ public final class SecretReferenceProperties {
 
   private static boolean listed(final Map<Class<?>, Set<String>> fields, final Field field) {
     return fields.getOrDefault(field.getDeclaringClass(), Set.of()).contains(field.getName());
+  }
+
+  /**
+   * @param path relative argument path, e.g. {@code connect.password}
+   * @param marked built-in argument paths and credential flags, empty for custom exporters
+   * @param listed custom exporter's {@code credential-arguments}
+   */
+  private record ExporterArgument(String path, Map<String, Boolean> marked, List<String> listed) {
+
+    private boolean acceptsReference() {
+      return marked.isEmpty() || marked.containsKey(normalizeExporterArgument(path));
+    }
+
+    private boolean isCredential() {
+      final var normalized = normalizeExporterArgument(path);
+      return marked.isEmpty()
+          ? listed.stream().anyMatch(name -> normalizeExporterArgument(name).equals(normalized))
+          : marked.getOrDefault(normalized, false);
+    }
   }
 }
