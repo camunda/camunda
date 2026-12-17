@@ -699,6 +699,28 @@ final class CheckpointRecordsProcessorTest {
         .containsExactly(new BackupRange(currentBackupId, newCheckpointId));
   }
 
+  @Test
+  void shouldScheduleFromConfirmationButRestoreFromCreationAfterASlowUpload() {
+    // given
+    final long creationTime = 10_000L;
+    final var backup =
+        confirmBackupCommand(1, 10, 1)
+            .setCheckpointType(CheckpointType.SCHEDULED_BACKUP)
+            .setCheckpointTimestamp(creationTime);
+    final var confirmation =
+        new MockTypedCheckpointRecord(
+            100, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, backup);
+
+    // when
+    processor.process(confirmation, resultBuilder);
+
+    // then
+    assertThat(state.getLatestBackupTimestamp()).isEqualTo(confirmation.getTimestamp());
+    assertThat(checkpointMetadataState.getAllCheckpoints())
+        .extracting(Checkpoint::checkpointTimestamp)
+        .containsExactly(creationTime);
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void shouldPreserveCheckpointOrderOnReplayWhenBackupIsConfirmedAfterANewerMarker(
@@ -725,7 +747,7 @@ final class CheckpointRecordsProcessorTest {
     result.getPostCommitTasks().forEach(PostCommitTask::flush);
 
     // then
-    assertThat(state.getLatestBackupTimestamp()).isEqualTo(backup.getTimestamp());
+    assertThat(state.getLatestBackupTimestamp()).isEqualTo(60_000L);
     assertThat(state.getLatestCheckpointTimestamp()).isEqualTo(laterMarker.getTimestamp());
     final var synced = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
     verify(backupManager).syncMetadata(synced.capture());
@@ -754,7 +776,7 @@ final class CheckpointRecordsProcessorTest {
       }
       assertThat(follower.state().getLatestCheckpointTimestamp())
           .isEqualTo(laterMarker.getTimestamp());
-      assertThat(follower.state().getLatestBackupTimestamp()).isEqualTo(backup.getTimestamp());
+      assertThat(follower.state().getLatestBackupTimestamp()).isEqualTo(61_000L);
     }
   }
 

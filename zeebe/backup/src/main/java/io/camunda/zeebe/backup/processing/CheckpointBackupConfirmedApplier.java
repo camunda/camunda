@@ -50,7 +50,6 @@ public class CheckpointBackupConfirmedApplier {
       final long recordTimestamp,
       final int recordVersion) {
     final var checkpointId = checkpointRecord.getCheckpointId();
-    final var checkpointTimestamp = checkpointRecord.checkpointTimestampOr(recordTimestamp);
     final var firstLogPosition = checkpointRecord.getFirstLogPosition();
 
     // Read pre-update state for contiguity check
@@ -66,12 +65,14 @@ public class CheckpointBackupConfirmedApplier {
             && updateRangeState(
                 latestBackupId, firstLogPosition, latestBackupPosition, checkpointId, continuity);
 
-    // Update the existing checkpoint state (2-entry DEFAULT CF)
     final var checkpointPosition = checkpointRecord.getCheckpointPosition();
     final var checkpointType = checkpointRecord.getCheckpointType();
+    // The scheduler measures intervals from confirmation, even after a slow upload.
     checkpointState.setLatestBackupInfo(
-        checkpointId, checkpointPosition, checkpointTimestamp, checkpointType, firstLogPosition);
+        checkpointId, checkpointPosition, recordTimestamp, checkpointType, firstLogPosition);
     if (trackBackupMetadata) {
+      // Restore orders and filters checkpoints by creation time.
+      final var checkpointTimestamp = checkpointRecord.checkpointTimestampOr(recordTimestamp);
       if (checkpointRecord.getCheckpointTimestamp() >= 0) {
         checkpointMetadataState.boundEarlierMarkerTimes(checkpointId, checkpointTimestamp);
       }
