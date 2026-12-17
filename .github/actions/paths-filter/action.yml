@@ -42,6 +42,16 @@ outputs:
         steps.filter-common.outputs.gradle-build-logic-change == 'true' ||
         steps.filter-common.outputs.markdown-change == 'true'
       }}
+  ast-grep:
+    description: Output whether the ast-grep rules should be checked, related checks are based on GitHub events and file changes
+    value: >-
+      ${{
+        github.event_name == 'push' ||
+        github.event_name == 'schedule' ||
+        steps.ci-github-actions.outputs.ci-relevant == 'true' ||
+        steps.filter-common.outputs.java-code-change == 'true' ||
+        steps.filter-common.outputs.ast-grep-change == 'true'
+      }}
   validate-pom-metadata:
     description: Output whether flattened POM metadata validation should be run
     value: >-
@@ -361,6 +371,11 @@ runs:
           # gradle-build-logic-tests, and maven-spotless-linter (which formats
           # their Kotlin sources), not Java code changes.
           - '!gradle/**'
+
+        ast-grep-change:
+          - 'sgconfig.yml'
+          - '.ast-grep/**'
+          - '.github/actions/setup-ast-grep/**'
 
         maven-change:
           - 'bom/**'

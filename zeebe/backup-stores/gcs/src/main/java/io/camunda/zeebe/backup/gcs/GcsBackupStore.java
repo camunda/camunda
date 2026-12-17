@@ -365,7 +365,8 @@ public final class GcsBackupStore implements BackupStore {
           } catch (final Exception e) {
             throw new RuntimeException(e);
           }
-        });
+        },
+        runnable -> Thread.ofPlatform().daemon().name("zeebe-backup-gcs-close").start(runnable));
   }
 
   @Override

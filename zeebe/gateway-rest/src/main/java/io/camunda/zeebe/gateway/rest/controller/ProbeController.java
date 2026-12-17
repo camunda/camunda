@@ -96,7 +96,7 @@ public class ProbeController {
     return serviceRegistry
         .probeServices(physicalTenantId)
         .createProbe(request, authenticationProvider.getCamundaAuthentication())
-        .handleAsync(
+        .handle(
             (result, error) ->
                 error != null
                     ? RestErrorMapper.mapProblemToResponse(
@@ -122,7 +122,7 @@ public class ProbeController {
             responseObserver::setCancelationHandler,
             authenticationProvider.getCamundaAuthentication());
     final var response =
-        result.handleAsync(
+        result.handle(
             (res, ex) -> {
               // a poll that is still held ends here; one that was answered is not affected
               responseObserver.invokeCancelationHandler();
@@ -140,7 +140,7 @@ public class ProbeController {
     return serviceRegistry
         .probeServices(physicalTenantId)
         .answerProbe(request, authenticationProvider.getCamundaAuthentication())
-        .handleAsync(
+        .handle(
             (ignored, error) ->
                 error != null
                     ? RestErrorMapper.mapProblemToResponse(

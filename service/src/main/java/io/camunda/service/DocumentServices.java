@@ -91,7 +91,8 @@ public class DocumentServices extends PhysicalTenantScopedApiServices<DocumentSe
                   documentStore.storeId(),
                   right.contentHash(),
                   right.metadata());
-            });
+            },
+            executorProvider.getExecutor());
   }
 
   /** Will never return a failed future; an Either type is returned instead */
@@ -120,7 +121,8 @@ public class DocumentServices extends PhysicalTenantScopedApiServices<DocumentSe
                           .handleAsync(
                               (response, error) ->
                                   transformResponse(
-                                      request, response, error, documentStore.storeId()));
+                                      request, response, error, documentStore.storeId()),
+                              executorProvider.getExecutor());
                     })
                 .toList();
 
@@ -131,7 +133,8 @@ public class DocumentServices extends PhysicalTenantScopedApiServices<DocumentSe
                 throw ErrorMapper.mapError(error);
               }
               return futures.stream().map(CompletableFuture::join).toList();
-            });
+            },
+            executorProvider.getExecutor());
   }
 
   public CompletableFuture<DocumentContentResponse> getDocumentContent(
@@ -161,7 +164,8 @@ public class DocumentServices extends PhysicalTenantScopedApiServices<DocumentSe
               final var documentContent = requireRightOrThrow(response, error);
               return new DocumentContentResponse(
                   documentContent.inputStream(), documentContent.contentType());
-            });
+            },
+            executorProvider.getExecutor());
   }
 
   public CompletableFuture<Void> deleteDocument(
@@ -176,7 +180,7 @@ public class DocumentServices extends PhysicalTenantScopedApiServices<DocumentSe
     return getDocumentStore(storeId)
         .instance()
         .deleteDocument(documentId)
-        .handleAsync(this::requireRightOrThrow);
+        .handleAsync(this::requireRightOrThrow, executorProvider.getExecutor());
   }
 
   public CompletableFuture<DocumentLink> createLink(
@@ -202,7 +206,7 @@ public class DocumentServices extends PhysicalTenantScopedApiServices<DocumentSe
                 verification.isLeft()
                     ? CompletableFuture.completedFuture(Either.left(verification.getLeft()))
                     : documentStore.createLink(documentId, ttl))
-        .handleAsync(this::requireRightOrThrow);
+        .handleAsync(this::requireRightOrThrow, executorProvider.getExecutor());
   }
 
   private DocumentStoreRecord getDocumentStore(final String id) {

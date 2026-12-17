@@ -50,6 +50,7 @@ jobs:
       commitlint: ${{ steps.filter.outputs.commitlint }}
       codeowners-check: ${{ steps.filter.outputs.codeowners-check }}
       release-notes-action: ${{ steps.filter.outputs.release-notes-action }}
+      ast-grep: ${{ steps.filter.outputs.ast-grep }}
       maven-spotless-linter: ${{ steps.filter.outputs.maven-spotless-linter }}
       validate-pom-metadata: ${{ steps.filter.outputs.validate-pom-metadata }}
       java-code-changes: ${{ steps.filter.outputs.java-code-changes }}
@@ -224,6 +225,38 @@ jobs:
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - run: ./mvnw spotless:check
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  ast-grep:
+    if: needs.detect-changes.outputs.ast-grep == 'true'
+    name: "Lint / ast-grep"
+    needs: [ detect-changes ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write # Vault JWT login
+    steps:
+      - uses: camunda/infra-global-github-actions/start-build-monitor@4014913f026fe5eacf5d8b7a6d574922dbd2778b # main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ast-grep
+      - name: Test the rules
+        run: ast-grep test --skip-snapshot-tests
+      - name: Check the code against the rules
+        # Also report this check when the rule tests failed
+        if: ${{ !cancelled() }}
+        run: ast-grep scan --report-style short
       - name: Observe build status
         if: always()
         continue-on-error: true
@@ -3498,6 +3531,7 @@ jobs:
     needs: # BELOW LIST IS IN ALPHABETICAL ORDER
       - actionlint
       - archunit-tests
+      - ast-grep
       - async-replication-integration-tests
       - build-distball
       - build-platform-frontend

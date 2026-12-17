@@ -114,7 +114,7 @@ public class MigrationStatusAggregator implements AutoCloseable {
 
     // Not thenApply: the last provider may complete on the shared timer thread.
     return CompletableFuture.allOf(pendingStatusesByProvider.toArray(CompletableFuture<?>[]::new))
-        .thenApplyAsync(ignored -> merge(pendingStatusesByProvider, conditionNames));
+        .thenApplyAsync(ignored -> merge(pendingStatusesByProvider, conditionNames), executor);
   }
 
   private CompletableFuture<Map<String, MigrationConditionStatus>> pollProvider(final int index) {

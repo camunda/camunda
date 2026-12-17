@@ -21,6 +21,7 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadFactory;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -33,6 +34,18 @@ import java.util.function.Function;
  * appears to execute them in LIFO order.
  */
 public class OrderedFuture<T> extends CompletableFuture<T> {
+
+  /**
+   * Runs an async callback on its own named platform thread. The executor-less {@link
+   * CompletableFuture} overloads would otherwise use {@link
+   * java.util.concurrent.ForkJoinPool#commonPool()}, and this wrapper has no caller-supplied
+   * executor to use instead.
+   */
+  private static final ThreadFactory ASYNC_THREAD_FACTORY =
+      Thread.ofPlatform().daemon().name("atomix-ordered-future-", 0).factory();
+
+  private static final Executor ASYNC_EXECUTOR =
+      runnable -> ASYNC_THREAD_FACTORY.newThread(runnable).start();
 
   private final Queue<CompletableFuture<T>> orderedFutures = new LinkedList<>();
   private volatile boolean complete;
@@ -70,7 +83,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
 
   @Override
   public <U> CompletableFuture<U> thenApplyAsync(final Function<? super T, ? extends U> fn) {
-    return wrap(orderedFuture().thenApplyAsync(fn));
+    return wrap(orderedFuture().thenApplyAsync(fn, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -86,7 +99,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
 
   @Override
   public CompletableFuture<Void> thenAcceptAsync(final Consumer<? super T> action) {
-    return wrap(orderedFuture().thenAcceptAsync(action));
+    return wrap(orderedFuture().thenAcceptAsync(action, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -102,7 +115,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
 
   @Override
   public CompletableFuture<Void> thenRunAsync(final Runnable action) {
-    return wrap(orderedFuture().thenRunAsync(action));
+    return wrap(orderedFuture().thenRunAsync(action, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -121,7 +134,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
   public <U, V> CompletableFuture<V> thenCombineAsync(
       final CompletionStage<? extends U> other,
       final BiFunction<? super T, ? super U, ? extends V> fn) {
-    return wrap(orderedFuture().thenCombineAsync(other, fn));
+    return wrap(orderedFuture().thenCombineAsync(other, fn, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -141,7 +154,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
   @Override
   public <U> CompletableFuture<Void> thenAcceptBothAsync(
       final CompletionStage<? extends U> other, final BiConsumer<? super T, ? super U> action) {
-    return wrap(orderedFuture().thenAcceptBothAsync(other, action));
+    return wrap(orderedFuture().thenAcceptBothAsync(other, action, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -161,7 +174,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
   @Override
   public CompletableFuture<Void> runAfterBothAsync(
       final CompletionStage<?> other, final Runnable action) {
-    return wrap(orderedFuture().runAfterBothAsync(other, action));
+    return wrap(orderedFuture().runAfterBothAsync(other, action, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -179,7 +192,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
   @Override
   public <U> CompletableFuture<U> applyToEitherAsync(
       final CompletionStage<? extends T> other, final Function<? super T, U> fn) {
-    return wrap(orderedFuture().applyToEitherAsync(other, fn));
+    return wrap(orderedFuture().applyToEitherAsync(other, fn, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -199,7 +212,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
   @Override
   public CompletableFuture<Void> acceptEitherAsync(
       final CompletionStage<? extends T> other, final Consumer<? super T> action) {
-    return wrap(orderedFuture().acceptEitherAsync(other, action));
+    return wrap(orderedFuture().acceptEitherAsync(other, action, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -219,7 +232,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
   @Override
   public CompletableFuture<Void> runAfterEitherAsync(
       final CompletionStage<?> other, final Runnable action) {
-    return wrap(orderedFuture().runAfterEitherAsync(other, action));
+    return wrap(orderedFuture().runAfterEitherAsync(other, action, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -237,7 +250,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
   @Override
   public <U> CompletableFuture<U> thenComposeAsync(
       final Function<? super T, ? extends CompletionStage<U>> fn) {
-    return wrap(orderedFuture().thenComposeAsync(fn));
+    return wrap(orderedFuture().thenComposeAsync(fn, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -254,7 +267,7 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
   @Override
   public CompletableFuture<T> whenCompleteAsync(
       final BiConsumer<? super T, ? super Throwable> action) {
-    return wrap(orderedFuture().whenCompleteAsync(action));
+    return wrap(orderedFuture().whenCompleteAsync(action, ASYNC_EXECUTOR));
   }
 
   @Override
@@ -271,13 +284,18 @@ public class OrderedFuture<T> extends CompletableFuture<T> {
   @Override
   public <U> CompletableFuture<U> handleAsync(
       final BiFunction<? super T, Throwable, ? extends U> fn) {
-    return wrap(orderedFuture().handleAsync(fn));
+    return wrap(orderedFuture().handleAsync(fn, ASYNC_EXECUTOR));
   }
 
   @Override
   public <U> CompletableFuture<U> handleAsync(
       final BiFunction<? super T, Throwable, ? extends U> fn, final Executor executor) {
     return wrap(orderedFuture().handleAsync(fn, executor));
+  }
+
+  @Override
+  public Executor defaultExecutor() {
+    return ASYNC_EXECUTOR;
   }
 
   @Override

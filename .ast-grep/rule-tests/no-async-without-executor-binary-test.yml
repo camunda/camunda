@@ -1,0 +1,12 @@
+id: no-async-without-executor-binary
+valid:
+  - future.thenCombineAsync(other, fn, executor);
+  - future.runAfterBothAsync(other, task, executor);
+  - future.thenCombine(other, fn);
+invalid:
+  - future.thenCombineAsync(other, fn);
+  - future.thenAcceptBothAsync(other, action);
+  - future.runAfterBothAsync(other, task);
+  - future.applyToEitherAsync(other, fn);
+  - future.acceptEitherAsync(other, action);
+  - future.runAfterEitherAsync(other, task);

@@ -1,0 +1,28 @@
+---
+# owner: @camunda/engineering-operations
+name: Set up ast-grep
+
+description: Installs ast-grep and adds it to the PATH of the job.
+
+inputs:
+  version:
+    description: The ast-grep version to install.
+    required: false
+    # renovate: datasource=github-releases depName=ast-grep/ast-grep
+    default: '0.39.5'
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        AST_GREP_VERSION: ${{ inputs.version }}
+        AST_GREP_DIR: ${{ runner.temp }}/ast-grep-bin
+      run: |
+        "${GITHUB_ACTION_PATH}/../../scripts/download-with-retry.sh" \
+          "https://github.com/ast-grep/ast-grep/releases/download/${AST_GREP_VERSION}/app-x86_64-unknown-linux-gnu.zip" \
+          "${RUNNER_TEMP}/ast-grep.zip"
+        mkdir -p "${AST_GREP_DIR}"
+        unzip -q "${RUNNER_TEMP}/ast-grep.zip" ast-grep -d "${AST_GREP_DIR}"
+        rm -f "${RUNNER_TEMP}/ast-grep.zip"
+        echo "${AST_GREP_DIR}" >> "${GITHUB_PATH}"

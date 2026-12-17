@@ -481,7 +481,8 @@ public final class AzureBackupStore implements BackupStore {
               shutdownCredentialExecutor();
             }
           }
-        });
+        },
+        runnable -> Thread.ofPlatform().daemon().name("zeebe-backup-azure-close").start(runnable));
   }
 
   private void shutdownCredentialExecutor() {

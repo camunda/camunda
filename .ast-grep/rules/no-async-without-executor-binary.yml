@@ -1,0 +1,20 @@
+# Same as no-async-without-executor.yml, for the CompletableFuture *Async methods that take
+# two arguments (the other stage plus the function) when no Executor is passed.
+id: no-async-without-executor-binary
+language: java
+severity: error
+message: "Async method called without an Executor: it runs on ForkJoinPool.commonPool()."
+note: |
+  Pass an explicit Executor: future.thenCombineAsync(other, fn, executor).
+  To stay on the completing thread, use the non-Async variant: future.thenCombine(other, fn).
+  See .agents/skills/fix-ast-grep-findings/references/wrong-executor.md.
+files:
+  - "**/src/main/**/*.java"
+ignores:
+  - "optimize/**"
+rule:
+  kind: method_invocation
+  pattern: $RECEIVER.$METHOD($OTHER, $FN)
+constraints:
+  METHOD:
+    regex: ^(thenCombineAsync|thenAcceptBothAsync|runAfterBothAsync|applyToEitherAsync|acceptEitherAsync|runAfterEitherAsync)$

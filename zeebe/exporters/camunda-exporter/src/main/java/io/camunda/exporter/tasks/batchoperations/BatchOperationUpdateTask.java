@@ -121,7 +121,8 @@ public class BatchOperationUpdateTask implements BackgroundTask {
             FunctionUtil.peek(
                 (updatesCount) ->
                     logger.trace(
-                        "BatchOperationUpdateTask - Updated {} batch operations", updatesCount)))
+                        "BatchOperationUpdateTask - Updated {} batch operations", updatesCount)),
+            executor)
         .toCompletableFuture();
   }
 

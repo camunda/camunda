@@ -511,7 +511,8 @@ public final class NettyMessagingService implements ManagedMessagingService {
               }
             }
             return null;
-          });
+          },
+          timeoutExecutor);
     }
     return CompletableFuture.completedFuture(null);
   }

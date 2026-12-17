@@ -14,16 +14,26 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Subscription;
 
 final class AsyncAggregatingSubscriberTest {
 
+  private final ExecutorService executor = Executors.newFixedThreadPool(2);
+
+  @AfterEach
+  void tearDown() {
+    executor.shutdownNow();
+  }
+
   @Test
   void shouldCompleteOnlyAfterAllFuturesComplete() {
     // given
-    final var aggregator = new AsyncAggregatingSubscriber<Integer>(16);
+    final var aggregator = new AsyncAggregatingSubscriber<Integer>(16, executor);
     final var completed = CompletableFuture.completedFuture(1);
     final var delayed = new CompletableFuture<Integer>();
 
@@ -46,7 +56,7 @@ final class AsyncAggregatingSubscriberTest {
   @Test
   void shouldFailIfOneFutureFails() {
     // given
-    final var aggregator = new AsyncAggregatingSubscriber<Integer>(16);
+    final var aggregator = new AsyncAggregatingSubscriber<Integer>(16, executor);
     final var completed = CompletableFuture.completedFuture(1);
     final var failed = new CompletableFuture<Integer>();
 
@@ -73,7 +83,7 @@ final class AsyncAggregatingSubscriberTest {
   @Test
   void shouldFailsIfSubscriptionFails() {
     // given
-    final var aggregator = new AsyncAggregatingSubscriber<Integer>(16);
+    final var aggregator = new AsyncAggregatingSubscriber<Integer>(16, executor);
     final var completed = CompletableFuture.completedFuture(1);
     final var failed = new CompletableFuture<Integer>();
 

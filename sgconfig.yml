@@ -1,0 +1,7 @@
+# ast-grep project configuration, see https://ast-grep.github.io/guide/project/project-config.html
+# Run the rules with `ast-grep scan` and their tests with `ast-grep test`.
+# Rules are documented in .agents/skills/fix-ast-grep-findings/SKILL.md and its references.
+ruleDirs:
+  - .ast-grep/rules
+testConfigs:
+  - testDir: .ast-grep/rule-tests

@@ -24,7 +24,7 @@ public class RequestExecutor {
           final HttpStatus responseStatus) {
     return method
         .get()
-        .handleAsync(
+        .handle(
             (response, error) ->
                 RestErrorMapper.getResponse(error)
                     .orElseGet(
@@ -41,7 +41,7 @@ public class RequestExecutor {
           final Function<HttpResp, HttpStatus> responseStatusMapper) {
     return method
         .get()
-        .handleAsync(
+        .handle(
             (response, error) ->
                 RestErrorMapper.getResponse(error)
                     .orElseGet(
@@ -58,7 +58,7 @@ public class RequestExecutor {
       final Function<BrokerResponseT, ResponseEntity<Object>> result) {
     return method
         .get()
-        .handleAsync(
+        .handle(
             (response, error) ->
                 RestErrorMapper.getResponse(error).orElseGet(() -> result.apply(response)));
   }

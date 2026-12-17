@@ -224,7 +224,7 @@ public class JobController {
         responseObserver,
         responseObserver::setCancelationHandler,
         authenticationProvider.getCamundaAuthentication());
-    return result.handleAsync(
+    return result.handle(
         (res, ex) -> {
           responseObserver.invokeCancelationHandler();
           return res;

@@ -1,0 +1,18 @@
+# Forbids chaining thenRun on an already completed CompletableFuture.
+# The future is already complete, so thenRun runs the action inline on the calling thread instead
+# of on an Executor. It is not async and does not make blocking work safe to run.
+id: no-completed-future-then-run
+language: java
+severity: error
+message: "completedFuture(...).thenRun(...) runs synchronously on the calling thread, not on an Executor."
+note: |
+  Use the existing Executor: CompletableFuture.runAsync(action, executor).
+  Or make the method synchronous and return CompletableFuture.completedFuture(result).
+  See .agents/skills/fix-ast-grep-findings/references/wrong-executor.md.
+files:
+  - "**/src/main/**/*.java"
+ignores:
+  - "optimize/**"
+rule:
+  kind: method_invocation
+  pattern: CompletableFuture.completedFuture($ARG).thenRun($ACTION)
