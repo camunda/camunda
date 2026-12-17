@@ -839,6 +839,7 @@ Layout:
   e2e-v1-html/   html-report-nightly-e2e-<safe_version>-v1/...   ← contains screenshots
   e2e-v2/        json-report-nightly-e2e-<safe_version>-v2/results.json
   e2e-v2-html/   html-report-nightly-e2e-<safe_version>-v2/...
+                 (main: json-/html-report-nightly-e2e-main/, no mode suffix)
   api-es/        json-report-nightly-api-<safe_version>-all-in-one/results.json
   api-es/        json-report-nightly-api-<safe_version>-profiles/results.json
   api-rdbms/     json-report-nightly-api-rdbms-<safe_version>-<db>/results.json

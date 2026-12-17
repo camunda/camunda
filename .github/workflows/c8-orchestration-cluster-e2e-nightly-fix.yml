@@ -322,12 +322,16 @@ jobs:
           dest="$RUNNER_TEMP/inputs/nightly-artifacts"
           mkdir -p "$dest"
           if [ -n "$E2E_RUN_ID" ] && jq -e 'any(.[]; .test_type == "e2e")' "$specs" >/dev/null; then
-            for mode in v1 v2; do
-              # 8.7 has no v2, main has no v1.
+            # main's nightly runs only Tasklist v2 and names its reports without
+            # a mode suffix; they go under e2e-v2 like every other v2 report.
+            # 8.7 has no v2.
+            if [ "$SAFE_VERSION" = main ]; then modes=("v2:"); else modes=("v1:-v1" "v2:-v2"); fi
+            for m in "${modes[@]}"; do
+              mode=${m%%:*} suffix=${m#*:}
               gh run download "$E2E_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-                --pattern "json-report-nightly-e2e-${SAFE_VERSION}-${mode}" --dir "$dest/e2e-${mode}" 2>/dev/null || true
+                --pattern "json-report-nightly-e2e-${SAFE_VERSION}${suffix}" --dir "$dest/e2e-${mode}" 2>/dev/null || true
               gh run download "$E2E_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-                --pattern "html-report-nightly-e2e-${SAFE_VERSION}-${mode}" --dir "$dest/e2e-${mode}-html" 2>/dev/null || true
+                --pattern "html-report-nightly-e2e-${SAFE_VERSION}${suffix}" --dir "$dest/e2e-${mode}-html" 2>/dev/null || true
             done
           fi
           if [ -n "$API_ES_RUN_ID" ] && jq -e 'any(.[]; .test_type == "api" and ((.database // "") == "" or .database == "elasticsearch"))' "$specs" >/dev/null; then
@@ -343,6 +347,9 @@ jobs:
             done
           fi
           find "$dest" -maxdepth 3 | head -40
+          if [ -z "$(find "$dest" -name results.json -print -quit)" ]; then
+            echo "::warning::no nightly JSON report was downloaded; the agent will have no test results to read"
+          fi
 
       # The agent has no GitHub access, so what it used to look up is collected
       # here: the failed jobs and their logs for a workflow-level failure, recent
