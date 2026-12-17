@@ -349,6 +349,9 @@ public final class ZeebeRocksDbFactory<
         // setMemtablePrefixBloomSizeRatio which will create a separate index for prefixes, so
         // keeping the whole keys in the prefixes is still useful for efficient gets. think of
         // it as a two-tiered index
-        .setWholeKeyFiltering(true);
+        .setWholeKeyFiltering(true)
+        // RocksJava 11 defaults this to 0.2, which can write a uniform bit into index blocks that
+        // RocksDB 10 can't read. Keep it off so the previous minor can still read our files.
+        .setUniformCvThreshold(-1);
   }
 }

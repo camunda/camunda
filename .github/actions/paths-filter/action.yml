@@ -357,6 +357,8 @@ runs:
           - '**/src/it/**'
           # extra source root registered via build-helper-maven-plugin in the configuration module
           - 'configuration/src/build/**'
+          - 'zeebe/zb-db/src/previous-minor/check.sh'
+          - 'zeebe/zb-db/src/previous-minor/resolve-classpath.xml'
           # Gradle build-logic sources are covered by gradle-change,
           # gradle-build-logic-tests, and maven-spotless-linter (which formats
           # their Kotlin sources), not Java code changes.

@@ -2083,6 +2083,10 @@ jobs:
           ${TEST_FILTER:+-Dit.test="${TEST_FILTER}"}
           verify
           | tee "${BUILD_OUTPUT_FILE_PATH}"
+      - name: Previous minor reads our RocksDB files
+        if: matrix.group == 'zeebe-engine-modules'
+        timeout-minutes: 10
+        run: ./zeebe/zb-db/src/previous-minor/check.sh | tee -a "${BUILD_OUTPUT_FILE_PATH}"
       - name: Analyze Test Runs
         id: analyze-test-run
         if: always()
