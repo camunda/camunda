@@ -796,28 +796,35 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       return false;
     }
 
-    // Never seek past an earlier replay, including a record still being retried. Before startup
-    // completes we validate each request, then start at the lowest acknowledged position.
-    if (allExportersOpened
-        && logStreamReader.hasNext()
-        && logStreamReader.peekNext().getPosition() <= lastExportedPosition) {
-      // A failed seek also moves the reader, so check the target without disturbing the replay.
-      try (final var probe = logStream.newLogStreamReader()) {
-        return probe.seek(lastExportedPosition);
+    // Even a failed seek moves the reader. Only replace the shared reader after a successful seek.
+    final var replayReader = logStream.newLogStreamReader();
+    try {
+      if (lastExportedPosition < 0) {
+        // Nothing acknowledged yet, so there's no record to seek to.
+        replayReader.seekToFirstEvent();
+      } else if (!replayReader.seek(lastExportedPosition)) {
+        LOG.warn(
+            "Could not seek log reader to replay position {}. Log segments may have been deleted.",
+            lastExportedPosition);
+        return false;
       }
-    }
-    LOG.info("Replay requested: seeking log reader to position {}", lastExportedPosition);
 
-    // nothing exported yet, so there's no record to seek to: read from the start
-    final boolean sought =
-        lastExportedPosition < 0
-            ? logStreamReader.seekToNextEvent(lastExportedPosition)
-            : logStreamReader.seek(lastExportedPosition);
-    if (!sought) {
-      LOG.warn(
-          "Could not seek log reader to replay position {}. Log segments may have been deleted.",
-          lastExportedPosition);
-      return false;
+      // Startup already begins at the lowest acknowledged position. Once running, never advance
+      // past an earlier replay, including a record still being retried.
+      if (!allExportersOpened
+          || (logStreamReader.hasNext()
+              && logStreamReader.peekNext().getPosition() <= lastExportedPosition)) {
+        return true;
+      }
+
+      LOG.info("Replay requested: seeking log reader to position {}", lastExportedPosition);
+      final var previous = logStreamReader;
+      logStreamReader = replayReader;
+      previous.close();
+    } finally {
+      if (logStreamReader != replayReader) {
+        replayReader.close();
+      }
     }
 
     if (inExportingPhase) {

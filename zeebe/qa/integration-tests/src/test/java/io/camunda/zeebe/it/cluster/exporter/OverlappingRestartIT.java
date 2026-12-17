@@ -50,6 +50,7 @@ final class OverlappingRestartIT {
                       .withExporter("beta", c -> c.setClassName(BatchExporter.class.getName())))
           .build();
 
+  private final String processId = "process-" + UUID.randomUUID();
   @AutoClose private CamundaClient client;
 
   @BeforeEach
@@ -59,10 +60,10 @@ final class OverlappingRestartIT {
     BatchExporter.BETA_REPLAYED.clear();
     BatchExporter.BETA_ORIGINAL.clear();
     BatchExporter.invalidReplay = null;
+    BatchExporter.backwardReplay = null;
     BatchExporter.retrying = false;
     BatchExporter.available = false;
     cluster.start().awaitCompleteTopology();
-    final var processId = "process-" + UUID.randomUUID();
     client = cluster.newClientBuilder().build();
     client
         .newDeployResourceCommand()
@@ -127,6 +128,26 @@ final class OverlappingRestartIT {
   }
 
   @Test
+  void shouldReplayTheEntireBatchAfterARejectedBackwardReplay() {
+    // given - beta asks for a missing position and fails to export the next record
+    final var accepted = new CompletableFuture<Boolean>();
+    BatchExporter.backwardReplay = accepted;
+    client.newCreateInstanceCommand().bpmnProcessId(processId).latestVersion().send().join();
+    assertThat(accepted).succeedsWithin(Duration.ofSeconds(30)).isEqualTo(false);
+    final var buffered = List.copyOf(BatchExporter.BETA_ORIGINAL);
+
+    // when
+    restart("beta");
+
+    // then - the replacement must get the unacknowledged batch before the retried record
+    final var expected = buffered.subList(6, buffered.size());
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> BatchExporter.BETA_REPLAYED.stream().anyMatch(p -> p > buffered.getLast()));
+    assertThat(BatchExporter.BETA_REPLAYED).startsWith(expected.toArray(Long[]::new));
+  }
+
+  @Test
   void shouldNotRedeliverBufferedRecordsToAnExporterThatDidNotRestart() {
     // given
     final var lastBuffered = BatchExporter.BETA_ORIGINAL.get(9);
@@ -162,6 +183,7 @@ final class OverlappingRestartIT {
     static final List<Long> BETA_ORIGINAL = new CopyOnWriteArrayList<>();
     static final List<Long> BETA_REPLAYED = new CopyOnWriteArrayList<>();
     static volatile CompletableFuture<Boolean> invalidReplay;
+    static volatile CompletableFuture<Boolean> backwardReplay;
     static volatile boolean retrying;
     static volatile boolean available;
     private boolean alpha;
@@ -186,6 +208,12 @@ final class OverlappingRestartIT {
     @Override
     public void export(final Record<?> record) {
       final long position = record.getPosition();
+      if (!replacement && !alpha && backwardReplay != null) {
+        if (!backwardReplay.isDone()) {
+          backwardReplay.complete(controller.requestReplay(0L));
+        }
+        throw new IllegalStateException("Retry until restarted");
+      }
       if (!replacement) {
         if (alpha) {
           ALPHA_ORIGINAL.add(position);
