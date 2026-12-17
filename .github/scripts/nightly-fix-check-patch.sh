@@ -137,22 +137,32 @@ case "$kind" in
     grep -qE '^(deleted file mode|rename from|copy from|new file mode) ' "$patch" \
       && refuse "a skip change may not add, delete, rename or copy a file"
     # Each test.skip line must replace the same declaration without .skip, e.g.
-    # test('x', ...) -> test.skip('x', ...), one removed line per added skip.
-    mapfile -t unskipped < <(grep -E "^\+\s*${decl}\.skip\(" <<< "$added" \
-      | sed -E 's/^\+//; s/\.skip\(/(/')
-    while IFS= read -r line; do
+    # test('x', ...) -> test.skip('x', ...), one removed line per added skip, in
+    # the same file and hunk: a skip in one file may not stand in for a test
+    # declaration removed from another. Each line is keyed "<file>\t<hunk>\t".
+    hunk_lines() {
+      awk -v sign="$1" '/^diff --git /{h=0; f=""; next}
+        !h && /^\+\+\+ b\//{f=substr($0, 7); next}
+        /^@@ /{h=1; n++; next}
+        h && substr($0, 1, 1) == sign {print f "\t" n "\t" substr($0, 2)}' "$patch"
+    }
+    mapfile -t unskipped < <(hunk_lines + | grep -P "^[^\t]*\t[0-9]+\t\s*${decl}\.skip\(" \
+      | sed -E 's/\.skip\(/(/')
+    while IFS= read -r keyed; do
+      line=${keyed#*$'\t'}
+      line=${line#*$'\t'}
       grep -qE "^\s*${decl}\(" <<< "$line" \
         || refuse "a skip change removes a line that is not a test declaration: ${line:0:120}"
       found=""
       for i in "${!unskipped[@]}"; do
-        if [ "${unskipped[$i]}" = "$line" ]; then
+        if [ "${unskipped[$i]}" = "$keyed" ]; then
           found=1
           unset 'unskipped[i]'
           break
         fi
       done
-      [ -n "$found" ] || refuse "a skip change removes a line that is not replaced by its test.skip: ${line:0:120}"
-    done < <(awk '/^diff --git /{h=0} /^@@ /{h=1; next} h && /^-/' "$patch" | sed -E 's/^-//')
+      [ -n "$found" ] || refuse "a skip change removes a line that is not replaced by its test.skip in the same place: ${line:0:120}"
+    done < <(hunk_lines -)
     [ "${#unskipped[@]}" -eq 0 ] \
       || refuse "a test.skip line does not replace an existing test declaration"
     ;;
