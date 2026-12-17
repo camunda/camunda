@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine;
 
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.engine.processing.processinstance.CommandBufferingBehavior;
+import io.camunda.zeebe.engine.processing.streamprocessor.CapabilityAware;
 import io.camunda.zeebe.engine.processing.streamprocessor.EngineCapabilityGate;
 import io.camunda.zeebe.engine.processing.streamprocessor.EngineCapabilityGateImpl;
 import io.camunda.zeebe.engine.processing.streamprocessor.RecordProcessorMap;
@@ -70,6 +71,7 @@ public class Engine implements EngineProcessor {
   private MutableProcessingState processingState;
   private CommandBufferingBehavior bufferingBehavior;
   private SuspensionBehavior suspensionBehavior;
+  private EngineCapabilityGate capabilityGate;
 
   private final ErrorRecord errorRecord = new ErrorRecord();
 
@@ -153,6 +155,7 @@ public class Engine implements EngineProcessor {
     final var typedProcessorContext =
         new TypedRecordProcessorContextImpl(
             recordProcessorContext, writers, config, securityConfig, capabilityGateFactory);
+    capabilityGate = typedProcessorContext.getCapabilityGate();
     processingState = typedProcessorContext.getProcessingState();
     writers.setKeyValidator(processingState.getKeyGenerator());
     suspensionBehavior = new SuspensionBehavior(processingState);
@@ -216,6 +219,19 @@ public class Engine implements EngineProcessor {
 
       // special case handling
       if (currentProcessor == null) {
+        return processingResultBuilder.build();
+      }
+      // the primary gate of the capability of the processor: before anything else touches the
+      // command
+      if (currentProcessor instanceof final CapabilityAware aware
+          && !capabilityGate.isCapabilityEnabled(aware.capability())) {
+        rejectInstanceCommand(
+            typedCommand,
+            String.format(
+                CapabilityAware.ERROR_MESSAGE_CAPABILITY_DISABLED,
+                typedCommand.getValueType(),
+                typedCommand.getIntent(),
+                aware.capability()));
         return processingResultBuilder.build();
       }
       if (isBannedCommand(typedCommand)) {
