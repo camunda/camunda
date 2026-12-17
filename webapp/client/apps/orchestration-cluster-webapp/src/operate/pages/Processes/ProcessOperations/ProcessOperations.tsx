@@ -29,7 +29,6 @@ import {getProcessDefinitionName} from '#/operate/pages/Processes/getProcessDefi
 import {useDefinitionRunningInstancesCount} from './useDefinitionRunningInstancesCount';
 import {useDefinitionSuspension, type SuspensionAction} from './useDefinitionSuspension';
 import {SuspensionModal} from './SuspensionModal';
-import {ENABLE_PROCESS_DEFINITION_SUSPENSION} from '#/shared/feature-flags';
 
 type Props = {
 	definition: ProcessDefinition;
@@ -104,7 +103,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 								</Tag>
 							</Tooltip>
 						)}
-						{ENABLE_PROCESS_DEFINITION_SUSPENSION && isSuspended && (
+						{isSuspended && (
 							<Tooltip
 								label={t('operate.processes.definitionSuspension.suspendedDescription')}
 								align="left-top"
@@ -116,7 +115,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 							</Tooltip>
 						)}
 						<OperationItems>
-							{ENABLE_PROCESS_DEFINITION_SUSPENSION && !isDeleted && (
+							{!isDeleted && (
 								<OperationItem
 									type={isSuspended ? 'RESUME_PROCESS_INSTANCE' : 'SUSPEND_PROCESS_INSTANCE'}
 									title={t(

@@ -40,13 +40,9 @@ import {
 } from '#/shared-test-modules/api-mocks/batch-operations';
 import {Notifications} from '#/shared/notifications/components/Notifications';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
-import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
 import {selectedDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
 import {BatchOperations} from '#/operate/pages/BatchOperations/BatchOperations';
-
-storeSessionState('enabledFeatureFlags', ['processDefinitionSuspension']);
-const {ProcessOperations} = await import('./ProcessOperations');
-clearSessionState('enabledFeatureFlags');
+import {ProcessOperations} from './ProcessOperations';
 
 const DEFINITION = createProcessDefinition({
 	name: 'Order Process',

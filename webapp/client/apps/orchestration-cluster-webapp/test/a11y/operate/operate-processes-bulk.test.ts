@@ -228,7 +228,7 @@ test('should have no accessibility violations in the process definition suspensi
 			successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
 		}),
 	);
-	await operateProcessesPage.goto('?process=order-process&version=1&enableProcessDefinitionSuspension=true');
+	await operateProcessesPage.goto('?process=order-process&version=1');
 	await operateProcessesPage.suspendDefinitionButton('Order Process - Version 1').click();
 	await expect(operateProcessesPage.suspensionDialog).toBeVisible();
 	await waitForModalAnimations(operateProcessesPage.suspensionDialog);

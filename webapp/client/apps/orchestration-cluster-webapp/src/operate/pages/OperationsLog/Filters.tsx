@@ -36,7 +36,6 @@ import {
 	selectedDefinitionsQuery,
 } from '#/operate/shared/queries/processDefinitions.queries';
 import type {OperationsLogSearch} from './operationsLog.schema';
-import {ENABLE_PROCESS_DEFINITION_SUSPENSION} from '#/shared/feature-flags';
 
 type Props = {
 	search: OperationsLogSearch;
@@ -335,7 +334,7 @@ const ProcessVersionDropdown: React.FC<{
 		if (item.state === 'DELETED') {
 			return t('operate.operationsLog.filters.deletedVersion', {version: item.version});
 		}
-		if (ENABLE_PROCESS_DEFINITION_SUSPENSION && item.state === 'SUSPENDED') {
+		if (item.state === 'SUSPENDED') {
 			return t('operate.operationsLog.filters.suspendedVersion', {version: item.version});
 		}
 		return String(item.version);

@@ -420,9 +420,7 @@ test.describe('Operate processes page', () => {
 			}),
 			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(latest)}),
 		);
-		await operateProcessesPage.goto(
-			'?process=order-process&version=2&active=true&enableProcessDefinitionSuspension=true',
-		);
+		await operateProcessesPage.goto('?process=order-process&version=2&active=true');
 		const suspendAction = operateProcessesPage.suspendDefinitionButton('Order Process - Version 2');
 		const toast = operateProcessesPage.header.notifications.getByNotificationTitle('Version 2 suspended');
 
@@ -456,40 +454,6 @@ test.describe('Operate processes page', () => {
 			await expect(operateProcessesPage.versionOption('2 (Suspended)')).toBeVisible();
 			await expect(operateProcessesPage.versionOption('1 (Latest active)')).toBeVisible();
 		});
-	});
-
-	test('should not offer definition suspension without the feature flag', async ({network, operateProcessesPage}) => {
-		const suspended = createProcessDefinition({
-			name: 'Order Process',
-			processDefinitionId: 'order-process',
-			processDefinitionKey: '2251799813685279',
-			version: 2,
-			state: 'SUSPENDED',
-		});
-		network.use(
-			mockQueryProcessDefinitionsEndpoint({
-				schema: queryProcessDefinitionsRequestBodySchema.refine((body) => body.filter?.state !== 'DRAINING'),
-				successResponse: HttpResponse.json(
-					createQueryProcessDefinitionsResponse({
-						items: [suspended, {...suspended, processDefinitionKey: '2251799813685111', version: 1, state: 'ACTIVE'}],
-					}),
-				),
-				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
-			}),
-			mockQueryProcessInstancesEndpoint({successResponse: HttpResponse.json(createQueryProcessInstancesResponse())}),
-			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
-			mockGetProcessDefinitionStatisticsEndpoint({
-				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
-			}),
-		);
-		await operateProcessesPage.goto('?process=order-process&version=2&active=true');
-
-		await expect(operateProcessesPage.deleteDefinitionButton).toBeEnabled();
-		await expect(operateProcessesPage.suspendedDefinitionIndicator).toBeHidden();
-		await expect(operateProcessesPage.resumeDefinitionButton('Order Process - Version 2')).toBeHidden();
-		await operateProcessesPage.versionCombobox.click();
-		await expect(operateProcessesPage.versionOption('2')).toBeVisible();
-		await expect(operateProcessesPage.versionOption('1')).toBeVisible();
 	});
 
 	test('should cancel all matching instances and discard selection after acceptance', async ({

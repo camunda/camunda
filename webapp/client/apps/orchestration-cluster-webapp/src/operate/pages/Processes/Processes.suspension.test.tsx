@@ -22,10 +22,7 @@ import {
 import {createQueryProcessInstancesResponse} from '#/shared-test-modules/api-mocks/process-instances';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
-
-storeSessionState('enabledFeatureFlags', ['processDefinitionSuspension']);
-const {Processes} = await import('./Processes');
-clearSessionState('enabledFeatureFlags');
+import {Processes} from './Processes';
 
 function renderPage() {
 	return renderWithRouter(

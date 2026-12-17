@@ -145,8 +145,8 @@ test.describe('Audit Log (Operations Log)', () => {
       );
     }).toPass(defaultAssertionOptions);
 
-    await operateOperationsLogPage.gotoWithDefinitionSuspension({
-      process: processDefinitionId,
+    await operateOperationsLogPage.gotoOperationsLogPage({
+      searchParams: {process: processDefinitionId},
     });
 
     const suspendRows =

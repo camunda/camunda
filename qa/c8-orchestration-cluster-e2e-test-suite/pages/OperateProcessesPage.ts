@@ -262,18 +262,8 @@ class OperateProcessesPage {
         .filter({hasText: title});
   }
 
-  /**
-   * Opens the processes page with definition suspension enabled. The flag is
-   * read from the URL once, when the app boots, so it has to be on the first
-   * page load rather than added by a later client-side navigation.
-   */
-  async gotoWithDefinitionSuspension(
-    searchParams: Record<string, string>,
-  ): Promise<void> {
-    const params = new URLSearchParams({
-      ...searchParams,
-      enableProcessDefinitionSuspension: 'true',
-    });
+  async gotoProcessesPage(searchParams: Record<string, string>): Promise<void> {
+    const params = new URLSearchParams(searchParams);
     await this.page.goto(`/operate/processes?${params.toString()}`);
   }
 

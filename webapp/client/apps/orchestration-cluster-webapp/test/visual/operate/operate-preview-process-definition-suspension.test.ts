@@ -36,7 +36,6 @@ import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {BPMN_XML} from '#/shared-test-modules/api-mocks/process-definition-xmls';
 import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
 
-const FLAG = 'enableProcessDefinitionSuspension=true';
 const VERSION_3 = createProcessDefinition({
 	name: 'Order Process',
 	processDefinitionId: 'order-process',
@@ -94,7 +93,7 @@ test('should match the diagram panel header snapshot of a suspended version', as
 	operatePreviewProcessesPage,
 	page,
 }) => {
-	await operatePreviewProcessesPage.goto(`?active=true&process=order-process&version=3&${FLAG}`);
+	await operatePreviewProcessesPage.goto('?active=true&process=order-process&version=3');
 	await expect(operatePreviewProcessesPage.suspendedBadge).toBeVisible();
 	await expect(operatePreviewProcessesPage.resumeDefinitionButton('Order Process - Version 3')).toBeVisible();
 
@@ -106,7 +105,7 @@ test('should match the diagram panel header snapshot of an active version', asyn
 	operatePreviewProcessesPage,
 	page,
 }) => {
-	await operatePreviewProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
+	await operatePreviewProcessesPage.goto('?active=true&process=order-process&version=2');
 	await expect(operatePreviewProcessesPage.suspendDefinitionButton('Order Process - Version 2')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
@@ -114,7 +113,7 @@ test('should match the diagram panel header snapshot of an active version', asyn
 });
 
 test('should match the suspension dialog snapshots', async ({operatePreviewProcessesPage, page}) => {
-	await operatePreviewProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
+	await operatePreviewProcessesPage.goto('?active=true&process=order-process&version=2');
 	await operatePreviewProcessesPage.suspendDefinitionButton('Order Process - Version 2').click();
 
 	await test.step('capture the dialog with the running instances left out', async () => {
@@ -141,7 +140,7 @@ test('should match the processes version filter snapshot with suspended, latest 
 	operatePreviewProcessesPage,
 	page,
 }) => {
-	await operatePreviewProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
+	await operatePreviewProcessesPage.goto('?active=true&process=order-process&version=2');
 	await operatePreviewProcessesPage.versionCombobox.click();
 	await expect(operatePreviewProcessesPage.versionOption('3 (Suspended)')).toBeVisible();
 	await expect(operatePreviewProcessesPage.versionOption('2 (Latest active)')).toBeVisible();
@@ -155,7 +154,7 @@ test('should match the operations log version filter snapshot with suspended and
 	operatePreviewOperationsLogPage,
 	page,
 }) => {
-	await operatePreviewOperationsLogPage.goto(`?process=order-process&version=2&${FLAG}`);
+	await operatePreviewOperationsLogPage.goto('?process=order-process&version=2');
 	await expect(operatePreviewOperationsLogPage.versionCombobox).toBeEnabled();
 	await operatePreviewOperationsLogPage.versionCombobox.click();
 	await expect(operatePreviewOperationsLogPage.versionOption('3 (Suspended)')).toBeVisible();

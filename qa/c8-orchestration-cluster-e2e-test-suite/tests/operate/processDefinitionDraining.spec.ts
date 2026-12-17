@@ -400,9 +400,7 @@ test.describe('Operate Process Definition Draining — lifecycle and incidents',
       'ACTIVE',
     );
 
-    // The active version shows the suspension controls are switched on, so
-    // their absence on the draining version below is not a disabled flag.
-    await operateProcessesPage.gotoWithDefinitionSuspension({
+    await operateProcessesPage.gotoProcessesPage({
       process: drainingProcessDefinitionId,
       version: '2',
     });
@@ -413,14 +411,14 @@ test.describe('Operate Process Definition Draining — lifecycle and incidents',
         });
       },
       onFailure: async () => {
-        await operateProcessesPage.gotoWithDefinitionSuspension({
+        await operateProcessesPage.gotoProcessesPage({
           process: drainingProcessDefinitionId,
           version: '2',
         });
       },
     });
 
-    await operateProcessesPage.gotoWithDefinitionSuspension({
+    await operateProcessesPage.gotoProcessesPage({
       process: drainingProcessDefinitionId,
       version: '1',
     });
@@ -431,7 +429,7 @@ test.describe('Operate Process Definition Draining — lifecycle and incidents',
         });
       },
       onFailure: async () => {
-        await operateProcessesPage.gotoWithDefinitionSuspension({
+        await operateProcessesPage.gotoProcessesPage({
           process: drainingProcessDefinitionId,
           version: '1',
         });
