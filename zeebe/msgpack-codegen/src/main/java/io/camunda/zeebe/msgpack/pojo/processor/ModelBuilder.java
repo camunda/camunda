@@ -252,6 +252,10 @@ final class ModelBuilder {
     if (key.isEmpty()) {
       throw new IllegalArgumentException("Field %s: @Key must not be empty".formatted(fieldName));
     }
+    if (hasUnpairedSurrogate(key)) {
+      throw new IllegalArgumentException(
+          "Field %s: @Key must not contain unpaired surrogates".formatted(fieldName));
+    }
     if (!keys.add(key)) {
       throw new IllegalArgumentException(
           "Field " + fieldName + " uses the key '" + key + "' of another field");
@@ -289,6 +293,22 @@ final class ModelBuilder {
             : PojoKind.NONE;
     return new Property(
         keyLiteral, kind, fieldName, javaType, inPlace, presence, sanitized, pojo, element);
+  }
+
+  /** Unpaired surrogates are replaced by {@code ?} in UTF-8, so distinct keys could collide. */
+  private static boolean hasUnpairedSurrogate(final String key) {
+    for (int i = 0; i < key.length(); i++) {
+      final char c = key.charAt(i);
+      if (Character.isHighSurrogate(c)) {
+        if (i + 1 >= key.length() || !Character.isLowSurrogate(key.charAt(i + 1))) {
+          return true;
+        }
+        i++;
+      } else if (Character.isLowSurrogate(c)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Whether the field can be unset: {@code @Nullable} only where null is its unset state. */

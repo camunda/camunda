@@ -155,6 +155,8 @@ final class MsgpackObjectProcessorRejectionTest {
             "must not have an UnknownProperties field"),
         fields("long key; @Key(\"key\") long other;", "other", "'key'"),
         fields("long key; @Key(\"\") long other;", "other", "@Key must not be empty"),
+        fields("long key; @Key(\"\\uD800\") long other;", "other", "unpaired surrogates"),
+        fields("long key; @Key(\"\\uDC00\") long other;", "other", "unpaired surrogates"),
         fields("private long key;", "key", "must not be private"),
         fields("final long key = 1L;", "key", "must not be final"),
         fields("List<DirectBuffer> key = new ArrayList<>();", "key", "must be final"),
