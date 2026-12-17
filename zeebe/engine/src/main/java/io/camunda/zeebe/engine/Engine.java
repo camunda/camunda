@@ -8,6 +8,8 @@
 package io.camunda.zeebe.engine;
 
 import io.camunda.security.configuration.EngineSecurityConfig;
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
+import io.camunda.zeebe.engine.processing.clusterbehavior.CommittedClusterBehaviorCheck;
 import io.camunda.zeebe.engine.processing.processinstance.CommandBufferingBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.RecordProcessorMap;
 import io.camunda.zeebe.engine.processing.streamprocessor.SuspensionBehavior;
@@ -26,6 +28,7 @@ import io.camunda.zeebe.protocol.impl.record.value.deployment.DeploymentRecord;
 import io.camunda.zeebe.protocol.impl.record.value.error.ErrorRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.ClusterBehaviorIntent;
 import io.camunda.zeebe.protocol.record.intent.ErrorIntent;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceBatchIntent;
@@ -66,6 +69,7 @@ public class Engine implements EngineProcessor {
   private MutableProcessingState processingState;
   private CommandBufferingBehavior bufferingBehavior;
   private SuspensionBehavior suspensionBehavior;
+  private CommittedClusterBehaviorCheck committedClusterBehaviorCheck;
 
   private final ErrorRecord errorRecord = new ErrorRecord();
 
@@ -76,14 +80,25 @@ public class Engine implements EngineProcessor {
   private final TypedRecordProcessorFactory typedRecordProcessorFactory;
   private final EngineConfiguration config;
   private final EngineSecurityConfig securityConfig;
+  private final ClusterBehavior supportedClusterBehavior;
 
+  /**
+   * @param supportedClusterBehavior the cluster behavior this binary supports: its whole catalog
+   *     with its version. The engine stops on a committed cluster behavior beyond it.
+   */
   public Engine(
       final TypedRecordProcessorFactory typedRecordProcessorFactory,
       final EngineConfiguration config,
-      final EngineSecurityConfig securityConfig) {
+      final EngineSecurityConfig securityConfig,
+      final ClusterBehavior supportedClusterBehavior) {
     this.typedRecordProcessorFactory = typedRecordProcessorFactory;
     this.config = config;
     this.securityConfig = securityConfig;
+    this.supportedClusterBehavior = supportedClusterBehavior;
+  }
+
+  ClusterBehavior supportedClusterBehavior() {
+    return supportedClusterBehavior;
   }
 
   /**
@@ -165,6 +180,11 @@ public class Engine implements EngineProcessor {
             }));
     recordProcessorContext.addLifecycleListeners(typedRecordProcessors.getLifecycleListeners());
     recordProcessorMap = typedRecordProcessors.getRecordProcessorMap();
+
+    committedClusterBehaviorCheck =
+        new CommittedClusterBehaviorCheck(
+            recordProcessorContext.getPartitionId(), supportedClusterBehavior);
+    checkCommittedClusterBehavior();
   }
 
   @Override
@@ -176,6 +196,15 @@ public class Engine implements EngineProcessor {
   public void replay(final TypedRecord event) {
     eventApplier.applyState(
         event.getKey(), event.getIntent(), event.getValue(), event.getRecordVersion());
+    if (event.getValueType() == ValueType.CLUSTER_BEHAVIOR
+        && event.getIntent() == ClusterBehaviorIntent.COMMITTED) {
+      checkCommittedClusterBehavior();
+    }
+  }
+
+  private void checkCommittedClusterBehavior() {
+    committedClusterBehaviorCheck.check(
+        processingState.getClusterBehaviorState().getCurrentClusterBehavior().toClusterBehavior());
   }
 
   @Override

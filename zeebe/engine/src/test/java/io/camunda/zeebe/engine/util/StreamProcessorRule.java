@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.util;
 import static io.camunda.zeebe.engine.util.StreamProcessingComposite.getLogName;
 
 import io.camunda.security.configuration.EngineSecurityConfig;
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.db.ZeebeDbFactory;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessorFactory;
 import io.camunda.zeebe.engine.state.DefaultZeebeDbFactory;
@@ -42,6 +43,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 import org.junit.rules.ExternalResource;
 import org.junit.rules.RuleChain;
 import org.junit.rules.TemporaryFolder;
@@ -71,6 +73,7 @@ public final class StreamProcessorRule implements TestRule, CommandWriter {
   private ListLogStorage sharedStorage = null;
   private StreamProcessorMode streamProcessorMode = StreamProcessorMode.PROCESSING;
   private int maxCommandsInBatch = StreamProcessorContext.DEFAULT_MAX_COMMANDS_IN_BATCH;
+  private @Nullable ClusterBehavior supportedClusterBehavior;
 
   public StreamProcessorRule() {
     this(new TemporaryFolder());
@@ -438,6 +441,14 @@ public final class StreamProcessorRule implements TestRule, CommandWriter {
     this.maxCommandsInBatch = maxCommandsInBatch;
   }
 
+  /** Applies to every stream processor started from now on, also after a restart. */
+  public void withSupportedClusterBehavior(final ClusterBehavior supportedClusterBehavior) {
+    this.supportedClusterBehavior = supportedClusterBehavior;
+    if (streams != null) {
+      streams.withSupportedClusterBehavior(supportedClusterBehavior);
+    }
+  }
+
   public ActorScheduler getActorScheduler() {
     return actorSchedulerRule.get();
   }
@@ -457,6 +468,9 @@ public final class StreamProcessorRule implements TestRule, CommandWriter {
       streams = new TestStreams(tempFolder, closeables, actorSchedulerRule.get(), clock);
       streams.withStreamProcessorMode(streamProcessorMode);
       streams.maxCommandsInBatch(maxCommandsInBatch);
+      if (supportedClusterBehavior != null) {
+        streams.withSupportedClusterBehavior(supportedClusterBehavior);
+      }
 
       int partitionId = startPartitionId;
       for (int i = 0; i < partitionCount; i++) {

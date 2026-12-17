@@ -67,7 +67,8 @@ public final class DefaultEngineFactory implements EngineFactory {
               dependencies.hubFanoutFactory());
         },
         config,
-        securityConfig);
+        securityConfig,
+        dependencies.clusterBehaviorTracker().supported());
   }
 
   @Override
