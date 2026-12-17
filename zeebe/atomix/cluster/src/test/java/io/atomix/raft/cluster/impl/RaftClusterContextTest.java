@@ -842,6 +842,46 @@ final class RaftClusterContextTest {
     assertThat(context.getMemberContext(MemberId.from("4"))).isNull();
   }
 
+  @Test
+  void shouldUseTermZeroForInitialConfigurationWithWrongStoredTerm() {
+    // given
+    final var localMember = new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, Instant.now());
+    final var members =
+        List.<RaftMember>of(
+            localMember,
+            new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, Instant.now()),
+            new DefaultRaftMember(new MemberId("3"), Type.ACTIVE, Instant.now()));
+    final var raft =
+        raftWithStoredConfiguration(new Configuration(0, 5, Instant.now().toEpochMilli(), members));
+
+    // when
+    final var context = new RaftClusterContext(localMember.memberId(), raft);
+    context.bootstrap(List.of()).join();
+
+    // then
+    assertThat(context.getConfigurationTerm()).isZero();
+  }
+
+  @Test
+  void shouldFallBackToStoredTermWhenConfigurationEntryIsMissing() {
+    // given
+    final var localMember = new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, Instant.now());
+    final var members =
+        List.<RaftMember>of(
+            localMember,
+            new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, Instant.now()),
+            new DefaultRaftMember(new MemberId("3"), Type.ACTIVE, Instant.now()));
+    final var raft =
+        raftWithStoredConfiguration(new Configuration(2, 5, Instant.now().toEpochMilli(), members));
+
+    // when
+    final var context = new RaftClusterContext(localMember.memberId(), raft);
+    context.bootstrap(List.of()).join();
+
+    // then
+    assertThat(context.getConfigurationTerm()).isEqualTo(5);
+  }
+
   private static IndexedRaftLogEntry logEntry(
       final long index, final long term, final ConfigurationEntry entry) {
     final var logEntry = mock(IndexedRaftLogEntry.class, withSettings().stubOnly());
