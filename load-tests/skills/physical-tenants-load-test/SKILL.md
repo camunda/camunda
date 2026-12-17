@@ -53,8 +53,8 @@ Preview the workflow's tenant rates and worker counts without deploying. See the
 command.
 
 - **Workers.** The daily stress tests run the chart default of 3 worker replicas (capacity 60, 10 threads,
-  50 ms completion) for 650 PI/s without secondary storage, over gRPC and REST, and for 300 PI/s with
-  Elasticsearch. So one replica carries well over 100 PI/s, and the workflow default of 0.4 replicas per
+  50 ms completion) for 650 PI/s with Elasticsearch or without secondary storage, over gRPC and REST, and for
+  550 PI/s with other storages. So one replica carries well over 100 PI/s, and the workflow default of 0.4 replicas per
   100 PI/s (1 replica for a 117 PI/s tenant) is right. In one run a 117 PI/s tenant on one replica logged
   `maximum capacity (maxJobsActive)` and its jobs timed out (152/s), but the exporters were stalled on the
   connection limit (above) at the time and slow completions fill `maxJobsActive`; the replicas and the
