@@ -298,6 +298,44 @@ final class RaftConfigurationReadTest {
         .until(() -> stateOf(leader, silent).equals(before));
   }
 
+  @Test
+  void shouldCompleteTheReadsOfAServerThatWasShutDown() {
+    // given a server that was shut down
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    awaitLeader(cluster);
+    final var server = cluster.getFirst();
+    server.shutdown().join();
+
+    // when the configuration and the replication state are read
+    final var configuration = server.configuration();
+    final var replication = server.replicationState();
+
+    // then both reads complete, so that a reader that waits for them does not hang
+    Awaitility.await("the reads complete")
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> configuration.isDone() && replication.isDone());
+  }
+
+  @Test
+  void shouldTellApartViewsWhoseMembersDifferInTypeOrIncarnation() {
+    // given the view of a configuration
+    final var before =
+        new RaftConfigurationView(
+            5L, 2L, true, false, List.of(member(ID1, Type.ACTIVE, 0L)), List.of(), List.of(), 1L);
+
+    // when the member is replaced by its next incarnation, or demoted
+    final var replaced =
+        new RaftConfigurationView(
+            5L, 2L, true, false, List.of(member(ID1, Type.ACTIVE, 1L)), List.of(), List.of(), 1L);
+    final var demoted =
+        new RaftConfigurationView(
+            5L, 2L, true, false, List.of(member(ID1, Type.PASSIVE, 0L)), List.of(), List.of(), 1L);
+
+    // then a reader that compares the views sees the change
+    assertThat(replaced).isNotEqualTo(before);
+    assertThat(demoted).isNotEqualTo(before);
+  }
+
   private MemberReplicationState stateOf(final RaftServer leader, final MemberId member) {
     return leader.replicationState().join().stream()
         .filter(state -> state.memberId().equals(member))
