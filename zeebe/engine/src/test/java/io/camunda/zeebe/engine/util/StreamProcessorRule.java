@@ -11,6 +11,7 @@ import static io.camunda.zeebe.engine.util.StreamProcessingComposite.getLogName;
 
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.db.ZeebeDbFactory;
+import io.camunda.zeebe.engine.processing.streamprocessor.EngineCapabilityGate;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessorFactory;
 import io.camunda.zeebe.engine.state.DefaultZeebeDbFactory;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
@@ -70,6 +71,7 @@ public final class StreamProcessorRule implements TestRule, CommandWriter {
   private StreamProcessingComposite streamProcessingComposite;
   private ListLogStorage sharedStorage = null;
   private StreamProcessorMode streamProcessorMode = StreamProcessorMode.PROCESSING;
+  private EngineCapabilityGate capabilityGate;
   private int maxCommandsInBatch = StreamProcessorContext.DEFAULT_MAX_COMMANDS_IN_BATCH;
 
   public StreamProcessorRule() {
@@ -121,6 +123,12 @@ public final class StreamProcessorRule implements TestRule, CommandWriter {
   @Override
   public Statement apply(final Statement base, final Description description) {
     return chain.apply(base, description);
+  }
+
+  /** Replaces the gate of the engine, for a test that needs a capability to be disabled. */
+  public StreamProcessorRule withCapabilityGate(final EngineCapabilityGate capabilityGate) {
+    this.capabilityGate = capabilityGate;
+    return this;
   }
 
   public StreamProcessorRule withStreamProcessorMode(
@@ -456,6 +464,7 @@ public final class StreamProcessorRule implements TestRule, CommandWriter {
     protected void before() {
       streams = new TestStreams(tempFolder, closeables, actorSchedulerRule.get(), clock);
       streams.withStreamProcessorMode(streamProcessorMode);
+      streams.withCapabilityGate(capabilityGate);
       streams.maxCommandsInBatch(maxCommandsInBatch);
 
       int partitionId = startPartitionId;
