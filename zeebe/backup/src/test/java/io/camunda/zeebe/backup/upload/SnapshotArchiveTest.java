@@ -9,7 +9,6 @@ package io.camunda.zeebe.backup.upload;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
 
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
@@ -237,15 +236,12 @@ final class SnapshotArchiveTest {
           .extracting(ArchivedSnapshot::manifest)
           .containsExactly(newer, older);
       assertThat(archive.newestComplete(LOG_ID, ignored -> true)).contains(newer);
-      await()
-          .untilAsserted(
-              () ->
-                  assertThat(logs.messagesAt(Level.WARN))
-                      .satisfiesExactly(
-                          message -> assertThat(message).contains(corrupt),
-                          message -> assertThat(message).contains(mismatched),
-                          message -> assertThat(message).contains(corrupt),
-                          message -> assertThat(message).contains(mismatched)));
+      assertThat(logs.messagesAt(Level.WARN))
+          .satisfiesExactly(
+              message -> assertThat(message).contains(corrupt),
+              message -> assertThat(message).contains(mismatched),
+              message -> assertThat(message).contains(corrupt),
+              message -> assertThat(message).contains(mismatched));
       assertThat(logs.containsInMessagesOrThrowables("invalidPayload")).isFalse();
     }
 
