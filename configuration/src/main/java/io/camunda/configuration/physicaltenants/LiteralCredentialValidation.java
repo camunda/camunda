@@ -101,16 +101,17 @@ final class LiteralCredentialValidation {
                 .getExporters()
                 .forEach(
                     (id, exporter) -> {
-                      if (exporter.getCredentialArguments() == null || exporter.getArgs() != null) {
+                      if (exporter.getCredentialArguments() == null) {
                         return;
                       }
-                      final var inherited = root.getData().getExporters().get(id);
-                      if (inherited != null) {
+                      final var effective = camunda.getData().getExporters().get(id);
+                      if (effective != null) {
                         ConfigurationValues.walk(
-                            inherited,
+                            effective,
                             (path, field, value) -> {
                               final var property = "data.exporters." + id + "." + path;
                               if (SecretReferenceProperties.isCredential(camunda, property)
+                                  && !literals.contains(prefix + "." + property)
                                   && !value.isBlank()
                                   && !ConfigurationSecretReference.isReference(value)) {
                                 literals.add(Camunda.PREFIX + "." + property);

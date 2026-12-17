@@ -137,6 +137,53 @@ final class LiteralCredentialValidationTest {
   }
 
   @Test
+  void shouldRejectAnInheritedCredentialWhenTheTenantOverridesAnotherArgument() {
+    // given
+    final var properties =
+        Map.<String, Object>of(
+            "camunda.secrets.reject-literal-credentials",
+            "true",
+            "camunda.data.exporters.custom.class-name",
+            TestExporterConfigMergers.MERGEABLE_CLASS,
+            "camunda.data.exporters.custom.args.token",
+            "root-token",
+            TENANT + "data.exporters-assigned[0]",
+            "custom",
+            TENANT + "data.exporters.custom.args.batchSize",
+            "10",
+            TENANT + "data.exporters.custom.credential-arguments[0]",
+            "token");
+
+    // when / then
+    assertThatThrownBy(() -> resolve(properties))
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining("camunda.data.exporters.custom.args.token")
+        .hasMessageNotContaining("root-token");
+  }
+
+  @Test
+  void shouldNotRejectARootArgumentThatTheTenantReplaced() {
+    // given
+    final var properties =
+        Map.<String, Object>of(
+            "camunda.secrets.reject-literal-credentials",
+            "true",
+            "camunda.data.exporters.custom.class-name",
+            "com.acme.Exporter",
+            "camunda.data.exporters.custom.args.token",
+            "root-token",
+            TENANT + "data.exporters-assigned[0]",
+            "custom",
+            TENANT + "data.exporters.custom.args.batchSize",
+            "10",
+            TENANT + "data.exporters.custom.credential-arguments[0]",
+            "token");
+
+    // when / then
+    assertThatNoException().isThrownBy(() -> resolve(properties));
+  }
+
+  @Test
   void shouldWarnAboutALiteralInAnArgumentTheOperatorListsAsACredential() {
     // given
     final var properties =
