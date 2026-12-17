@@ -43,13 +43,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.interfaces.RSAPublicKey;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,7 +70,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Makes sure that the Optimize login works with {@code private_key_jwt} through the real CCSM
- * security chain (camunda/camunda#73987).
+ * security chain.
  *
  * <p>A unit test cannot show that CSL uses the Optimize beans. Thus this test sends the login and
  * the token refresh through {@code springSecurityFilterChain}. Without the beans, both requests
@@ -140,15 +143,22 @@ class OptimizePrivateKeyJwtIntegrationTest {
             ctx -> {
               final Browser browser = new Browser(securityFilter(ctx));
               browser.login(1);
-              // CSL applies no clock skew to a token this short, so the token expires after 1 s
-              Thread.sleep(1500);
 
-              // when
-              final MockHttpServletResponse response = browser.get("/");
+              // when the token expires after 1 s, the next request refreshes it. CSL applies no
+              // clock skew to a token this short.
+              final AtomicReference<MockHttpServletResponse> response = new AtomicReference<>();
+              Awaitility.await("token refresh")
+                  .atMost(Duration.ofSeconds(10))
+                  .pollInterval(Duration.ofMillis(200))
+                  .untilAsserted(
+                      () -> {
+                        response.set(browser.get("/"));
+                        assertThat(tokenRequests("refresh_token")).isNotEmpty();
+                      });
 
               // then the session stays valid and the refresh request has an assertion
-              assertThat(response.getStatus())
-                  .as("request after expiry, redirect: %s", response.getRedirectedUrl())
+              assertThat(response.get().getStatus())
+                  .as("request after expiry, redirect: %s", response.get().getRedirectedUrl())
                   .isEqualTo(200);
               final LoggedRequest refreshRequest = singleTokenRequest("refresh_token");
               assertThat(form(refreshRequest)).containsEntry("refresh_token", "refresh-token-1");
@@ -225,12 +235,15 @@ class OptimizePrivateKeyJwtIntegrationTest {
   }
 
   private LoggedRequest singleTokenRequest(final String grantType) {
-    final List<LoggedRequest> requests =
-        findAll(postRequestedFor(urlEqualTo(TOKEN_PATH))).stream()
-            .filter(request -> grantType.equals(form(request).get("grant_type")))
-            .toList();
+    final List<LoggedRequest> requests = tokenRequests(grantType);
     assertThat(requests).as("token requests with grant_type=%s", grantType).hasSize(1);
     return requests.get(0);
+  }
+
+  private List<LoggedRequest> tokenRequests(final String grantType) {
+    return findAll(postRequestedFor(urlEqualTo(TOKEN_PATH))).stream()
+        .filter(request -> grantType.equals(form(request).get("grant_type")))
+        .toList();
   }
 
   private void assertPrivateKeyJwt(final LoggedRequest request) throws Exception {

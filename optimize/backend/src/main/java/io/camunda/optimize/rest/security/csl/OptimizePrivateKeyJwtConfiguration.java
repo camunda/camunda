@@ -33,8 +33,7 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepo
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 
 /**
- * Lets Optimize authenticate to the IdP with {@code private_key_jwt} (RFC 7523)
- * (camunda/camunda#73987).
+ * Lets Optimize authenticate to the IdP with {@code private_key_jwt} (RFC 7523).
  *
  * <p>CSL signs the token revocation itself, but not the login code exchange or the token refresh.
  * The host must supply these two clients. Without them, Spring Security rejects a {@code
