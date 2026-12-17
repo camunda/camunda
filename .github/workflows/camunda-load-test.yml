@@ -3,6 +3,7 @@
 # The health of the cluster and results of the load tests are monitored by Core team's regularly.
 # https://dashboard.benchmark.camunda.cloud/
 # called by: camunda-weekly-load-tests.yml, camunda-pr-load-test.yaml
+# calls: camunda-load-test-deploy.yml (from main)
 # type: CI
 # owner: camunda/orchestration-cluster-team
 #
