@@ -9,6 +9,7 @@ package io.camunda.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.configuration.data.Exporter;
 import io.camunda.configuration.data.secondarystorage.SecondaryStorageDatabase;
 import io.camunda.security.api.model.config.KeystoreConfiguration;
 import io.camunda.security.api.model.config.client.OutboundBasicConfiguration;
@@ -21,6 +22,7 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -51,6 +53,27 @@ final class SecretReferencePropertiesTest {
    */
   private static final Map<Class<?>, Set<String>> USERNAMES_WITHOUT_REFERENCE =
       Map.of(OutboundBasicConfiguration.class, Set.of("username"));
+
+  @Test
+  void shouldMatchTheEntireExporterIdWhenItContainsTheArgumentSeparator() {
+    // given
+    final var camunda = new Camunda();
+    final var first = new Exporter();
+    first.setClassName("io.camunda.exporter.CamundaExporter");
+    final var second = new Exporter();
+    second.setClassName("io.camunda.zeebe.exporter.ElasticsearchExporter");
+    final var exporters = new LinkedHashMap<String, Exporter>();
+    exporters.put("foo", first);
+    exporters.put("foo.args.bar", second);
+    camunda.getData().setExporters(exporters);
+
+    // when
+    final var property = "data.exporters.foo.args.bar.args.authentication.password";
+
+    // then
+    assertThat(SecretReferenceProperties.acceptsReference(camunda, property)).isTrue();
+    assertThat(SecretReferenceProperties.isCredential(camunda, property)).isTrue();
+  }
 
   @Test
   void shouldMarkEveryFieldNamedLikeACredential() {

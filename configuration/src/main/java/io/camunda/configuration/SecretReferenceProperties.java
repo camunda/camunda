@@ -99,12 +99,16 @@ public final class SecretReferenceProperties {
     if (!property.startsWith(EXPORTERS)) {
       return Optional.empty();
     }
-    for (final var exporter : camunda.getData().getExporters().entrySet()) {
-      final var prefix = EXPORTERS + exporter.getKey() + ARGUMENTS;
-      if (property.startsWith(prefix)) {
-        final var argument = normalizeExporterArgument(property.substring(prefix.length()));
-        return Optional.ofNullable(
-            exporterArguments(exporter.getValue().getClassName()).get(argument));
+    // An exporter id can itself contain ".args.". Try the longest id first.
+    for (int end = property.lastIndexOf(ARGUMENTS);
+        end >= EXPORTERS.length();
+        end = property.lastIndexOf(ARGUMENTS, end - 1)) {
+      final var exporter =
+          camunda.getData().getExporters().get(property.substring(EXPORTERS.length(), end));
+      if (exporter != null) {
+        final var argument =
+            normalizeExporterArgument(property.substring(end + ARGUMENTS.length()));
+        return Optional.ofNullable(exporterArguments(exporter.getClassName()).get(argument));
       }
     }
     return Optional.empty();
