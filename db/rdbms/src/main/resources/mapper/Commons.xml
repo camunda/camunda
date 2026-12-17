@@ -287,24 +287,42 @@
   <sql id="orderBy">
     <if test="sort != null and sort.orderings != null and !sort.orderings.isEmpty()">
       <foreach collection="sort.orderings" open="ORDER BY " separator=", " item="item">
-        <bind name="backwards" value="page != null and page.searchBefore"/>
-        <bind name="seekOrder" value="backwards ? item.reversedOrder : item.order"/>
-        <choose>
-          <when test="_databaseId == 'oracle' or _databaseId == 'postgresql'">
-            ${item.column} ${seekOrder}
-            <choose>
-              <when test="item.column.alwaysSortNullsLast() ? backwards : seekOrder.name().equals('ASC')">NULLS FIRST</when>
-              <otherwise>NULLS LAST</otherwise>
-            </choose>
-          </when>
-          <otherwise>
-            <!-- These dialects already put NULLs last for DESC. Reverse the rank with the seek. -->
-            <if test="item.column.alwaysSortNullsLast() and item.order.name().equals('ASC')">
-              CASE WHEN ${item.column} IS NULL THEN 1 ELSE 0 END ${seekOrder},
-            </if>
-            ${item.column} ${seekOrder}
-          </otherwise>
-        </choose>
+        <bind name="seekOrder" value="page != null and page.searchBefore ? item.reversedOrder : item.order"/>
+        <!-- DESC already puts NULLs last. For ASC, reverse the NULL rank along with the seek. -->
+        <if test="item.column.alwaysSortNullsLast() and item.order.name().equals('ASC')">
+          CASE WHEN ${item.column} IS NULL THEN 1 ELSE 0 END ${seekOrder},
+        </if>
+        ${item.column} ${seekOrder}
+      </foreach>
+    </if>
+  </sql>
+  <!--
+    Oracle and PostgreSQL sort NULLs differently from other databases by default:
+    Oracle/PostgreSQL: NULLs LAST for ASC, NULLs FIRST for DESC
+    H2/MySQL/MariaDB: NULLs FIRST for ASC, NULLs LAST for DESC
+    This override ensures consistent NULL ordering across all databases.
+  -->
+  <sql id="nullOrdering">
+    <choose>
+      <when test="item.column.alwaysSortNullsLast() ? (page != null and page.searchBefore) : seekOrder.name().equals('ASC')">NULLS FIRST</when>
+      <otherwise>NULLS LAST</otherwise>
+    </choose>
+  </sql>
+  <sql id="orderBy" databaseId="oracle">
+    <if test="sort != null and sort.orderings != null and !sort.orderings.isEmpty()">
+      <foreach collection="sort.orderings" open="ORDER BY " separator=", " item="item">
+        <bind name="seekOrder" value="page != null and page.searchBefore ? item.reversedOrder : item.order"/>
+        ${item.column} ${seekOrder}
+        <include refid="io.camunda.db.rdbms.sql.Commons.nullOrdering"/>
+      </foreach>
+    </if>
+  </sql>
+  <sql id="orderBy" databaseId="postgresql">
+    <if test="sort != null and sort.orderings != null and !sort.orderings.isEmpty()">
+      <foreach collection="sort.orderings" open="ORDER BY " separator=", " item="item">
+        <bind name="seekOrder" value="page != null and page.searchBefore ? item.reversedOrder : item.order"/>
+        ${item.column} ${seekOrder}
+        <include refid="io.camunda.db.rdbms.sql.Commons.nullOrdering"/>
       </foreach>
     </if>
   </sql>

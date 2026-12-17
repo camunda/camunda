@@ -736,7 +736,6 @@ public final class SearchQueryResponseMapper {
       final WaitStateEntity item) {
     final var rootKey = keyToStringOrNull(item.rootProcessInstanceKey());
     final var elementType = WaitStateElementTypeEnum.fromValue(item.elementType().name());
-    final var startDate = formatDateOrNull(item.startDate());
     final var base =
         ElementInstanceWaitStateResult.Builder.create()
             .processInstanceKey(keyToString(item.processInstanceKey()))
@@ -746,14 +745,15 @@ public final class SearchQueryResponseMapper {
             .tenantId(item.tenantId())
             .rootProcessInstanceKey(rootKey)
             .bpmnProcessId(item.bpmnProcessId());
-    return switch (item.details()) {
-      case WaitStateJobDetails(
-              final var jobKey,
-              final var jobType,
-              final var jobKind,
-              final var listenerEventType,
-              final var retries) ->
-          base.details(
+    final var builder =
+        switch (item.details()) {
+          case WaitStateJobDetails(
+                  final var jobKey,
+                  final var jobType,
+                  final var jobKind,
+                  final var listenerEventType,
+                  final var retries) ->
+              base.details(
                   JobWaitStateDetails.Builder.create()
                       .waitStateType(WaitStateTypeEnum.JOB.name())
                       .jobKey(keyToString(jobKey))
@@ -765,20 +765,16 @@ public final class SearchQueryResponseMapper {
                               ? null
                               : JobListenerEventTypeEnum.fromValue(listenerEventType.name()))
                       .retries(retries)
-                      .build())
-              .startDate(startDate)
-              .build();
-      case WaitStateMessageDetails(final var messageName, final var correlationKey) ->
-          base.details(
+                      .build());
+          case WaitStateMessageDetails(final var messageName, final var correlationKey) ->
+              base.details(
                   MessageWaitStateDetails.Builder.create()
                       .waitStateType(WaitStateTypeEnum.MESSAGE.name())
                       .messageName(messageName)
                       .correlationKey(correlationKey)
-                      .build())
-              .startDate(startDate)
-              .build();
-      case WaitStateConditionDetails(final var expression, final var events) ->
-          base.details(
+                      .build());
+          case WaitStateConditionDetails(final var expression, final var events) ->
+              base.details(
                   ConditionWaitStateDetails.Builder.create()
                       .waitStateType(WaitStateTypeEnum.CONDITION.name())
                       .expression(expression)
@@ -788,36 +784,29 @@ public final class SearchQueryResponseMapper {
                               : events.stream()
                                   .map(ConditionWaitStateDetails.EventsEnum::fromValue)
                                   .collect(Collectors.toList()))
-                      .build())
-              .startDate(startDate)
-              .build();
-      case WaitStateUserTaskDetails(final var taskKey, final var dueDate) ->
-          base.details(
+                      .build());
+          case WaitStateUserTaskDetails(final var taskKey, final var dueDate) ->
+              base.details(
                   UserTaskWaitStateDetails.Builder.create()
                       .waitStateType(WaitStateTypeEnum.USER_TASK.name())
                       .taskKey(keyToString(taskKey))
                       .dueDate(dueDate == null || dueDate.isBlank() ? null : dueDate)
-                      .build())
-              .startDate(startDate)
-              .build();
-      case WaitStateTimerDetails(final var dueDate, final var repetitions) ->
-          base.details(
+                      .build());
+          case WaitStateTimerDetails(final var dueDate, final var repetitions) ->
+              base.details(
                   TimerWaitStateDetails.Builder.create()
                       .waitStateType(WaitStateTypeEnum.TIMER.name())
                       .dueDate(dueDate)
                       .repetitions(repetitions)
-                      .build())
-              .startDate(startDate)
-              .build();
-      case WaitStateSignalDetails(final var signalName) ->
-          base.details(
+                      .build());
+          case WaitStateSignalDetails(final var signalName) ->
+              base.details(
                   SignalWaitStateDetails.Builder.create()
                       .waitStateType(WaitStateTypeEnum.SIGNAL.name())
                       .signalName(signalName)
-                      .build())
-              .startDate(startDate)
-              .build();
-    };
+                      .build());
+        };
+    return builder.startDate(formatDateOrNull(item.startDate())).build();
   }
 
   public static DecisionInstanceSearchQueryResult toDecisionInstanceSearchQueryResponse(

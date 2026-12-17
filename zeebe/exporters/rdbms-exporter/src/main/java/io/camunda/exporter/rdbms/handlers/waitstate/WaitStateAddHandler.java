@@ -18,7 +18,6 @@ import io.camunda.zeebe.exporter.common.waitstate.WaitStateTransformer;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.value.WaitStateRelated;
-import io.camunda.zeebe.util.DateUtil;
 import io.camunda.zeebe.util.VisibleForTesting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -81,7 +80,6 @@ public class WaitStateAddHandler<R extends RecordValue & WaitStateRelated>
         .details(serializeDetails(entry.getDetails()))
         .tenantId(entry.getTenantId())
         .partitionId(record.getPartitionId())
-        .startDate(DateUtil.toOffsetDateTime(record.getTimestamp()))
         .build();
   }
 

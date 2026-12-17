@@ -85,10 +85,14 @@ import io.camunda.search.entities.UserTaskEntity;
 import io.camunda.search.entities.UserTaskEntity.UserTaskState;
 import io.camunda.search.entities.VariableEntity;
 import io.camunda.search.entities.WaitStateConditionDetails;
+import io.camunda.search.entities.WaitStateDetails;
 import io.camunda.search.entities.WaitStateEntity;
 import io.camunda.search.entities.WaitStateJobDetails;
+import io.camunda.search.entities.WaitStateMessageDetails;
 import io.camunda.search.entities.WaitStateSignalDetails;
 import io.camunda.search.entities.WaitStateStatisticsEntity;
+import io.camunda.search.entities.WaitStateTimerDetails;
+import io.camunda.search.entities.WaitStateUserTaskDetails;
 import io.camunda.search.query.SearchQueryResult;
 import io.camunda.security.api.model.user.CamundaUserDTO;
 import java.time.OffsetDateTime;
@@ -99,6 +103,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class SearchQueryResponseMapperTest {
 
@@ -1868,12 +1873,13 @@ class SearchQueryResponseMapperTest {
         .containsExactly("create", "update");
   }
 
-  @Test
-  void shouldMapWaitStateStartDate() {
+  @ParameterizedTest
+  @MethodSource("waitStateDetails")
+  void shouldMapWaitStateStartDate(final WaitStateDetails details) {
     // given
     final var startDate = OffsetDateTime.parse("2026-01-15T10:30:00.123Z");
-    final var withStartDate = waitStateEntityWithStartDate(startDate);
-    final var withoutStartDate = waitStateEntityWithStartDate(null);
+    final var withStartDate = waitStateEntityWithStartDate(details, startDate);
+    final var withoutStartDate = waitStateEntityWithStartDate(details, null);
 
     // when
     final var result =
@@ -1887,15 +1893,26 @@ class SearchQueryResponseMapperTest {
         .containsExactly("2026-01-15T10:30:00.123Z", null);
   }
 
-  private static WaitStateEntity waitStateEntityWithStartDate(final OffsetDateTime startDate) {
+  private static List<WaitStateDetails> waitStateDetails() {
+    return List.of(
+        new WaitStateJobDetails(111L, "job", JobKind.BPMN_ELEMENT, null, 3),
+        new WaitStateMessageDetails("message", "key"),
+        new WaitStateConditionDetails("= x > 5", List.of("create")),
+        new WaitStateUserTaskDetails(222L, null),
+        new WaitStateTimerDetails(123L, 1),
+        new WaitStateSignalDetails("signal"));
+  }
+
+  private static WaitStateEntity waitStateEntityWithStartDate(
+      final WaitStateDetails details, final OffsetDateTime startDate) {
     return new WaitStateEntity.Builder()
         .waitStateKey(111L)
         .processInstanceKey(789L)
         .elementInstanceKey(111L)
-        .elementId("signal-ice")
+        .elementId("element")
         .elementType(FlowNodeType.INTERMEDIATE_CATCH_EVENT)
         .bpmnProcessId("process1")
-        .details(new WaitStateSignalDetails("signal"))
+        .details(details)
         .tenantId("default")
         .startDate(startDate)
         .build();
