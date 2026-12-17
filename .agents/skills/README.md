@@ -47,6 +47,7 @@ When a skill exists for a recurring operation, use it rather than improvising st
 | `create-issue`                 | Create a GitHub issue with the correct template, component label, and parent link                              |
 | `design-system-migrator`       | Migrate OC webapp routes and components from Carbon to the Camunda design system                               |
 | `engine-expert`                | Implement or fix capabilities in the Zeebe workflow engine (`zeebe/engine/`)                                   |
+| `fix-ast-grep-findings`        | Fix ast-grep findings from `.ast-grep/rules/`; loads per-issue references such as wrong executor usage      |
 | `frontend-feature`             | Build non-Operate features in the orchestration cluster webapp                                                 |
 | `frontend-docs-screenshots`    | Add, change, or run the Playwright tests that make the docs.camunda.io images for the OC webapp                |
 | `frontend-integration-test`    | Write or debug Playwright-based integration, visual, and accessibility tests in the OC webapp                  |
