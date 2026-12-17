@@ -33,27 +33,19 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepo
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 
 /**
- * Adds {@code private_key_jwt} client authentication (RFC 7523) to the Optimize login, the same way
- * the Orchestration Cluster does (camunda/camunda#73987).
+ * Lets Optimize authenticate to the IdP with {@code private_key_jwt} (RFC 7523)
+ * (camunda/camunda#73987).
  *
- * <p>CSL builds the assertion signing key ({@link AssertionJwkProvider}) and signs the token
- * revocation itself, but leaves two token requests to the host:
+ * <p>CSL signs the token revocation itself, but not the login code exchange or the token refresh.
+ * The host must supply these two clients. Without them, Spring Security rejects a {@code
+ * private_key_jwt} client at the token endpoint. The Orchestration Cluster supplies the same two
+ * beans. Optimize cannot reuse them, because they are in {@code camunda-authentication}.
  *
- * <ul>
- *   <li>the login code exchange, through an {@link OidcTokenEndpointCustomizer} bean
- *   <li>the token refresh, through the {@link OAuth2AuthorizedClientManager} bean, which overrides
- *       CSL's {@code @ConditionalOnMissingBean} default
- * </ul>
+ * <p>The converter adds an assertion only for a {@code private_key_jwt} client. Thus clients with a
+ * client secret do not change.
  *
- * <p>Without them, a client that uses {@code private_key_jwt} fails at the token endpoint with
- * Spring Security's "This class supports client_secret_basic, client_secret_post, and none" error.
- * Both clients add an assertion only for a client registration that uses {@code private_key_jwt},
- * so a client with a client secret authenticates as before.
- *
- * <p>Active under the same condition as the CSL beans it extends: OIDC with the webapp enabled. It
- * also carries the CSL flag condition itself, because Optimize's component scan finds this class
- * directly, not only through {@link OptimizeCamundaSecurityConfig}. In legacy mode, the CSL beans
- * it needs do not exist, even when the CSL OIDC properties are set.
+ * <p>The component scan finds this class directly. Thus the class must carry the CSL flag condition
+ * itself. In legacy mode, the CSL beans that it needs do not exist.
  */
 @Configuration
 @ConditionalOnProperty(
@@ -93,7 +85,7 @@ public class OptimizePrivateKeyJwtConfiguration {
     };
   }
 
-  /** Same grants as CSL's default manager; only the refresh client adds the assertion. */
+  /** Keeps the grants of the CSL default manager, so that only the refresh request changes. */
   OAuth2AuthorizedClientManager authorizedClientManager(
       final ClientRegistrationRepository clientRegistrationRepository,
       final OAuth2AuthorizedClientRepository authorizedClientRepository,
@@ -116,8 +108,8 @@ public class OptimizePrivateKeyJwtConfiguration {
   }
 
   /**
-   * Signs the assertion with RS256, as the Orchestration Cluster does. The converter returns no
-   * parameters for a registration that does not use {@code private_key_jwt}.
+   * Sets RS256 explicitly, so that the algorithm does not depend on the key. The Orchestration
+   * Cluster does the same.
    */
   private static <T extends AbstractOAuth2AuthorizationGrantRequest>
       NimbusJwtClientAuthenticationParametersConverter<T> clientAssertionConverter(
@@ -128,7 +120,7 @@ public class OptimizePrivateKeyJwtConfiguration {
     return converter;
   }
 
-  /** Loads each registration's keystore once, not on every token request. */
+  /** Caches the key, so that a token request does not read the keystore again. */
   private Function<ClientRegistration, JWK> jwkResolver(
       final AssertionJwkProvider assertionJwkProvider) {
     return registration ->
