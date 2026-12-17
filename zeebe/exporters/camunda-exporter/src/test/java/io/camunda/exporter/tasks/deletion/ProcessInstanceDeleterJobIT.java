@@ -27,6 +27,7 @@ import io.camunda.webapps.schema.entities.ExporterEntity;
 import io.camunda.webapps.schema.entities.cases.CaseEntity;
 import io.camunda.webapps.schema.entities.cases.CaseStageEntity;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -102,6 +103,38 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
 
           verifyDeleted(listViewTemplate, STORAGE_ORDINAL2, client, withOrdinal);
           verifyExists(listViewTemplate, STORAGE_ORDINAL1, client, withoutOrdinal);
+        });
+  }
+
+  @TestTemplate
+  void shouldNotBeBlockedByProcessInstanceWithStorageOrdinalForMainIndex(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+
+          final ProcessInstanceForListViewEntity withMainIndexOrdinal =
+              processInstanceForListViewEntity(
+                  "2020-01-01T00:00:00+00:00", StorageOrdinalRelated.MAIN_INDEX);
+          final ProcessInstanceForListViewEntity withOrdinal =
+              processInstanceForListViewEntity("2020-01-01T00:00:00+00:00", STORAGE_ORDINAL2);
+
+          store(listViewTemplate, STORAGE_ORDINAL1, client, withMainIndexOrdinal);
+          store(listViewTemplate, STORAGE_ORDINAL2, client, withOrdinal);
+
+          client.refresh(testPrefix);
+
+          // when
+          final var deleted = job.execute();
+
+          // then
+          assertThat(deleted).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+
+          verifyDeleted(listViewTemplate, STORAGE_ORDINAL2, client, withOrdinal);
+          verifyExists(listViewTemplate, STORAGE_ORDINAL1, client, withMainIndexOrdinal);
         });
   }
 

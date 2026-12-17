@@ -30,6 +30,7 @@ import io.camunda.exporter.tasks.util.SearchAfterES;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -61,6 +62,16 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
   }
 
   @Override
+  public CompletableFuture<Void> deleteDocumentsById(
+      final String indexName, final FilterByKeysQuery<String> filter, final Executor executor) {
+    // a query without keys would match every document passing the remaining filters
+    if (filter.isEmpty()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    return pipeline.deleteDocumentsById(indexName, filter, executor);
+  }
+
+  @Override
   public CompletableFuture<ProcessInstanceDeletionBatch> getProcessInstancesNextBatch() {
     final var request =
         new SearchRequest.Builder()
@@ -85,7 +96,19 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
                                     .filter(
                                         f ->
                                             f.exists(
-                                                e -> e.field(ListViewTemplate.STORAGE_ORDINAL))))))
+                                                e -> e.field(ListViewTemplate.STORAGE_ORDINAL)))
+                                    // also exclude document that are set to the main index as
+                                    // those should never exist in the ordinal indexes (and the
+                                    // deleter should not yet be deleting them). We do not expect
+                                    // this to happen, but if it does, we want to avoid deleting
+                                    // them
+                                    .mustNot(
+                                        mn ->
+                                            mn.term(
+                                                t ->
+                                                    t.field(ListViewTemplate.STORAGE_ORDINAL)
+                                                        .value(
+                                                            StorageOrdinalRelated.MAIN_INDEX))))))
             .size(config.getRetention().getDeleter().getEntityBatchSize())
             .source(
                 s ->
@@ -113,16 +136,6 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
                     response.hits().hits().stream().map(Hit::source).toList(),
                     config.getProcessInstanceRetentionMode()),
             executor);
-  }
-
-  @Override
-  public CompletableFuture<Void> deleteDocumentsById(
-      final String indexName, final FilterByKeysQuery<String> filter, final Executor executor) {
-    // a query without keys would match every document passing the remaining filters
-    if (filter.isEmpty()) {
-      return CompletableFuture.completedFuture(null);
-    }
-    return pipeline.deleteDocumentsById(indexName, filter, executor);
   }
 
   @Override

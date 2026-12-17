@@ -18,6 +18,7 @@ import io.camunda.exporter.tasks.util.SearchAfterOS;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -25,6 +26,7 @@ import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import javax.annotation.WillCloseWhenClosed;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
+import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.SortOptions;
 import org.opensearch.client.opensearch._types.SortOrder;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
@@ -60,6 +62,16 @@ public class OpensearchDeletionRepository extends OpensearchRepository
   }
 
   @Override
+  public CompletableFuture<Void> deleteDocumentsById(
+      final String indexName, final FilterByKeysQuery<String> filter, final Executor executor) {
+    // a query without keys would match every document passing the remaining filters
+    if (filter.isEmpty()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    return pipeline.deleteDocumentsById(indexName, filter, executor);
+  }
+
+  @Override
   public CompletableFuture<ProcessInstanceDeletionBatch> getProcessInstancesNextBatch() {
     final var request =
         new Builder()
@@ -84,7 +96,21 @@ public class OpensearchDeletionRepository extends OpensearchRepository
                                     .filter(
                                         f ->
                                             f.exists(
-                                                e -> e.field(ListViewTemplate.STORAGE_ORDINAL))))))
+                                                e -> e.field(ListViewTemplate.STORAGE_ORDINAL)))
+                                    // also exclude document that are set to the main index as
+                                    // those should never exist in the ordinal indexes (and the
+                                    // deleter should not yet be deleting them). We do not expect
+                                    // this to happen, but if it does, we want to avoid deleting
+                                    // them
+                                    .mustNot(
+                                        mn ->
+                                            mn.term(
+                                                t ->
+                                                    t.field(ListViewTemplate.STORAGE_ORDINAL)
+                                                        .value(
+                                                            FieldValue.of(
+                                                                StorageOrdinalRelated
+                                                                    .MAIN_INDEX)))))))
             .size(config.getRetention().getDeleter().getEntityBatchSize())
             .source(
                 s ->
@@ -122,16 +148,6 @@ public class OpensearchDeletionRepository extends OpensearchRepository
     } catch (final IOException e) {
       return CompletableFuture.failedFuture(e);
     }
-  }
-
-  @Override
-  public CompletableFuture<Void> deleteDocumentsById(
-      final String indexName, final FilterByKeysQuery<String> filter, final Executor executor) {
-    // a query without keys would match every document passing the remaining filters
-    if (filter.isEmpty()) {
-      return CompletableFuture.completedFuture(null);
-    }
-    return pipeline.deleteDocumentsById(indexName, filter, executor);
   }
 
   @Override
