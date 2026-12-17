@@ -52,6 +52,7 @@ import io.atomix.raft.protocol.AppendRequest;
 import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
+import io.atomix.raft.protocol.ForceConfigureRequest;
 import io.atomix.raft.protocol.ForceConfigureResponse;
 import io.atomix.raft.protocol.InstallRequest;
 import io.atomix.raft.protocol.InstallResponse;
@@ -457,7 +458,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
             || request instanceof VersionedAppendRequest
             || request instanceof InstallRequest
             || request instanceof ConfigureRequest
-            || request instanceof JoinRequest)) {
+            || request instanceof JoinRequest
+            || request instanceof ForceConfigureRequest)) {
       return null;
     }
     final var sender = request.from();
