@@ -62,10 +62,12 @@ public class CpuAllocation {
   private Duration samplePeriod = Duration.ofMillis(100);
 
   /**
-   * Fraction of the broker's CPUs that no tenant budget includes (0.15 = 15%), for example GC, Raft
+   * Planning allowance, as a fraction of the broker's CPUs (0.15 = 15%), for work such as GC, Raft
    * and messaging. Usable capacity = effective CPU capacity × (1 − reserved-fraction), where the
    * effective capacity is the JVM's available processors capped by a readable container CPU quota.
-   * Ignored when {@code mode} is {@code none}. Experimental.
+   * The broker uses usable capacity only as the threshold for the overcommit metric and warning; it
+   * does not reserve or cap this fraction, so tenant shares can still use it. Ignored when {@code
+   * mode} is {@code none}. Experimental.
    */
   private double reservedFraction = 0;
 

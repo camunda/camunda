@@ -2197,10 +2197,11 @@ camunda: # Type: io.camunda.configuration.Camunda
       # on startup, changes require a rolling restart, and all brokers must use matching values (brief skew
       # during a rolling restart is tolerated). Experimental.
       mode: "none" # Type: io.camunda.configuration.system.CpuAllocation$CpuAllocationMode, Env: CAMUNDA_SYSTEM_CPUALLOCATION_MODE
-      # Fraction of the broker's CPUs that no tenant budget includes (0.15 = 15%), for example GC, Raft and
+      # Planning allowance, as a fraction of the broker's CPUs (0.15 = 15%), for work such as GC, Raft and
       # messaging. Usable capacity = effective CPU capacity × (1 − reserved-fraction), where the effective
-      # capacity is the JVM's available processors capped by a readable container CPU quota. Ignored when
-      # `mode` is `none`. Experimental.
+      # capacity is the JVM's available processors capped by a readable container CPU quota. The broker uses
+      # usable capacity only as the threshold for the overcommit metric and warning; it does not reserve or
+      # cap this fraction, so tenant shares can still use it. Ignored when `mode` is `none`. Experimental.
       reserved-fraction: 0 # Type: Double, Env: CAMUNDA_SYSTEM_CPUALLOCATION_RESERVEDFRACTION
       # How often the broker checks CPU debt. Each sample still budgets the actual elapsed time times the
       # quota. Root-only and ignored when `mode` is `none`. Experimental.
