@@ -150,19 +150,31 @@ test.describe('Dashboard', () => {
     });
 
     await test.step('Navigate to incident instances and verify count', async () => {
-      await operateDashboardPage.gotoDashboardPage();
+      // incidentInstancesBadge is cluster-wide, like the active badge above:
+      // incidents raised by concurrently-running specs between reading it
+      // and the processes view's own count make them diverge. Re-read a
+      // fresh count from the dashboard on each attempt.
+      await waitForAssertion({
+        assertion: async () => {
+          await operateDashboardPage.gotoDashboardPage();
 
-      const instancesWithIncidentCount =
-        await operateDashboardPage.incidentInstancesBadge.innerText();
+          const instancesWithIncidentCount =
+            await operateDashboardPage.incidentInstancesBadge.innerText();
 
-      await operateDashboardPage.clickIncidentInstancesLink();
+          await operateDashboardPage.clickIncidentInstancesLink();
 
-      await expect(
-        operateDashboardPage.processInstancesHeading(
-          instancesWithIncidentCount,
-          Number(instancesWithIncidentCount) > 1,
-        ),
-      ).toBeVisible();
+          await expect(
+            operateDashboardPage.processInstancesHeading(
+              instancesWithIncidentCount,
+              Number(instancesWithIncidentCount) > 1,
+            ),
+          ).toBeVisible({timeout: 5000});
+        },
+        onFailure: async () => {
+          await operateDashboardPage.gotoDashboardPage();
+        },
+        maxRetries: 5,
+      });
     });
   });
 
