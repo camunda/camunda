@@ -10,6 +10,7 @@ import {afterEach, beforeEach, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {cleanup, render} from 'vitest-browser-react';
 import {
+	Link,
 	Outlet,
 	RouterProvider,
 	createMemoryHistory,
@@ -28,6 +29,8 @@ import {storeSessionState} from '#/shared/browser-storage/session-storage';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {ProcessInstanceDefaultTabRedirect} from './ProcessInstanceDefaultTabRedirect';
 import {ProcessInstanceContext} from './useProcessInstancePage';
+import {ProcessInstancePageProvider} from './ProcessInstancePageProvider';
+import {ProcessInstanceTabs} from './ProcessInstanceTabs';
 
 beforeEach(() => {
 	storeSessionState('clientConfig', createSystemConfiguration());
@@ -111,9 +114,11 @@ it('should not override a navigation that starts before the default tab is known
 		getParentRoute: () => rootRoute,
 		path: '/operate/processes/$processInstanceId',
 		component: () => (
-			<ProcessInstanceContext value={{processInstanceId, processInstance, search: {}, selection: {}}}>
+			<ProcessInstancePageProvider processInstanceId={processInstanceId} processInstance={processInstance} search={{}}>
+				<ProcessInstanceTabs isHistoryTabVisible={false} />
 				<ProcessInstanceDefaultTabRedirect />
-			</ProcessInstanceContext>
+				<Link to="/operate/processes">Processes</Link>
+			</ProcessInstancePageProvider>
 		),
 	});
 	const processesRoute = createRoute({
@@ -139,15 +144,18 @@ it('should not override a navigation that starts before the default tab is known
 		</QueryClientProvider>,
 	);
 
-	void router.navigate({to: '/operate/processes'});
-	await expect.poll(() => router.state.status).toBe('pending');
+	await userEvent.click(screen.getByRole('link', {name: 'Processes'}));
 
 	const writer = writable.getWriter();
-	await writer.write(new TextEncoder().encode(JSON.stringify(createPaginatedResponse({items: []}))));
+	await writer.write(
+		new TextEncoder().encode(
+			JSON.stringify(
+				createPaginatedResponse({items: [{elementId: processInstance.processDefinitionId, waitingCount: 1}]}),
+			),
+		),
+	);
 	await writer.close();
-	await expect
-		.poll(() => queryClient.getQueryState(['processInstanceWaitStateStatistics', processInstanceId])?.status)
-		.toBe('success');
+	await expect.element(screen.getByRole('link', {name: 'Details'})).toBeVisible();
 	targetLoader.resolve();
 
 	await expect.element(screen.getByRole('heading', {name: 'Processes'})).toBeVisible();
