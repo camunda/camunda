@@ -437,6 +437,11 @@ public class DeploymentAnnotationProcessorTest {
       public String getTenantId() {
         return "TestTenantId";
       }
+
+      @Override
+      public String getProcessName() {
+        return "TestProcessName";
+      }
     };
   }
 

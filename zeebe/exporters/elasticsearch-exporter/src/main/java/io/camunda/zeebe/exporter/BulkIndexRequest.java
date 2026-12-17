@@ -24,6 +24,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
+import io.camunda.zeebe.protocol.record.value.deployment.ProcessMetadataValue;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointRecordValue;
 import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
@@ -61,6 +62,7 @@ final class BulkIndexRequest {
           .addMixIn(StorageOrdinalRelated.class, StorageOrdinalMixin.class)
           .addMixIn(ProcessInstanceRecordValue.class, ProcessInstanceMixin.class)
           .addMixIn(CheckpointRecordValue.class, CheckpointMixin.class)
+          .addMixIn(ProcessMetadataValue.class, ProcessMetadataMixin.class)
           .enable(Feature.ALLOW_SINGLE_QUOTES);
 
   // The property of the ES record template to store the sequence of the record.
@@ -91,6 +93,7 @@ final class BulkIndexRequest {
       "contiguousWithBackupPosition";
   private static final String PROCESS_IDS_PROPERTY = "bpmnProcessIds";
   private static final String NUMBER_OF_PARTITIONS_PROPERTY = "numberOfPartitions";
+  private static final String PROCESS_NAME_PROPERTY = "processName";
   private final List<IndexOperation> operations = new ArrayList<>();
   private BulkIndexAction lastIndexedMetadata;
   private int memoryUsageBytes = 0;
@@ -245,10 +248,15 @@ final class BulkIndexRequest {
   private static final class ClusterVariableMixin {}
 
   /**
-   * Applied on the property rather than on the runtime instruction type: the instruction
-   * implementation declares its own {@code @JsonIgnoreProperties}, which would shadow a mix-in on
-   * its value interface.
+   * Strips {@code processName}, added to the creation record template in 8.11, which the strict
+   * index of the previous version does not declare. This class-level ignoral shadows {@link
+   * StorageOrdinalMixin}, so it must also repeat the {@code storageOrdinal} ignoral.
+   *
+   * <p>The runtime-instruction ignoral is applied on the property rather than on the runtime
+   * instruction type: the instruction implementation declares its own
+   * {@code @JsonIgnoreProperties}, which would shadow a mix-in on its value interface.
    */
+  @JsonIgnoreProperties({STORAGE_ORDINAL_PROPERTY, PROCESS_NAME_PROPERTY})
   private abstract static class ProcessInstanceCreationMixin {
     @JsonIgnoreProperties({PROCESS_IDS_PROPERTY})
     abstract List<ProcessInstanceCreationRuntimeInstructionValue> getRuntimeInstructions();
@@ -280,4 +288,7 @@ final class BulkIndexRequest {
    */
   @JsonIgnoreProperties({CONTIGUOUS_WITH_BACKUP_POSITION_PROPERTY, NUMBER_OF_PARTITIONS_PROPERTY})
   private static final class CheckpointMixin {}
+
+  @JsonIgnoreProperties({PROCESS_NAME_PROPERTY})
+  private static final class ProcessMetadataMixin {}
 }
