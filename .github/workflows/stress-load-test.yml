@@ -126,6 +126,8 @@ jobs:
 
   # A `uses:` path cannot be dynamic, so each stable branch has its own setup job, and one runs per call.
   # enable-optimize is off without secondary storage, as newLoadTest.sh then skips Optimize's values file.
+  # The 8.8 and 8.9 workflows lack the load-test-setup-helm-values input, so their disk size goes
+  # through load-test-load, which common.mk appends to the same load-test-setup chart install.
   setup-88:
     name: Setup (stable/8.8)
     if: inputs.stable-branch == '8.8'
@@ -140,7 +142,7 @@ jobs:
       build-frontend: ${{ inputs.build-frontend }}
       enable-optimize: ${{ inputs.secondary-storage-type != 'none' }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      load-test-load: ${{ inputs.load-test-load }}
+      load-test-load: ${{ inputs.load-test-load }} ${{ inputs.load-test-setup-helm-values || (inputs.secondary-storage-type == 'elasticsearch' && '--set elasticsearch.storage.requests=64Gi' || '') }}
 
   setup-89:
     name: Setup (stable/8.9)
@@ -156,7 +158,7 @@ jobs:
       build-frontend: ${{ inputs.build-frontend }}
       enable-optimize: ${{ inputs.secondary-storage-type != 'none' }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      load-test-load: ${{ inputs.load-test-load }}
+      load-test-load: ${{ inputs.load-test-load }} ${{ inputs.load-test-setup-helm-values || (inputs.secondary-storage-type == 'elasticsearch' && '--set elasticsearch.storage.requests=64Gi' || '') }}
 
   setup-810:
     name: Setup (stable/8.10)
