@@ -13,10 +13,13 @@ import io.camunda.security.api.model.config.client.OutboundBasicConfiguration;
 import io.camunda.security.api.model.config.client.OutboundOidcConfiguration;
 import io.camunda.security.api.model.config.initialization.ConfiguredUser;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
+import io.camunda.zeebe.exporter.support.ExporterConfigMergeSupport;
 import java.lang.reflect.Field;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Identifies which configuration properties accept a secret reference, and which of those hold
@@ -46,6 +49,22 @@ public final class SecretReferenceProperties {
           ConfiguredUser.class, Set.of("username", "password"),
           ProxyConfiguration.class, Set.of("username", "password"));
 
+  /**
+   * Built-in exporter arguments that accept secret references, grouped by class. A {@code true}
+   * value marks a credential subject to literal validation.
+   */
+  static final Map<String, Map<String, Boolean>> EXPORTER_ARGUMENTS =
+      Map.of(
+          "io.camunda.exporter.CamundaExporter",
+          Map.of("connect.username", false, "connect.password", true),
+          "io.camunda.zeebe.exporter.ElasticsearchExporter",
+          Map.of("authentication.username", false, "authentication.password", true),
+          "io.camunda.zeebe.exporter.opensearch.OpensearchExporter",
+          Map.of("authentication.username", false, "authentication.password", true));
+
+  private static final String EXPORTERS = "data.exporters.";
+  private static final String ARGUMENTS = ".args.";
+
   private SecretReferenceProperties() {}
 
   public static boolean acceptsReference(final Field field) {
@@ -56,6 +75,50 @@ public final class SecretReferenceProperties {
   public static boolean isCredential(final Field field) {
     final var mark = field.getAnnotation(AcceptsSecretReference.class);
     return mark != null ? mark.credential() : listed(CREDENTIALS_OF_OTHER_MODULES, field);
+  }
+
+  /**
+   * Checks whether an exporter property such as {@code
+   * data.exporters.camundaexporter.args.connect.password} accepts a secret reference.
+   */
+  public static boolean acceptsReference(final Camunda camunda, final String property) {
+    return exporterArgument(camunda, property).isPresent();
+  }
+
+  public static boolean isCredential(final Camunda camunda, final String property) {
+    return exporterArgument(camunda, property).orElse(false);
+  }
+
+  /** Returns the argument paths and credential flags from {@link #EXPORTER_ARGUMENTS}. */
+  public static Map<String, Boolean> exporterArguments(final @Nullable String className) {
+    return className == null ? Map.of() : EXPORTER_ARGUMENTS.getOrDefault(className, Map.of());
+  }
+
+  /** Returns the credential flag, or empty if the argument doesn't accept secret references. */
+  private static Optional<Boolean> exporterArgument(final Camunda camunda, final String property) {
+    if (!property.startsWith(EXPORTERS)) {
+      return Optional.empty();
+    }
+    // An exporter id can itself contain ".args.". Try the longest id first.
+    for (int end = property.lastIndexOf(ARGUMENTS);
+        end >= EXPORTERS.length();
+        end = property.lastIndexOf(ARGUMENTS, end - 1)) {
+      final var exporter =
+          camunda.getData().getExporters().get(property.substring(EXPORTERS.length(), end));
+      if (exporter != null) {
+        final var argument =
+            normalizeExporterArgument(property.substring(end + ARGUMENTS.length()));
+        return Optional.ofNullable(exporterArguments(exporter.getClassName()).get(argument));
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * Matches the broker's binding of built-in exporter keys, not exporter IDs or custom map keys.
+   */
+  public static String normalizeExporterArgument(final String path) {
+    return ExporterConfigMergeSupport.normalizeKey(path);
   }
 
   private static boolean listed(final Map<Class<?>, Set<String>> fields, final Field field) {
