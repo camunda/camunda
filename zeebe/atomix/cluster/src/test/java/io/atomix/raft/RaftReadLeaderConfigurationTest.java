@@ -24,6 +24,8 @@ import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
+import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.protocol.VersionedAppendRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
@@ -35,7 +37,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -57,10 +61,13 @@ final class RaftReadLeaderConfigurationTest {
   private static final MemberId ID1 = MemberId.from("1");
   private static final MemberId ID2 = MemberId.from("2");
   private static final MemberId ID3 = MemberId.from("3");
+  private static final MemberId ID4 = MemberId.from("4");
+  private static final MemberId ID5 = MemberId.from("5");
   private static final MemberId ID9 = MemberId.from("9");
 
   private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
   private final List<RaftServer> servers = new LinkedList<>();
+  private final Map<MemberId, TestRaftServerProtocol> protocols = new ConcurrentHashMap<>();
   @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
   @TempDir private Path tmp;
 
@@ -151,11 +158,20 @@ final class RaftReadLeaderConfigurationTest {
 
   @Test
   void shouldReadAJointConfigurationAsJoint() {
-    // given a leader that cannot commit a change that removes a voter, as it is cut off
+    // given a leader that cannot commit a change that removes a voter, as no append that carries
+    // entries arrives, while its heartbeats still do, so a quorum confirms it as the leader
     final var cluster = startCluster(true, ID1, ID2, ID3);
     final var leader = awaitLeader(cluster);
     final var followers = followersOf(cluster, leader);
-    followers.forEach(follower -> protocolFactory.partition(idOf(follower)));
+    protocols
+        .get(idOf(leader))
+        .interceptRequest(
+            VersionedAppendRequest.class,
+            append ->
+                append.entries().isEmpty()
+                    ? CompletableFuture.completedFuture(null)
+                    : CompletableFuture.<Void>failedFuture(
+                        new IllegalStateException("entries are not delivered")));
     final var staying = idOf(followers.getFirst());
     sendReconfigure(
         leader,
@@ -320,6 +336,79 @@ final class RaftReadLeaderConfigurationTest {
             });
   }
 
+  @Test
+  void shouldNotAnswerWithTheStaleConfigurationOfADeposedLeader() {
+    // given a leader that is cut off from the other voters, which elect a new leader that commits
+    // a change of the configuration
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var oldLeader = awaitLeader(cluster);
+    protocolFactory.partition(idOf(oldLeader));
+    final var newLeader = awaitLeader(followersOf(cluster, oldLeader));
+    final var members = List.copyOf(configurationOf(newLeader).newMembers());
+    assertThat(sendReconfigure(newLeader, members, List.of(), 5L).join().status())
+        .isEqualTo(Status.OK);
+    assertThat(oldLeader.isLeader()).isTrue();
+
+    // when a member that can still reach the old leader asks it
+    final var response = askerOf(ID9, 0L).readConfiguration(idOf(oldLeader), request(ID9)).join();
+
+    // then it does not answer with its stale configuration as the committed one of the leader
+    assertThat(response.status())
+        .describedAs(
+            "a deposed leader answered %s, while the leader committed membership version 5",
+            response.configuration())
+        .isEqualTo(Status.ERROR);
+  }
+
+  @Test
+  void shouldReadThroughAMemberThatWasReplacedWhileTheReaderLagged() {
+    // given a member that gets no entries from the leader, so its configuration does not change
+    final var cluster = startCluster(true, ID1, ID2, ID3, ID4, ID5);
+    final var leader = awaitLeader(cluster);
+    final var reader = votersOtherThan(cluster, leader, 1).getFirst();
+    final var replaced = votersOtherThan(cluster, leader, 2).getFirst();
+    protocolFactory.blockMessagesTo(idOf(reader));
+
+    // and a member that is then replaced with a new incarnation, which takes part as passive
+    final var members =
+        cluster.stream()
+            .map(
+                server ->
+                    server == replaced
+                        ? member(idOf(server), Type.PASSIVE, 1L)
+                        : member(idOf(server), Type.ACTIVE, 0L))
+            .toList();
+    assertThat(sendReconfigure(leader, members, List.of(), 1L).join().status())
+        .isEqualTo(Status.OK);
+    replaced.shutdown().join();
+    final var replacement =
+        createServerIn(
+            idOf(replaced),
+            "replacement",
+            true,
+            cluster.stream()
+                .filter(server -> server != replaced)
+                .map(RaftReadLeaderConfigurationTest::idOf)
+                .toArray(MemberId[]::new));
+    replacement.startWithoutConfiguration(1L).orTimeout(30, TimeUnit.SECONDS).join();
+    Awaitility.await("the new incarnation is passive and knows the leader")
+        .atMost(Duration.ofSeconds(20))
+        .until(
+            () ->
+                replacement.getRole() == Role.PASSIVE
+                    && onRaftThread(
+                        replacement, () -> replacement.getContext().getLeader() != null));
+
+    // when the lagging member reads the configuration of the leader through the new incarnation
+    final var read = reader.readLeaderConfiguration(idOf(replaced));
+
+    // then it gets the configuration of the leader, which any member may relay
+    assertThat(read)
+        .succeedsWithin(Duration.ofSeconds(10))
+        .extracting(view -> view.membershipVersion())
+        .isEqualTo(1L);
+  }
+
   private static ReadConfigurationRequest request(final MemberId from) {
     return ReadConfigurationRequest.builder().withFrom(from).build();
   }
@@ -425,9 +514,17 @@ final class RaftReadLeaderConfigurationTest {
 
   private RaftServer createServer(
       final MemberId id, final boolean systemPartition, final MemberId... others) {
+    return createServerIn(id, id.id(), systemPartition, others);
+  }
+
+  private RaftServer createServerIn(
+      final MemberId id,
+      final String directory,
+      final boolean systemPartition,
+      final MemberId... others) {
     final var storage =
         RaftStorage.builder(meterRegistry)
-            .withDirectory(tmp.resolve(id.id()).toFile())
+            .withDirectory(tmp.resolve(directory).toFile())
             .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
             .withMaxSegmentSize(1024 * 10)
             .build();
@@ -438,10 +535,12 @@ final class RaftReadLeaderConfigurationTest {
     // a leader that cannot reach the others does not step down while the test looks
     partitionConfig.setMaxQuorumResponseTimeout(Duration.ofMinutes(10));
     partitionConfig.setSystemPartition(systemPartition);
+    final var protocol = protocolFactory.newServerProtocol(id);
+    protocols.put(id, protocol);
     final var server =
         RaftServer.builder(id)
             .withMembershipService(StaticClusterMembershipService.of(id, others))
-            .withProtocol(protocolFactory.newServerProtocol(id))
+            .withProtocol(protocol)
             .withStorage(storage)
             .withPartitionConfig(partitionConfig)
             .withMeterRegistry(meterRegistry)
