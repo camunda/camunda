@@ -65,8 +65,8 @@ test.describe('Variable History - empty history', () => {
     });
 
     await test.step('Wait until a later user change is in the history', async () => {
-      // History is written in order, so once this later change is searchable
-      // a change to total would be searchable too.
+      // The history index has one shard (the default), so once this later
+      // change is searchable a change to total would be searchable too.
       await setVariablesViaApi(request, processInstanceKey, {marker: 'set'});
       await expectVariableHistoryCount(
         request,
