@@ -7,12 +7,14 @@
  */
 // Run: node --test optimize/scripts/harness/harness.test.mjs
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { changedLines, compileErrorFiles, compileErrors, guardViolations, isHarnessState, isReportOf, mutantId, worstStatus, openMutants, parseFeature, parseMutations, parseTestReport, parseTicket, parseVerdict, protectedCommandAllowed, scenarioTestsInSource, validateDefinition } from './lib.mjs';
 import { decideBash, decideEdit } from './hook.mjs';
+import { uncommittedInputs } from './mutation.mjs';
 
 const config = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'harness.config.json'), 'utf8'));
 
@@ -235,6 +237,28 @@ describe('hook decisions', () => {
       assert.equal(decideBash(no, config).code, 2, no);
     }
     assert.equal(protectedCommandAllowed('node optimize/scripts/harness/gate.mjs status'), true);
+  });
+
+  it('should leave a settings.json alone that is not the hook registration', () => {
+    for (const ok of ['cp /tmp/settings-template.json webapp/settings.json', 'git commit -m "docs: explain settings.json"', 'cat optimize/client/settings.json']) {
+      assert.equal(decideBash(ok, config).code, 0, ok);
+    }
+    assert.equal(decideBash('rm settings.json', config, false, 'webapp').code, 0);
+    // The registration itself stays protected, by path or from inside its directory.
+    assert.equal(decideBash('rm settings.json', config, false, '.claude').code, 2);
+    assert.equal(decideBash('echo {} > .claude/settings.json', config).code, 2);
+  });
+
+  it('should refuse to start a ticket from a local copy of the issue', () => {
+    const r = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'gate.mjs'), 'start', '1', '--body-file', 'issue.md'], { encoding: 'utf8' });
+    assert.equal(r.status, 3);
+    assert.match(r.stderr, /reads the issue from GitHub/);
+  });
+
+  it('should name the uncommitted production and test files that make a mutation run unsound', () => {
+    const files = ['optimize/backend/src/main/java/io/camunda/optimize/A.java', 'optimize/backend/src/test/java/io/camunda/optimize/ATest.java', 'optimize/AGENTS.md', 'optimize/client/src/App.tsx', 'zeebe/engine/src/main/java/B.java', ''];
+    assert.deepEqual(uncommittedInputs(files, config), ['optimize/backend/src/main/java/io/camunda/optimize/A.java', 'optimize/backend/src/test/java/io/camunda/optimize/ATest.java']);
+    assert.deepEqual(uncommittedInputs(['optimize/AGENTS.md'], config), []);
   });
 
   it('should recognise the harness however a command spells its path', () => {

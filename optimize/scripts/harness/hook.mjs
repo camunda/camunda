@@ -49,14 +49,25 @@ export function decideEdit(path, state, config, maintenance = false) {
 
 // The harness named by any spelling of its path: with or without the trailing slash, or by the
 // name of one of its scripts after a cd into a parent directory.
-const HARNESS_NAMES = /scripts[\\/]+harness\b|optimize-harness|\b(gate|hook|ticket|mutation|conventions|risk)\.mjs\b|\bharness\.(config\.json|test\.mjs)\b|\bsettings\.json\b/;
+const HARNESS_NAMES = /scripts[\\/]+harness\b|optimize-harness|\b(gate|hook|ticket|mutation|conventions|risk)\.mjs\b|\bharness\.(config\.json|test\.mjs)\b/;
 const CD_TOWARDS_HARNESS = /\b(cd|pushd)\s+\S*(optimize|scripts)\b/;
+
+/**
+ * Protected single files, split into directory and name. A name such as settings.json is common
+ * outside the harness, so it counts only when the command or its directory also reaches the
+ * file's own directory.
+ */
+const protectedFiles = (config) =>
+  config.protectedPaths
+    .filter((p) => !p.endsWith('/') && p.includes('/'))
+    .map((p) => ({ parent: p.slice(0, p.lastIndexOf('/')), name: p.slice(p.lastIndexOf('/') + 1) }));
 
 /** Does a shell command, run in `cwd` (repo-relative), reach the harness or its state? */
 export function touchesHarness(command, config, cwd = '') {
   const dir = cwd.replace(/\/+$/, '');
   if (config.protectedPaths.some((p) => dir === p.replace(/\/+$/, '') || dir.startsWith(p))) return true;
   if (config.protectedPaths.some((p) => command.includes(p.replace(/\/+$/, ''))) || HARNESS_NAMES.test(command)) return true;
+  if (protectedFiles(config).some(({ parent, name }) => command.includes(name) && (command.includes(parent) || dir === parent || dir.startsWith(`${parent}/`)))) return true;
   const onTheWay = config.protectedPaths.some((p) => dir !== '' && p.startsWith(`${dir}/`)) || CD_TOWARDS_HARNESS.test(command);
   return onTheWay && /\bharness\b/.test(command);
 }

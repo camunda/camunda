@@ -260,9 +260,11 @@ function human(root, command, arg) {
 function main(argv) {
   const [command, arg, ...rest] = argv;
   const root = repoRoot();
-  const flag = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : null);
   let r;
-  if (command === 'start' && /^\d+$/.test(arg ?? '')) r = start(root, arg, { bodyFile: flag('--body-file') });
+  // A started ticket is checked against the issue on GitHub, never against a local copy of it:
+  // a copy can leave out the open points or dependencies that make the real ticket not ready.
+  if (command === 'start' && rest.includes('--body-file')) r = out(3, 'gate.mjs start reads the issue from GitHub and takes no --body-file. To check a draft offline, use: ticket.mjs check <ticket> --body-file <file>');
+  else if (command === 'start' && /^\d+$/.test(arg ?? '')) r = start(root, arg);
   else if (command === 'red') r = red(root);
   else if (command === 'green') r = green(root);
   else if (command === 'review') r = review(root);

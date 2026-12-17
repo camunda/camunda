@@ -22,6 +22,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { changedLines, fill, git, inputsFingerprint, inScope, isProduction, isTest, javaClassName, javaEnv, loadConfig, mutantId, openMutants, owningModule, parseMutations, readIfExists, repoRoot, run, stateDir } from './lib.mjs';
 
+/**
+ * Production and test files in scope that differ from HEAD or are not committed. PIT compiles the
+ * working tree, while the classes and lines to judge come from the committed diff, so with such
+ * files a mutant can fall outside the judged lines and the check would pass wrongly.
+ */
+export function uncommittedInputs(files, config) {
+  return [...new Set(files)].filter((f) => f && inScope(f, config) && (isProduction(f, config) || isTest(f, config))).sort();
+}
+
 /** Changed production classes: [{ file, module, className, lines:Set }]. */
 export function targets(root, base, config) {
   const diff = git(['diff', '-U0', '--diff-filter=AMR', `${base}...HEAD`, '--', ...config.scopePaths], root);
@@ -49,6 +58,11 @@ function main(argv) {
   const config = loadConfig();
   const root = repoRoot();
   const base = flag('--base') ?? config.mutation.base;
+  const uncommitted = uncommittedInputs([...git(['diff', '--name-only', 'HEAD'], root).split('\n'), ...git(['ls-files', '--others', '--exclude-standard'], root).split('\n')], config);
+  if (uncommitted.length > 0) {
+    process.stderr.write(`Mutation check did not run: it judges the committed change, and these files have uncommitted changes. Commit or stash them first:\n${uncommitted.map((f) => `- ${f}`).join('\n')}\n`);
+    return 3;
+  }
   // What this run measures: the diff from this base, with the content as it is now.
   const baseSha = git(['merge-base', base, 'HEAD'], root).trim();
   const fingerprint = inputsFingerprint(root, baseSha, config);
