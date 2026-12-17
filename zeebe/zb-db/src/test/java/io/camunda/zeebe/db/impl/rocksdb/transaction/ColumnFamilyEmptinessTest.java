@@ -23,6 +23,7 @@ import io.camunda.zeebe.db.impl.rocksdb.RocksDbConfiguration.MemoryAllocationStr
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.rocksdb.ColumnFamilyHandle;
@@ -32,6 +33,11 @@ import org.rocksdb.RocksDBException;
 import org.rocksdb.RocksIterator;
 
 final class ColumnFamilyEmptinessTest {
+
+  @BeforeAll
+  static void loadRocksDb() {
+    RocksDB.loadLibrary();
+  }
 
   @Test
   void shouldProbeOnlyOnceForAnUnusedFamily() throws Exception {
