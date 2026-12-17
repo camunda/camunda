@@ -8,6 +8,7 @@
 package io.camunda.secretstore.hashicorpvault;
 
 import io.camunda.secretstore.SecretStoreUnavailableException;
+import io.camunda.secretstore.hashicorpvault.CallTimeout.VaultCall;
 import io.github.jopenlibs.vault.EnvironmentLoader;
 import io.github.jopenlibs.vault.Vault;
 import io.github.jopenlibs.vault.VaultConfig;
@@ -24,6 +25,8 @@ import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 import org.jspecify.annotations.Nullable;
@@ -49,7 +52,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>{@code callTimeout} bounds connecting and the wait for each answer's headers. The driver
  *       takes that timeout in whole seconds only, so it is rounded up: rounding down would turn a
  *       sub-second timeout into 0, which the driver treats as no timeout. Reading an answer's body
- *       is not bounded, so a caller that needs a deadline for the whole call must add one.
+ *       is not bounded by it: {@link #bounded} bounds a whole call.
  *   <li>The driver's retry loop is off: it sleeps on the calling thread, and the engine's scheduler
  *       owns retrying an unavailable store.
  * </ul>
@@ -68,6 +71,10 @@ final class HashiCorpVaultClients implements AutoCloseable {
   private final HttpClient httpClient;
   private final String address;
   private final int readTimeoutSeconds;
+  private final ExecutorService callExecutor =
+      Executors.newCachedThreadPool(
+          Thread.ofPlatform().daemon().name("secret-store-hashicorp-vault-call-", 0).factory());
+  private final CallTimeout callTimeout;
 
   /**
    * @throws IllegalArgumentException if {@code caBundlePath} is set but cannot be read or holds no
@@ -91,6 +98,20 @@ final class HashiCorpVaultClients implements AutoCloseable {
       builder.sslContext(trustingOnly(caBundlePath));
     }
     httpClient = builder.build();
+    callTimeout = new CallTimeout(callExecutor, config.callTimeout());
+  }
+
+  /**
+   * Runs one call to Vault, bounded as a whole by the store's call timeout, which the driver's own
+   * timeout is not: that one ends at the answer's headers.
+   *
+   * @param what what the call does, for the failure message, e.g. {@code "sign in"}
+   * @throws VaultException what the call throws
+   * @throws SecretStoreUnavailableException past the call timeout, if the caller is interrupted, or
+   *     if the clients are closed
+   */
+  <T> T bounded(final String what, final VaultCall<T> call) throws VaultException {
+    return callTimeout.call(what, call);
   }
 
   /**
@@ -139,10 +160,12 @@ final class HashiCorpVaultClients implements AutoCloseable {
 
   /**
    * Stops the shared {@link HttpClient}, aborting calls in flight: {@link HttpClient#close()} would
-   * wait for them, and one whose body stalls is bounded by no timeout.
+   * wait for them, and one whose body stalls is bounded by no timeout. Calls still waiting in
+   * {@link #bounded} are interrupted.
    */
   @Override
   public void close() {
+    callExecutor.shutdownNow();
     httpClient.shutdownNow();
   }
 
