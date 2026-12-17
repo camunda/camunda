@@ -724,7 +724,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     raft.checkThread();
     if (isRunning()) {
       appender.appendEntries();
-      appender.stepDownIfQuorumUnreachable();
+      appender.stepDownIfStalled(System.currentTimeMillis());
     }
   }
 
@@ -1043,6 +1043,14 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       return;
     }
 
+    // During joint consensus the old configuration can still make this leader appear
+    // active. Don't accept writes behind a configuration that will end its leadership.
+    if ((configuring() || jointConsensus())
+        && !raft.getCluster().isLocalVoterInNewConfiguration()) {
+      appendListener.onWriteError(new NoLeader("Leader is leaving the voter set"));
+      return;
+    }
+
     final ValidationResult result = raft.getEntryValidator().validateEntry(lastZbEntry, entry);
     if (result.failed()) {
       appendListener.onWriteError(new IllegalStateException(result.errorMessage()));
@@ -1088,28 +1096,21 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
           raft.getThreadContext());
     }
 
-    appendEntriesFuture.whenCompleteAsync(
+    // Appender futures complete on the Raft thread. Deliver the terminal outcome here:
+    // shutdown discards tasks queued from close(), including outstanding client errors.
+    appendEntriesFuture.whenComplete(
         (commitIndex, commitError) -> {
-
-          // have the state machine apply the index which should do nothing but ensures it keeps
-          // up to date with the latest entries, so it can handle configuration and initial
-          // entries properly on fail over
           if (commitError == null) {
-            if (isRunning()) {
-              appendListener.onCommit(commitIndex, committedPosition);
-            }
+            appendListener.onCommit(commitIndex, committedPosition);
           } else {
-            long index = -1L;
-            if (commitError instanceof final AppendFailureException appendFailureException) {
-              index = appendFailureException.getIndex();
-            }
+            final long index =
+                commitError instanceof final AppendFailureException failure
+                    ? failure.getIndex()
+                    : -1L;
             appendListener.onCommitError(index, commitError);
-            // replicating the entry will be retried on the next append request
-            // commitIndex is always null here, because the future completed with an error
             log.warn("Failed to replicate entry: {}", entryIndex, commitError);
           }
-        },
-        raft.getThreadContext());
+        });
   }
 
   public synchronized void onInitialEntriesCommitted(final Runnable runnable) {

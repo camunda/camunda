@@ -180,6 +180,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private boolean ongoingTransition = false;
   // Raft thread only. Never reset: it lives as long as this context.
   private boolean campaigningDisallowed = false;
+  private CompletableFuture<Void> stalledFlush = CompletableFuture.completedFuture(null);
   // Keeps track of snapshot replication to notify new listeners about missed events
   private MissedSnapshotReplicationEvents missedSnapshotReplicationEvents =
       MissedSnapshotReplicationEvents.NONE;
@@ -965,7 +966,15 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    * campaign still grants votes and polls.
    */
   public boolean isCampaigningDisallowed() {
-    return campaigningDisallowed;
+    return campaigningDisallowed || !stalledFlush.isDone();
+  }
+
+  /** Don't immediately win another election with the same stalled disk. */
+  public void stepDownUntilFlushed(final CompletableFuture<Void> flush) {
+    checkThread();
+    stalledFlush = flush;
+    setLeader(null);
+    transition(Role.FOLLOWER);
   }
 
   /**

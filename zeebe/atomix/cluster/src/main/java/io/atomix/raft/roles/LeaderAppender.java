@@ -70,6 +70,10 @@ final class LeaderAppender {
   private final int maxBatchSizePerAppend;
   private final RaftContext raft;
   private boolean open = true;
+  private final boolean overlapFlush;
+  private long flushStartTime;
+  private CompletableFuture<Void> localFlush;
+  private long localMatchIndex;
 
   private final LeaderAppenderMetrics metrics;
   private final long leaderTime;
@@ -85,6 +89,7 @@ final class LeaderAppender {
   LeaderAppender(final LeaderRole leader) {
     raft = checkNotNull(leader.raft, "context cannot be null");
     metrics = new LeaderAppenderMetrics(raft.getName(), raft.getMeterRegistry());
+    overlapFlush = raft.getLog().flushesAsynchronously();
     maxBatchSizePerAppend = raft.getMaxAppendBatchSize();
     leaderTime = System.currentTimeMillis();
     leaderIndex =
@@ -627,11 +632,13 @@ final class LeaderAppender {
       return CompletableFuture.completedFuture(index);
     }
 
-    // If there are no other stateful servers in the cluster, immediately commit the index OR
-    // If there are no other active members in the cluster, update the commit index and complete the
-    // commit.
-    // The updated commit index will be sent to passive/reserve members on heartbeats.
-    if (raft.getCluster().isSingleMemberCluster()) {
+    if (!open) {
+      return CompletableFuture.failedFuture(
+          new NoLeader("Cannot replicate entries on closed leader"));
+    }
+
+    final boolean singleVoter = raft.getCluster().isSingleMemberCluster();
+    if (singleVoter && !overlapFlush) {
       try {
         raft.setCommitIndex(index);
         completeCommits(index);
@@ -641,20 +648,53 @@ final class LeaderAppender {
       }
     }
 
-    if (!open) {
-      return CompletableFuture.failedFuture(
-          new NoLeader("Cannot replicate entries on closed leader"));
+    final var existing = appendFutures.get(index);
+    if (existing != null) {
+      return existing;
+    }
+    final var result = new CompletableFuture<Long>();
+    appendFutures.put(index, result);
+    if (overlapFlush && flushStartTime == 0 && index > localMatchIndex) {
+      flushLocal(index);
     }
 
-    // Only send entry-specific AppendRequests to active members of the cluster.
-    return appendFutures.computeIfAbsent(
-        index,
-        i -> {
-          for (final RaftMemberContext member : raft.getCluster().getReplicationTargets()) {
-            appendEntries(member);
-          }
-          return new CompletableFuture<>();
-        });
+    if (!singleVoter) {
+      for (final RaftMemberContext member : raft.getCluster().getReplicationTargets()) {
+        appendEntries(member);
+      }
+    }
+    return result;
+  }
+
+  // Keep one local flush in flight. Entries appended meanwhile share the next force unless
+  // the current one already covered them. Never wait for disk on the Raft thread.
+  private void flushLocal(final long index) {
+    flushStartTime = System.currentTimeMillis();
+    // Use a Raft task rather than an ignored future stage: exceptions during commit must reach
+    // the Raft thread's error handler.
+    localFlush = raft.getLog().flush(index);
+    localFlush.whenComplete(
+        (ignored, error) -> raft.getThreadContext().execute(() -> onLocalFlush(index, error)));
+  }
+
+  private void onLocalFlush(final long index, final Throwable error) {
+    if (!open) {
+      return;
+    }
+    if (error != null) {
+      LOGGER.warn("Failed to flush leader log at index {}, stepping down", index, error);
+      raft.transition(RaftServer.Role.FOLLOWER);
+      return;
+    }
+
+    flushStartTime = 0;
+    localMatchIndex = raft.getLog().getLastFlushedIndex();
+    if (!appendFutures.isEmpty() && appendFutures.lastKey() > localMatchIndex) {
+      flushLocal(appendFutures.lastKey());
+    }
+    // Local durability and replication can finish in either order. Recompute the
+    // quorum in the current configuration, including during joint consensus.
+    commitEntries();
   }
 
   /**
@@ -816,16 +856,24 @@ final class LeaderAppender {
     recordHeartbeat(member, timestamp);
   }
 
-  /**
-   * Steps down a leader whose voters can never form a quorum, as a joint configuration replaced the
-   * incarnation of too many of them. Their answers do not fail, so failAttempt never sees it.
-   */
-  void stepDownIfQuorumUnreachable() {
-    if (!open || !raft.getCluster().hasUnreachableQuorum()) {
+  /** Check for stalls that successful heartbeats would otherwise hide from failAttempt. */
+  void stepDownIfStalled(final long now) {
+    if (!open) {
       return;
     }
-    final long quorumResponseTime =
-        System.currentTimeMillis() - Math.max(computeResponseTime(), leaderTime);
+    if (flushStartTime != 0
+        && now - flushStartTime > maxQuorumResponseTimeout
+        && !raft.getCluster().isSingleMemberCluster()) {
+      LOGGER.warn("Leader log flush pending for {} ms, stepping down", now - flushStartTime);
+      raft.stepDownUntilFlushed(localFlush);
+      return;
+    }
+
+    // A joint configuration can replace the incarnation of too many voters to form a quorum.
+    if (!raft.getCluster().hasUnreachableQuorum()) {
+      return;
+    }
+    final long quorumResponseTime = now - Math.max(computeResponseTime(), leaderTime);
     if (quorumResponseTime > maxQuorumResponseTimeout) {
       LOGGER.warn(
           "No quorum can answer for {} > {}, stepping down",
@@ -1181,11 +1229,14 @@ final class LeaderAppender {
   private void commitEntries() {
     raft.checkThread();
 
-    final long commitIndex =
+    final long replicatedIndex =
         raft.getCluster()
             .getQuorumFor(RaftMemberContext::getMatchIndex)
             // If there are no remote members, commit up to the last log index.
             .orElseGet(() -> raft.getLog().getLastIndex());
+
+    final long commitIndex =
+        overlapFlush ? Math.min(replicatedIndex, localMatchIndex) : replicatedIndex;
 
     // If the commit index has increased then update the commit index. Note that in order to ensure
     // the leader completeness property holds, we verify that the commit index is greater than or

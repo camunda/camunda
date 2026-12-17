@@ -1,0 +1,345 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.atomix.raft;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftException.AppendFailureException;
+import io.atomix.raft.RaftException.NoLeader;
+import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.impl.RaftContext;
+import io.atomix.raft.roles.LeaderRole;
+import io.atomix.raft.storage.log.CoalescedFlusher;
+import io.atomix.raft.zeebe.util.TestAppender;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.Random;
+import org.jmock.lib.concurrent.DeterministicScheduler;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+// A blocking join on the Raft thread would prevent the test from ever driving the disk.
+@Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+final class LeaderFlushOverlapTest {
+  private final DeterministicScheduler disk = new DeterministicScheduler();
+  private final TestAppender client = new TestAppender();
+  @TempDir private Path directory;
+  private ControllableRaftContexts raft;
+  private int leaderNumber;
+  private RaftContext leader;
+  private CoalescedFlusher flusher;
+
+  @AfterEach
+  void shutdown() throws IOException {
+    raft.shutdown();
+  }
+
+  @Test
+  void shouldWaitForLocalFlushEvenWhenBothFollowersAcknowledge() throws Exception {
+    // given
+    startCluster(3);
+    final long index = append();
+
+    // when
+    replicateToFollower(1, index);
+    replicateToFollower(0, index);
+
+    // then
+    assertThat(leader.getLog().getLastFlushedIndex()).isLessThan(index);
+    assertPending(index);
+    flushLeader();
+    assertCommitted(index);
+  }
+
+  @Test
+  void shouldCommitOnlyTheDurablePrefixWhenQuorumCatchesUp() throws Exception {
+    // given
+    startCluster(3);
+    final long first = append();
+    flushLeader();
+    assertThat(leader.getLog().getLastFlushedIndex()).isEqualTo(first);
+    assertPending(first);
+    final long second = append();
+
+    // when
+    replicateToFollower(1, second);
+
+    // then
+    assertCommitted(first);
+    flushLeader();
+    assertCommitted(first, second);
+  }
+
+  @Test
+  void shouldCommitInOrderWhenTheSecondAcknowledgementArrivesFirst() throws Exception {
+    // given
+    startCluster(3);
+    final long first = append();
+    raft.runUntilDone(1);
+    assertThat(raft.getRaftContext(1).getLog().getLastIndex()).isEqualTo(first);
+    final var firstResponses = raft.holdResponses(leaderNumber);
+    final long second = append();
+
+    // when
+    replicateToFollower(1, second);
+    firstResponses.run();
+    raft.runUntilDone();
+
+    // then
+    assertPending(first);
+    flushLeader();
+    assertCommitted(first, second);
+  }
+
+  @Test
+  void shouldWaitForLocalDurabilityWithASingleVoter() throws Exception {
+    // given
+    startCluster(1);
+
+    // when
+    final long index = append();
+
+    // then
+    assertPending(index);
+    flushLeader();
+    assertCommitted(index);
+  }
+
+  @Test
+  void shouldReportPendingCommitFailureBeforeShutdownDiscardsQueuedTasks() throws Exception {
+    // given
+    startCluster(1);
+    final long index = append();
+
+    // when - do not run any tasks queued by stop
+    leader.getThreadContext().execute(() -> leader.getRaftRole().stop().join());
+    raft.runNextTask(MemberId.from(String.valueOf(leaderNumber)));
+
+    // then
+    assertThat(client.getErrors())
+        .singleElement()
+        .isInstanceOfSatisfying(
+            AppendFailureException.class, error -> assertThat(error.getIndex()).isEqualTo(index));
+  }
+
+  @Test
+  void shouldNotAcceptWritesWhileTheLastVoterIsLeaving() throws Exception {
+    // given - the joint configuration has committed; the final removal still needs a force
+    startCluster(1);
+    final var leaving = raft.leave(leader.getCluster().getLocalMember().memberId());
+    raft.runUntilDone();
+    raft.runUntilDone(leaderNumber);
+    flushLeader();
+    final long removal = leader.getLog().getLastIndex();
+    assertThat(leader.getCluster().getConfiguration().allMembers()).isEmpty();
+    assertPending(removal);
+    assertThat(leaving).isNotDone();
+
+    // when
+    assertWriteRejected(removal);
+    flushLeader();
+    raft.runUntilDone(leaderNumber);
+
+    // then
+    assertThat(leaving).isCompleted();
+    assertThat(leader.getRole()).isEqualTo(Role.INACTIVE);
+    assertThat(leader.getLog().getLastIndex()).isEqualTo(removal);
+    assertThat(leader.getCommitIndex()).isEqualTo(removal);
+    assertThat(client.getCommitted()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = RaftMember.Type.class,
+      names = {"PASSIVE", "PROMOTABLE"})
+  void shouldRejectWritesBehindDemotionWhileLocalFlushIsPending(final RaftMember.Type type)
+      throws Exception {
+    // given - the old and new voter sets both acknowledge the joint configuration
+    startCluster(3);
+    final var member = leader.getCluster().getLocalMember();
+    final var demoting = member.demote(type);
+    raft.runUntilDone();
+    final long joint = leader.getLog().getLastIndex();
+    assertWriteRejected(joint);
+    replicateConfiguration(joint);
+    flushLeader();
+    assertThat(leader.getCommitIndex()).isEqualTo(joint);
+    assertThat(member.getType()).isEqualTo(type);
+    final long demotion = leader.getLog().getLastIndex();
+    replicateConfiguration(demotion);
+    assertPending(demotion);
+    assertThat(demoting).isNotDone();
+
+    // when - the new voters have accepted the demotion but the old leader is still running
+    assertWriteRejected(demotion);
+    flushLeader();
+
+    // then
+    assertThat(demoting).isCompleted();
+    assertThat(leader.getRole()).isEqualTo(Role.valueOf(type.name()));
+    assertThat(leader.getCommitIndex()).isEqualTo(demotion);
+    assertThat(client.getCommitted()).isEmpty();
+  }
+
+  @Test
+  void shouldAllowAHealthyVoterToCommitWhileTheHighestPriorityDiskRemainsStalled()
+      throws Exception {
+    // given - the highest priority member times out waiting for its disk
+    startCluster(3);
+    final long index = append();
+    replicateToFollower(1, index);
+    replicateToFollower(0, index);
+    leader.stepDownUntilFlushed(leader.getLog().flush(index));
+    assertThat(leader.isCampaigningDisallowed()).isTrue();
+
+    // when - only the other disks make progress
+    for (int i = 0; i < 200 && raft.getRaftContext(1).getCommitIndex() <= index; i++) {
+      raft.tickHeartbeatTimeout();
+      raft.processAllMessage();
+      raft.runUntilDone();
+      assertThat(leader.getRole()).isEqualTo(Role.FOLLOWER);
+    }
+
+    // then - the next leader committed its no-op, including the previous term's entry
+    assertThat(raft.getRaftContext(1).getCommitIndex()).isGreaterThan(index);
+    assertThat(leader.getLog().getLastFlushedIndex()).isLessThan(index);
+    flushLeader();
+    assertThat(leader.isCampaigningDisallowed()).isFalse();
+  }
+
+  @Test
+  void shouldStepDownIfLocalFlushFailsAfterQuorum() throws Exception {
+    // given
+    startCluster(3);
+    final long index = append();
+    replicateToFollower(1, index);
+    assertPending(index);
+
+    // when - closing the flusher fails the pending force without stopping the leader
+    flusher.close();
+    raft.runUntilDone();
+
+    // then
+    assertThat(leader.getLog().getLastFlushedIndex()).isLessThan(index);
+    assertCommitFailed(index);
+  }
+
+  @Test
+  void shouldIgnoreFlushAfterSteppingDownWithAQuorum() throws Exception {
+    // given
+    startCluster(3);
+    final long index = append();
+    replicateToFollower(1, index);
+
+    // when
+    leader.getThreadContext().execute(() -> leader.transition(Role.FOLLOWER));
+    raft.runUntilDone();
+    assertCommitFailed(index);
+    flushLeader();
+
+    // then
+    assertThat(leader.getLog().getLastFlushedIndex()).isEqualTo(index);
+    assertCommitFailed(index);
+  }
+
+  private void startCluster(final int voters) throws Exception {
+    raft = new ControllableRaftContexts(voters, cfg -> cfg.setMaxAppendsPerFollower(6));
+    leaderNumber = voters - 1;
+    final var leaderId = MemberId.from(String.valueOf(leaderNumber));
+    flusher = new CoalescedFlusher(new DeterministicSingleThreadContext(disk, leaderId));
+    raft.setFlusherFactory(leaderId, ignored -> flusher);
+    raft.setup(directory, new Random(1));
+    leader = raft.getRaftContext(leaderId);
+    raft.tickElectionTimeout(leaderId);
+    for (int i = 0; i < 100 && !raft.allMembersAreReady(); i++) {
+      raft.tickHeartbeatTimeout();
+      raft.processAllMessage();
+      raft.runUntilDone();
+      flushLeader();
+    }
+    assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    raft.assertAllMembersAreReady();
+    // Deliver the outstanding bootstrap round before sending client appends.
+    raft.processAllMessage();
+    raft.runUntilDone();
+    raft.runUntilDone(leaderNumber);
+  }
+
+  private long append() {
+    final long index = leader.getLog().getLastIndex() + 1;
+    submitWrite(index);
+    assertThat(leader.getLog().getLastIndex()).isEqualTo(index);
+    return index;
+  }
+
+  private void assertWriteRejected(final long lastIndex) {
+    submitWrite(lastIndex + 1);
+    // Reject before writing, not by truncating the entry when we step down.
+    assertThat(client.getWritten()).isEmpty();
+    assertThat(client.getErrors()).hasSize(1);
+    assertThat(client.pollError()).isInstanceOf(NoLeader.class);
+    assertThat(leader.getLog().getLastIndex()).isEqualTo(lastIndex);
+  }
+
+  private void submitWrite(final long position) {
+    ((LeaderRole) leader.getRaftRole())
+        .appendEntry(position, position, ByteBuffer.allocate(Integer.BYTES), client);
+    raft.runUntilDone();
+  }
+
+  private void replicateConfiguration(final long index) {
+    // Each follower receives a configure request before the append carrying the entry.
+    raft.runUntilDone(0);
+    raft.runUntilDone(1);
+    raft.runUntilDone(leaderNumber);
+    replicateToFollower(1, index);
+    replicateToFollower(0, index);
+  }
+
+  private void replicateToFollower(final int follower, final long index) {
+    raft.runUntilDone(follower);
+    raft.runUntilDone(leaderNumber);
+    final var member =
+        leader.getCluster().getMemberContext(MemberId.from(String.valueOf(follower)));
+    assertThat(member.getMatchIndex()).isEqualTo(index);
+  }
+
+  private void flushLeader() {
+    disk.runUntilIdle();
+    raft.runUntilDone();
+  }
+
+  private void assertPending(final long index) {
+    assertThat(leader.getCommitIndex()).isLessThan(index);
+    assertThat(client.getCommitted()).isEmpty();
+    assertThat(client.getErrors()).isEmpty();
+  }
+
+  private void assertCommitted(final Long... indexes) {
+    assertThat(leader.getCommitIndex()).isEqualTo(indexes[indexes.length - 1]);
+    assertThat(client.getCommitted()).containsExactly(indexes);
+    assertThat(client.getErrors()).isEmpty();
+  }
+
+  private void assertCommitFailed(final long index) {
+    assertThat(leader.getRole()).isEqualTo(Role.FOLLOWER);
+    assertThat(leader.getCommitIndex()).isLessThan(index);
+    assertThat(client.getCommitted()).isEmpty();
+    assertThat(client.getErrors())
+        .singleElement()
+        .isInstanceOfSatisfying(
+            AppendFailureException.class, error -> assertThat(error.getIndex()).isEqualTo(index));
+  }
+}
