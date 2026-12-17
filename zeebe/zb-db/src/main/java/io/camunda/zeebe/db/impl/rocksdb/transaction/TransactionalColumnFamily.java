@@ -492,17 +492,17 @@ class TransactionalColumnFamily<
             try (final RocksIterator iterator =
                 newIterator(context, transactionDb.getPrefixReadOptions())) {
 
-              boolean shouldVisitNext = true;
-
               for (iterator.seek(columnFamilyContext.keyWithColumnFamily(seekTarget));
-                  iterator.isValid() && shouldVisitNext;
+                  iterator.isValid();
                   iterator.next()) {
                 final byte[] keyBytes = iterator.key();
                 if (!startsWith(prefixKey, 0, prefixLength, keyBytes, 0, keyBytes.length)) {
                   break;
                 }
 
-                shouldVisitNext = visit(keyInstance, valueInstance, visitor, iterator);
+                if (!visit(keyInstance, valueInstance, visitor, keyBytes, iterator.value())) {
+                  break;
+                }
               }
             }
           });
@@ -535,17 +535,15 @@ class TransactionalColumnFamily<
 
               final var seekTarget = columnFamilyContext.keyWithColumnFamily(startAt);
 
-              boolean shouldVisitNext = true;
-
-              for (iterator.seekForPrev(seekTarget);
-                  iterator.isValid() && shouldVisitNext;
-                  iterator.prev()) {
+              for (iterator.seekForPrev(seekTarget); iterator.isValid(); iterator.prev()) {
                 final byte[] keyBytes = iterator.key();
                 if (!startsWith(prefixKey, 0, prefixLength, keyBytes, 0, keyBytes.length)) {
                   break;
                 }
 
-                shouldVisitNext = visit(keyInstance, valueInstance, visitor, iterator);
+                if (!visit(keyInstance, valueInstance, visitor, keyBytes, iterator.value())) {
+                  break;
+                }
               }
             }
           });
@@ -633,17 +631,17 @@ class TransactionalColumnFamily<
             try (final RocksIterator iterator =
                 newIterator(context, transactionDb.getPrefixReadOptions())) {
 
-              boolean shouldVisitNext = true;
-
               for (iterator.seek(columnFamilyContext.keyWithColumnFamily(seekTarget));
-                  iterator.isValid() && shouldVisitNext;
+                  iterator.isValid();
                   iterator.next()) {
                 final byte[] keyBytes = iterator.key();
                 if (!startsWith(prefixKey, 0, prefixLength, keyBytes, 0, keyBytes.length)) {
                   break;
                 }
 
-                shouldVisitNext = visitKeyOnly(keyInstance, visitor, keyBytes);
+                if (!visitKeyOnly(keyInstance, visitor, keyBytes)) {
+                  break;
+                }
               }
             }
           });
@@ -674,17 +672,15 @@ class TransactionalColumnFamily<
 
               final var seekTarget = columnFamilyContext.keyWithColumnFamily(startAt);
 
-              boolean shouldVisitNext = true;
-
-              for (iterator.seekForPrev(seekTarget);
-                  iterator.isValid() && shouldVisitNext;
-                  iterator.prev()) {
+              for (iterator.seekForPrev(seekTarget); iterator.isValid(); iterator.prev()) {
                 final byte[] keyBytes = iterator.key();
                 if (!startsWith(prefixKey, 0, prefixLength, keyBytes, 0, keyBytes.length)) {
                   break;
                 }
 
-                shouldVisitNext = visitKeyOnly(keyInstance, visitor, keyBytes);
+                if (!visitKeyOnly(keyInstance, visitor, keyBytes)) {
+                  break;
+                }
               }
             }
           });
@@ -705,11 +701,10 @@ class TransactionalColumnFamily<
       final KeyType keyInstance,
       final ValueType valueInstance,
       final KeyValuePairVisitor<KeyType, ValueType> iteratorConsumer,
-      final RocksIterator iterator) {
-    final var keyBytes = iterator.key();
-
+      final byte[] keyBytes,
+      final byte[] valueBytes) {
     columnFamilyContext.wrapKeyView(keyBytes);
-    columnFamilyContext.wrapValueView(iterator.value());
+    columnFamilyContext.wrapValueView(valueBytes);
 
     final var keyViewBuffer = requireNonNull(columnFamilyContext.getKeyView());
     keyInstance.wrap(keyViewBuffer, 0, keyViewBuffer.capacity());
