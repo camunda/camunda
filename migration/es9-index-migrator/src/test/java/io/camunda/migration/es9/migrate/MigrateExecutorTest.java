@@ -36,6 +36,7 @@ import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -50,12 +51,14 @@ final class MigrateExecutorTest {
   private final IndexClassifier classifier = mock(IndexClassifier.class);
   private final IndexCopier copier = mock(IndexCopier.class);
   private final Fence fence = mock(Fence.class);
+  private final Quiescence quiescence = mock(Quiescence.class);
   private final MigrateExecutor executor =
-      new MigrateExecutor(inspector, deleter, classifier, copier, fence);
+      new MigrateExecutor(inspector, deleter, classifier, copier, fence, quiescence);
 
   @BeforeEach
   void noHold() throws IOException {
     when(fence.state()).thenReturn(new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of()));
+    when(quiescence.await()).thenReturn(Optional.empty());
   }
 
   @Test
@@ -75,6 +78,23 @@ final class MigrateExecutorTest {
 
     // then
     assertThat(order).containsExactly("small", "tie-a", "tie-b", "big");
+  }
+
+  @Test
+  void shouldExitCleanBeforeTouchingAnythingWhenTheClusterIsNotQuiet() throws IOException {
+    // given
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result)
+        .isEqualTo(
+            new ModeResult.NeedsHumanClean(
+                ReasonCode.QUIESCENCE_TIMEOUT.with("snapshots [repo/snap-1] still after PT5M")));
+    verifyNoInteractions(deleter, copier);
+    verify(fence, never()).write(any());
   }
 
   @Test

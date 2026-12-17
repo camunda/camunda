@@ -25,6 +25,7 @@ public enum ReasonCode {
   SWAP_CONFLICT("swap_conflict"),
   FRESH_NONEMPTY_INDEX("fresh_nonempty_index"),
   COPY_NOT_VERIFIED("copy_not_verified"),
+  QUIESCENCE_TIMEOUT("quiescence_timeout"),
   SUPERSEDED("superseded");
 
   private final String code;

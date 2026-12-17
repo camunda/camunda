@@ -250,7 +250,8 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
         new IndexClassifier(),
         new IndexCopier(
             new IndexOperations(client, retrier, settings(Map.of())), inspector, deleter, fence),
-        fence);
+        fence,
+        new Quiescence(inspector, settings(Map.of())));
   }
 
   private static List<String> existing() throws IOException {

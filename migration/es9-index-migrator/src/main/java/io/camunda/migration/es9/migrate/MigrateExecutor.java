@@ -44,18 +44,21 @@ public final class MigrateExecutor {
   private final IndexClassifier classifier;
   private final IndexCopier copier;
   private final Fence fence;
+  private final Quiescence quiescence;
 
   public MigrateExecutor(
       final ClusterInspector inspector,
       final IndexDeleter deleter,
       final IndexClassifier classifier,
       final IndexCopier copier,
-      final Fence fence) {
+      final Fence fence,
+      final Quiescence quiescence) {
     this.inspector = inspector;
     this.deleter = deleter;
     this.classifier = classifier;
     this.copier = copier;
     this.fence = fence;
+    this.quiescence = quiescence;
   }
 
   public ModeResult run(final Group group) throws IOException {
@@ -77,6 +80,11 @@ public final class MigrateExecutor {
       LOG.error(
           "a HOLD is set, it has to be cleared manually before anything is migrated: {}", hold);
       return new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with(hold));
+    }
+    // nothing is changed yet, so giving up here leaves the state clean
+    final var busy = quiescence.await();
+    if (busy.isPresent()) {
+      return new ModeResult.NeedsHumanClean(ReasonCode.QUIESCENCE_TIMEOUT.with(busy.get()));
     }
     final var classified = classify();
     final var interrupted = interrupted(group);
