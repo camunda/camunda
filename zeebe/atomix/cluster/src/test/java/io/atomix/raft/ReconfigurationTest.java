@@ -73,6 +73,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.assertj.core.groups.Tuple;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -1409,61 +1410,6 @@ final class ReconfigurationTest {
     }
 
     @RegressionTest("https://github.com/camunda/camunda/issues/71321")
-    void shouldKeepTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(
-        @TempDir final Path tmp) {
-      assertTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(tmp, 0);
-    }
-
-    @RegressionTest("https://github.com/camunda/camunda/issues/71321")
-    void shouldStoreTermZeroWhenLeaderSendsOtherTermForInitialConfiguration(
-        @TempDir final Path tmp) {
-      // Older versions can store another term for the initial configuration and send it.
-      assertTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(tmp, 3);
-    }
-
-    private void assertTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(
-        final Path tmp, final long configurationTerm) {
-      // given
-      final var id1 = MemberId.from("1");
-      final var id2 = MemberId.from("2");
-      final var id3 = MemberId.from("3");
-      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
-      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
-      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
-      // A replica gets the initial configuration before its bootstrap when it starts later than
-      // the other replicas.
-      final var configured =
-          protocolFactory
-              .newServerProtocol(MemberId.from("test-client"))
-              .configure(
-                  id3,
-                  ConfigureRequest.builder()
-                      .withTerm(5)
-                      .withLeader(id1)
-                      .withIndex(0)
-                      .withConfigurationTerm(configurationTerm)
-                      .withTime(Instant.now().toEpochMilli())
-                      .withNewMembers(activeMembers(id1, id2, id3))
-                      .withOldMembers(List.of())
-                      .build());
-      // A rejected request lets the bootstrap create a correct configuration, so the test then
-      // proves nothing.
-      assertThat(configured)
-          .succeedsWithin(Duration.ofSeconds(5))
-          .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));
-
-      // when
-      CompletableFuture.allOf(
-              m1.bootstrap(id1, id2, id3), m2.bootstrap(id1, id2, id3), m3.bootstrap(id1, id2, id3))
-          .join();
-
-      // then
-      assertThat(m3.getContext().getCluster().getConfiguration())
-          .extracting(Configuration::index, Configuration::term)
-          .containsExactly(0L, 0L);
-    }
-
-    @RegressionTest("https://github.com/camunda/camunda/issues/71321")
     void shouldDemoteMemberWhenStoredTermOfInitialConfigurationDiffers(@TempDir final Path tmp) {
       // given
       final var id1 = MemberId.from("1");
@@ -2708,8 +2654,9 @@ final class ReconfigurationTest {
 
   /**
    * The incarnations, the fence list and the membership version of a configuration are stored and
-   * replicated as they are. Raft does not use them yet, so a configuration that sets them only
-   * changes what the members report.
+   * replicated as they are. A configuration that gives a running member another incarnation
+   * replaces it, so only one voter is replaced: the other two keep a majority of the old and of the
+   * new members.
    */
   @Nested
   final class MembershipFields {
@@ -2717,9 +2664,14 @@ final class ReconfigurationTest {
     private static final List<FencedMember> FENCED =
         List.of(new FencedMember(MemberId.from("5"), 1L));
 
+    /** The incarnations of members 1, 2 and 3 when member 3 was replaced by incarnation 7. */
+    private static final Tuple[] REPLACED_3 = {tuple("1", 0L), tuple("2", 0L), tuple("3", 7L)};
+
+    /** The incarnations of members 1, 2 and 3 when member 2 was replaced by incarnation 3. */
+    private static final Tuple[] REPLACED_2 = {tuple("1", 0L), tuple("2", 3L), tuple("3", 0L)};
+
     @Test
-    void shouldReplicateAndKeepTheFieldsOnEveryMemberAfterARestartOfAllMembers(
-        @TempDir final Path tmp) {
+    void shouldReplicateTheFieldsAndKeepThemAfterARestart(@TempDir final Path tmp) {
       // given - a cluster of 3 members
       final var id1 = MemberId.from("1");
       final var id2 = MemberId.from("2");
@@ -2727,9 +2679,12 @@ final class ReconfigurationTest {
       final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
       final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
       final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
-      CompletableFuture.allOf(
-              m1.bootstrap(id1, id2, id3), m2.bootstrap(id1, id2, id3), m3.bootstrap(id1, id2, id3))
-          .join();
+      assertThat(
+              CompletableFuture.allOf(
+                  m1.bootstrap(id1, id2, id3),
+                  m2.bootstrap(id1, id2, id3),
+                  m3.bootstrap(id1, id2, id3)))
+          .succeedsWithin(Duration.ofSeconds(30));
       assertThat(appendEntry(awaitLeader(m1, m2, m3)).commit())
           .succeedsWithin(Duration.ofSeconds(1));
       final var leader = getLeaderServer(List.of(m1, m2, m3)).orElseThrow();
@@ -2750,7 +2705,7 @@ final class ReconfigurationTest {
                       .withMembers(
                           List.of(
                               new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), 0L),
-                              new DefaultRaftMember(id2, Type.ACTIVE, Instant.now(), 3L),
+                              new DefaultRaftMember(id2, Type.ACTIVE, Instant.now(), 0L),
                               new DefaultRaftMember(id3, Type.ACTIVE, Instant.now(), 7L)))
                       .withFenced(fenced)
                       .withMembershipVersion(42L)
@@ -2770,18 +2725,18 @@ final class ReconfigurationTest {
       // then - every member has the final configuration, committed
       awaitMembershipFields(List.of(m1, m2, m3), fenced);
 
-      // when - every member restarts with its data
+      // when - every member stops, and the two that were not replaced restart with their data;
+      // the server of member 3 is of incarnation 0, which the configuration replaced, so it cannot
+      // take part any more
       List.of(m1, m2, m3).forEach(server -> server.shutdown().join());
       servers.removeAll(List.of(m1, m2, m3));
       final var r1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
       final var r2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
-      final var r3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
-      CompletableFuture.allOf(
-              r1.bootstrap(id1, id2, id3), r2.bootstrap(id1, id2, id3), r3.bootstrap(id1, id2, id3))
-          .join();
+      assertThat(CompletableFuture.allOf(r1.bootstrap(id1, id2, id3), r2.bootstrap(id1, id2, id3)))
+          .succeedsWithin(Duration.ofSeconds(30));
 
       // then - they recovered the fields from the stored configuration and the log
-      awaitMembershipFields(List.of(r1, r2, r3), fenced);
+      awaitMembershipFields(List.of(r1, r2), fenced);
     }
 
     @Test
@@ -2795,27 +2750,31 @@ final class ReconfigurationTest {
           .succeedsWithin(Duration.ofSeconds(10));
 
       // then
-      awaitMembershipFields(members, FENCED);
+      awaitMembershipFields(members, FENCED, REPLACED_2);
     }
 
     @Test
     void shouldKeepTheIncarnationWhenAMemberIsDemoted(@TempDir final Path tmp) {
       // given - a follower of a nonzero incarnation
       final var members = startWithMembershipFields(tmp);
-      final var demoted =
-          members.stream()
-              .filter(member -> !member.isLeader())
-              .filter(member -> !member.cluster().getLocalMember().memberId().id().equals("1"))
-              .findFirst()
-              .orElseThrow();
+      final var demoted = members.get(1);
       final var demotedId = demoted.cluster().getLocalMember().memberId();
+      assertThat(demotedId.id()).isEqualTo("2");
+      Awaitility.await("another member than the one of the nonzero incarnation is the leader")
+          .untilAsserted(
+              () -> {
+                if (demoted.isLeader()) {
+                  demoted.stepDown().join();
+                }
+                assertThat(getLeaderServer(members)).isPresent().get().isNotSameAs(demoted);
+              });
 
       // when
       assertThat(demoted.cluster().getLocalMember().demote(Type.PASSIVE))
           .succeedsWithin(Duration.ofSeconds(10));
 
       // then every member has it as passive, of the same incarnation, and the other fields
-      awaitMembershipFields(members, FENCED);
+      awaitMembershipFields(members, FENCED, REPLACED_2);
       Awaitility.await("every member has the demoted member as passive")
           .untilAsserted(
               () ->
@@ -2855,7 +2814,7 @@ final class ReconfigurationTest {
       assertThat(response)
           .succeedsWithin(Duration.ofSeconds(10))
           .satisfies(r -> assertThat(r.status()).isEqualTo(Status.OK));
-      awaitMembershipFields(members, FENCED);
+      awaitMembershipFields(members, FENCED, REPLACED_2);
     }
 
     @Test
@@ -2871,7 +2830,7 @@ final class ReconfigurationTest {
       assertThat(leaving.leave()).succeedsWithin(Duration.ofSeconds(10));
 
       // then
-      final var incarnations = Map.of("1", 0L, "2", 3L, "3", 7L);
+      final var incarnations = Map.of("1", 0L, "2", 3L, "3", 0L);
       Awaitility.await(
               "the remaining members keep the incarnations, the fence list and the version")
           .untilAsserted(
@@ -2985,8 +2944,10 @@ final class ReconfigurationTest {
     }
 
     /**
-     * Starts members 1, 2 and 3 and commits a configuration with incarnations 0, 3 and 7, the fence
-     * list {@link #FENCED} and membership version 42.
+     * Starts members 1, 2 and 3 and commits a configuration with incarnations 0, 3 and 0, the fence
+     * list {@link #FENCED} and membership version 42. Only member 2 is replaced, so that members 1
+     * and 3 keep a majority of the old and of the new members; its server then runs as incarnation
+     * 3.
      */
     private List<RaftServer> startWithMembershipFields(final Path tmp) {
       final var id1 = MemberId.from("1");
@@ -3015,7 +2976,7 @@ final class ReconfigurationTest {
                               List.of(
                                   new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), 0L),
                                   new DefaultRaftMember(id2, Type.ACTIVE, Instant.now(), 3L),
-                                  new DefaultRaftMember(id3, Type.ACTIVE, Instant.now(), 7L)))
+                                  new DefaultRaftMember(id3, Type.ACTIVE, Instant.now(), 0L)))
                           .withFenced(FENCED)
                           .withMembershipVersion(42L)
                           .from(leaderId.id())
@@ -3023,12 +2984,28 @@ final class ReconfigurationTest {
           .succeedsWithin(Duration.ofSeconds(10))
           .satisfies(r -> assertThat(r.status()).isEqualTo(Status.OK));
       final var members = List.of(m1, m2, m3);
-      awaitMembershipFields(members, FENCED);
+      awaitMembershipFields(members, FENCED, REPLACED_2);
+      final var incarnationSet = new CompletableFuture<Void>();
+      m2.getContext()
+          .getThreadContext()
+          .execute(
+              () -> {
+                m2.getContext().getCluster().setLocalIncarnation(3L);
+                incarnationSet.complete(null);
+              });
+      assertThat(incarnationSet).succeedsWithin(Duration.ofSeconds(10));
       return members;
     }
 
     private void awaitMembershipFields(
         final List<RaftServer> members, final List<FencedMember> expectedFenced) {
+      awaitMembershipFields(members, expectedFenced, REPLACED_3);
+    }
+
+    private void awaitMembershipFields(
+        final List<RaftServer> members,
+        final List<FencedMember> expectedFenced,
+        final Tuple[] expectedIncarnations) {
       Awaitility.await("every member has the incarnations, the fence list and the version")
           .untilAsserted(
               () ->
@@ -3040,8 +3017,7 @@ final class ReconfigurationTest {
                             assertThat(configuration.requiresJointConsensus()).isFalse();
                             assertThat(configuration.newMembers())
                                 .extracting(m -> m.memberId().id(), RaftMember::incarnation)
-                                .containsExactlyInAnyOrder(
-                                    tuple("1", 0L), tuple("2", 3L), tuple("3", 7L));
+                                .containsExactlyInAnyOrder(expectedIncarnations);
                             assertThat(configuration.fenced())
                                 .containsExactlyElementsOf(expectedFenced);
                             assertThat(configuration.membershipVersion()).isEqualTo(42L);

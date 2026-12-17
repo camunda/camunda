@@ -12,7 +12,7 @@
 -->
 <sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
   xmlns:xi="http://www.w3.org/2001/XInclude"
-  package="io.atomix.raft.storage.serializer" id="8" version="5"
+  package="io.atomix.raft.storage.serializer" id="8" version="6"
   semanticVersion="0.1.0" description="Raft Entry" byteOrder="littleEndian"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xsi:schemaLocation="http://fixprotocol.io/2016/sbe http://fixprotocol.io/2016/sbe/sbe.xsd">
@@ -112,6 +112,9 @@
     <field name="term" id="0" type="uint64"/>
     <field name="lastFlushedIndex" id="1" type="uint64"/>
     <field name="commitIndex" id="3" type="uint64" sinceVersion="4"/>
+    <field name="incarnation" id="4" type="uint64" sinceVersion="6"/>
+    <field name="hasIncarnation" id="5" type="BooleanType" sinceVersion="6"/>
+    <field name="votedForIncarnation" id="6" type="uint64" sinceVersion="6"/>
     <data name="votedFor" id="2" type="varDataEncoding"/>
   </sbe:message>
 

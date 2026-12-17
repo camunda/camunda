@@ -35,6 +35,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
+import java.util.OptionalLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -58,6 +59,8 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   // volatile to avoid synchronizing on the whole meta store when reading this single value
   private volatile long lastFlushedIndex;
   private volatile long commitIndex;
+  // kept here so that reading it does not reload the buffer, which holds the pending commit index
+  private volatile OptionalLong incarnation = OptionalLong.empty();
 
   public MetaStore(final RaftStorage storage, final MeterRegistry meterRegistry)
       throws IOException {
@@ -91,7 +94,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
       // all bytes in the empty file are now 0
       lastFlushedIndex = MetaEncoder.lastFlushedIndexNullValue();
       commitIndex = MetaEncoder.commitIndexNullValue();
-      record = new MetaStoreRecord(0, lastFlushedIndex, commitIndex, "");
+      record = new MetaStoreRecord(0, lastFlushedIndex, commitIndex, "", incarnation, 0);
     }
 
     // After a failed write, the page cache may hold data that never reached the disk, and a restart
@@ -113,6 +116,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
       record = serializer.readRecord();
       lastFlushedIndex = record.lastFlushedIndex();
       commitIndex = record.commitIndex();
+      incarnation = record.incarnation();
     }
     // rewrite meta file with current schema
     initializeMetaBuffer(record);
@@ -154,16 +158,32 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     return serializer.readTerm();
   }
 
+  /** Removes the last vote, which a server does when it moves to a new term. */
+  public synchronized void clearVote() {
+    storeVote(null, 0);
+  }
+
   /**
-   * Stores the last voted server.
+   * Stores the last voted server and its incarnation. A vote is for one life of the member: another
+   * incarnation of it is another candidate.
    *
    * @param vote The server vote.
+   * @param incarnation The incarnation of the server that has the vote.
    */
-  public synchronized void storeVote(final MemberId vote) {
-    log.trace("Store vote {}", vote);
+  public synchronized void storeVote(final MemberId vote, final long incarnation) {
+    log.trace("Store vote {} of incarnation {}", vote, incarnation);
     final String id = vote == null ? null : vote.id();
-    serializer.writeVotedFor(id);
+    serializer.writeVotedFor(id, incarnation);
     writeToFile(serializer.metaByteBuffer(), metaFileChannel, false);
+  }
+
+  /**
+   * Loads the incarnation of the server that has the last vote. It is 0 without a vote and for a
+   * vote of a version that did not store it.
+   */
+  public synchronized long loadVoteIncarnation() {
+    readMetaFromFile();
+    return serializer.readVotedForIncarnation();
   }
 
   /**
@@ -175,6 +195,37 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     readMetaFromFile();
     final String id = serializer.readVotedFor();
     return id.isEmpty() ? null : MemberId.from(id);
+  }
+
+  /**
+   * Stores the incarnation of this server: which life of its member the data in this directory
+   * belongs to. It is stored once, before the server takes part in Raft, and it is never changed:
+   * it is lost only together with the term and the vote, when the data is deleted.
+   *
+   * @throws IllegalStateException if another incarnation is already stored
+   */
+  public synchronized void storeIncarnation(final long incarnation) {
+    final var stored = this.incarnation;
+    if (stored.isPresent()) {
+      Preconditions.checkState(
+          stored.getAsLong() == incarnation,
+          "Cannot store incarnation %s, incarnation %s is already stored",
+          incarnation,
+          stored.getAsLong());
+      return;
+    }
+    log.debug("Store incarnation {}", incarnation);
+    serializer.writeIncarnation(incarnation);
+    writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
+    this.incarnation = OptionalLong.of(incarnation);
+  }
+
+  /**
+   * Loads the incarnation of this server. It is empty for a new directory and for one written by a
+   * version that did not store it.
+   */
+  public OptionalLong loadIncarnation() {
+    return incarnation;
   }
 
   @Override

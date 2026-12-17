@@ -144,7 +144,7 @@ final class ConfigurationFormatV5Test {
   }
 
   @Test
-  void shouldWriteVersion5WithEmptyValuesForAnEntryWithoutTheNewFields() {
+  void shouldWriteTheCurrentVersionWithEmptyValuesForAnEntryWithoutTheNewFields() {
     // given - what a data partition writes
     final var written =
         new ConfigurationEntry(
@@ -159,12 +159,12 @@ final class ConfigurationFormatV5Test {
 
     // then
     final var header = new MessageHeaderDecoder().wrap(buffer, 0);
-    assertThat(header.version()).isEqualTo(5);
+    assertThat(header.version()).isEqualTo(ConfigurationEntryDecoder.SCHEMA_VERSION);
     final var configurationHeader =
         new MessageHeaderDecoder()
             .wrap(buffer, MessageHeaderDecoder.ENCODED_LENGTH + header.blockLength());
     assertThat(configurationHeader.templateId()).isEqualTo(ConfigurationEntryDecoder.TEMPLATE_ID);
-    assertThat(configurationHeader.version()).isEqualTo(5);
+    assertThat(configurationHeader.version()).isEqualTo(ConfigurationEntryDecoder.SCHEMA_VERSION);
     assertThat(configuration.newMembers()).extracting(RaftMember::incarnation).containsExactly(0L);
     assertThat(configuration.fenced()).isEmpty();
     assertThat(configuration.membershipVersion()).isZero();

@@ -8,7 +8,9 @@
 package io.atomix.raft.utils;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.RaftMember;
 import java.util.Collection;
+import java.util.Map;
 import java.util.function.Consumer;
 
 public class JointConsensusVoteQuorum implements VoteQuorum {
@@ -20,13 +22,35 @@ public class JointConsensusVoteQuorum implements VoteQuorum {
 
   private boolean completed;
 
+  /**
+   * @param oldMembers the members of the old configuration, with the incarnation whose vote counts
+   *     for each
+   * @param newMembers the members of the new configuration, with the incarnation whose vote counts
+   *     for each
+   */
   public JointConsensusVoteQuorum(
       final Consumer<Boolean> callback,
-      final Collection<MemberId> oldMembers,
-      final Collection<MemberId> newMembers) {
+      final Map<MemberId, Long> oldMembers,
+      final Map<MemberId, Long> newMembers) {
     oldQuorum = new SimpleVoteQuorum(this::finishOldQuorum, oldMembers);
     newQuorum = new SimpleVoteQuorum(this::finishNewQuorum, newMembers);
     this.callback = callback;
+  }
+
+  /**
+   * @param oldMembers the members of the old configuration, with the incarnations that vote for
+   *     them
+   * @param newMembers the members of the new configuration, with the incarnations that vote for
+   *     them
+   */
+  public static JointConsensusVoteQuorum ofMembers(
+      final Consumer<Boolean> callback,
+      final Collection<RaftMember> oldMembers,
+      final Collection<RaftMember> newMembers) {
+    return new JointConsensusVoteQuorum(
+        callback,
+        SimpleVoteQuorum.incarnations(oldMembers),
+        SimpleVoteQuorum.incarnations(newMembers));
   }
 
   private void finishOldQuorum(final Boolean succeeded) {
@@ -62,9 +86,9 @@ public class JointConsensusVoteQuorum implements VoteQuorum {
   }
 
   @Override
-  public void succeed(final MemberId member) {
-    oldQuorum.succeed(member);
-    newQuorum.succeed(member);
+  public void succeed(final MemberId member, final long incarnation) {
+    oldQuorum.succeed(member, incarnation);
+    newQuorum.succeed(member, incarnation);
   }
 
   @Override

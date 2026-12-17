@@ -20,8 +20,10 @@ import io.atomix.cluster.MemberId;
 import io.camunda.zeebe.util.collection.Tuple;
 import java.net.ConnectException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
@@ -65,6 +67,7 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
   private long currentTime = 0;
   private int receivedInstallRequests = 0;
   private boolean installRequestsHeld = false;
+  private final List<RaftRequest> sentRequests = new ArrayList<>();
   private final long requestTimeoutMillis = Duration.ofSeconds(5).toMillis();
 
   public ControllableRaftServerProtocol(
@@ -192,6 +195,7 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
   @Override
   public CompletableFuture<ConfigureResponse> configure(
       final MemberId memberId, final ConfigureRequest request) {
+    sentRequests.add(request);
     final var responseFuture = new CompletableFuture<ConfigureResponse>();
     send(
         memberId,
@@ -266,6 +270,7 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
   @Override
   public CompletableFuture<InstallResponse> install(
       final MemberId memberId, final InstallRequest request) {
+    sentRequests.add(request);
     final var responseFuture = new CompletableFuture<InstallResponse>();
     send(
         memberId,
@@ -280,6 +285,11 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
             }),
         responseFuture);
     return responseFuture;
+  }
+
+  /** Returns the poll, vote, append, configure and install requests that this member sent. */
+  public List<RaftRequest> getSentRequests() {
+    return sentRequests;
   }
 
   /** Returns how many install requests this member received, i.e. were delivered to it. */
@@ -349,6 +359,7 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
 
   @Override
   public CompletableFuture<PollResponse> poll(final MemberId memberId, final PollRequest request) {
+    sentRequests.add(request);
     final var responseFuture = new CompletableFuture<PollResponse>();
     send(
         memberId,
@@ -363,6 +374,7 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
 
   @Override
   public CompletableFuture<VoteResponse> vote(final MemberId memberId, final VoteRequest request) {
+    sentRequests.add(request);
     final var responseFuture = new CompletableFuture<VoteResponse>();
     send(
         memberId,
@@ -384,6 +396,7 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
   @Override
   public CompletableFuture<AppendResponse> append(
       final MemberId memberId, final VersionedAppendRequest request) {
+    sentRequests.add(request);
     final var responseFuture = new CompletableFuture<AppendResponse>();
     send(
         memberId,

@@ -51,6 +51,7 @@ import io.camunda.zeebe.journal.JournalException.InvalidChecksum;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.snapshots.ReceivedSnapshot;
+import io.camunda.zeebe.test.util.junit.RegressionTest;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -738,5 +739,34 @@ final class PassiveRoleTest {
     verify(cluster).configure(configuration.capture());
     assertThat(configuration.getValue().term()).isEqualTo(5);
     assertThat(configuration.getValue().index()).isEqualTo(7);
+  }
+
+  /**
+   * The initial configuration has term 0, also when a leader on an older version sends another one.
+   * A server takes no request before its bootstrap, so this is covered at the role.
+   */
+  @RegressionTest("https://github.com/camunda/camunda/issues/71321")
+  void shouldStoreTermZeroForTheInitialConfiguration() {
+    assertThat(termStoredForTheInitialConfiguration(0)).isZero();
+    assertThat(termStoredForTheInitialConfiguration(3)).isZero();
+  }
+
+  private long termStoredForTheInitialConfiguration(final long configurationTerm) {
+    final var cluster = mock(RaftClusterContext.class);
+    when(ctx.getCluster()).thenReturn(cluster);
+    when(cluster.getConfiguration()).thenReturn(new Configuration(0, 0, 1, List.of(), List.of()));
+    role.onConfigure(
+            ConfigureRequest.builder()
+                .withTerm(5)
+                .withConfigurationTerm(configurationTerm)
+                .withLeader(MemberId.from("1"))
+                .withIndex(0)
+                .withTime(1)
+                .withNewMembers(List.of())
+                .build())
+        .join();
+    final var configuration = ArgumentCaptor.forClass(Configuration.class);
+    verify(cluster).configure(configuration.capture());
+    return configuration.getValue().term();
   }
 }

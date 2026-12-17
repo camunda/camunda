@@ -20,6 +20,7 @@ import static com.google.common.base.MoreObjects.toStringHelper;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 
+import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogReader;
@@ -416,6 +417,11 @@ public final class RaftMemberContext {
    */
   public DefaultRaftMember getMember() {
     return member;
+  }
+
+  /** Returns true if this context is for the incarnation that the given member has. */
+  public boolean matchesIncarnation(final RaftMember other) {
+    return member.incarnation() == other.incarnation();
   }
 
   /**

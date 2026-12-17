@@ -17,7 +17,11 @@ import org.slf4j.event.Level;
 
 public interface VoteQuorum {
 
-  void succeed(MemberId member);
+  /**
+   * A vote of the given incarnation of the member. A quorum that has the member with another
+   * incarnation does not count it as a vote of the member that it has.
+   */
+  void succeed(MemberId member, long incarnation);
 
   void fail(MemberId member, VoteErrorStatus status);
 

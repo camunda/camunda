@@ -31,6 +31,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.OptionalLong;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 
@@ -211,9 +212,22 @@ public class MetaStoreSerializer {
     return metaDecoder.term();
   }
 
-  public void writeVotedFor(final String memberId) {
+  public void writeVotedFor(final String memberId, final long incarnation) {
     metaEncoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerEncoder);
-    metaEncoder.votedFor(memberId);
+    metaEncoder.votedForIncarnation(incarnation).votedFor(memberId);
+  }
+
+  public long readVotedForIncarnation() {
+    metaDecoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerDecoder);
+    return votedForIncarnation();
+  }
+
+  /** A vote of a version without incarnations is a vote for incarnation 0. */
+  private long votedForIncarnation() {
+    return zeroBefore(
+        metaDecoder.votedForIncarnation(),
+        metaDecoder.actingVersion(),
+        MetaDecoder.votedForIncarnationSinceVersion());
   }
 
   public String readVotedFor() {
@@ -236,13 +250,25 @@ public class MetaStoreSerializer {
     metaEncoder.commitIndex(index);
   }
 
+  public void writeIncarnation(final long incarnation) {
+    metaEncoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerEncoder);
+    metaEncoder.incarnation(incarnation).hasIncarnation(BooleanType.TRUE);
+  }
+
   public MetaStoreRecord readRecord() {
     metaDecoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerDecoder);
     final var term = metaDecoder.term();
     final var lastFlushedIndex = metaDecoder.lastFlushedIndex();
     final var commitIndex = commitIndexOrDefault(metaDecoder.commitIndex());
     final var votedFor = metaDecoder.votedForLength() == 0 ? null : metaDecoder.votedFor();
-    return new MetaStoreRecord(term, lastFlushedIndex, commitIndex, votedFor);
+    // a file of a version without the fields has no incarnation: every value of the incarnation
+    // field is a valid incarnation, so a field of its own says whether there is one
+    final var incarnation =
+        BooleanType.TRUE.equals(metaDecoder.hasIncarnation())
+            ? OptionalLong.of(metaDecoder.incarnation())
+            : OptionalLong.empty();
+    return new MetaStoreRecord(
+        term, lastFlushedIndex, commitIndex, votedFor, incarnation, votedForIncarnation());
   }
 
   public void writeRecord(final MetaStoreRecord record) {
@@ -251,6 +277,9 @@ public class MetaStoreSerializer {
         .term(record.term())
         .lastFlushedIndex(record.lastFlushedIndex())
         .commitIndex(record.commitIndex())
+        .incarnation(record.incarnation().orElse(0))
+        .votedForIncarnation(record.votedForIncarnation())
+        .hasIncarnation(record.incarnation().isPresent() ? BooleanType.TRUE : BooleanType.FALSE)
         .votedFor(record.votedFor());
   }
 

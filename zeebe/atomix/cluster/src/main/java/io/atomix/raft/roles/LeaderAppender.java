@@ -215,11 +215,15 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
+    request.stampIncarnation(raft.getLocalIncarnation());
+    final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .append(member.getMember().memberId(), request)
         .whenCompleteAsync(
-            (response, error) -> {
-              if (open) {
+            (response, sendError) -> {
+              final var error =
+                  raft.responseError(member.getMember().memberId(), response, sendError);
+              if (isCurrent(member, incarnation)) {
                 // Complete the append to the member.
                 final long appendLatency = System.currentTimeMillis() - timestamp;
                 metrics.appendComplete(appendLatency, member.getMember().memberId().id());
@@ -238,6 +242,16 @@ final class LeaderAppender {
     if (!request.entries().isEmpty() && hasMoreEntries(member)) {
       appendEntries(member);
     }
+  }
+
+  /**
+   * Whether a request to the member completes for the member context as it is now. The context was
+   * reset when it followed another incarnation of the member, or closed when the member was
+   * removed, so a request sent before must not change what the context tracks, nor the leader's
+   * term.
+   */
+  private boolean isCurrent(final RaftMemberContext member, final long incarnation) {
+    return open && member.isOpen() && member.getMember().incarnation() == incarnation;
   }
 
   /** Succeeds an attempt to contact a member. */
@@ -332,11 +346,15 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
+    request.stampIncarnation(raft.getLocalIncarnation());
+    final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .configure(member.getMember().memberId(), request)
         .whenCompleteAsync(
-            (response, error) -> {
-              if (open) {
+            (response, sendError) -> {
+              final var error =
+                  raft.responseError(member.getMember().memberId(), response, sendError);
+              if (isCurrent(member, incarnation)) {
                 // Complete the configure to the member.
                 member.completeConfigure();
 
@@ -495,11 +513,15 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
+    request.stampIncarnation(raft.getLocalIncarnation());
+    final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .install(member.getMember().memberId(), request)
         .whenCompleteAsync(
-            (response, error) -> {
-              if (open) {
+            (response, sendError) -> {
+              final var error =
+                  raft.responseError(member.getMember().memberId(), response, sendError);
+              if (isCurrent(member, incarnation)) {
                 // Complete the install to the member.
                 member.completeInstall();
 
@@ -792,6 +814,26 @@ final class LeaderAppender {
       handleAppendResponseError(member, sizedRequest, response);
     }
     recordHeartbeat(member, timestamp);
+  }
+
+  /**
+   * Steps down a leader whose voters can never form a quorum, as a joint configuration replaced the
+   * incarnation of too many of them. Their answers do not fail, so failAttempt never sees it.
+   */
+  void stepDownIfQuorumUnreachable() {
+    if (!open || !raft.getCluster().hasUnreachableQuorum()) {
+      return;
+    }
+    final long quorumResponseTime =
+        System.currentTimeMillis() - Math.max(computeResponseTime(), leaderTime);
+    if (quorumResponseTime > maxQuorumResponseTimeout) {
+      LOGGER.warn(
+          "No quorum can answer for {} > {}, stepping down",
+          quorumResponseTime,
+          maxQuorumResponseTimeout);
+      raft.setLeader(null);
+      raft.transition(RaftServer.Role.FOLLOWER);
+    }
   }
 
   private void handleAppendResponseOk(
