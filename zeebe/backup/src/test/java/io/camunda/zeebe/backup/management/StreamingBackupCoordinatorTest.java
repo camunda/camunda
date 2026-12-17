@@ -571,6 +571,35 @@ final class StreamingBackupCoordinatorTest {
   final class FirstLogPosition {
 
     @Test
+    void shouldAcceptSnapshotBeforeTheFirstRecordWhenUploadsStartAfterIt() {
+      // given - only a recordless Raft entry precedes the uploaded log
+      final var snapshot = archived("before-records", 1, 0, 0, 0);
+      when(uploader.lastArchivedSnapshot()).thenReturn(Optional.of(snapshot));
+      final var tail = segment(2, 90, 1);
+
+      // when
+      final var prepared = prepare(coordinator(90), -1, 80);
+
+      // then
+      assertThat(prepared.firstLogPosition()).isOne();
+      assertThat(prepared.backup().descriptor().snapshotId()).contains(snapshot.snapshotId());
+      assertThat(store.awaited).contains(tail);
+      assertThat(store.listedPrefixes).doesNotContain(LOG_ID.snapshotManifestsPrefix());
+    }
+
+    @Test
+    void shouldRejectSnapshotBeforeTheFirstRecordWhenPositionOneIsMissing() {
+      // given
+      archived("before-records", 1, 0, 0, 0);
+      segment(2, 90, 2);
+
+      // when / then
+      assertThatThrownBy(() -> prepare(coordinator(90), -1, 80))
+          .cause()
+          .hasMessageContaining("requires continuous exporter coverage from index 1");
+    }
+
+    @Test
     void shouldRequireIndexOneEvenWhenTheFirstRecordIsPresentForANewExporter() {
       // given - the first record follows recordless entries
       final var start = recordlessSegment(1, 10);

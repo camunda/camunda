@@ -653,7 +653,9 @@ public final class StreamingBackupCoordinator {
     boolean coversExporters(final SnapshotManifest snapshot) {
       final long exported = snapshot.minExportedPosition();
       if (exported == 0L) {
-        return coversFrom(1L);
+        // Uploads starting after a pre-record snapshot may omit only recordless Raft entries.
+        return (snapshot.processedPosition() == 0L && earliestCoveredPosition == 1L)
+            || coversFrom(1L);
       }
       return exported < 0L
           || exported == Long.MAX_VALUE
