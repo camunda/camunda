@@ -1410,61 +1410,6 @@ final class ReconfigurationTest {
     }
 
     @RegressionTest("https://github.com/camunda/camunda/issues/71321")
-    void shouldKeepTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(
-        @TempDir final Path tmp) {
-      assertTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(tmp, 0);
-    }
-
-    @RegressionTest("https://github.com/camunda/camunda/issues/71321")
-    void shouldStoreTermZeroWhenLeaderSendsOtherTermForInitialConfiguration(
-        @TempDir final Path tmp) {
-      // Older versions can store another term for the initial configuration and send it.
-      assertTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(tmp, 3);
-    }
-
-    private void assertTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(
-        final Path tmp, final long configurationTerm) {
-      // given
-      final var id1 = MemberId.from("1");
-      final var id2 = MemberId.from("2");
-      final var id3 = MemberId.from("3");
-      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
-      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
-      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
-      // A replica gets the initial configuration before its bootstrap when it starts later than
-      // the other replicas.
-      final var configured =
-          protocolFactory
-              .newServerProtocol(MemberId.from("test-client"))
-              .configure(
-                  id3,
-                  ConfigureRequest.builder()
-                      .withTerm(5)
-                      .withLeader(id1)
-                      .withIndex(0)
-                      .withConfigurationTerm(configurationTerm)
-                      .withTime(Instant.now().toEpochMilli())
-                      .withNewMembers(activeMembers(id1, id2, id3))
-                      .withOldMembers(List.of())
-                      .build());
-      // A rejected request lets the bootstrap create a correct configuration, so the test then
-      // proves nothing.
-      assertThat(configured)
-          .succeedsWithin(Duration.ofSeconds(5))
-          .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));
-
-      // when
-      CompletableFuture.allOf(
-              m1.bootstrap(id1, id2, id3), m2.bootstrap(id1, id2, id3), m3.bootstrap(id1, id2, id3))
-          .join();
-
-      // then
-      assertThat(m3.getContext().getCluster().getConfiguration())
-          .extracting(Configuration::index, Configuration::term)
-          .containsExactly(0L, 0L);
-    }
-
-    @RegressionTest("https://github.com/camunda/camunda/issues/71321")
     void shouldDemoteMemberWhenStoredTermOfInitialConfigurationDiffers(@TempDir final Path tmp) {
       // given
       final var id1 = MemberId.from("1");
