@@ -9,6 +9,7 @@ package io.camunda.configuration.data.secondarystorage.documentbased;
 
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.UnifiedConfigurationHelper.BackwardsCompatibilityMode;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -59,6 +60,8 @@ public class BatchOperation {
   }
 
   private String prefix() {
-    return "camunda.data.secondary-storage." + databaseName.toLowerCase() + ".batch-operations";
+    return "camunda.data.secondary-storage."
+        + databaseName.toLowerCase(Locale.ROOT)
+        + ".batch-operations";
   }
 }

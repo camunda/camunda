@@ -13,6 +13,7 @@ import io.camunda.document.api.DocumentStoreProvider;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -42,7 +43,9 @@ public class EnvironmentConfigurationLoader implements DocumentStoreConfiguratio
   @Override
   public DocumentStoreConfiguration loadConfiguration() {
     return new DocumentStoreConfiguration(
-        getRootLevelProperty(DEFAULT_DOCUMENT_STORE_ID).map(String::toLowerCase).orElse(null),
+        getRootLevelProperty(DEFAULT_DOCUMENT_STORE_ID)
+            .map(id -> id.toLowerCase(Locale.ROOT))
+            .orElse(null),
         getRootLevelProperty(THREAD_POOL_SIZE).map(Integer::parseInt).orElse(null),
         loadDocumentStoreProperties());
   }
@@ -81,7 +84,8 @@ public class EnvironmentConfigurationLoader implements DocumentStoreConfiguratio
       throw new IllegalArgumentException("Store class not defined for store: " + storeId);
     }
     final Class<? extends DocumentStoreProvider> storeClass = resolveStoreClass(storeClassName);
-    return new DocumentStoreConfigurationRecord(storeId.toLowerCase(), storeClass, properties);
+    return new DocumentStoreConfigurationRecord(
+        storeId.toLowerCase(Locale.ROOT), storeClass, properties);
   }
 
   private Class<? extends DocumentStoreProvider> resolveStoreClass(final String storeClassName) {

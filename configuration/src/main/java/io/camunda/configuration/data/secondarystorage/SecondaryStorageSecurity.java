@@ -10,6 +10,7 @@ package io.camunda.configuration.data.secondarystorage;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.UnifiedConfigurationHelper.BackwardsCompatibilityMode;
 import io.camunda.configuration.data.secondarystorage.documentbased.DocumentBasedSecondaryStorageDatabase;
+import java.util.Locale;
 import java.util.Set;
 
 public class SecondaryStorageSecurity {
@@ -41,7 +42,7 @@ public class SecondaryStorageSecurity {
   }
 
   public SecondaryStorageSecurity(final String databaseName) {
-    this.databaseName = databaseName.toLowerCase();
+    this.databaseName = databaseName.toLowerCase(Locale.ROOT);
   }
 
   public boolean isEnabled() {

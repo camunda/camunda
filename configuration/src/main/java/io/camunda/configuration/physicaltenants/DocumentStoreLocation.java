@@ -18,6 +18,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.InvalidPathException;
 import java.util.List;
+import java.util.Locale;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -116,7 +117,7 @@ record DocumentStoreLocation(String provider, List<String> namespace, String key
    * {@link BackupStoreLocation}, which describes the same kinds of value.
    */
   static String normalizeName(final @Nullable String value) {
-    return value == null ? "" : value.trim().toLowerCase();
+    return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
   }
 
   /**
@@ -187,9 +188,9 @@ record DocumentStoreLocation(String provider, List<String> namespace, String key
       return "";
     }
     try {
-      return DocumentStorePaths.storageDirectory(value).toString().toLowerCase();
+      return DocumentStorePaths.storageDirectory(value).toString().toLowerCase(Locale.ROOT);
     } catch (final InvalidPathException e) {
-      return value.toLowerCase();
+      return value.toLowerCase(Locale.ROOT);
     }
   }
 }

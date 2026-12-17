@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
@@ -28,7 +29,7 @@ public abstract class DocumentBasedSecondaryStorageDatabase
   private String indexPrefix = "";
 
   /** Name of the cluster */
-  private String clusterName = databaseName().toLowerCase();
+  private String clusterName = databaseName().toLowerCase(Locale.ROOT);
 
   /** The date format for ES and OS */
   private String dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSZZ";
@@ -585,11 +586,11 @@ public abstract class DocumentBasedSecondaryStorageDatabase
   }
 
   private String prefix() {
-    return "camunda.data.secondary-storage." + databaseName().toLowerCase();
+    return "camunda.data.secondary-storage." + databaseName().toLowerCase(Locale.ROOT);
   }
 
   private Set<String> legacyUrlProperties() {
-    final String dbName = databaseName().toLowerCase();
+    final String dbName = databaseName().toLowerCase(Locale.ROOT);
     return Set.of(
         "camunda.database.url",
         "camunda.operate." + dbName + ".url",
@@ -598,7 +599,7 @@ public abstract class DocumentBasedSecondaryStorageDatabase
   }
 
   private Set<String> legacyClusterNameProperties() {
-    final String dbName = databaseName().toLowerCase();
+    final String dbName = databaseName().toLowerCase(Locale.ROOT);
     return Set.of(
         "camunda.database.clusterName",
         "camunda.operate." + dbName + ".clusterName",
@@ -607,7 +608,7 @@ public abstract class DocumentBasedSecondaryStorageDatabase
   }
 
   private Set<String> legacyUsernameProperties() {
-    final String dbName = databaseName().toLowerCase();
+    final String dbName = databaseName().toLowerCase(Locale.ROOT);
     return Set.of(
         "camunda.database.username",
         "camunda.operate." + dbName + ".username",
@@ -616,7 +617,7 @@ public abstract class DocumentBasedSecondaryStorageDatabase
   }
 
   private Set<String> legacyPasswordProperties() {
-    final String dbName = databaseName().toLowerCase();
+    final String dbName = databaseName().toLowerCase(Locale.ROOT);
     return Set.of(
         "camunda.database.password",
         "camunda.operate." + dbName + ".password",
@@ -625,7 +626,7 @@ public abstract class DocumentBasedSecondaryStorageDatabase
   }
 
   private Set<String> indexPrefixLegacyProperties() {
-    final String dbName = databaseName().toLowerCase();
+    final String dbName = databaseName().toLowerCase(Locale.ROOT);
     return Set.of(
         "camunda.database.indexPrefix",
         "camunda.tasklist." + dbName + ".indexPrefix",
@@ -640,7 +641,7 @@ public abstract class DocumentBasedSecondaryStorageDatabase
   }
 
   private Set<String> legacyDateFormatProperties() {
-    final String dbName = databaseName().toLowerCase();
+    final String dbName = databaseName().toLowerCase(Locale.ROOT);
     return Set.of(
         "camunda.database.dateFormat",
         "camunda.operate." + dbName + ".dateFormat",
@@ -649,7 +650,7 @@ public abstract class DocumentBasedSecondaryStorageDatabase
   }
 
   private Set<String> legacySocketTimeoutProperties() {
-    final String dbName = databaseName().toLowerCase();
+    final String dbName = databaseName().toLowerCase(Locale.ROOT);
     return Set.of(
         "camunda.database.socketTimeout",
         "camunda.operate." + dbName + ".socketTimeout",
@@ -658,7 +659,7 @@ public abstract class DocumentBasedSecondaryStorageDatabase
   }
 
   private Set<String> legacyConnectionTimeoutProperties() {
-    final String dbName = databaseName().toLowerCase();
+    final String dbName = databaseName().toLowerCase(Locale.ROOT);
     return Set.of(
         "camunda.database.connectionTimeout",
         "camunda.operate." + dbName + ".connectionTimeout",
@@ -719,7 +720,7 @@ public abstract class DocumentBasedSecondaryStorageDatabase
   }
 
   private Set<String> getLegacyHealthCheckEnabledProperties() {
-    final String dbName = databaseName().toLowerCase();
+    final String dbName = databaseName().toLowerCase(Locale.ROOT);
     return Set.of(
         "camunda.operate." + dbName + ".healthCheckEnabled",
         "camunda.tasklist." + dbName + ".healthCheckEnabled",

@@ -21,6 +21,7 @@ import io.camunda.configuration.data.secondarystorage.documentbased.DocumentBase
 import io.camunda.configuration.data.secondarystorage.documentbased.InterceptorPlugin;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeanUtils;
@@ -175,7 +176,7 @@ public class SearchEngineConnectPropertiesOverride {
             String.format(
                 "The following legacy property is no longer supported and should be removed in favor of '%s': %s",
                 "camunda.data.secondary-storage."
-                    + override.getTypeEnum().toString().toLowerCase()
+                    + override.getTypeEnum().toString().toLowerCase(Locale.ROOT)
                     + ".interceptor-plugins",
                 "camunda.database.interceptorPlugins");
         LOGGER.warn(warningMessage);
