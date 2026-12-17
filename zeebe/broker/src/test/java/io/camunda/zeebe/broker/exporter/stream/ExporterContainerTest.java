@@ -34,6 +34,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.agrona.collections.MutableLong;
@@ -1539,24 +1540,20 @@ final class ExporterContainerTest {
     }
 
     @Test
-    void shouldHoldBackRecordsUntilTheNewExporterCanBeConfigured() throws Exception {
+    void shouldRetryTheRestartWhenTheReplacementCannotBeConfigured() throws Exception {
       // given
       start(ConfigureFailingExporter.class, Map.of("fail", new AtomicBoolean()));
       exporterContainer.openExporter();
       final var fail = new AtomicBoolean(true);
-      restart(descriptor.withArguments(Map.of("fail", fail)));
 
       // when
-      final var heldBack = onActor(() -> exportOutcome(1L));
+      final var restarted = restart(descriptor.withArguments(Map.of("fail", fail)));
+      assertThat(restarted).isNotDone();
       fail.set(false);
-      final var exported = onActor(() -> exportOutcome(1L));
 
       // then
-      assertThat(heldBack).isEqualTo(ExportOutcome.RETRY);
-      assertThat(exported).isEqualTo(ExportOutcome.EXPORTED);
-      final var restarted = (FakeExporter) exporterContainer.getExporter();
-      assertThat(restarted.getRecord().getPosition()).isEqualTo(1L);
-      assertThat(restarted.getController()).isNotNull();
+      assertThat(restarted).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(((FakeExporter) exporterContainer.getExporter()).getController()).isNotNull();
     }
 
     @Test
@@ -1577,118 +1574,43 @@ final class ExporterContainerTest {
     }
 
     @Test
-    void shouldAbandonTheRecordWhenTheRestartReplaysEarlierOnes() throws Exception {
+    void shouldRetryARejectedReplayWithoutReopeningTheReplacement() throws Exception {
       // given
       start(FakeExporter.class, Map.of());
       exporterContainer.openExporter();
       export(1L);
       final var acknowledged = exporterContainer.getPosition();
       rejectReplays.set(true);
-      restart(descriptor.withArguments(Map.of("key", "new")));
 
       // when
-      final var heldBack = onActor(() -> exportOutcome(2L));
-      final var outcome =
-          onActor(
-              () -> {
-                rejectReplays.set(false);
-                return exportOutcome(2L);
-              });
+      final var restarted = restart(descriptor.withArguments(Map.of("key", "new")));
+      final var replacement = exporterContainer.getExporter();
+      assertThat(restarted).isNotDone();
+      rejectReplays.set(false);
 
       // then
-      assertThat(heldBack).isEqualTo(ExportOutcome.RETRY);
-      assertThat(outcome).isEqualTo(ExportOutcome.ABORT_REPLAY);
+      assertThat(restarted).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(exporterContainer.getExporter()).isSameAs(replacement);
       assertThat(replays).containsExactly(acknowledged);
-      assertThat(((FakeExporter) exporterContainer.getExporter()).getRecord()).isNull();
     }
 
     @Test
-    void shouldReplayTheRecordsSkippedWhileTheRestartIsPending() throws Exception {
-      // given
-      start(ConfigureFailingExporter.class, Map.of("fail", new AtomicBoolean()));
-      exporterContainer.openExporter();
-      final var acknowledged = exporterContainer.getPosition();
-      final var fail = new AtomicBoolean(true);
-      restart(descriptor.withArguments(Map.of("fail", fail)));
-
-      // when
-      onActor(
-          () -> {
-            exporterContainer.updatePositionOnSkipIfUpToDate(5L);
-            return null;
-          });
-      final var outcome =
-          onActor(
-              () -> {
-                fail.set(false);
-                return exportOutcome(6L);
-              });
-
-      // then
-      assertThat(outcome).isEqualTo(ExportOutcome.ABORT_REPLAY);
-      assertThat(replays).containsExactly(acknowledged);
-      assertThat(runtime.getState().getPosition(EXPORTER_ID)).isEqualTo(acknowledged);
-    }
-
-    @Test
-    void shouldRetryTheRestartWhenTheNewExporterCannotBeOpened() throws Exception {
-      // given
-      start(OpenFailingExporter.class, Map.of("fail", new AtomicBoolean()));
-      exporterContainer.openExporter();
-      final var fail = new AtomicBoolean(true);
-      restart(descriptor.withArguments(Map.of("fail", fail)));
-
-      // when
-      final var heldBack = onActor(() -> exportOutcome(1L));
-      fail.set(false);
-
-      // then
-      assertThat(heldBack).isEqualTo(ExportOutcome.RETRY);
-      Awaitility.await("the restart is retried in the background")
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          onActor(
-                              () ->
-                                  ((FakeExporter) exporterContainer.getExporter()).getController()))
-                      .isNotNull());
-      final var restarted = (FakeExporter) exporterContainer.getExporter();
-      assertThat(restarted.isClosed()).isFalse();
-      assertThat(onActor(() -> exportOutcome(1L))).isEqualTo(ExportOutcome.EXPORTED);
-      assertThat(restarted.getRecord().getPosition()).isEqualTo(1L);
-    }
-
-    @Test
-    void shouldReplayOnlyOnceTheNewExporterIsOpen() throws Exception {
+    void shouldReplayOnlyOnceTheReplacementOpens() throws Exception {
       // given
       start(OpenFailingExporter.class, Map.of("fail", new AtomicBoolean()));
       exporterContainer.openExporter();
       export(1L);
       final var acknowledged = exporterContainer.getPosition();
       final var fail = new AtomicBoolean(true);
-      restart(descriptor.withArguments(Map.of("fail", fail)));
 
       // when
-      final var heldBack =
-          onActor(
-              () -> {
-                final var first = exportOutcome(2L);
-                exporterContainer.updatePositionOnSkipIfUpToDate(2L);
-                final var second = exportOutcome(3L);
-                return List.of(first, second);
-              });
-      final var replaysWhileFailing = List.copyOf(replays);
-      final var outcome =
-          onActor(
-              () -> {
-                fail.set(false);
-                return exportOutcome(3L);
-              });
+      final var restarted = restart(descriptor.withArguments(Map.of("fail", fail)));
+      assertThat(restarted).isNotDone();
+      assertThat(replays).isEmpty();
+      fail.set(false);
 
       // then
-      assertThat(heldBack).containsOnly(ExportOutcome.RETRY);
-      assertThat(replaysWhileFailing).isEmpty();
-      assertThat(outcome).isEqualTo(ExportOutcome.ABORT_REPLAY);
+      assertThat(restarted).succeedsWithin(Duration.ofSeconds(10));
       assertThat(replays).containsExactly(acknowledged);
     }
 
@@ -1740,91 +1662,20 @@ final class ExporterContainerTest {
       onActor(
           () -> {
             exporterContainer.openExporter();
-            exporterContainer.restart(
-                descriptor.withArguments(Map.of("ran", ran, "fail", fail)), () -> {});
             return null;
           });
-      awaitPreviousCall();
+      final var restarted = restart(descriptor.withArguments(Map.of("ran", ran, "fail", fail)));
       final var failed = exporterContainer.getExporter();
 
       // when
-      final var outcome =
-          onActor(
-              () -> {
-                fail.set(false);
-                return exportOutcome(1L);
-              });
+      fail.set(false);
 
       // then
-      assertThat(outcome).isEqualTo(ExportOutcome.EXPORTED);
-      final var restarted = exporterContainer.getExporter();
-      assertThat(restarted).isNotSameAs(failed);
-      Awaitility.await("the new exporter's task runs").until(() -> ran.contains(restarted));
+      assertThat(restarted).succeedsWithin(Duration.ofSeconds(10));
+      final var replacement = exporterContainer.getExporter();
+      assertThat(replacement).isNotSameAs(failed);
+      Awaitility.await("the new exporter's task runs").until(() -> ran.contains(replacement));
       assertThat(ran).doesNotContain(failed);
-    }
-
-    @Test
-    void shouldKeepThePositionForTheReplayThatTheRestartStillOwes() throws Exception {
-      // given
-      start(ConfigureFailingExporter.class, Map.of("fail", new AtomicBoolean()));
-      exporterContainer.openExporter();
-      final var acknowledged = exporterContainer.getPosition();
-      final var fail = new AtomicBoolean(true);
-      restart(descriptor.withArguments(Map.of("fail", fail)));
-      onActor(
-          () -> {
-            exporterContainer.updatePositionOnSkipIfUpToDate(5L);
-            rejectReplays.set(true);
-            fail.set(false);
-            return exportOutcome(6L);
-          });
-
-      // when
-      onActor(
-          () -> {
-            exporterContainer.updatePositionOnSkipIfUpToDate(7L);
-            return null;
-          });
-      final var outcome =
-          onActor(
-              () -> {
-                rejectReplays.set(false);
-                return exportOutcome(8L);
-              });
-
-      // then
-      assertThat(outcome).isEqualTo(ExportOutcome.ABORT_REPLAY);
-      assertThat(replays).containsExactly(acknowledged);
-      assertThat(runtime.getState().getPosition(EXPORTER_ID)).isEqualTo(acknowledged);
-    }
-
-    @Test
-    void shouldNotReplayTheRecordsThatTheExporterAlreadyHas() throws Exception {
-      // given
-      start(ConfigureFailingExporter.class, Map.of("fail", new AtomicBoolean()));
-      exporterContainer.openExporter();
-      export(1L);
-      exporterContainer.updateLastExportedRecordPosition(1L);
-      awaitPreviousCall();
-      final var fail = new AtomicBoolean(true);
-      restart(descriptor.withArguments(Map.of("fail", fail)));
-
-      // when
-      onActor(
-          () -> {
-            exporterContainer.updatePositionOnSkipIfUpToDate(1L);
-            return null;
-          });
-      final var outcome =
-          onActor(
-              () -> {
-                fail.set(false);
-                return exportOutcome(2L);
-              });
-
-      // then
-      assertThat(outcome).isEqualTo(ExportOutcome.EXPORTED);
-      assertThat(replays).isEmpty();
     }
 
     @Test
@@ -1833,47 +1684,39 @@ final class ExporterContainerTest {
       start(OpenFailingExporter.class, Map.of("fail", new AtomicBoolean()));
       exporterContainer.openExporter();
       final var first = new AtomicBoolean(true);
-      restart(descriptor.withArguments(Map.of("fail", first)));
+      final var firstRestart = restart(descriptor.withArguments(Map.of("fail", first)));
       first.set(false);
-      awaitOpened(first);
+      assertThat(firstRestart).succeedsWithin(Duration.ofSeconds(10));
 
       // when
       final var second = new AtomicBoolean(true);
-      restart(descriptor.withArguments(Map.of("fail", second)));
+      final var secondRestart = restart(descriptor.withArguments(Map.of("fail", second)));
       second.set(false);
 
       // then
-      awaitOpened(second);
+      assertThat(secondRestart).succeedsWithin(Duration.ofSeconds(10));
     }
 
     @Test
-    void shouldHoldBackRecordsUntilTheNewExporterCanBeBuilt() throws Exception {
+    void shouldRetryTheRestartWhenTheReplacementCannotBeBuilt() throws Exception {
       // given
       start(ConstructionFailingExporter.class, Map.of());
       exporterContainer.openExporter();
       final var current = exporterContainer.getExporter();
       ConstructionFailingExporter.FAIL.set(true);
+
+      // when
+      final CompletableFuture<Void> restarted;
       try {
-        restart(descriptor.withArguments(Map.of("key", "new")));
-
-        // when
-        final var heldBack = onActor(() -> exportOutcome(1L));
-        final var exported =
-            onActor(
-                () -> {
-                  ConstructionFailingExporter.FAIL.set(false);
-                  return exportOutcome(1L);
-                });
-
-        // then
-        assertThat(heldBack).isEqualTo(ExportOutcome.RETRY);
-        assertThat(exported).isEqualTo(ExportOutcome.EXPORTED);
-        final var restarted = (FakeExporter) exporterContainer.getExporter();
-        assertThat(restarted).isNotSameAs(current);
-        assertThat(restarted.getRecord().getPosition()).isEqualTo(1L);
+        restarted = restart(descriptor.withArguments(Map.of("key", "new")));
+        assertThat(restarted).isNotDone();
       } finally {
         ConstructionFailingExporter.FAIL.set(false);
       }
+
+      // then
+      assertThat(restarted).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(exporterContainer.getExporter()).isNotSameAs(current);
     }
 
     @Test
@@ -1926,33 +1769,16 @@ final class ExporterContainerTest {
       exporterContainer.initMetadata();
     }
 
-    private void awaitOpened(final AtomicBoolean fail) {
-      Awaitility.await("the restart is retried in the background")
-          .untilAsserted(
-              () ->
-                  assertThat(
-                          onActor(
-                              () -> {
-                                final var exporter = (FakeExporter) exporterContainer.getExporter();
-                                return exporter.getController() != null
-                                    && exporter
-                                            .getContext()
-                                            .getConfiguration()
-                                            .getArguments()
-                                            .get("fail")
-                                        == fail;
-                              }))
-                      .isTrue());
-    }
-
-    private void restart(final ExporterDescriptor newDescriptor) {
+    private CompletableFuture<Void> restart(final ExporterDescriptor newDescriptor) {
+      final var restarted = new CompletableFuture<Void>();
       onActor(
           () -> {
-            exporterContainer.restart(newDescriptor, () -> {});
+            exporterContainer.restart(newDescriptor, () -> restarted.complete(null));
             return null;
           });
-      // the new exporter is built in a job queued after the restart
+      // The first attempt runs after the old exporter's final acknowledgements.
       awaitPreviousCall();
+      return restarted;
     }
 
     private TypedRecord<?> export(final long position) {
@@ -1960,12 +1786,6 @@ final class ExporterContainerTest {
       when(record.getPosition()).thenReturn(position);
       exporterContainer.exportRecord(new RecordMetadata(), record);
       return record;
-    }
-
-    private ExportOutcome exportOutcome(final long position) {
-      final var record = mock(TypedRecord.class);
-      when(record.getPosition()).thenReturn(position);
-      return exporterContainer.exportRecord(new RecordMetadata(), record);
     }
 
     private <T> T onActor(final Callable<T> callable) {

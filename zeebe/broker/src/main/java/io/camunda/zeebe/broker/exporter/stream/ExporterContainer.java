@@ -68,10 +68,6 @@ final class ExporterContainer implements Controller {
   private boolean closed;
   private TargetState targetState = TargetState.CONFIGURED;
   private @Nullable PendingRestart pendingRestart;
-  private boolean closingForRestart;
-  private boolean replayPending;
-  private boolean retryingRestart;
-  private long replays;
   private long closes;
 
   ExporterContainer(
@@ -191,15 +187,6 @@ final class ExporterContainer implements Controller {
    * @param eventPosition the new, up-to-date position
    */
   void updatePositionOnSkipIfUpToDate(final long eventPosition) {
-    if (pendingRestart != null) {
-      // The replacement may accept records skipped by the current filter.
-      replayPending |= position < eventPosition;
-      return;
-    }
-    if (replayPending) {
-      // keep the position: the pending replay starts from it
-      return;
-    }
     if (position >= lastUnacknowledgedPosition && position < eventPosition) {
       try {
         updateExporterState(eventPosition);
@@ -333,7 +320,6 @@ final class ExporterContainer implements Controller {
       lastExportedMetadata = null;
       exportersState.setPosition(getId(), lastExportedPosition);
       replayAcceptedOnReopen = true;
-      replays++;
     }
     return replayResult;
   }
@@ -357,19 +343,6 @@ final class ExporterContainer implements Controller {
   }
 
   ExportOutcome exportRecord(final RecordMetadata rawMetadata, final TypedRecord<?> typedEvent) {
-    if (pendingRestart != null) {
-      final var replaysBefore = replays;
-      if (!restartIfPending()) {
-        return ExportOutcome.RETRY;
-      }
-      if (replays != replaysBefore) {
-        // The reader rewound during restart. Let replay deliver this record in order.
-        return ExportOutcome.ABORT_REPLAY;
-      }
-    }
-    if (replayPending) {
-      return replayIfPending() ? ExportOutcome.ABORT_REPLAY : ExportOutcome.RETRY;
-    }
     if (reopenPending) {
       if (!reopenIfPending()) {
         return ExportOutcome.RETRY;
@@ -452,48 +425,43 @@ final class ExporterContainer implements Controller {
    * Replaces the exporter without losing its position or open state. Record delivery pauses until
    * the restart succeeds.
    *
-   * @param onRestarted runs once the new exporter is configured and, if needed, opened
+   * @param onRestarted resumes delivery once the replacement is ready and any required replay has
+   *     been accepted
    */
   void restart(final ExporterDescriptor descriptor, final Runnable onRestarted) {
     LOG.info("Restarting exporter '{}'", getId());
-    pendingRestart = new PendingRestart(descriptor, onRestarted);
-    closingForRestart = true;
+    final var restart = new PendingRestart(descriptor, onRestarted);
+    pendingRestart = restart;
     close();
     reopenPending = false;
     // Run after any position updates queued by close().
-    actor.submit(this::restartOnceClosed);
+    actor.submit(
+        () ->
+            new BackOffRetryStrategy(actor, MAX_REOPEN_BACKOFF)
+                .runWithRetry(() -> tryRestart(restart)));
   }
 
-  private void restartOnceClosed() {
-    if (!closingForRestart) {
-      // A later restart already took effect.
-      return;
-    }
-    closingForRestart = false;
-    replayPending |= lastUnacknowledgedPosition > position;
-    if (pendingRestart == null || removed) {
-      return;
-    }
-    if (!restartIfPending() && !retryingRestart) {
-      retryingRestart = true;
-      new BackOffRetryStrategy(actor, MAX_REOPEN_BACKOFF)
-          .runWithRetry(this::restartIfPending, () -> removed)
-          .onComplete((restarted, error) -> retryingRestart = false);
-    }
-  }
-
-  /**
-   * @return {@code false} if the restart failed or the current exporter is still closing
-   */
-  private boolean restartIfPending() {
-    final var restart = pendingRestart;
-    if (restart == null || removed) {
+  private boolean tryRestart(final PendingRestart restart) {
+    if (removed || pendingRestart != restart) {
+      // A newer request supersedes any retries of this one.
       return true;
     }
-    if (closingForRestart) {
+    if (closed && !startReplacement(restart.descriptor())) {
       return false;
     }
-    final var descriptor = restart.descriptor();
+    // An accepted replay in open() already reset the last delivered position. If the reader
+    // rejects our request, retry just the replay without replacing the exporter again.
+    if (targetState == TargetState.OPEN
+        && lastUnacknowledgedPosition > position
+        && !requestReplay(position)) {
+      return false;
+    }
+    pendingRestart = null;
+    restart.onRestarted().run();
+    return true;
+  }
+
+  private boolean startReplacement(final ExporterDescriptor descriptor) {
     final var newContext = newContext(descriptor);
     try {
       exporter = descriptor.newInstance();
@@ -504,7 +472,6 @@ final class ExporterContainer implements Controller {
     }
     context = newContext;
     closed = false;
-    final var replaysBeforeOpen = replays;
     try {
       configureExporter();
       if (targetState == TargetState.OPEN) {
@@ -515,27 +482,6 @@ final class ExporterContainer implements Controller {
       close();
       return false;
     }
-    pendingRestart = null;
-    restart.onRestarted().run();
-    // Failed restarts must not rewind the log for other exporters. Avoid a second replay if
-    // open() already requested one.
-    replayPending =
-        replayPending && targetState == TargetState.OPEN && replays == replaysBeforeOpen;
-    replayIfPending();
-    return true;
-  }
-
-  /**
-   * @return {@code false} if the replay was rejected
-   */
-  private boolean replayIfPending() {
-    if (!replayPending) {
-      return true;
-    }
-    if (!requestReplay(position)) {
-      return false;
-    }
-    replayPending = false;
     return true;
   }
 
