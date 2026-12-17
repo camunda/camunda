@@ -9,14 +9,11 @@ package io.camunda.migration.es9.migrate;
 
 import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.migration.es9.es.ClusterInspector;
-import io.camunda.migration.es9.es.Sleeper;
+import io.camunda.migration.es9.es.Waiter;
 import java.io.IOException;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Waits until nothing in Elasticsearch can get in the way of the deletes and the copy: a running
@@ -26,53 +23,27 @@ import org.slf4j.LoggerFactory;
 @NullMarked
 public final class Quiescence {
 
-  private static final Logger LOG = LoggerFactory.getLogger(Quiescence.class);
   private static final Duration DEFAULT_POLL_INTERVAL = Duration.ofSeconds(5);
 
   private final ClusterInspector inspector;
   private final Duration timeout;
-  private final Duration pollInterval;
-  private final Clock clock;
-  private final Sleeper sleeper;
+  private final Waiter waiter;
 
   public Quiescence(final ClusterInspector inspector, final MigratorSettings settings) {
-    this(
-        inspector,
-        settings.quiescenceTimeout(),
-        DEFAULT_POLL_INTERVAL,
-        Clock.systemUTC(),
-        Sleeper.real());
+    this(inspector, settings.quiescenceTimeout(), Waiter.real(DEFAULT_POLL_INTERVAL));
   }
 
-  Quiescence(
-      final ClusterInspector inspector,
-      final Duration timeout,
-      final Duration pollInterval,
-      final Clock clock,
-      final Sleeper sleeper) {
+  Quiescence(final ClusterInspector inspector, final Duration timeout, final Waiter waiter) {
     this.inspector = inspector;
     this.timeout = timeout;
-    this.pollInterval = pollInterval;
-    this.clock = clock;
-    this.sleeper = sleeper;
+    this.waiter = waiter;
   }
 
   /**
    * @return empty once nothing runs, or what still ran when the timeout was spent
    */
   public Optional<String> await() throws IOException {
-    final var deadline = clock.instant().plus(timeout);
-    while (true) {
-      final var busy = busy();
-      if (busy.isEmpty()) {
-        return Optional.empty();
-      }
-      if (!clock.instant().isBefore(deadline)) {
-        return Optional.of(busy.get() + " still after " + timeout);
-      }
-      LOG.info("waiting for {}", busy.get());
-      sleeper.sleep(pollInterval);
-    }
+    return waiter.await(timeout, this::busy).map(busy -> busy + " still after " + timeout);
   }
 
   private Optional<String> busy() throws IOException {
