@@ -151,6 +151,14 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   /**
+   * Returns true until the server starts. Until then its incarnation is unresolved and its answers
+   * are stamped with 0, so they must not count as votes.
+   */
+  public boolean isNotStarted() {
+    return localIncarnation == LocalIncarnation.Unresolved.NOT_STARTED;
+  }
+
+  /**
    * Returns the incarnation of the local member: the life of this member that a request or a
    * response of this server stands for. It can be read from any thread.
    */
@@ -283,6 +291,31 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     final var remoteQuorumIndex = quorum - 1 - includeLocalMember;
     final var context = contexts.get(remoteQuorumIndex);
     return Optional.of(calculateMemberValue.apply(context));
+  }
+
+  /**
+   * Returns true if the voters of the configuration, or the old voters of a joint configuration,
+   * can never form a quorum: too many of them have another incarnation than the member that this
+   * server replicates to.
+   */
+  public boolean hasUnreachableQuorum() {
+    return Stream.of(configuration.newMembers(), configuration.oldMembers())
+        .anyMatch(this::cannotFormQuorum);
+  }
+
+  private boolean cannotFormQuorum(final Collection<RaftMember> members) {
+    final var voters = members.stream().filter(member -> member.getType() == Type.ACTIVE).toList();
+    final var reachable =
+        voters.stream()
+            .filter(
+                voter -> {
+                  final var context = remoteMemberContexts.get(voter.memberId());
+                  return isThisServer(voter)
+                      || (context != null
+                          && context.getMember().incarnation() == voter.incarnation());
+                })
+            .count();
+    return reachable < voters.size() / 2 + 1 && !voters.isEmpty();
   }
 
   /**

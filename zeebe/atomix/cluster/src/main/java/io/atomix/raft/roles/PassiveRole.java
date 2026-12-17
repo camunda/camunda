@@ -486,6 +486,10 @@ public class PassiveRole extends InactiveRole {
 
   /** Returns a boolean value indicating whether the given candidate's log is up-to-date. */
   boolean isLogUpToDate(final long lastIndex, final long lastTerm, final RaftRequest request) {
+    if (raft.getCluster().isNotStarted()) {
+      log.debug("Rejected {}: the server is not started", request);
+      return false;
+    }
     // If the log is empty then vote for the candidate.
     if (raft.getLog().isEmpty()) {
       log.debug("Accepted {}: candidate's log is up-to-date", request);

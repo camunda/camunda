@@ -724,6 +724,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     raft.checkThread();
     if (isRunning()) {
       appender.appendEntries();
+      appender.stepDownIfQuorumUnreachable();
     }
   }
 
