@@ -40,6 +40,9 @@ class KeySetPaginationFieldEntryTest {
         "false, DESC, NULL,   IS_NOT_NULL",
         "false, ASC,  cursor, LOWER",
         "false, ASC,  NULL,   NO_MATCH",
+        // an omitted order follows the same fallback as DESC
+        "true,  NULL, NULL,   NO_MATCH",
+        "false, NULL, NULL,   IS_NOT_NULL",
       })
   void shouldPickComparatorForSeekDirection(
       final boolean isSearchAfter,
@@ -57,5 +60,26 @@ class KeySetPaginationFieldEntryTest {
     assertThat(entry.operator()).isEqualTo(expected);
     assertThat(entry.fieldName()).isEqualTo("CREATION_DATE");
     assertThat(entry.fieldValue()).isEqualTo(fieldValue);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "true,  ASC,  NO_MATCH",
+    "true,  DESC, NO_MATCH",
+    "false, ASC,  IS_NOT_NULL",
+    "false, DESC, IS_NOT_NULL"
+  })
+  void shouldReverseTrailingNullsOnlyForBackwardSeeks(
+      final boolean isSearchAfter, final SortOrder order, final Operator expected) {
+    // when
+    final var entry =
+        KeySetPaginationFieldEntry.of("START_DATE", null)
+            .order(order)
+            .isSearchAfter(isSearchAfter)
+            .alwaysSortNullsLast(true)
+            .build();
+
+    // then
+    assertThat(entry.operator()).isEqualTo(expected);
   }
 }

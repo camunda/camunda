@@ -72,15 +72,13 @@ public record DbQueryPage(
         // front leaves a single set of comparators to reason about, for both directions.
         final var seekOrder = isSearchAfter ? order : SortOptionsBuilders.reverseOrder(order);
 
-        final Operator operator;
-        if (fieldValue == null) {
-          // A backward seek reverses NULL placement too. Tied NULLs advance via the next column.
-          final boolean nullsLast =
-              alwaysSortNullsLast ? isSearchAfter : seekOrder == SortOrder.DESC;
-          operator = nullsLast ? Operator.NO_MATCH : Operator.IS_NOT_NULL;
-        } else {
-          operator = seekOrder == SortOrder.ASC ? Operator.GREATER : Operator.LOWER;
-        }
+        // Reversing the seek also reverses NULL placement. Tied NULLs advance via the next column.
+        final boolean nullsFirst =
+            alwaysSortNullsLast ? !isSearchAfter : seekOrder == SortOrder.ASC;
+        final Operator operator =
+            fieldValue == null
+                ? nullsFirst ? Operator.IS_NOT_NULL : Operator.NO_MATCH
+                : seekOrder == SortOrder.ASC ? Operator.GREATER : Operator.LOWER;
         return new KeySetPaginationFieldEntry(fieldName, operator, fieldValue);
       }
     }
