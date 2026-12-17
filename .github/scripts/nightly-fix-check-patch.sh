@@ -98,6 +98,11 @@ case "$kind" in
           || refuse "a test.skip is not directly under the bug annotation"
         grep -qE '\bdescribe\b' <<< "$line" \
           && refuse "a skip change may skip single tests only, not a describe block"
+        # The number and the link must name the same bug, or the annotation
+        # would cite one issue and link to another.
+        url_bug=$(sed -E 's/.*\{\{BUG_URL:([a-z0-9-]+)\}\}.*/\1/' <<< "$prev")
+        [ "$(sed -E 's/.*\{\{BUG:([a-z0-9-]+)\}\}.*/\1/' <<< "$prev")" = "$url_bug" ] \
+          || refuse "a test.skip annotation names one bug and links to another"
         if [ -n "$meta" ]; then
           bug=$(sed -E 's/.*\{\{BUG:([a-z0-9-]+)\}\}.*/\1/' <<< "$prev")
           # The bug's test_name is checked against the dispatched failures when
