@@ -13,12 +13,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
 import co.elastic.clients.elasticsearch.core.BulkRequest;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
+import com.fasterxml.jackson.core.type.TypeReference;
 import io.camunda.exporter.ExporterResourceProvider;
 import io.camunda.exporter.config.ConnectionTypes;
 import io.camunda.exporter.config.ExporterConfiguration;
 import io.camunda.exporter.index.TargetIndexLocator;
 import io.camunda.exporter.tasks.BackgroundTaskIT;
 import io.camunda.search.test.utils.SearchClientAdapter;
+import io.camunda.search.test.utils.TestObjectMapper;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
 import io.camunda.webapps.schema.descriptors.template.CaseTemplate;
@@ -31,6 +33,7 @@ import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
@@ -327,6 +330,46 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
           assertThat(deleted).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
 
           // check that the process is no longer in the index
+          verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, processInstance);
+          for (final var child : childEntities) {
+            verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, processInstance, child);
+          }
+        });
+  }
+
+  @TestTemplate
+  void shouldDeleteListViewEntitiesOfProcessInstanceWithoutJoinRelation(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given - list view documents of the process instance that the activity and variable
+          // deletes do not match, because they have no join relation
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+
+          final ProcessInstanceForListViewEntity processInstance =
+              processInstanceForListViewEntity("2020-01-01T00:00:00+00:00", STORAGE_ORDINAL1);
+
+          final List<ExporterEntity<?>> childEntities =
+              List.of(
+                  flowNodeInstanceForListViewEntity(processInstance),
+                  variableForListViewEntity(processInstance));
+
+          store(listViewTemplate, STORAGE_ORDINAL1, client, processInstance);
+          for (final var child : childEntities) {
+            storeWithoutJoinRelation(
+                listViewTemplate, STORAGE_ORDINAL1, client, processInstance, child);
+          }
+
+          client.refresh(testPrefix);
+
+          // when
+          final var deleted = job.execute();
+
+          // then
+          assertThat(deleted).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+
           verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, processInstance);
           for (final var child : childEntities) {
             verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, processInstance, child);
@@ -761,6 +804,27 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
     assertThat(indexEntity)
         .describedAs("Expected %s to have been deleted from %s", entity, indexName)
         .isNull();
+  }
+
+  /**
+   * Stores the child routed to its parent like {@link #store}, but without the join relation field.
+   * Setting it to null is not enough: the join field mapping rejects an explicit null.
+   */
+  private void storeWithoutJoinRelation(
+      final IndexTemplateDescriptor templateDescriptor,
+      final int storageOrdinal,
+      final SearchClientAdapter client,
+      final ExporterEntity<?> parent,
+      final ExporterEntity<?> child)
+      throws IOException {
+    final Map<String, Object> document =
+        TestObjectMapper.objectMapper().convertValue(child, new TypeReference<>() {});
+    document.remove(ListViewTemplate.JOIN_RELATION);
+    client.index(
+        child.getId(),
+        parent.getId(),
+        targetIndexLocator.locateOrdinalIndex(templateDescriptor, storageOrdinal).name(),
+        document);
   }
 
   @Override
