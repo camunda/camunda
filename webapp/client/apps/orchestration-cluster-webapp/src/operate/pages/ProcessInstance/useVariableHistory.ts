@@ -103,6 +103,11 @@ function useVariableHistory(variableKey: string) {
 		[businessObjects],
 	);
 	const scopeElementId = scopeElementInstance.data?.elementId;
+	const variableHistoryConfiguration = getClientConfig().variableHistory;
+	const hasUnrecordedSources = Object.values(variableHistoryConfiguration ?? {}).includes(false);
+	const forbiddenInfo = t('operate.processInstance.variableHistory.forbiddenInfo', {
+		process: processInstance.processDefinitionName ?? processInstance.processDefinitionId,
+	});
 	const filterLabel =
 		variableHistoryElementInstanceKey !== undefined
 			? filterElementInstance.data === undefined
@@ -116,14 +121,13 @@ function useVariableHistory(variableKey: string) {
 		name: currentVariable?.name ?? items[0]?.name ?? '',
 		currentValue: currentVariable?.value,
 		isVariableLoading: variable.isLoading,
-		variableError: variable.isError
-			? t(
-					isVariableForbidden
-						? 'operate.processInstance.variableHistory.currentVariableForbidden'
-						: 'operate.processInstance.variableHistory.currentVariableError',
-				)
-			: null,
-		retryVariable: isVariableForbidden ? undefined : () => void variable.refetch(),
+		variableError:
+			variable.isError && !isVariableForbidden
+				? t('operate.processInstance.variableHistory.currentVariableError')
+				: null,
+		isVariableForbidden,
+		forbiddenInfo,
+		retryVariable: () => void variable.refetch(),
 		scopeLabel:
 			scopeKey === null
 				? undefined
@@ -161,7 +165,16 @@ function useVariableHistory(variableKey: string) {
 		},
 		items,
 		hasElementFilter,
-		gapReason: hasGap ? getGapReason(t, i18n.language, getClientConfig().variableHistory, i18n.resolvedLanguage) : null,
+		hasGap,
+		recordingNotice:
+			hasGap || hasUnrecordedSources
+				? getGapReason(t, i18n.language, variableHistoryConfiguration, i18n.resolvedLanguage)
+				: null,
+		previousValueLabel: t(
+			hasUnrecordedSources
+				? 'operate.processInstance.variableHistory.previousRecordedValue'
+				: 'operate.processInstance.variableHistory.previousValue',
+		),
 		filterLabel,
 		selectionLabel:
 			selectedElementId === undefined || isSelectionFiltered ? null : resolveElementName(selectedElementId),

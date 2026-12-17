@@ -25,11 +25,13 @@ import type {AuditLog, AuditLogEntityType} from '@camunda/camunda-api-zod-schema
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 import {cn} from '#/shared/cn';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {AiAgentIcon} from '#/operate/shared/OperationsLogDetailsModal/AiAgentIcon';
 import {McpIcon} from '#/operate/shared/OperationsLogDetailsModal/McpIcon';
 import {
 	formatBatchTitle,
 	formatModalHeading,
+	getVariableHistoryLink,
 	hasActorIcon,
 	isValidProcessInstanceKey,
 	mapToCellDetailsData,
@@ -156,6 +158,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 		auditLog.decisionDefinitionId,
 	);
 	const detailsData = mapToCellDetailsData(t, auditLog);
+	const variableHistoryLink = getVariableHistoryLink(t, auditLog, ENABLE_VARIABLE_HISTORY);
 
 	return (
 		<Sheet
@@ -245,6 +248,16 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							<span>
 								{renderEntityKey(auditLog, entityKeyData)} {auditLog.entityDescription?.trim() || entityKeyData.name}
 							</span>
+							{variableHistoryLink !== null && (
+								<div>
+									<EntityLink
+										to={`${OPERATE_BASE}/processes/$processInstanceId/variables` as const}
+										{...variableHistoryLink}
+									>
+										{t('operate.operationsLog.entityLinks.viewHistory')}
+									</EntityLink>
+								</div>
+							)}
 						</Row>
 						{PARENT_ENTITY_TYPES.includes(auditLog.entityType) &&
 						isValidProcessInstanceKey(auditLog.processInstanceKey) ? (

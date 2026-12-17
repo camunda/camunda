@@ -2354,9 +2354,11 @@
 					"sortByTimeOldestFirst": "Trier par heure, actuellement les plus anciennes d'abord",
 					"actorTypes": {
 						"USER": "Utilisateur",
-						"CLIENT": "Client",
-						"ENGINE": "Moteur",
 						"UNKNOWN": "Inconnu"
+					},
+					"actorTypeDescriptions": {
+						"CLIENT": "Client (job worker ou intégration)",
+						"ENGINE": "Moteur (mappage ou script)"
 					},
 					"agentActor": "Agent IA · {{client}}",
 					"operations": {
@@ -2412,25 +2414,25 @@
 					"fullValueError": "Nous n'avons pas pu charger la valeur historique complète",
 					"fullValueForbidden": "Vous n'avez pas la permission de consulter la valeur historique complète",
 					"forbidden": "Vous n'avez pas l'autorisation d'afficher l'historique de cette variable",
-					"forbiddenInfo": "Contactez votre administrateur pour demander l'accès.",
+					"forbiddenInfo": "Demandez à votre administrateur l'autorisation « Lire l'instance de processus » sur {{process}}.",
 					"expandRow": "Développer la modification",
 					"collapseRow": "Réduire la modification",
 					"previousValue": "Valeur précédente",
+					"previousRecordedValue": "Valeur enregistrée précédente",
 					"newValue": "Nouvelle valeur",
 					"initialValue": "Valeur initiale",
-					"notRecorded": "Non enregistrée",
+					"previousValueNotRecorded": "Valeur précédente non enregistrée",
+					"copyPreviousValue": "Copier la valeur précédente",
+					"copyNewValue": "Copier la nouvelle valeur",
+					"copyInitialValue": "Copier la valeur initiale",
 					"openFullDiff": "Ouvrir la comparaison complète",
+					"openFullValue": "Ouvrir la valeur complète",
 					"fullDiffTitle": "Modification de {{name}} par {{actor}} le {{time}}",
 					"close": "Fermer",
 					"loadingChange": "Chargement de la modification",
 					"entryError": "Nous n'avons pas pu charger cette modification",
 					"entryForbidden": "Vous n'avez pas l'autorisation d'afficher cette modification",
-					"operationTypes": {
-						"CREATE": "Créée",
-						"UPDATE": "Mise à jour"
-					},
 					"meta": {
-						"changeType": "Type de modification",
 						"elementInstanceKey": "Clé d'instance d'élément"
 					}
 				}
@@ -2488,7 +2490,8 @@
 					"viewBatchOperation": "Afficher l'opération de lot {{key}}",
 					"viewProcessInstance": "Afficher l'instance de processus {{key}}",
 					"viewDecisionInstance": "Afficher l'instance de décision {{key}}",
-					"viewUserTask": "Afficher la tâche utilisateur {{key}}"
+					"viewUserTask": "Afficher la tâche utilisateur {{key}}",
+					"viewHistory": "Afficher l'historique"
 				},
 				"details": {
 					"batchOperationType": "Type d'opération de lot",

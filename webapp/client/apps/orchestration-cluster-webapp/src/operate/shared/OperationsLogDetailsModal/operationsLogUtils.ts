@@ -9,7 +9,9 @@
 import type {TFunction} from 'i18next';
 import type {AuditLog, AuditLogOperationType} from '@camunda/camunda-api-zod-schemas/8.11/audit-log';
 import type {BatchOperationType} from '@camunda/camunda-api-zod-schemas/8.11';
+import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
+import {getClientConfig} from '#/shared/config/getClientConfig';
 
 const INVALID_PROCESS_INSTANCE_KEY = '-1';
 
@@ -101,6 +103,32 @@ function mapToCellEntityKeyData(
 	}
 }
 
+function getVariableHistoryLink(t: TFunction, item: AuditLog, isVariableHistoryEnabled: boolean) {
+	if (
+		item.entityType !== 'VARIABLE' ||
+		!isVariableHistoryEnabled ||
+		!isValidProcessInstanceKey(item.processInstanceKey)
+	) {
+		return null;
+	}
+
+	const tenantId = item.tenantId ?? undefined;
+	return {
+		params: {processInstanceId: item.processInstanceKey},
+		search: {
+			variableHistory: item.entityKey,
+			tenantId: getClientConfig().deployment.isMultiTenancyEnabled && isSpecificTenant(tenantId) ? tenantId : undefined,
+			elementInstanceKey:
+				item.elementInstanceKey === null || item.elementInstanceKey === item.processInstanceKey
+					? undefined
+					: item.elementInstanceKey,
+		},
+		'aria-label': t('operate.processInstance.variableHistory.viewHistory', {
+			name: item.entityDescription?.trim() || item.entityKey,
+		}),
+	};
+}
+
 const USER_TASK_OPERATIONS: Set<AuditLogOperationType> = new Set(['ASSIGN', 'UNASSIGN']);
 
 type CellDetailsData = {property?: string; value?: string | null};
@@ -134,4 +162,5 @@ export {
 	isValidProcessInstanceKey,
 	mapToCellEntityKeyData,
 	mapToCellDetailsData,
+	getVariableHistoryLink,
 };

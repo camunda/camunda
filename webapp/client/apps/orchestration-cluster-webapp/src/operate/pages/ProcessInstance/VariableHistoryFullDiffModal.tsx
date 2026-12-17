@@ -7,36 +7,18 @@
  */
 
 import {createPortal} from 'react-dom';
-import {useTranslation} from 'react-i18next';
 import {Modal} from '@carbon/react';
-import {DiffEditor} from '#/operate/shared/Editors/DiffEditor';
-import {RichTextEditor} from '#/operate/shared/Editors/RichTextEditor';
-import {beautifyJSONPreservingNumbers} from './beautifyJSONPreservingNumbers';
-import {getPreviousValueLabel} from './getPreviousValueLabel';
-import type {VariableHistoryPreviousValue} from './VariableHistoryPreviousValue';
-import {DiffColumnHeader, DiffColumns, FullDiffContent, Placeholder} from './variableHistory.styled';
+import {FullDiffContent} from './variableHistory.styled';
 
 type Props = {
 	title: string;
-	previousValue: VariableHistoryPreviousValue;
-	newValue: string;
+	children: React.ReactNode;
 	isOpen: boolean;
 	launcherButtonRef: React.RefObject<HTMLButtonElement | null>;
 	onClose: () => void;
 };
 
-const VariableHistoryFullDiffModal: React.FC<Props> = ({
-	title,
-	previousValue,
-	newValue,
-	isOpen,
-	launcherButtonRef,
-	onClose,
-}) => {
-	const {t} = useTranslation();
-	const previousValueLabel = t('operate.processInstance.variableHistory.previousValue');
-	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
-
+const VariableHistoryFullDiffModal: React.FC<Props> = ({title, children, isOpen, launcherButtonRef, onClose}) => {
 	return createPortal(
 		<Modal
 			open={isOpen}
@@ -47,37 +29,7 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({
 			onRequestClose={onClose}
 		>
 			<FullDiffContent data-modal-primary-focus tabIndex={-1}>
-				<DiffColumns>
-					<DiffColumnHeader>
-						<span>{previousValueLabel}</span>
-						{previousValue.kind !== 'value' && <Placeholder>{getPreviousValueLabel(t, previousValue)}</Placeholder>}
-					</DiffColumnHeader>
-					<DiffColumnHeader>
-						<span>{newValueLabel}</span>
-					</DiffColumnHeader>
-				</DiffColumns>
-				{isOpen &&
-					(previousValue.kind === 'value' ? (
-						<DiffEditor
-							originalValue={beautifyJSONPreservingNumbers(previousValue.value)}
-							modifiedValue={beautifyJSONPreservingNumbers(newValue)}
-							originalAriaLabel={previousValueLabel}
-							modifiedAriaLabel={newValueLabel}
-							height="60vh"
-							isInlineViewAllowed={false}
-							focusesChanges
-						/>
-					) : (
-						<DiffColumns>
-							<div />
-							<RichTextEditor
-								value={beautifyJSONPreservingNumbers(newValue)}
-								readOnly
-								autoFocus={false}
-								height="60vh"
-							/>
-						</DiffColumns>
-					))}
+				{children}
 			</FullDiffContent>
 		</Modal>,
 		document.querySelector('main') ?? document.body,

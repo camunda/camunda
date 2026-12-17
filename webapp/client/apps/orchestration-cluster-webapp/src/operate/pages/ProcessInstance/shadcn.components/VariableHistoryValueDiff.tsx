@@ -8,8 +8,7 @@
 
 import {useId} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Text} from '@camunda/design-system';
-import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
+import {CopyButton, Text} from '@camunda/design-system';
 import {DiffEditor} from '#/operate/shared/Editors/shadcn.components/DiffEditor';
 import {RichTextEditor} from '#/operate/shared/Editors/shadcn.components/RichTextEditor';
 import {beautifyJSONPreservingNumbers} from '../beautifyJSONPreservingNumbers';
@@ -20,6 +19,8 @@ import type {VariableHistoryPreviousValue} from '../VariableHistoryPreviousValue
 type Props = {
 	previousValue: VariableHistoryPreviousValue;
 	newValue: string;
+	previousValueLabel: string;
+	isFullSize: boolean;
 };
 
 const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({label, children}) => {
@@ -35,49 +36,68 @@ const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({lab
 	);
 };
 
-const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue}) => {
+const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue, previousValueLabel, isFullSize}) => {
 	const {t} = useTranslation();
-	const previousValueLabel = t('operate.processInstance.variableHistory.previousValue');
-	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
 	const previousText = previousValue.kind === 'value' ? beautifyJSONPreservingNumbers(previousValue.value) : '';
 	const newText = beautifyJSONPreservingNumbers(newValue);
+	const height = isFullSize ? '60vh' : getDiffEditorHeight(previousText, newText);
+	const originalLabel = getPreviousValueLabel(t, previousValue, previousValueLabel);
+	const isInitial = originalLabel === null;
+	const newValueLabel = t(
+		isInitial
+			? 'operate.processInstance.variableHistory.initialValue'
+			: 'operate.processInstance.variableHistory.newValue',
+	);
 
 	return (
 		<div className="flex flex-col gap-1">
-			<div className="grid grid-cols-2 gap-4">
-				<ColumnHeader label={previousValueLabel}>
-					{previousValue.kind === 'value' ? (
-						<CopyButton value={previousValue.value} hasIconOnly tooltipAlignment="end" />
-					) : (
-						<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle italic">
-							{getPreviousValueLabel(t, previousValue)}
-						</Text>
+			<div className="grid auto-cols-fr grid-flow-col gap-4">
+				{!isInitial && (
+					<ColumnHeader label={originalLabel}>
+						{!isFullSize && previousValue.kind === 'value' && (
+							<CopyButton
+								value={previousValue.value}
+								size="sm"
+								copyLabel={t('operate.processInstance.variableHistory.copyPreviousValue')}
+							/>
+						)}
+					</ColumnHeader>
+				)}
+				<ColumnHeader label={newValueLabel}>
+					{!isFullSize && (
+						<CopyButton
+							value={newValue}
+							size="sm"
+							copyLabel={t(
+								isInitial
+									? 'operate.processInstance.variableHistory.copyInitialValue'
+									: 'operate.processInstance.variableHistory.copyNewValue',
+							)}
+						/>
 					)}
 				</ColumnHeader>
-				<ColumnHeader label={newValueLabel}>
-					<CopyButton value={newValue} hasIconOnly tooltipAlignment="end" />
-				</ColumnHeader>
 			</div>
-			{previousValue.kind === 'value' ? (
-				<div className="overflow-hidden rounded-sm border border-border">
+			<div className="overflow-hidden rounded-sm border border-border" style={{height}}>
+				{isInitial ? (
+					<RichTextEditor
+						value={newText}
+						readOnly
+						autoFocus={false}
+						height="100%"
+						options={{ariaLabel: newValueLabel}}
+					/>
+				) : (
 					<DiffEditor
 						originalValue={previousText}
 						modifiedValue={newText}
-						originalAriaLabel={previousValueLabel}
+						originalAriaLabel={originalLabel}
 						modifiedAriaLabel={newValueLabel}
-						height={getDiffEditorHeight(previousText, newText)}
+						height="100%"
 						isInlineViewAllowed={false}
 						focusesChanges
 					/>
-				</div>
-			) : (
-				<div className="grid grid-cols-2 gap-4">
-					<div />
-					<div className="overflow-hidden rounded-sm border border-border">
-						<RichTextEditor value={newText} readOnly autoFocus={false} height={getDiffEditorHeight('', newText)} />
-					</div>
-				</div>
-			)}
+				)}
+			</div>
 		</div>
 	);
 };

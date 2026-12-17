@@ -9,12 +9,15 @@
 import type {TFunction} from 'i18next';
 import type {VariableHistoryPreviousValue} from './VariableHistoryPreviousValue';
 
-function getPreviousValueLabel(t: TFunction, previousValue: Exclude<VariableHistoryPreviousValue, {kind: 'value'}>) {
-	return t(
-		previousValue.kind === 'initial'
-			? 'operate.processInstance.variableHistory.initialValue'
-			: 'operate.processInstance.variableHistory.notRecorded',
-	);
+function getPreviousValueLabel(t: TFunction, previousValue: VariableHistoryPreviousValue, recordedLabel: string) {
+	switch (previousValue.kind) {
+		case 'initial':
+			return null;
+		case 'notRecorded':
+			return t('operate.processInstance.variableHistory.previousValueNotRecorded');
+		case 'value':
+			return recordedLabel;
+	}
 }
 
 export {getPreviousValueLabel};

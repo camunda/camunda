@@ -8,8 +8,8 @@
 
 import {useCallback, useEffect, useId, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Badge, Button, DefinitionTooltip, Heading, IconButton, StatusIcon} from '@camunda/design-system';
-import {ArrowLeft, Filter, X} from '@camunda/design-system/icons';
+import {Alert, Badge, Button, EmptyState, Heading, IconButton, StatusIcon} from '@camunda/design-system';
+import {ArrowLeft, Filter, Lock, X} from '@camunda/design-system/icons';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
 import {useVariableHistory} from '../useVariableHistory';
 import {useVariableHistoryFilterFocus} from '../useVariableHistoryFilterFocus';
@@ -18,11 +18,10 @@ import {VariableHistoryTable} from './VariableHistoryTable';
 const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	const {t} = useTranslation();
 	const headingRef = useRef<HTMLHeadingElement>(null);
-	const gapTriggerRef = useRef<HTMLButtonElement>(null);
 	const gapNoticeId = useId();
 	const history = useVariableHistory(variableKey);
 	const headingId = `variable-history-${variableKey}`;
-	const gapHeading = history.gapReason === null ? undefined : t('operate.processInstance.variableHistory.gapHeading');
+	const gapHeading = history.hasGap ? t('operate.processInstance.variableHistory.gapHeading') : undefined;
 	const filterFocus = useVariableHistoryFilterFocus({
 		headingRef,
 		filterBySelection: history.filterBySelection,
@@ -31,13 +30,6 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 
 	useEffect(() => {
 		headingRef.current?.focus();
-	}, []);
-
-	const setGapTrigger = useCallback((trigger: HTMLButtonElement | null) => {
-		if (trigger === null && gapTriggerRef.current === document.activeElement) {
-			headingRef.current?.focus();
-		}
-		gapTriggerRef.current = trigger;
 	}, []);
 
 	const linkTableToGapNotice = useCallback(
@@ -67,39 +59,42 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 
 	return (
 		<section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col">
-			<header className="flex flex-col gap-2 border-b border-border px-4 pt-2 pb-3">
-				<div className="-ml-2">
-					<Button variant="ghost" size="sm" onClick={history.back}>
+			<header className="flex max-h-2/3 flex-col gap-1 overflow-y-auto border-b border-border px-4 pb-1">
+				<div className="flex flex-wrap items-center gap-x-3">
+					<Button variant="ghost" size="sm" className="-ml-2" onClick={history.back}>
 						<ArrowLeft aria-hidden />
 						{t('operate.processInstance.variableHistory.back')}
 					</Button>
+					<Heading
+						as="h3"
+						variant="heading-xs"
+						id={headingId}
+						ref={headingRef}
+						tabIndex={-1}
+						className="break-words focus:outline-none focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
+					>
+						{t('operate.processInstance.variableHistory.heading', {name: history.name})}
+					</Heading>
+					{history.countLabel !== null && (
+						<p className="ms-auto text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
+					)}
 				</div>
-				<Heading
-					as="h3"
-					variant="heading-xs"
-					id={headingId}
-					ref={headingRef}
-					tabIndex={-1}
-					className="break-words focus:outline-none focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
-				>
-					{t('operate.processInstance.variableHistory.heading', {name: history.name})}
-				</Heading>
-				<dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+				<dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-sm">
 					{history.scopeLabel !== undefined && (
-						<>
+						<div className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-2">
 							<dt className="text-neutral-foreground-subtle">{t('operate.processInstance.variableHistory.scope')}</dt>
-							<dd className="m-0">{history.scopeLabel}</dd>
-						</>
+							<dd className="m-0 wrap-anywhere">{history.scopeLabel}</dd>
+						</div>
 					)}
 					{history.currentValue !== undefined && (
-						<>
+						<div className="grid min-w-0 grow basis-56 grid-cols-[max-content_minmax(0,1fr)] gap-x-2">
 							<dt className="text-neutral-foreground-subtle">
 								{t('operate.processInstance.variableHistory.currentValue')}
 							</dt>
 							<dd className="m-0 min-w-0">
 								<span className="block truncate font-mono text-xs leading-5">{history.currentValue}</span>
 							</dd>
-						</>
+						</div>
 					)}
 				</dl>
 				<span
@@ -112,26 +107,25 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				{history.variableError !== null && (
 					<DataLoadErrorAlert title={history.variableError} onRetry={history.retryVariable} />
 				)}
-				{history.countLabel !== null && (
-					<p className="m-0 text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
+				{history.isVariableForbidden && (
+					<Alert
+						title={t('operate.processInstance.variableHistory.currentVariableForbidden')}
+						description={history.forbiddenInfo}
+					/>
 				)}
 				<p
 					id={gapNoticeId}
 					role="status"
 					aria-label={gapHeading}
-					className="m-0 text-xs text-neutral-foreground-subtle empty:sr-only"
+					className="m-0 flex flex-col text-xs text-neutral-foreground-subtle empty:sr-only"
 				>
-					{history.gapReason !== null && (
-						<DefinitionTooltip
-							ref={setGapTrigger}
-							align="bottom-start"
-							definition={history.gapReason}
-							className="inline-flex min-h-6 items-center gap-1"
-						>
+					{history.hasGap && (
+						<span className="inline-flex items-center gap-1">
 							<StatusIcon variant="info" />
 							{gapHeading}
-						</DefinitionTooltip>
+						</span>
 					)}
+					{history.recordingNotice !== null && <span>{history.recordingNotice}</span>}
 				</p>
 				{(history.filterLabel !== null || history.selectionLabel !== null) && (
 					<div className="flex flex-wrap items-center gap-2">
@@ -172,9 +166,12 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				)}
 			</header>
 			{history.isForbidden ? (
-				<DataLoadErrorAlert
-					title={t('operate.processInstance.variableHistory.forbidden')}
-					description={t('operate.processInstance.variableHistory.forbiddenInfo')}
+				<EmptyState
+					size="sm"
+					headingLevel={4}
+					icon={<Lock aria-hidden />}
+					heading={t('operate.processInstance.variableHistory.forbidden')}
+					description={history.forbiddenInfo}
 				/>
 			) : history.hasLoadError ? (
 				<DataLoadErrorAlert
@@ -184,10 +181,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				/>
 			) : (
 				<>
-					<div
-						ref={history.gapReason === null ? undefined : linkTableToGapNotice}
-						className="@container min-h-0 flex-1"
-					>
+					<div ref={history.hasGap ? linkTableToGapNotice : undefined} className="@container min-h-0 flex-1">
 						<VariableHistoryTable
 							variableName={history.name}
 							items={history.items}
@@ -201,6 +195,8 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 							isFetchingNextPage={history.isFetchingNextPage}
 							filterLabel={history.filterLabel}
 							businessObjects={history.businessObjects}
+							previousValueLabel={history.previousValueLabel}
+							forbiddenInfo={history.forbiddenInfo}
 							resolveElementName={history.resolveElementName}
 							onRemoveFilter={filterFocus.removeFilter}
 							onSort={history.toggleSort}

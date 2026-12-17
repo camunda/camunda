@@ -7,7 +7,7 @@
  */
 
 import {expect} from 'vitest';
-import {userEvent, type Locator} from 'vitest/browser';
+import type {Locator} from 'vitest/browser';
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
 import {runVariableHistoryMarkerTestSuite} from '#/vitest-modules/variableHistoryMarkerTestSuite';
 
@@ -15,9 +15,7 @@ storeSessionState('enabledFeatureFlags', ['variableHistory']);
 const {ProcessInstanceVariables} = await import('./ProcessInstanceVariables');
 clearSessionState('enabledFeatureFlags');
 
-async function shouldRevealGapReasonOnHover(reason: Locator, marker: Locator) {
-	await expect.element(reason).not.toBeInTheDocument();
-	await userEvent.hover(marker);
+async function shouldShowGapReason(reason: Locator) {
 	await expect.element(reason).toBeVisible();
 }
 
@@ -25,5 +23,5 @@ runVariableHistoryMarkerTestSuite({
 	path: '/operate-preview/processes/$processInstanceId/variables',
 	initialEntryBase: '/operate-preview/processes',
 	ProcessInstanceVariables,
-	expectGapReason: shouldRevealGapReasonOnHover,
+	expectGapReason: shouldShowGapReason,
 });

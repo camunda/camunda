@@ -15,11 +15,13 @@ import {beautifyJSONPreservingNumbers} from './beautifyJSONPreservingNumbers';
 import {getDiffEditorHeight} from './getDiffEditorHeight';
 import {getPreviousValueLabel} from './getPreviousValueLabel';
 import type {VariableHistoryPreviousValue} from './VariableHistoryPreviousValue';
-import {DiffColumnHeader, DiffColumns, DiffContainer, Placeholder} from './variableHistory.styled';
+import {DiffColumnHeader, DiffColumns, DiffContainer} from './variableHistory.styled';
 
 type Props = {
 	previousValue: VariableHistoryPreviousValue;
 	newValue: string;
+	previousValueLabel: string;
+	isFullSize: boolean;
 };
 
 const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({label, children}) => {
@@ -33,43 +35,70 @@ const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({lab
 	);
 };
 
-const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue}) => {
+const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue, previousValueLabel, isFullSize}) => {
 	const {t} = useTranslation();
-	const previousValueLabel = t('operate.processInstance.variableHistory.previousValue');
-	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
 	const previousText = previousValue.kind === 'value' ? beautifyJSONPreservingNumbers(previousValue.value) : '';
 	const newText = beautifyJSONPreservingNumbers(newValue);
+	const height = isFullSize ? '60vh' : getDiffEditorHeight(previousText, newText);
+	const originalLabel = getPreviousValueLabel(t, previousValue, previousValueLabel);
+	const isInitial = originalLabel === null;
+	const newValueLabel = t(
+		isInitial
+			? 'operate.processInstance.variableHistory.initialValue'
+			: 'operate.processInstance.variableHistory.newValue',
+	);
 
 	return (
 		<DiffContainer>
 			<DiffColumns>
-				<ColumnHeader label={previousValueLabel}>
-					{previousValue.kind === 'value' ? (
-						<CopyButton value={previousValue.value} hasIconOnly tooltipAlignment="end" />
-					) : (
-						<Placeholder>{getPreviousValueLabel(t, previousValue)}</Placeholder>
+				{!isInitial && (
+					<ColumnHeader label={originalLabel}>
+						{!isFullSize && previousValue.kind === 'value' && (
+							<CopyButton
+								value={previousValue.value}
+								label={t('operate.processInstance.variableHistory.copyPreviousValue')}
+								hasIconOnly
+								tooltipAlignment="end"
+							/>
+						)}
+					</ColumnHeader>
+				)}
+				<ColumnHeader label={newValueLabel}>
+					{!isFullSize && (
+						<CopyButton
+							value={newValue}
+							label={t(
+								isInitial
+									? 'operate.processInstance.variableHistory.copyInitialValue'
+									: 'operate.processInstance.variableHistory.copyNewValue',
+							)}
+							hasIconOnly
+							tooltipAlignment="end"
+						/>
 					)}
 				</ColumnHeader>
-				<ColumnHeader label={newValueLabel}>
-					<CopyButton value={newValue} hasIconOnly tooltipAlignment="end" />
-				</ColumnHeader>
 			</DiffColumns>
-			{previousValue.kind === 'value' ? (
-				<DiffEditor
-					originalValue={previousText}
-					modifiedValue={newText}
-					originalAriaLabel={previousValueLabel}
-					modifiedAriaLabel={newValueLabel}
-					height={getDiffEditorHeight(previousText, newText)}
-					isInlineViewAllowed={false}
-					focusesChanges
-				/>
-			) : (
-				<DiffColumns>
-					<div />
-					<RichTextEditor value={newText} readOnly autoFocus={false} height={getDiffEditorHeight('', newText)} />
-				</DiffColumns>
-			)}
+			<div style={{height}}>
+				{isInitial ? (
+					<RichTextEditor
+						value={newText}
+						readOnly
+						autoFocus={false}
+						height="100%"
+						options={{ariaLabel: newValueLabel}}
+					/>
+				) : (
+					<DiffEditor
+						originalValue={previousText}
+						modifiedValue={newText}
+						originalAriaLabel={originalLabel}
+						modifiedAriaLabel={newValueLabel}
+						height="100%"
+						isInlineViewAllowed={false}
+						focusesChanges
+					/>
+				)}
+			</div>
 		</DiffContainer>
 	);
 };

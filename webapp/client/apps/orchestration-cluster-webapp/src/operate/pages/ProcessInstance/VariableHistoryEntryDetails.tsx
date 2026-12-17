@@ -11,10 +11,12 @@ import {useTranslation} from 'react-i18next';
 import {Button, InlineLoading} from '@carbon/react';
 import {Maximize} from '@carbon/react/icons';
 import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
+import {EmptyMessage} from '#/operate/shared/EmptyMessage/EmptyMessage';
 import {ErrorMessage} from '#/operate/shared/ErrorMessage/ErrorMessage';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {getVariableHistoryActor} from './getVariableHistoryActor';
 import {useVariableHistoryEntry} from './useVariableHistoryEntry';
+import {useScrollIntoViewWhenReady} from './useScrollIntoViewWhenReady';
 import {VariableHistoryValueDiff} from './VariableHistoryValueDiff';
 import {VariableHistoryFullDiffModal} from './VariableHistoryFullDiffModal';
 import {Details, DetailsActions, Meta} from './variableHistory.styled';
@@ -26,6 +28,9 @@ type Props = {
 	nextPageCursor: string | null;
 	isPlaceholderData: boolean;
 	hasElementFilter: boolean;
+	previousValueLabel: string;
+	forbiddenInfo: string;
+	shouldScrollIntoView: boolean;
 	resolveElementName: (elementId: string) => string;
 };
 
@@ -36,6 +41,9 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 	nextPageCursor,
 	isPlaceholderData,
 	hasElementFilter,
+	previousValueLabel,
+	forbiddenInfo,
+	shouldScrollIntoView,
 	resolveElementName,
 }) => {
 	const {t} = useTranslation();
@@ -49,6 +57,7 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 		isPlaceholderData,
 		isElementFiltered: hasElementFilter,
 	});
+	const detailsRef = useScrollIntoViewWhenReady<HTMLDivElement>(entry.status === 'ready', shouldScrollIntoView);
 
 	if (entry.status === 'loading') {
 		return <InlineLoading description={t('operate.processInstance.variableHistory.loadingChange')} />;
@@ -56,9 +65,9 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 
 	if (entry.status === 'forbidden') {
 		return (
-			<ErrorMessage
+			<EmptyMessage
 				message={t('operate.processInstance.variableHistory.entryForbidden')}
-				additionalInfo={t('operate.processInstance.variableHistory.forbiddenInfo')}
+				additionalInfo={forbiddenInfo}
 			/>
 		);
 	}
@@ -76,9 +85,18 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 		);
 	}
 
+	const valueDiff = (
+		<VariableHistoryValueDiff
+			previousValue={entry.previousValue}
+			newValue={entry.newValue}
+			previousValueLabel={previousValueLabel}
+			isFullSize={isFullDiffOpen}
+		/>
+	);
+
 	return (
-		<Details>
-			{!isFullDiffOpen && <VariableHistoryValueDiff previousValue={entry.previousValue} newValue={entry.newValue} />}
+		<Details ref={detailsRef}>
+			{!isFullDiffOpen && valueDiff}
 			<DetailsActions>
 				<Button
 					ref={fullDiffButtonRef}
@@ -87,18 +105,14 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 					renderIcon={Maximize}
 					onClick={() => setIsFullDiffOpen(true)}
 				>
-					{t('operate.processInstance.variableHistory.openFullDiff')}
+					{t(
+						entry.previousValue.kind === 'initial'
+							? 'operate.processInstance.variableHistory.openFullValue'
+							: 'operate.processInstance.variableHistory.openFullDiff',
+					)}
 				</Button>
 			</DetailsActions>
 			<Meta>
-				<div>
-					<dt>{t('operate.processInstance.variableHistory.meta.changeType')}</dt>
-					<dd>
-						{t(`operate.processInstance.variableHistory.operationTypes.${item.operationType}`, {
-							defaultValue: item.operationType,
-						})}
-					</dd>
-				</div>
 				<div>
 					<dt>{t('operate.processInstance.variableHistory.meta.elementInstanceKey')}</dt>
 					<dd>{item.elementInstanceKey ?? '—'}</dd>
@@ -110,12 +124,12 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 					actor: getVariableHistoryActor(item, {t, getElementName: resolveElementName}).name,
 					time: formatTimestamp(item.timestamp),
 				})}
-				previousValue={entry.previousValue}
-				newValue={entry.newValue}
 				isOpen={isFullDiffOpen}
 				launcherButtonRef={fullDiffButtonRef}
 				onClose={() => setIsFullDiffOpen(false)}
-			/>
+			>
+				{isFullDiffOpen && valueDiff}
+			</VariableHistoryFullDiffModal>
 		</Details>
 	);
 };
