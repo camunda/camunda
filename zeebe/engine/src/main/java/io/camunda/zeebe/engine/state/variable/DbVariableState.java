@@ -139,8 +139,6 @@ public class DbVariableState implements MutableVariableState {
 
   @Override
   public void removeScope(final long scopeKey) {
-    this.scopeKey.wrapLong(scopeKey);
-
     removeAllVariables(scopeKey);
 
     childKey.wrapLong(scopeKey);
@@ -150,11 +148,8 @@ public class DbVariableState implements MutableVariableState {
 
   @Override
   public void removeAllVariables(final long scopeKey) {
-    visitVariablesLocal(
-        scopeKey,
-        dbString -> true,
-        (dbString, variable1) -> variablesColumnFamily.deleteExisting(scopeKeyVariableNameKey),
-        () -> false);
+    this.scopeKey.wrapLong(scopeKey);
+    variablesColumnFamily.whileEqualPrefix(this.scopeKey, variablesColumnFamily::deleteExisting);
   }
 
   @Override
