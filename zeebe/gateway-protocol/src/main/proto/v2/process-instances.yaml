@@ -1402,7 +1402,7 @@ components:
         processes. Instead of starting the called process, the engine creates a job of kind
         `CALL_ACTIVITY_STUB` for the call activity, which waits until a job worker completes it.
 
-        This instruction is not applied when `awaitCompletion` is `true`.
+        Requests that combine this instruction with `awaitCompletion` set to `true` are rejected.
       additionalProperties: false
       required:
         - type

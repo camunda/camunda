@@ -14,6 +14,7 @@ import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESS
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_ONLY_ONE_FIELD;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_ONLY_ONE_RUNTIME_INSTRUCTION_OF_TYPE;
+import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_RUNTIME_INSTRUCTION_WITH_AWAIT_COMPLETION;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_VERSION_TAG_REQUIRES_ID;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.XML_ID_PATTERN;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.validate;
@@ -96,7 +97,8 @@ public class ProcessInstanceRequestValidator {
           validateOperationReference(request.getOperationReference(), violations);
           validateBusinessId(request.getBusinessId(), violations);
           validateTags(request.getTags(), violations);
-          validateRuntimeInstructions(request.getRuntimeInstructions(), violations);
+          validateRuntimeInstructions(
+              request.getRuntimeInstructions(), request.getAwaitCompletion(), violations);
         });
   }
 
@@ -113,7 +115,8 @@ public class ProcessInstanceRequestValidator {
           validateOperationReference(request.getOperationReference(), violations);
           validateBusinessId(request.getBusinessId(), violations);
           validateTags(request.getTags(), violations);
-          validateRuntimeInstructions(request.getRuntimeInstructions(), violations);
+          validateRuntimeInstructions(
+              request.getRuntimeInstructions(), request.getAwaitCompletion(), violations);
         });
   }
 
@@ -128,12 +131,14 @@ public class ProcessInstanceRequestValidator {
           validateOperationReference(request.getOperationReference(), violations);
           validateBusinessId(request.getBusinessId(), violations);
           validateTags(request.getTags(), violations);
-          validateRuntimeInstructions(request.getRuntimeInstructions(), violations);
+          validateRuntimeInstructions(
+              request.getRuntimeInstructions(), request.getAwaitCompletion(), violations);
         });
   }
 
   private static void validateRuntimeInstructions(
       final @Nullable List<ProcessInstanceCreationRuntimeInstruction> instructions,
+      final @Nullable Boolean awaitCompletion,
       final List<String> violations) {
     if (instructions == null) {
       return;
@@ -147,6 +152,11 @@ public class ProcessInstanceRequestValidator {
       violations.add(
           ERROR_MESSAGE_ONLY_ONE_RUNTIME_INSTRUCTION_OF_TYPE.formatted(
               RuntimeInstructionType.STUB_CALL_ACTIVITIES.name(), stubInstructions.size()));
+    }
+    if (Boolean.TRUE.equals(awaitCompletion) && !stubInstructions.isEmpty()) {
+      violations.add(
+          ERROR_MESSAGE_RUNTIME_INSTRUCTION_WITH_AWAIT_COMPLETION.formatted(
+              RuntimeInstructionType.STUB_CALL_ACTIVITIES.name()));
     }
     stubInstructions.forEach(stub -> validateStubCallActivities(stub, violations));
   }

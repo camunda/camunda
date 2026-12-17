@@ -188,7 +188,7 @@ public interface CreateProcessInstanceCommandStep1
      *
      * <p>This instruction is only supported over REST. Sending the command over gRPC fails with an
      * {@link IllegalStateException}; use {@link #useRest()} or enable {@code preferRestOverGrpc}.
-     * It is also not applied when {@link #withResult()} is used.
+     * Combining it with {@link #withResult()} also fails with an {@link IllegalStateException}.
      *
      * @param processDefinitionIds the BPMN process ids of the called processes whose call
      *     activities should be stubbed

@@ -45,6 +45,8 @@ import org.apache.hc.client5.http.config.RequestConfig;
 public final class CreateProcessInstanceWithResultCommandImpl
     implements CreateProcessInstanceWithResultCommandStep1 {
 
+  static final String STUB_WITH_RESULT_MESSAGE =
+      "stubCallActivities is not supported with withResult()";
   private static final Duration DEADLINE_OFFSET = Duration.ofSeconds(10);
   private final JsonMapper jsonMapper;
   private final GatewayStub asyncStub;
@@ -96,12 +98,11 @@ public final class CreateProcessInstanceWithResultCommandImpl
 
   @Override
   public CamundaFuture<ProcessInstanceResult> send() {
+    if (CreateProcessInstanceCommandImpl.hasRestOnlyInstruction(httpRequestObject)) {
+      throw new IllegalStateException(STUB_WITH_RESULT_MESSAGE);
+    }
     if (useRest) {
       return sendRestRequest();
-    }
-    if (CreateProcessInstanceCommandImpl.hasRestOnlyInstruction(httpRequestObject)) {
-      throw new IllegalStateException(
-          CreateProcessInstanceCommandImpl.REST_ONLY_INSTRUCTION_MESSAGE);
     }
     return sendGrpcRequest();
   }

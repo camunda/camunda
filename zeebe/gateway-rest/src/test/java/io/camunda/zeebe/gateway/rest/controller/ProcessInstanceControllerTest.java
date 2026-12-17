@@ -690,6 +690,34 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
     verify(processInstanceServices, never()).createProcessInstance(any(), any());
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("creationTargets")
+  void shouldRejectStubCallActivitiesInstructionWithAwaitCompletion(
+      final String ignoredName, final String creationTarget) {
+    // given
+    final var request =
+        """
+            {
+                %s,
+                "awaitCompletion": true,
+                "runtimeInstructions": [
+                    { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["child-a"] }
+                ]
+            }"""
+            .formatted(creationTarget);
+
+    // when / then
+    postCreateProcessInstance(request)
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo(
+            "Runtime instruction of type STUB_CALL_ACTIVITIES is not supported when"
+                + " awaitCompletion is true.");
+    verify(processInstanceServices, never()).createProcessInstanceWithResult(any(), any());
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {

@@ -379,23 +379,7 @@ public final class CreateProcessInstanceTest extends ClientTest {
   }
 
   @Test
-  public void shouldRejectStubCallActivitiesOverGrpcWithResult() {
-    // given
-    final FinalCommandStep<ProcessInstanceResult> command =
-        client
-            .newCreateInstanceCommand()
-            .processDefinitionKey(123)
-            .stubCallActivities("child-a")
-            .withResult();
-
-    // when / then
-    assertThatThrownBy(command::send)
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("stubCallActivities is only supported over REST");
-  }
-
-  @Test
-  public void shouldRejectStubCallActivitiesAddedAfterWithResultOverGrpc() {
+  public void shouldRejectStubCallActivitiesAddedAfterWithResult() {
     // given
     final CreateProcessInstanceCommandStep3 step3 =
         client.newCreateInstanceCommand().processDefinitionKey(123);
@@ -407,7 +391,7 @@ public final class CreateProcessInstanceTest extends ClientTest {
     // then
     assertThatThrownBy(command::send)
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("stubCallActivities is only supported over REST");
+        .hasMessageContaining("stubCallActivities is not supported with withResult()");
   }
 
   @Test
