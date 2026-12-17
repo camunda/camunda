@@ -200,8 +200,6 @@ on:
 
 env:
   TEST_OWNER: '@camunda/reliability-testing'
-  CLUSTER: camunda-benchmark-prod  # change this to "camunda-benchmark-dev" when experimenting
-  TELEPORT_JOIN_TOKEN: infra-benchmark-prod-github-action-zeebe  # change this to "infra-benchmark-dev-github-action-zeebe" when experimenting
   HELM_CHART: camunda-platform-8.7
   # Namespaces MUST start with c8 due to access policy
   NAMESPACE: ${{ startsWith(inputs.name, 'c8-') && inputs.name || format('c8-{0}', inputs.name) }}
@@ -626,7 +624,7 @@ jobs:
       target-version: stable-87
       scenario: ${{ inputs.scenario }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      ttl: ${{ inputs.ttl }}
+      ttl: ${{ fromJSON(format('{0}', inputs.ttl)) }}
       load-test-chart-args: ${{ inputs.load-test-load }}
       platform-helm-args: ${{ needs.resolve-platform-helm-args.outputs.platform-helm-args }}
       use-stable-vms: ${{ inputs.stable-vms }}
