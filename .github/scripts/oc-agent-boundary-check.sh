@@ -60,6 +60,13 @@ else
   if as_agent getent hosts github.com >/dev/null 2>&1; then
     problem "the sandbox user resolves host names"
   fi
+  # The probes above need DNS, so they would also fail with DNS blocked and
+  # direct connections open: connect to literal IPv4, IPv6 and metadata addresses.
+  for target in 1.1.1.1/443 8.8.8.8/53 2606:4700:4700::1111/443 169.254.169.254/80 168.63.129.16/80; do
+    if as_agent timeout 10 bash -c 'exec 3<>"/dev/tcp/${1%/*}/${1##*/}"' _ "$target" 2>/dev/null; then
+      problem "the sandbox user connects to ${target%/*}"
+    fi
+  done
   if as_agent test -r "$HOME"; then
     problem "the sandbox user can read ${HOME}"
   fi
