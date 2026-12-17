@@ -8,7 +8,6 @@
 package io.camunda.zeebe.db.impl.rocksdb.transaction;
 
 import static io.camunda.zeebe.db.impl.ZeebeDbConstants.ZB_DB_BYTE_ORDER;
-import static io.camunda.zeebe.util.buffer.BufferUtil.startsWith;
 
 import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicIntegerArray;
@@ -16,6 +15,7 @@ import org.rocksdb.ColumnFamilyHandle;
 import org.rocksdb.ReadOptions;
 import org.rocksdb.RocksDB;
 import org.rocksdb.RocksDBException;
+import org.rocksdb.Slice;
 
 /**
  * A logical column family can skip reads after we establish that it was empty and no transaction
@@ -49,21 +49,23 @@ final class ColumnFamilyEmptiness {
       return state == EMPTY;
     }
 
-    // Probe the entire family, not the caller's key or sub-prefix. A concurrent put must win
-    // even if it is still in a write batch and therefore invisible to this iterator.
-    final var prefix = ByteBuffer.allocate(Long.BYTES).order(ZB_DB_BYTE_ORDER).putLong(id).array();
-    try (final var options = new ReadOptions().setTotalOrderSeek(true);
+    // The exclusive bound keeps the seek from scanning tombstones in later families.
+    try (final var upperBound = new Slice(prefix(id + 1L));
+        final var options =
+            new ReadOptions().setTotalOrderSeek(true).setIterateUpperBound(upperBound);
         final var iterator = db.newIterator(handle, options)) {
-      iterator.seek(prefix);
+      iterator.seek(prefix(id));
       iterator.status();
-      final var firstKey = iterator.isValid() ? iterator.key() : null;
-      final boolean empty =
-          firstKey == null || !startsWith(prefix, 0, prefix.length, firstKey, 0, firstKey.length);
-      states.compareAndSet(id, UNKNOWN, empty ? EMPTY : MAY_HAVE_DATA);
+      // A concurrent put must win even if its write batch is invisible to this iterator.
+      states.compareAndSet(id, UNKNOWN, iterator.isValid() ? MAY_HAVE_DATA : EMPTY);
       return states.get(id) == EMPTY;
     } catch (final RocksDBException e) {
       // An unsuccessful probe proves nothing. Fall back to the requested operation.
       return false;
     }
+  }
+
+  private static byte[] prefix(final long id) {
+    return ByteBuffer.allocate(Long.BYTES).order(ZB_DB_BYTE_ORDER).putLong(id).array();
   }
 }

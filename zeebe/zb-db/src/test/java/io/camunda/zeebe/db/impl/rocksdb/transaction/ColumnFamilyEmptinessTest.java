@@ -46,7 +46,17 @@ final class ColumnFamilyEmptinessTest {
     final var db = mock(RocksDB.class);
     final var handle = mock(ColumnFamilyHandle.class);
     final var iterator = mock(RocksIterator.class);
-    when(db.newIterator(eq(handle), any(ReadOptions.class))).thenReturn(iterator);
+    when(db.newIterator(eq(handle), any(ReadOptions.class)))
+        .thenAnswer(
+            invocation -> {
+              final ReadOptions options = invocation.getArgument(1);
+              try (final var bound = options.iterateUpperBound()) {
+                assertThat(bound).isNotNull();
+                assertThat(ByteBuffer.wrap(bound.data()).order(ZB_DB_BYTE_ORDER).getLong())
+                    .isEqualTo(TIMERS.getValue() + 1L);
+              }
+              return iterator;
+            });
     final var hints = new ColumnFamilyEmptiness();
 
     // when
@@ -129,7 +139,7 @@ final class ColumnFamilyEmptinessTest {
 
       writer.upsert(key, value);
       assertThat(reader.get(key, DbLong::new).getValue()).isEqualTo(42);
-      // Seeking the unused VARIABLES prefix lands on the committed TIMERS key, not end-of-DB.
+      // The unused VARIABLES prefix must be empty even with a committed key in a later family.
       assertThat(db.isKnownEmpty(VARIABLES.getValue())).isTrue();
       db.createSnapshot(snapshot);
     }
