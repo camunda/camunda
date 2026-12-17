@@ -31,6 +31,7 @@ import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
 import io.camunda.zeebe.test.util.logging.RecordingAppender;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +77,27 @@ final class PhysicalTenantCpuAccountingTest {
       assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isZero();
     }
     assertThat(meterRegistry.getMeters()).isEmpty();
+  }
+
+  @Test
+  void shouldAlertWhenFractionalContainerCapacityIsBelowRoundedJvmProcessors() {
+    // given 1.5 CPUs from the container quota, which the JVM would report as 2 processors
+    try (final var accounting =
+        new PhysicalTenantCpuAccounting(
+            LOCAL,
+            Map.of(TENANT, SHARE),
+            topologyWithReplicas(7),
+            schedulers,
+            sampler,
+            meterRegistry,
+            new BigDecimal("1.5"),
+            0)) {
+      // when / then
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.CAPACITY)).isEqualTo(1.5);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.USABLE)).isEqualTo(1.5);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isEqualTo(1.75);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.OVERCOMMITTED)).isOne();
+    }
   }
 
   private double brokerGauge(final BrokerCpuMetricsDoc doc) {

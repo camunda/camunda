@@ -78,7 +78,7 @@ public final class PhysicalTenantCpuAccounting
         schedulers,
         new ThreadGroupCpuSampler(samplePeriod, MAX_REPAY_TIME),
         meterRegistry,
-        Runtime.getRuntime().availableProcessors(),
+        ContainerCpuCapacity.effectiveCapacity(Runtime.getRuntime().availableProcessors()),
         reservedFraction);
   }
 
@@ -91,12 +91,32 @@ public final class PhysicalTenantCpuAccounting
       final MeterRegistry meterRegistry,
       final int processors,
       final double reservedFraction) {
+    this(
+        localMember,
+        shares,
+        initialConfiguration,
+        schedulers,
+        sampler,
+        meterRegistry,
+        BigDecimal.valueOf(processors),
+        reservedFraction);
+  }
+
+  PhysicalTenantCpuAccounting(
+      final MemberId localMember,
+      final Map<String, Double> shares,
+      final CurrentClusterConfiguration initialConfiguration,
+      final PhysicalTenantActorSchedulers schedulers,
+      final ThreadGroupCpuSampler sampler,
+      final MeterRegistry meterRegistry,
+      final BigDecimal capacity,
+      final double reservedFraction) {
     this.localMember = localMember;
     this.shares = Map.copyOf(shares);
     this.sampler = sampler;
     this.schedulers = schedulers;
     metrics = new CpuBudgetMetrics(meterRegistry);
-    brokerMetrics = new BrokerCpuMetrics(meterRegistry, processors, reservedFraction);
+    brokerMetrics = new BrokerCpuMetrics(meterRegistry, capacity, reservedFraction);
     localReplicaCounts = initialConfiguration.partitionCountsByTenant(localMember);
     brokerMetrics.update(this.shares, localReplicaCounts);
   }

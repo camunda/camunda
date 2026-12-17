@@ -63,7 +63,9 @@ public class CpuAllocation {
 
   /**
    * Fraction of the broker's CPUs that no tenant budget includes (0.15 = 15%), for example GC, Raft
-   * and messaging. Usable capacity = availableProcessors × (1 − reserved-fraction).
+   * and messaging. Usable capacity = effective CPU capacity × (1 − reserved-fraction), where the
+   * effective capacity is the JVM's available processors capped by a readable container CPU quota.
+   * Ignored when {@code mode} is {@code none}. Experimental.
    */
   private double reservedFraction = 0;
 

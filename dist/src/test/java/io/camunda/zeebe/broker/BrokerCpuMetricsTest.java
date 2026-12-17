@@ -8,9 +8,11 @@
 package io.camunda.zeebe.broker;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.Mockito.mock;
 
 import io.atomix.cluster.MemberId;
+import io.camunda.zeebe.broker.partitioning.BrokerCpuMetricsDoc;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantCpuAccounting;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
@@ -34,11 +36,14 @@ final class BrokerCpuMetricsTest {
             0.25,
             registry)) {
       accounting.start();
-      final int cpus = Runtime.getRuntime().availableProcessors();
+      final double capacity = registry.get(BrokerCpuMetricsDoc.CAPACITY.getName()).gauge().value();
+      assertThat(capacity).isPositive();
+      assertThat(registry.get(BrokerCpuMetricsDoc.USABLE.getName()).gauge().value())
+          .isCloseTo(capacity * 0.75, within(1e-9));
       assertThat(registry.scrape())
           .contains(
-              "camunda_cpu_budget_broker_capacity_cpus " + cpus,
-              "camunda_cpu_budget_broker_usable_cpus " + cpus * 0.75,
+              "camunda_cpu_budget_broker_capacity_cpus ",
+              "camunda_cpu_budget_broker_usable_cpus ",
               "camunda_cpu_budget_broker_allocated_cpus 0",
               "camunda_cpu_budget_broker_overcommitted 0");
     } finally {

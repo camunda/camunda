@@ -7,10 +7,16 @@ label. Use the scrape target's `instance` or `pod` label to identify the broker.
 
 |              Prometheus gauge              |                                            Meaning                                            |
 |--------------------------------------------|-----------------------------------------------------------------------------------------------|
-| `camunda_cpu_budget_broker_capacity_cpus`  | CPUs available to the JVM at broker startup (`Runtime.availableProcessors()`).                |
+| `camunda_cpu_budget_broker_capacity_cpus`  | Effective CPUs available to the broker at startup (see below).                                |
 | `camunda_cpu_budget_broker_usable_cpus`    | Capacity times `1 - reserved-fraction`.                                                       |
 | `camunda_cpu_budget_broker_allocated_cpus` | Sum of each tenant's share times its number of local partition replicas, including followers. |
 | `camunda_cpu_budget_broker_overcommitted`  | `1` if allocated exceeds usable, `0` otherwise.                                               |
+
+The broker reports the JVM's `Runtime.availableProcessors()` capped by the container CPU quota
+read from cgroup v2 (`cpu.max`) or cgroup v1 (`cpu.cfs_quota_us` / `cpu.cfs_period_us`). This keeps
+a fractional limit such as `1.5` CPUs as `1.5` instead of the JVM's rounded-up `2`. The files are
+usually readable from a non-root container; on non-Linux hosts, or when a rootless container does
+not expose them, the broker falls back to `Runtime.availableProcessors()`.
 
 Set `camunda.system.cpu-allocation.reserved-fraction` at the root, not per tenant. It defaults to
 `0` and must be at least `0` and less than `1`. For example, on an 8-CPU broker, `0.15` leaves

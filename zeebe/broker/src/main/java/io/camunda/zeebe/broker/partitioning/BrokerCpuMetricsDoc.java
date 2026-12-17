@@ -13,7 +13,10 @@ import org.jspecify.annotations.Nullable;
 
 /** Broker-wide CPU capacity and allocation gauges, without per-tenant tags. */
 public enum BrokerCpuMetricsDoc implements ExtendedMeterDocumentation {
-  CAPACITY("camunda.cpu.budget.broker.capacity", "Processors available to the broker JVM.", "cpus"),
+  CAPACITY(
+      "camunda.cpu.budget.broker.capacity",
+      "CPUs available to the broker, capped by the container CPU quota when readable.",
+      "cpus"),
   USABLE(
       "camunda.cpu.budget.broker.usable",
       "Broker CPU capacity after subtracting the reserved fraction.",

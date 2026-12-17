@@ -18,27 +18,28 @@ import java.util.Map;
 final class BrokerCpuMetrics implements AutoCloseable {
   private final MeterRegistry registry;
   private final List<Gauge> gauges;
-  private final double usable;
-  private volatile double allocated;
+  private final BigDecimal capacity;
+  private final BigDecimal usable;
+  private volatile BigDecimal allocated = BigDecimal.ZERO;
 
   BrokerCpuMetrics(
-      final MeterRegistry registry, final int processors, final double reservedFraction) {
+      final MeterRegistry registry, final BigDecimal capacity, final double reservedFraction) {
     this.registry = registry;
+    this.capacity = capacity;
     // Use decimal configuration values so a budget exactly at capacity does not trigger an alert.
-    usable =
-        BigDecimal.ONE
-            .subtract(BigDecimal.valueOf(reservedFraction))
-            .multiply(BigDecimal.valueOf(processors))
-            .doubleValue();
+    usable = BigDecimal.ONE.subtract(BigDecimal.valueOf(reservedFraction)).multiply(capacity);
     gauges =
         List.of(
-            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.CAPACITY, () -> processors)
+            MicrometerUtil.buildGauge(
+                    BrokerCpuMetricsDoc.CAPACITY, () -> this.capacity.doubleValue())
                 .register(registry),
-            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.USABLE, () -> usable).register(registry),
-            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.ALLOCATED, () -> allocated)
+            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.USABLE, () -> usable.doubleValue())
+                .register(registry),
+            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.ALLOCATED, () -> allocated.doubleValue())
                 .register(registry),
             MicrometerUtil.buildGauge(
-                    BrokerCpuMetricsDoc.OVERCOMMITTED, () -> allocated > usable ? 1 : 0)
+                    BrokerCpuMetricsDoc.OVERCOMMITTED,
+                    () -> allocated.compareTo(usable) > 0 ? 1 : 0)
                 .register(registry));
   }
 
@@ -50,7 +51,7 @@ final class BrokerCpuMetrics implements AutoCloseable {
         total = total.add(BigDecimal.valueOf(share).multiply(BigDecimal.valueOf(entry.getValue())));
       }
     }
-    allocated = total.doubleValue();
+    allocated = total;
   }
 
   @Override
