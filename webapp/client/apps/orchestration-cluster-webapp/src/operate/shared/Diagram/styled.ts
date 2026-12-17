@@ -47,6 +47,23 @@ const DiagramCanvas = styled.div`
 		stroke: var(--cds-link-inverse);
 	}
 
+	.op-migration-diagrams & {
+		.op-selectable.djs-connection:hover:not(:focus-visible) .djs-outline,
+		.op-selected-frame.djs-connection:not(:focus-visible) .djs-outline {
+			stroke: none;
+		}
+
+		.op-selectable.djs-connection:hover .djs-visual path,
+		.op-selected.djs-connection .djs-visual path {
+			stroke: var(--cds-link-inverse) !important;
+		}
+
+		.op-selectable.djs-connection:hover .djs-visual defs marker:first-child path,
+		.op-selected.djs-connection .djs-visual defs marker:first-child path {
+			fill: var(--cds-link-inverse) !important;
+		}
+	}
+
 	.op-non-selectable {
 		cursor: not-allowed;
 	}
