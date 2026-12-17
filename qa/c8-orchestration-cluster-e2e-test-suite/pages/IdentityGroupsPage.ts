@@ -9,7 +9,7 @@
 import {Page, Locator, expect} from '@playwright/test';
 import {relativizePath, Paths} from 'utils/relativizePath';
 import {defaultAssertionOptions} from '../utils/constants';
-import {adminDialog, clickRowAction} from '../utils/adminUi';
+import {adminDialog, clickRowAction, escapeRegExp} from '../utils/adminUi';
 import {
   findLocatorInPaginatedList,
   waitForItemInList,
@@ -225,7 +225,11 @@ export class IdentityGroupsPage {
     await this.page.locator('[data-slot="command-input"]').fill(userName);
     const option = this.searchBoxResult
       .getByRole('option')
-      .filter({hasText: new RegExp(`${userName}|${userEmail}`)})
+      .filter({
+        hasText: new RegExp(
+          `${escapeRegExp(userName)}|${escapeRegExp(userEmail)}`,
+        ),
+      })
       .first();
     await expect(option).toBeVisible({timeout: 30000});
     await option.click({timeout: 20000});

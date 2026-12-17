@@ -45,7 +45,7 @@ export async function clickRowAction(
   }
 }
 
-const escapeRegExp = (value: string) =>
+export const escapeRegExp = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**

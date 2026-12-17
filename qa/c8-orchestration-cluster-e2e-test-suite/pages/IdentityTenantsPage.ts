@@ -21,7 +21,6 @@ export class IdentityTenantsPage {
   readonly deleteTenantButton: (rowName: string) => Locator;
   readonly editTenantMenuItem: Locator;
   readonly deleteTenantMenuItem: Locator;
-  readonly tenantCreatedHeading: Locator;
   readonly tenantCreatedDismissButton: Locator;
   readonly removeUserMenuItem: Locator;
   readonly createTenantModal: Locator;
@@ -80,9 +79,6 @@ export class IdentityTenantsPage {
     this.removeUserMenuItem = page.getByRole('menuitem', {
       name: 'Remove user',
       exact: true,
-    });
-    this.tenantCreatedHeading = page.getByRole('heading', {
-      name: 'Tenant created',
     });
     this.tenantCreatedDismissButton = page.getByRole('button', {
       name: 'Got it',
@@ -287,9 +283,8 @@ export class IdentityTenantsPage {
     await this.fillTenantDescription(tenant.description);
     await this.createTenantModalButton.click();
     await expect(this.createTenantModal).toBeHidden();
-    if (await this.tenantCreatedDismissButton.isVisible()) {
-      await this.tenantCreatedDismissButton.click();
-      await expect(this.tenantCreatedHeading).toBeHidden();
-    }
+    await expect(this.tenantCreatedDismissButton).toBeVisible();
+    await this.tenantCreatedDismissButton.click();
+    await expect(this.tenantCreatedDismissButton).toBeHidden();
   }
 }

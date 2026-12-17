@@ -9,10 +9,7 @@
 import {Page, Locator, expect} from '@playwright/test';
 import {waitForItemInList} from 'utils/waitForItemInList';
 import {sleep} from 'utils/sleep';
-import {adminDialog} from 'utils/adminUi';
-
-const escapeRegExp = (value: string) =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+import {adminDialog, escapeRegExp} from 'utils/adminUi';
 
 export class IdentityRolesDetailsPage {
   private page: Page;

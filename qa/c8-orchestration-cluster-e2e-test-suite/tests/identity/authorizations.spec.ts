@@ -20,7 +20,6 @@ import {relativizePath, Paths} from 'utils/relativizePath';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {verifyAccess} from 'utils/accessVerification';
 import {cleanupRoles} from 'utils/rolesCleanup';
-import {isLegacyAdmin} from 'utils/adminUi';
 import {cleanupUsers} from 'utils/usersCleanup';
 
 const PROCESS_DEFINITION_RESOURCE_TYPE = 'PROCESS_DEFINITION';
@@ -50,9 +49,7 @@ test.describe.serial('component authorizations CRUD', () => {
     });
     NEW_USER = testData.user!;
     NEW_AUTH_ROLE = testData.authRole!;
-    NEW_USER_AUTHORIZATION = createUserAuthorization({
-      name: NEW_AUTH_ROLE.id,
-    });
+    NEW_USER_AUTHORIZATION = createUserAuthorization(NEW_AUTH_ROLE);
     NEW_COMPONENT_AUTHORIZATION = testData.componentAuth!;
 
     createdRoleIds.push(NEW_AUTH_ROLE.id);
@@ -182,10 +179,6 @@ test.describe.serial('component authorizations CRUD', () => {
     identityHeader,
     identityAuthorizationsPage,
   }) => {
-    test.skip(
-      await isLegacyAdmin(page),
-      'The legacy Admin does not filter the authorizations list by owner ID.',
-    );
     await identityHeader.navigateToAuthorizations();
     await identityAuthorizationsPage.selectResourceType(
       NEW_COMPONENT_AUTHORIZATION.resourceType,

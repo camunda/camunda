@@ -18,7 +18,6 @@ import {navigateToApp} from '@pages/UtilitiesPage';
 import {captureFailureVideo, captureScreenshot} from '@setup';
 import {waitForItemInList} from '../../utils/waitForItemInList';
 import {cleanupRoles} from 'utils/rolesCleanup';
-import {isLegacyAdmin} from 'utils/adminUi';
 import {buildUrl, jsonHeaders} from 'utils/http';
 
 const createdRoleIds: string[] = [];
@@ -429,10 +428,6 @@ test.describe.serial('roles list sorting', () => {
   test('sorting a multi-page list returns to the first page', async ({
     page,
   }) => {
-    test.skip(
-      await isLegacyAdmin(page),
-      'The legacy Admin keeps the current page after sorting.',
-    );
     await page.getByRole('button', {name: 'Next'}).click();
     await expect(page.getByText(/^Page 2 of/)).toBeVisible();
 

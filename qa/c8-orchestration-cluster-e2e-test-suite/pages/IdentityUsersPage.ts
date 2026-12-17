@@ -159,9 +159,8 @@ export class IdentityUsersPage {
   }
 
   async navigateToUsers() {
-    await expect(async () => {
-      await this.page.goto(relativizePath(Paths.users()));
-    }).toPass({timeout: 15000});
+    await this.page.waitForURL((url) => !url.pathname.endsWith('/login'));
+    await this.page.goto(relativizePath(Paths.users()));
   }
 
   async createUser(user: {
