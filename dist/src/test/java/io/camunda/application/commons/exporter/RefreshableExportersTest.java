@@ -21,12 +21,15 @@ import io.camunda.secretstore.refresh.ClientCheckException.Outcome;
 import io.camunda.secretstore.refresh.ClientRefreshException;
 import io.camunda.secretstore.refresh.RefreshableClient;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jspecify.annotations.Nullable;
@@ -257,6 +260,34 @@ class RefreshableExportersTest {
 
     // then
     assertThat(clients.forPhysicalTenant(TENANT)).isEmpty();
+  }
+
+  @Test
+  void shouldInterruptACheckThatDoesNotFinishInTime() {
+    // given
+    final var release = new CountDownLatch(1);
+    final var closed = new CompletableFuture<Void>();
+    final Check blocked =
+        args -> {
+          try {
+            release.await();
+          } finally {
+            closed.complete(null);
+          }
+        };
+
+    // when / then
+    try {
+      assertThatThrownBy(
+              () ->
+                  RefreshableExporters.validate(
+                      blocked, Map.of(), "exporter", Duration.ofSeconds(1)))
+          .isInstanceOf(ClientRefreshException.class)
+          .hasCauseInstanceOf(TimeoutException.class);
+      assertThat(closed).succeedsWithin(Duration.ofSeconds(5));
+    } finally {
+      release.countDown();
+    }
   }
 
   @Test

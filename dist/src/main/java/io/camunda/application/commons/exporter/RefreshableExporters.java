@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
@@ -37,6 +38,7 @@ import org.slf4j.LoggerFactory;
 public final class RefreshableExporters implements AutoCloseable {
 
   private static final Logger LOG = LoggerFactory.getLogger(RefreshableExporters.class);
+  private static final Duration CHECK_TIMEOUT = Duration.ofMinutes(1);
   private static final Duration RESTART_TIMEOUT = Duration.ofMinutes(1);
 
   private final List<AutoCloseable> registrations;
@@ -191,6 +193,36 @@ public final class RefreshableExporters implements AutoCloseable {
     };
   }
 
+  static void validate(
+      final Check check, final Map<String, ?> args, final String name, final Duration timeout) {
+    // Only the caller can restart the exporter. A check that outlives its timeout must not
+    // overwrite a later rotation.
+    final var validation =
+        new FutureTask<Void>(
+            () -> {
+              check.check(args);
+              return null;
+            });
+    Thread.ofVirtual().name("exporter-credential-check").start(validation);
+    try {
+      validation.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    } catch (final InterruptedException e) {
+      validation.cancel(true);
+      Thread.currentThread().interrupt();
+      throw new ClientRefreshException("Interrupted while checking %s".formatted(name), e);
+    } catch (final TimeoutException e) {
+      validation.cancel(true);
+      throw new ClientRefreshException(
+          "Checking %s didn't finish within %s".formatted(name, timeout), e);
+    } catch (final ExecutionException e) {
+      if (e.getCause() instanceof final VirtualMachineError fatal) {
+        throw fatal;
+      }
+      throw new ClientRefreshException(
+          "The new arguments of %s failed their check".formatted(name), e.getCause());
+    }
+  }
+
   /** Checks an exporter's new arguments against the service it connects to. */
   @FunctionalInterface
   public interface Check {
@@ -258,12 +290,7 @@ public final class RefreshableExporters implements AutoCloseable {
               putValue(next, argument, value);
             }
           });
-      try {
-        check.check(next);
-      } catch (final Exception e) {
-        throw new ClientRefreshException(
-            "The new arguments of %s failed their check".formatted(name()), e);
-      }
+      validate(check, next, name(), CHECK_TIMEOUT);
       try {
         restart
             .restart(physicalTenantId, exporterId, next)
