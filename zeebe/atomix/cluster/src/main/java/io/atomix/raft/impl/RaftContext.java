@@ -492,6 +492,16 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     final var future = new CompletableFuture<ConfigureResponse>();
     threadContext.execute(
         () -> {
+          // like any request: until the start, the server does not know which incarnation it is
+          if (!cluster.isStarted()) {
+            future.complete(
+                stamped(
+                    ConfigureResponse.builder()
+                        .withStatus(Status.ERROR)
+                        .withError(RaftError.Type.UNAVAILABLE, "The server is not started")
+                        .build()));
+            return;
+          }
           if (isSystemPartition()
               && request.fenced().stream()
                   .anyMatch(
