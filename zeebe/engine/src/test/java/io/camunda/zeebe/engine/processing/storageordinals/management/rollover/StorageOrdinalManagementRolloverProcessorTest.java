@@ -379,7 +379,7 @@ final class StorageOrdinalManagementRolloverProcessorTest {
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(500L)
         .setStatus(status)
-        .setStatusTransitionedAt(500L)
+        .setTransitionedAt(500L)
         .setIssuedByStrategy("earlier")
         .setIssuedByStrategyScope(scope)
         .setReplacedStorageOrdinal(5);

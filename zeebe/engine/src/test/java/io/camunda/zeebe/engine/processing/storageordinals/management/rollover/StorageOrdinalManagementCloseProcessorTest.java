@@ -235,7 +235,7 @@ final class StorageOrdinalManagementCloseProcessorTest {
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(500L)
         .setStatus(status)
-        .setStatusTransitionedAt(500L)
+        .setTransitionedAt(500L)
         .setIssuedByStrategy("other")
         .setIssuedByStrategyScope(SCOPE)
         .setReplacedStorageOrdinal(66);

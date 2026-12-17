@@ -32,8 +32,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
       new EnumProperty<>("status", StorageOrdinalStatus.class, StorageOrdinalStatus.ACTIVE);
 
   /** The time of the last status change, in epoch milliseconds */
-  private final LongProperty statusTransitionedAtProp =
-      new LongProperty("statusTransitionedAt", -1L);
+  private final LongProperty transitionedAtProp = new LongProperty("transitionedAt", -1L);
 
   /** The short code of the strategy that issued the storage ordinal */
   private final StringProperty issuedByStrategyProp = new StringProperty("issuedByStrategy", "");
@@ -60,7 +59,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     declareProperty(storageOrdinalProp)
         .declareProperty(createdAtProp)
         .declareProperty(statusProp)
-        .declareProperty(statusTransitionedAtProp)
+        .declareProperty(transitionedAtProp)
         .declareProperty(issuedByStrategyProp)
         .declareProperty(issuedByStrategyScopeProp)
         .declareProperty(replacedStorageOrdinalProp)
@@ -77,7 +76,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     setStorageOrdinal(storageOrdinalRecord.getStorageOrdinal())
         .setCreatedAt(storageOrdinalRecord.getCreatedAt())
         .setStatus(storageOrdinalRecord.getStatus())
-        .setStatusTransitionedAt(storageOrdinalRecord.getTransitionedAt())
+        .setTransitionedAt(storageOrdinalRecord.getTransitionedAt())
         .setIssuedByStrategy(storageOrdinalRecord.getIssuedByStrategy())
         .setIssuedByStrategyScope(storageOrdinalRecord.getIssuedByStrategyScope())
         .setReplacedStorageOrdinal(storageOrdinalRecord.getReplacedStorageOrdinal())
@@ -112,12 +111,12 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     return this;
   }
 
-  public long getStatusTransitionedAt() {
-    return statusTransitionedAtProp.getValue();
+  public long getTransitionedAt() {
+    return transitionedAtProp.getValue();
   }
 
-  public PersistedStorageOrdinal setStatusTransitionedAt(final long statusTransitionedAt) {
-    statusTransitionedAtProp.setValue(statusTransitionedAt);
+  public PersistedStorageOrdinal setTransitionedAt(final long transitionedAt) {
+    transitionedAtProp.setValue(transitionedAt);
     return this;
   }
 

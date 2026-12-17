@@ -46,8 +46,8 @@ public interface StorageOrdinalManagementRecordValue extends RecordValue {
   StorageOrdinalStatus getStatus();
 
   /**
-   * @return the time the storage ordinal changed to its current status, in epoch milliseconds, or
-   *     {@code -1} if it is not set
+   * @return the time when the status last changed, in epoch milliseconds, or {@code -1} if it is
+   *     not set. Each change of {@link #getStatus()} sets this time again.
    */
   long getTransitionedAt();
 

@@ -25,7 +25,7 @@ public class StorageOrdinalManagementRecord extends UnifiedRecordValue
   public static final StringValue STORAGE_ORDINAL_KEY = new StringValue("storageOrdinal");
   public static final StringValue CREATED_AT_KEY = new StringValue("createdAt");
   public static final StringValue STATUS_KEY = new StringValue("status");
-  public static final StringValue STATUS_TRANSITIONED_AT_KEY = new StringValue("transitionedAt");
+  public static final StringValue TRANSITIONED_AT_KEY = new StringValue("transitionedAt");
   public static final StringValue ISSUED_BY_STRATEGY_KEY = new StringValue("issuedByStrategy");
   public static final StringValue ISSUED_BY_STRATEGY_SCOPE_KEY =
       new StringValue("issuedByStrategyScope");
@@ -40,7 +40,8 @@ public class StorageOrdinalManagementRecord extends UnifiedRecordValue
   private final EnumProperty<StorageOrdinalStatus> statusProp =
       new EnumProperty<>(STATUS_KEY, StorageOrdinalStatus.class, StorageOrdinalStatus.PENDING);
 
-  private final LongProperty transitionedAtProp = new LongProperty(STATUS_TRANSITIONED_AT_KEY, -1L);
+  /** The time when the status last changed. Each change of the status sets this time again. */
+  private final LongProperty transitionedAtProp = new LongProperty(TRANSITIONED_AT_KEY, -1L);
 
   private final StringProperty issuedByStrategyProp =
       new StringProperty(ISSUED_BY_STRATEGY_KEY, "");
@@ -101,8 +102,8 @@ public class StorageOrdinalManagementRecord extends UnifiedRecordValue
     return transitionedAtProp.getValue();
   }
 
-  public StorageOrdinalManagementRecord setTransitionedAt(final long statusTransitionedAt) {
-    transitionedAtProp.setValue(statusTransitionedAt);
+  public StorageOrdinalManagementRecord setTransitionedAt(final long transitionedAt) {
+    transitionedAtProp.setValue(transitionedAt);
     return this;
   }
 

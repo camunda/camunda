@@ -149,7 +149,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
         new PersistedStorageOrdinal()
             .setStorageOrdinal(11)
             .setCreatedAt(NOW - ROLLOVER_INTERVAL)
-            .setStatusTransitionedAt(NOW - ROLLOVER_INTERVAL)
+            .setTransitionedAt(NOW - ROLLOVER_INTERVAL)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global");
@@ -179,7 +179,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
         new PersistedStorageOrdinal()
             .setStorageOrdinal(11)
             .setCreatedAt(NOW - 5 * ROLLOVER_INTERVAL)
-            .setStatusTransitionedAt(NOW - ROLLOVER_INTERVAL)
+            .setTransitionedAt(NOW - ROLLOVER_INTERVAL)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global");
@@ -187,7 +187,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
         new PersistedStorageOrdinal()
             .setStorageOrdinal(22)
             .setCreatedAt(100L)
-            .setStatusTransitionedAt(200L)
+            .setTransitionedAt(200L)
             .setStatus(StorageOrdinalStatus.CLOSED)
             .setIssuedByStrategy("earlier")
             .setIssuedByStrategyScope("4")
@@ -278,7 +278,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
         new PersistedStorageOrdinal()
             .setStorageOrdinal(11)
             .setCreatedAt(NOW - 3 * ROLLOVER_INTERVAL)
-            .setStatusTransitionedAt(NOW - 3 * ROLLOVER_INTERVAL)
+            .setTransitionedAt(NOW - 3 * ROLLOVER_INTERVAL)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global");

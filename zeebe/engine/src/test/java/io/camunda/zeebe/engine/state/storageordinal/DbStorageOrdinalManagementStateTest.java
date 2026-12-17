@@ -65,7 +65,7 @@ final class DbStorageOrdinalManagementStateTest {
               assertThat(persisted.getStorageOrdinal()).isEqualTo(11);
               assertThat(persisted.getCreatedAt()).isEqualTo(1_000L);
               assertThat(persisted.getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
-              assertThat(persisted.getStatusTransitionedAt()).isEqualTo(2_000L);
+              assertThat(persisted.getTransitionedAt()).isEqualTo(2_000L);
               assertThat(persisted.getIssuedByStrategy()).isEqualTo("fixed");
               assertThat(persisted.getIssuedByStrategyScope()).isEqualTo(GLOBAL_SCOPE);
               assertThat(persisted.getClosedByStrategy()).isEqualTo("manual");
@@ -237,7 +237,7 @@ final class DbStorageOrdinalManagementStateTest {
               assertThat(persisted.getCreatedAt()).isEqualTo(1_000L);
               assertThat(persisted.getIssuedByStrategy()).isEqualTo("fixed");
               assertThat(persisted.getIssuedByStrategyScope()).isEqualTo(GLOBAL_SCOPE);
-              assertThat(persisted.getStatusTransitionedAt()).isEqualTo(3_000L);
+              assertThat(persisted.getTransitionedAt()).isEqualTo(3_000L);
             });
   }
 

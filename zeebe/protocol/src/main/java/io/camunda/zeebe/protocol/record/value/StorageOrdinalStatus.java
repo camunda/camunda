@@ -33,7 +33,7 @@ public enum StorageOrdinalStatus {
   CLOSED,
 
   /** All entities of the storage ordinal are finished, so its data does not change anymore. */
-  COMPLETED,
+  FINISHED,
 
   /** The deletion of the data of the storage ordinal is in progress. */
   DELETING,

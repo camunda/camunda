@@ -154,7 +154,7 @@ final class StorageOrdinalManagementBehavioursTest {
             .setStorageOrdinal(7)
             .setCreatedAt(1000L)
             .setStatus(StorageOrdinalStatus.CLOSED)
-            .setStatusTransitionedAt(2000L)
+            .setTransitionedAt(2000L)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global")
             .setReplacedStorageOrdinal(6)

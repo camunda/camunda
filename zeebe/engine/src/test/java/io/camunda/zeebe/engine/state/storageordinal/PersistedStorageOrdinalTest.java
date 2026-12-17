@@ -37,7 +37,7 @@ final class PersistedStorageOrdinalTest {
     assertThat(persisted.getStorageOrdinal()).isEqualTo(7);
     assertThat(persisted.getCreatedAt()).isEqualTo(1_000L);
     assertThat(persisted.getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
-    assertThat(persisted.getStatusTransitionedAt()).isEqualTo(2_000L);
+    assertThat(persisted.getTransitionedAt()).isEqualTo(2_000L);
     assertThat(persisted.getIssuedByStrategy()).isEqualTo("fixed");
     assertThat(persisted.getIssuedByStrategyScope()).isEqualTo("global");
     assertThat(persisted.getReplacedStorageOrdinal()).isEqualTo(6);
@@ -52,7 +52,7 @@ final class PersistedStorageOrdinalTest {
             .setStorageOrdinal(7)
             .setCreatedAt(1_000L)
             .setStatus(StorageOrdinalStatus.CLOSED)
-            .setStatusTransitionedAt(2_000L)
+            .setTransitionedAt(2_000L)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global")
             .setReplacedStorageOrdinal(6)
@@ -64,7 +64,7 @@ final class PersistedStorageOrdinalTest {
         .setStorageOrdinal(8)
         .setCreatedAt(3_000L)
         .setStatus(StorageOrdinalStatus.ACTIVE)
-        .setStatusTransitionedAt(4_000L)
+        .setTransitionedAt(4_000L)
         .setIssuedByStrategy("other")
         .setIssuedByStrategyScope("4")
         .setReplacedStorageOrdinal(7)
@@ -75,7 +75,7 @@ final class PersistedStorageOrdinalTest {
     assertThat(copy.getStorageOrdinal()).isEqualTo(7);
     assertThat(copy.getCreatedAt()).isEqualTo(1_000L);
     assertThat(copy.getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
-    assertThat(copy.getStatusTransitionedAt()).isEqualTo(2_000L);
+    assertThat(copy.getTransitionedAt()).isEqualTo(2_000L);
     assertThat(copy.getIssuedByStrategy()).isEqualTo("fixed");
     assertThat(copy.getIssuedByStrategyScope()).isEqualTo("global");
     assertThat(copy.getReplacedStorageOrdinal()).isEqualTo(6);

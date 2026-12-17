@@ -46,7 +46,7 @@ public final class StorageOrdinalManagementBehaviours {
         .setStorageOrdinal(persisted.getStorageOrdinal())
         .setCreatedAt(persisted.getCreatedAt())
         .setStatus(persisted.getStatus())
-        .setTransitionedAt(persisted.getStatusTransitionedAt())
+        .setTransitionedAt(persisted.getTransitionedAt())
         .setIssuedByStrategy(persisted.getIssuedByStrategy())
         .setIssuedByStrategyScope(persisted.getIssuedByStrategyScope())
         .setReplacedStorageOrdinal(persisted.getReplacedStorageOrdinal())
