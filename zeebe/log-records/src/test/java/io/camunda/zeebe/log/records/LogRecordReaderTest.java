@@ -1386,7 +1386,7 @@ final class LogRecordReaderTest {
   }
 
   private static byte[] encodeValue(
-      final io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue value) {
+      final io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue value) {
     final var buf = new ExpandableArrayBuffer();
     final int len = value.write(buf, 0);
     final var bytes = new byte[len];

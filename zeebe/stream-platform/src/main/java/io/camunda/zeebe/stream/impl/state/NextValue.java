@@ -8,26 +8,34 @@
 package io.camunda.zeebe.stream.impl.state;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.LongProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
+import org.jspecify.annotations.NullMarked;
 
-public class NextValue extends UnpackedObject implements DbValue {
-  private final LongProperty nextValueProp = new LongProperty("nextValue");
-
-  public NextValue() {
-    super(1);
-    declareProperty(nextValueProp);
-  }
+@MsgpackObject
+@NullMarked
+public class NextValue extends MsgpackBufferValue<NextValue> implements DbValue {
+  final RequiredLong nextValue = new RequiredLong();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public void set(final long value) {
     if (value < 0) {
       throw new IllegalArgumentException(
           "Invalid value: expected positive number, but got " + value);
     }
-    nextValueProp.setValue(value);
+    nextValue.set(value);
   }
 
   public long get() {
-    return nextValueProp.getValue();
+    return nextValue.get();
+  }
+
+  @Override
+  protected MsgpackCodec<NextValue> codec() {
+    return NextValueCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<NextValue> ops() {
+    return NextValueOps.INSTANCE;
   }
 }

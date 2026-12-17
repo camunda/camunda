@@ -25,6 +25,8 @@ dependencies {
   implementation(project(":zeebe-logstreams"))
   api(libs.com.fasterxml.jackson.core.jackson.annotations)
   implementation(project(":zeebe-msgpack-value"))
+  implementation(project(":zeebe-msgpack-codegen"))
+  annotationProcessor(project(":zeebe-msgpack-codegen"))
   api(libs.io.micrometer.micrometer.core)
   api(libs.io.micrometer.micrometer.commons)
   testImplementation(project(":zeebe-bpmn-model"))

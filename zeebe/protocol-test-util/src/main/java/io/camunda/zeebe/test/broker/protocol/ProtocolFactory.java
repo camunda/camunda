@@ -7,13 +7,14 @@
  */
 package io.camunda.zeebe.test.broker.protocol;
 
-import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
+import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
 import io.camunda.zeebe.msgpack.value.BooleanValue;
 import io.camunda.zeebe.msgpack.value.IntegerValue;
 import io.camunda.zeebe.msgpack.value.LongValue;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.record.ImmutableProtocol;
 import io.camunda.zeebe.protocol.record.ImmutableRecord;
 import io.camunda.zeebe.protocol.record.ImmutableRecord.Builder;
@@ -36,6 +37,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -621,16 +623,27 @@ public final class ProtocolFactory {
    * Scanning the classpath is expensive (~100+ ms per scan), and the result is fixed for the
    * lifetime of the JVM, so do it once instead of on every factory construction.
    */
-  private static final class ClasspathScan {
+  static final class ClasspathScan {
+    private static final Map<Class<?>, Map<String, ImplRecordValuePopulator.FieldKind>>
+        POJO_FIELDS = new HashMap<>();
     private static final List<Class<?>> IMPL_CLASSES = scanImplClasses();
     private static final List<ProtocolType> PROTOCOL_TYPES = scanProtocolTypes();
+
+    static Map<String, ImplRecordValuePopulator.FieldKind> pojoFields(final Class<?> type) {
+      return POJO_FIELDS.get(type);
+    }
 
     private static List<Class<?>> scanImplClasses() {
       try (final var scanResult =
           new ClassGraph()
-              .enableClassInfo()
+              .enableAnnotationInfo()
+              .enableFieldInfo()
+              .ignoreFieldVisibility()
               .acceptPackages("io.camunda.zeebe.protocol.impl")
               .scan()) {
+        for (final var info : scanResult.getClassesWithAnnotation(MsgpackObject.class)) {
+          POJO_FIELDS.put(info.loadClass(), ImplRecordValuePopulator.fieldKinds(info));
+        }
         return List.copyOf(scanResult.getAllClasses().loadClasses());
       }
     }

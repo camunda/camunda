@@ -8,25 +8,32 @@
 package io.camunda.zeebe.engine.state.agenthistory;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryRecord;
+import org.jspecify.annotations.NullMarked;
 
-public final class DbAgentHistory extends UnpackedObject implements DbValue {
+@MsgpackObject
+@NullMarked
+public final class DbAgentHistory extends MsgpackBufferValue<DbAgentHistory> implements DbValue {
 
-  private final ObjectProperty<AgentHistoryRecord> recordProp =
-      new ObjectProperty<>("agentHistoryRecord", new AgentHistoryRecord());
-
-  public DbAgentHistory() {
-    super(1);
-    declareProperty(recordProp);
-  }
+  final AgentHistoryRecord agentHistoryRecord = new AgentHistoryRecord();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public AgentHistoryRecord getRecord() {
-    return recordProp.getValue();
+    return agentHistoryRecord;
   }
 
   public void setRecord(final AgentHistoryRecord record) {
-    recordProp.getValue().copyFrom(record);
+    agentHistoryRecord.copyFrom(record);
+  }
+
+  @Override
+  protected MsgpackCodec<DbAgentHistory> codec() {
+    return DbAgentHistoryCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<DbAgentHistory> ops() {
+    return DbAgentHistoryOps.INSTANCE;
   }
 }

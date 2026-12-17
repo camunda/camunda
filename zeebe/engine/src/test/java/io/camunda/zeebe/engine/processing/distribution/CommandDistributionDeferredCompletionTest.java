@@ -30,8 +30,8 @@ import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.engine.util.stream.FakeProcessingResultBuilder;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DeploymentRecord;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
@@ -478,7 +478,7 @@ final class CommandDistributionDeferredCompletionTest {
 
     // then both commands are acknowledged as deferred, so the sender stops retrying
     receiver.resultBuilder.flushPostCommitTasks();
-    final var acknowledgements = ArgumentCaptor.forClass(UnifiedRecordValue.class);
+    final var acknowledgements = ArgumentCaptor.forClass(MsgpackRecordValue.class);
     verify(commandSender, times(2))
         .sendCommand(
             eq(1),
@@ -685,7 +685,7 @@ final class CommandDistributionDeferredCompletionTest {
 
     // then
     receiver.resultBuilder.flushPostCommitTasks();
-    final var acknowledgements = ArgumentCaptor.forClass(UnifiedRecordValue.class);
+    final var acknowledgements = ArgumentCaptor.forClass(MsgpackRecordValue.class);
     verify(commandSender, times(3))
         .sendCommand(
             eq(1),
@@ -773,7 +773,7 @@ final class CommandDistributionDeferredCompletionTest {
     return Stream.of(Set.of(), Set.of(2), Set.of(2, 3));
   }
 
-  private void assertCompletedOnce(final List<Record<UnifiedRecordValue>> records, final long key) {
+  private void assertCompletedOnce(final List<Record<MsgpackRecordValue>> records, final long key) {
     assertThat(records)
         .filteredOn(record -> record.getKey() == key)
         .extracting(Record::getRecordType, Record::getIntent)
@@ -787,7 +787,7 @@ final class CommandDistributionDeferredCompletionTest {
     assertThat(records).filteredOn(isEvent(key, CommandDistributionIntent.COMPLETED)).hasSize(1);
   }
 
-  private static Predicate<Record<UnifiedRecordValue>> isEvent(
+  private static Predicate<Record<MsgpackRecordValue>> isEvent(
       final long key, final Intent intent) {
     return record ->
         record.getKey() == key
@@ -801,7 +801,7 @@ final class CommandDistributionDeferredCompletionTest {
    * they are appended to the end of the log.
    */
   private final class Partition {
-    private final FakeProcessingResultBuilder<UnifiedRecordValue> resultBuilder =
+    private final FakeProcessingResultBuilder<MsgpackRecordValue> resultBuilder =
         new FakeProcessingResultBuilder<>();
     private final RoutingInfo routingInfo;
     private final CommandDistributionBehavior behavior;
@@ -839,7 +839,7 @@ final class CommandDistributionDeferredCompletionTest {
           new CommandDistributionContinueProcessor(state.getDistributionState(), writers);
     }
 
-    private List<Record<UnifiedRecordValue>> records() {
+    private List<Record<MsgpackRecordValue>> records() {
       return resultBuilder.getFollowupRecords();
     }
 
@@ -936,7 +936,7 @@ final class CommandDistributionDeferredCompletionTest {
     }
 
     private MockTypedRecord<CommandDistributionRecord> command(
-        final Record<UnifiedRecordValue> record) {
+        final Record<MsgpackRecordValue> record) {
       return command(
           record.getKey(), record.getIntent(), (CommandDistributionRecord) record.getValue());
     }

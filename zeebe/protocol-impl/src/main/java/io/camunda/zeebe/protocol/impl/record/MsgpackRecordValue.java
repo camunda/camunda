@@ -29,8 +29,8 @@ import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperation
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationPartitionLifecycleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
-import io.camunda.zeebe.protocol.impl.record.value.clusterbehavior.ClusterBehaviorRecord;
 import io.camunda.zeebe.protocol.impl.record.value.clock.ClockRecord;
+import io.camunda.zeebe.protocol.impl.record.value.clusterbehavior.ClusterBehaviorRecord;
 import io.camunda.zeebe.protocol.impl.record.value.clustervariable.ClusterVariableRecord;
 import io.camunda.zeebe.protocol.impl.record.value.compensation.CompensationSubscriptionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.conditional.ConditionalEvaluationRecord;
@@ -111,7 +111,7 @@ import org.agrona.DirectBuffer;
  * A record value of the log: serializable to and from msgpack, recyclable and convertible to JSON.
  *
  * <p>It is an interface so that a record can either extend the property based {@link
- * UnifiedRecordValue} or be a generated {@code @MsgpackPojo}. Code that handles record values of
+ * UnifiedRecordValue} or be a generated {@code @MsgpackObject}. Code that handles record values of
  * any kind should depend on this type.
  */
 public interface MsgpackRecordValue extends RecordValue, BufferReader, BufferWriter, Recyclable {

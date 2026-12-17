@@ -8,11 +8,11 @@
 package io.camunda.zeebe.engine.processing.streamprocessor.writers;
 
 import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
-import io.camunda.zeebe.util.buffer.BufferWriter;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
+import io.camunda.zeebe.util.buffer.BufferWriter;
 
 public interface TypedResponseWriter {
 

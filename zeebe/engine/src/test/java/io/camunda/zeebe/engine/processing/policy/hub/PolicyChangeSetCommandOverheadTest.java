@@ -26,8 +26,8 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.log.format.framing.DataFrameDescriptor;
 import io.camunda.zeebe.logstreams.log.LoggedEvent;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -182,7 +182,7 @@ public final class PolicyChangeSetCommandOverheadTest {
    * and alignment that its size check adds per record.
    */
   private static int sizeInBatch(final LoggedEvent event, final RecordMetadata metadata) {
-    final var value = UnifiedRecordValue.fromValueType(metadata.getValueType());
+    final var value = MsgpackRecordValue.fromValueType(metadata.getValueType());
     event.readValue(value);
     return new RecordBatchEntry(metadata, event.getKey(), -1, value).getLength()
         + DataFrameDescriptor.HEADER_LENGTH

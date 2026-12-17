@@ -6,6 +6,8 @@ dependencies {
   api(project(":zeebe-protocol"))
   api(project(":zeebe-msgpack-core"))
   api(project(":zeebe-msgpack-value"))
+  api(project(":zeebe-msgpack-codegen"))
+  annotationProcessor(project(":zeebe-msgpack-codegen"))
   api(project(":zeebe-cluster-behavior-api"))
   implementation(project(":zeebe-cluster-behavior-encoding"))
   api(project(":zeebe-util"))
@@ -22,6 +24,12 @@ dependencies {
   testImplementation(project(":zeebe-test-util"))
   testImplementation(libs.net.jqwik.jqwik)
   testImplementation(libs.net.jqwik.jqwik.api)
+}
+
+tasks.test {
+  val schemas = tasks.compileJava.flatMap { it.options.generatedSourceOutputDirectory }
+  inputs.dir(schemas).withPathSensitivity(PathSensitivity.RELATIVE)
+  systemProperty("msgpack.generatedSources", relativePath(schemas.get()))
 }
 
 description = "Zeebe Protocol Implementation"

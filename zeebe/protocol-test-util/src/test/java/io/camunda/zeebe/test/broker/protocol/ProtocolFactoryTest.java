@@ -10,6 +10,7 @@ package io.camunda.zeebe.test.broker.protocol;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.protocol.Protocol;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.AsyncRequestRecord;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
@@ -26,6 +27,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jeasy.random.EasyRandom;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
@@ -266,6 +268,25 @@ final class ProtocolFactoryTest {
 
   private static Stream<ValueType> provideValueTypes() {
     return ValueTypeMapping.getAcceptedValueTypes().stream();
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideValueTypes")
+  void shouldEncodeGeneratedImplementationValues(final ValueType valueType) {
+    // given
+    final var value = (MsgpackRecordValue) factory.generateImplRecordValue(valueType);
+
+    // when
+    final var bytes = new UnsafeBuffer(new byte[value.getLength()]);
+    value.write(bytes, 0);
+
+    final var decoded = MsgpackRecordValue.fromValueType(valueType);
+    decoded.wrap(bytes, 0, bytes.capacity());
+    final var encodedAgain = new UnsafeBuffer(new byte[decoded.getLength()]);
+    decoded.write(encodedAgain, 0);
+
+    // then
+    assertThat(encodedAgain).isEqualTo(bytes);
   }
 
   @Test

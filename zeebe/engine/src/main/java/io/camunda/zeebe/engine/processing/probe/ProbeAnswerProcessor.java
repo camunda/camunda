@@ -106,7 +106,9 @@ public final class ProbeAnswerProcessor implements TypedRecordProcessor<ProbeRec
     stateWriter.appendFollowUpEvent(probeKey, ProbeIntent.ANSWERED, answered);
     responseWriter.writeAcceptedResponseOnCommand(
         probeKey, ProbeIntent.ANSWERED, answered, command);
-    final var response = new ProbeRecord().copyFrom(answered).setData(answer.getDataBuffer());
+    final var response = new ProbeRecord();
+    response.copyFrom(answered);
+    response.setData(answer.getDataBuffer());
     commandWriter.appendFollowUpCommand(probeKey, ProbeIntent.RESPOND, response);
   }
 
