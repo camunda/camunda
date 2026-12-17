@@ -38,3 +38,19 @@ def test_the_value_raw_or_wrapped_in_base64_is_refused(tmp_path, text):
 
 def test_unrelated_text_passes(tmp_path):
     assert run(tmp_path, "+const timeout = 5;\n") == 0
+
+
+def escaped(text, form):
+    return "".join(form.format(ord(c)) for c in text)
+
+
+@pytest.mark.parametrize("form", ["\\u{:04x}", "\\u{{{:x}}}", "\\x{:02x}", "\\\\u{:04X}"])
+def test_the_value_escaped_in_a_fixture_added_by_a_patch_is_refused(tmp_path, form):
+    patch = ("diff --git a/tests/fixture.json b/tests/fixture.json\n"
+             "--- /dev/null\n+++ b/tests/fixture.json\n@@ -0,0 +1 @@\n"
+             '+{"token": "' + escaped(VALUE, form) + '"}\n')
+    assert run(tmp_path, patch) == 1
+
+
+def test_ordinary_escapes_in_a_patch_pass(tmp_path):
+    assert run(tmp_path, '+const label = "caf\\u00e9 \\x41 \\u{1F600}";\n') == 0

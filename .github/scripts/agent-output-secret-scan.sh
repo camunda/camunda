@@ -78,6 +78,29 @@ for file in "$@"; do
     echo "::error::${file} is not valid JSON; not publishing it."
     found=1
   fi
+  # A patch or source file is not JSON, so jq cannot decode a JSON or JS string
+  # it carries: \u0073, \u{73} and \x73 escapes are decoded in every file too,
+  # repeatedly, so an escape of an escaped backslash is undone as well.
+  unescaped="${value_dir}/unescaped.${n}"
+  if python3 -I -c '
+import re, sys
+esc = re.compile(r"\\(?:u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\}|x([0-9a-fA-F]{2}))")
+def chr_of(m):
+    code = int(next(g for g in m.groups() if g), 16)
+    return chr(code) if code < 0x110000 else m.group(0)
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+for _ in range(3):
+    decoded = esc.sub(chr_of, text.replace("\\\\", "\\"))
+    if decoded == text:
+        break
+    text = decoded
+sys.stdout.write(text)
+' "$file" > "$unescaped"; then
+    views+=("$unescaped")
+  else
+    echo "::error::${file} could not be checked for escaped text; not publishing it."
+    found=1
+  fi
   # base64 wraps at 76 columns, and a patch prefixes each line with "+", so the
   # exact values are also searched with whitespace removed, with and without
   # the patch's line prefixes.
