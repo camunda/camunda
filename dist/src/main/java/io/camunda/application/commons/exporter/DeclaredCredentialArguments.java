@@ -9,9 +9,11 @@ package io.camunda.application.commons.exporter;
 
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.ConfigurationSecretReference;
+import io.camunda.configuration.ConfigurationValues;
 import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.data.Exporter;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -97,42 +99,47 @@ public final class DeclaredCredentialArguments {
     }
     final List<String> listed =
         resolved.getCredentialArguments() == null ? List.of() : resolved.getCredentialArguments();
-    paths.stream()
-        .filter(path -> !listed.contains(path))
-        .sorted()
-        .forEach(
-            path -> {
-              if (valueAt(resolved, path) == null) {
-                // the tenant runs the exporter without this argument
-                return;
-              }
-              final var property = "data.exporters.%s.args.%s".formatted(exporterId, path);
-              final var ownValue = valueAt(own, path);
-              if (ownValue != null
-                  && PhysicalTenantResolver.isReadFromTenant(physicalTenantId, property)) {
-                if (isLiteral(ownValue)) {
-                  literals.add(PHYSICAL_TENANTS + physicalTenantId + "." + property);
-                }
-              } else if (isLiteral(valueAt(root, path))) {
-                literals.add(Camunda.PREFIX + "." + property);
-              }
-            });
+    final var ownArguments = literalArguments(own);
+    final var rootArguments = literalArguments(root);
+    ConfigurationValues.walk(
+        resolved,
+        (path, field, value) -> {
+          if (!path.startsWith("args.")) {
+            return value;
+          }
+          final var argument = path.substring("args.".length());
+          if (!paths.contains(argument) || listed.contains(argument)) {
+            return value;
+          }
+          final var property = "data.exporters.%s.%s".formatted(exporterId, path);
+          if (ownArguments.containsKey(path)
+              && PhysicalTenantResolver.isReadFromTenant(physicalTenantId, property)) {
+            if (ownArguments.get(path)) {
+              literals.add(PHYSICAL_TENANTS + physicalTenantId + "." + property);
+            }
+          } else if (rootArguments.getOrDefault(path, false)) {
+            literals.add(Camunda.PREFIX + "." + property);
+          }
+          return value;
+        });
   }
 
-  private static boolean isLiteral(final @Nullable Object value) {
-    return value instanceof final String text
-        && !text.isBlank()
-        && !ConfigurationSecretReference.isReference(text);
-  }
-
-  private static @Nullable Object valueAt(final @Nullable Exporter exporter, final String path) {
-    Object value = exporter == null ? null : exporter.getArgs();
-    for (final var key : path.split("\\.")) {
-      if (!(value instanceof final Map<?, ?> map)) {
-        return null;
-      }
-      value = map.get(key);
+  /** A dotted key and a nested argument can have the same path. Check both before resolution. */
+  private static Map<String, Boolean> literalArguments(final @Nullable Exporter exporter) {
+    if (exporter == null) {
+      return Map.of();
     }
-    return value;
+    final Map<String, Boolean> literals = new HashMap<>();
+    ConfigurationValues.walk(
+        exporter,
+        (path, field, value) -> {
+          if (path.startsWith("args.")) {
+            final var literal =
+                !value.isBlank() && !ConfigurationSecretReference.isReference(value);
+            literals.merge(path, literal, Boolean::logicalOr);
+          }
+          return value;
+        });
+    return literals;
   }
 }

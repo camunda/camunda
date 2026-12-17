@@ -141,6 +141,26 @@ final class DeclaredCredentialArgumentsTest {
   }
 
   @Test
+  void shouldRejectALiteralInADottedKeyEvenWhenTheNestedValueIsAReference() {
+    // given
+    final var root = customExporter("secret:token", null);
+    root.getArgs().put("auth.token", "custom-token");
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                DeclaredCredentialArguments.validate(
+                    Map.of("custom", root),
+                    Map.of(),
+                    Map.of("default", running(root)),
+                    Map.of("default", DECLARING_THE_TOKEN),
+                    true))
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining("camunda." + TOKEN)
+        .hasMessageNotContaining("custom-token");
+  }
+
+  @Test
   void shouldFailOnALiteralWhenLiteralCredentialsAreRejected() {
     // given
     final var root = customExporter("custom-token", null);
