@@ -14,12 +14,18 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.builder.ProcessBuilder;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RecordValue;
+import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
+import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.test.util.JsonUtil;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.util.List;
 import java.util.Map;
 import org.junit.ClassRule;
 import org.junit.Ignore;
@@ -312,6 +318,151 @@ public final class ContainerElementVariablePropagationTest {
 
     // then
     assertVariableIsPropagatedToProcessInstance(processInstanceKey, LOCAL_VAR);
+  }
+
+  @Test
+  public void shouldPropagateInnerTaskVariableToRootBeforeSubProcessCompletes() {
+    // given a sub-process with two tasks in sequence
+    final var processId = "innerTaskTimingProcess";
+    final var firstJobType = "innerTaskTimingFirst";
+    final var secondJobType = "innerTaskTimingSecond";
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .subProcess(
+                    "sp",
+                    sp ->
+                        sp.embeddedSubProcess()
+                            .startEvent()
+                            .serviceTask("first", t -> t.zeebeJobType(firstJobType))
+                            .serviceTask("second", t -> t.zeebeJobType(secondJobType))
+                            .endEvent())
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when the first task completes with a variable
+    ENGINE
+        .job()
+        .ofInstance(processInstanceKey)
+        .withType(firstJobType)
+        .withVariables(Map.of("x", 1))
+        .complete();
+
+    // then the variable is already created at the process instance while the sub-process is
+    // still active (the second task is waiting)
+    final var untilSecondJob = recordsUntilJobCreated(processInstanceKey, secondJobType);
+    assertThat(isSubProcessCompleted(untilSecondJob, "sp")).isFalse();
+    assertThat(
+            untilSecondJob.stream()
+                .filter(r -> r.getValue() instanceof VariableRecordValue)
+                .map(r -> (VariableRecordValue) r.getValue())
+                .filter(v -> v.getName().equals("x") && v.getScopeKey() == processInstanceKey))
+        .hasSize(1);
+  }
+
+  @Test
+  public void shouldPropagateInnerTaskVariableToRootBeforeSubProcessCompletesWithOutputMapping() {
+    // given a sub-process with an output mapping and two tasks in sequence
+    final var processId = "innerTaskTimingOutputMappingProcess";
+    final var firstJobType = "innerTaskTimingOmFirst";
+    final var secondJobType = "innerTaskTimingOmSecond";
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .subProcess(
+                    "sp",
+                    sp ->
+                        sp.embeddedSubProcess()
+                            .startEvent()
+                            .serviceTask("first", t -> t.zeebeJobType(firstJobType))
+                            .serviceTask("second", t -> t.zeebeJobType(secondJobType))
+                            .endEvent())
+                .zeebeOutputExpression("x + 1", "y")
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when the first task completes with a variable
+    ENGINE
+        .job()
+        .ofInstance(processInstanceKey)
+        .withType(firstJobType)
+        .withVariables(Map.of("x", 1))
+        .complete();
+
+    // then x is already at the process instance, but the mapped y only appears on completion
+    final var untilSecondJob = recordsUntilJobCreated(processInstanceKey, secondJobType);
+    assertThat(isSubProcessCompleted(untilSecondJob, "sp")).isFalse();
+    assertThat(variableNamesAtScope(untilSecondJob, processInstanceKey)).containsExactly("x");
+
+    ENGINE.job().ofInstance(processInstanceKey).withType(secondJobType).complete();
+    assertThat(
+            RecordingExporter.variableRecords(VariableIntent.CREATED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withScopeKey(processInstanceKey)
+                .withName("y")
+                .exists())
+        .isTrue();
+  }
+
+  @Test
+  public void shouldUpdateRootVariableWhenSecondInnerTaskSetsSameName() {
+    // given a sub-process with three tasks in sequence
+    final var processId = "innerTaskTimingUpdateProcess";
+    final var firstJobType = "innerTaskTimingUpdateFirst";
+    final var secondJobType = "innerTaskTimingUpdateSecond";
+    final var thirdJobType = "innerTaskTimingUpdateThird";
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .subProcess(
+                    "sp",
+                    sp ->
+                        sp.embeddedSubProcess()
+                            .startEvent()
+                            .serviceTask("first", t -> t.zeebeJobType(firstJobType))
+                            .serviceTask("second", t -> t.zeebeJobType(secondJobType))
+                            .serviceTask("third", t -> t.zeebeJobType(thirdJobType))
+                            .endEvent())
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when the first two tasks set the same variable
+    ENGINE
+        .job()
+        .ofInstance(processInstanceKey)
+        .withType(firstJobType)
+        .withVariables(Map.of("x", 1))
+        .complete();
+    ENGINE
+        .job()
+        .ofInstance(processInstanceKey)
+        .withType(secondJobType)
+        .withVariables(Map.of("x", 2))
+        .complete();
+
+    // then the process instance variable is created and then updated while the sub-process is
+    // still active
+    final var untilThirdJob = recordsUntilJobCreated(processInstanceKey, thirdJobType);
+    assertThat(isSubProcessCompleted(untilThirdJob, "sp")).isFalse();
+    assertThat(
+            untilThirdJob.stream()
+                .filter(r -> r.getValue() instanceof VariableRecordValue)
+                .filter(
+                    r -> ((VariableRecordValue) r.getValue()).getScopeKey() == processInstanceKey)
+                .map(Record::getIntent))
+        .containsExactly(VariableIntent.CREATED, VariableIntent.UPDATED);
   }
 
   @Test
@@ -872,6 +1023,41 @@ public final class ContainerElementVariablePropagationTest {
                 .withName(LOCAL_VAR))
         .extracting(Record::getIntent, r -> r.getValue().getValue())
         .containsExactly(tuple(VariableIntent.CREATED, "\"original\""));
+  }
+
+  private static List<Record<RecordValue>> recordsUntilJobCreated(
+      final long processInstanceKey, final String jobType) {
+    final var jobCreated =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(jobType)
+            .getFirst();
+    return RecordingExporter.records()
+        .limit(r -> r.getPosition() >= jobCreated.getPosition())
+        .toList();
+  }
+
+  private static boolean isSubProcessCompleted(
+      final List<Record<RecordValue>> records, final String elementId) {
+    return records.stream()
+        .filter(r -> r.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETED)
+        .filter(r -> r.getValue() instanceof ProcessInstanceRecordValue)
+        .map(r -> (ProcessInstanceRecordValue) r.getValue())
+        .anyMatch(
+            v ->
+                v.getBpmnElementType() == BpmnElementType.SUB_PROCESS
+                    && v.getElementId().equals(elementId));
+  }
+
+  private static List<String> variableNamesAtScope(
+      final List<Record<RecordValue>> records, final long scopeKey) {
+    return records.stream()
+        .filter(r -> r.getValue() instanceof VariableRecordValue)
+        .map(r -> (VariableRecordValue) r.getValue())
+        .filter(v -> v.getScopeKey() == scopeKey)
+        .map(VariableRecordValue::getName)
+        .distinct()
+        .toList();
   }
 
   private static void assertVariableIsNotPropagatedToProcessInstance(
