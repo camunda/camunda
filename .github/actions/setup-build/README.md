@@ -7,8 +7,9 @@ individual jobs don't repeat the same bootstrap. In one step it:
 
 - detects fork PRs (via [`is-fork`](../is-fork)) and disables all credential-dependent
   features when secrets aren't available;
-- imports CI secrets from Vault in one step, including `GRADLE_ENCRYPTION_KEY` when
-  `build-tool` is `gradle`;
+- imports only the credentials for enabled features in one Vault step, including
+  `GRADLE_ENCRYPTION_KEY` when `build-tool` is `gradle`. With no credential-dependent
+  features enabled, it skips the Vault login;
 - installs the JDK (`actions/setup-java`);
 - registers the Maven problem matcher and configures the Maven cache
   (via [`setup-maven-cache`](../setup-maven-cache));
@@ -72,14 +73,17 @@ None.
 
 ## Notes
 
+- The Nexus mirror uses the monorepo's read-only account (`secret/data/products/camunda/ci/nexus`).
+  With `vault-jwt-role: smx-gha-c8run`, it uses the C8Run account
+  (`secret/data/products/smx/ci/nexus-c8run`) instead. The C8Run distribution build does not
+  enable registry logins.
 - The project's deploy repositories (`distributionManagement`, from `camunda-release-parent`)
   use the id `camunda-nexus`, and Maven picks server credentials by id. The Nexus mirror and
-  its server (the monorepo's read-only Nexus account, `secret/data/products/camunda/ci/nexus`)
-  therefore use the id `nexus-mirror`, and this action only adds a `camunda-nexus` server when
-  `artifactory-publish: true` is set, holding the monorepo's scoped Artifactory token
-  (`secret/data/products/camunda/ci/artifactory`). Without it, a deploy from a job set up by
-  this action fails for lack of credentials. Mirrors only affect dependency resolution, never
-  deploys.
+  its server therefore use the id `nexus-mirror`, and this action only adds
+  a `camunda-nexus` server when `artifactory-publish: true` is set, holding the monorepo's
+  scoped Artifactory token (`secret/data/products/camunda/ci/artifactory`). Without it, a
+  deploy from a job set up by this action fails for lack of credentials. Mirrors only affect
+  dependency resolution, never deploys.
   An extra mirror or server passed with the id `nexus-mirror` or `camunda-nexus` is merged
   into these entries, its values winning.
 - `dockerhub` and `dockerhub-readonly` are mutually exclusive — enabling both fails
