@@ -402,7 +402,7 @@ final class ModelBuilder {
         if (element.getAnnotation(MsgpackPojo.class) != null) {
           return Type.NESTED;
         }
-        if (isBaseValue(element)) {
+        if (isSupportedBaseValue(element, field)) {
           requireNotGeneric(element, field);
           return Type.NESTED;
         }
@@ -498,7 +498,7 @@ final class ModelBuilder {
     }
     final var item = (TypeElement) ((DeclaredType) argument).asElement();
     final var pojo = pojoKind(item);
-    if (pojo != PojoKind.NONE || isBaseValue(item)) {
+    if (pojo != PojoKind.NONE || isSupportedBaseValue(item, field)) {
       requireNotGeneric(item, field);
       requirePublicConstructor(item, field);
       return new ListElement(
@@ -581,7 +581,17 @@ final class ModelBuilder {
         : PojoKind.PLAIN;
   }
 
-  private boolean isBaseValue(final TypeElement element) {
+  private boolean isSupportedBaseValue(final TypeElement element, final String field) {
+    if (element.getQualifiedName().contentEquals("io.camunda.zeebe.msgpack.value.BaseValue")) {
+      throw new IllegalArgumentException(
+          "Field %s: declare a specific BaseValue subtype so the processor can rule out PackedValue"
+              .formatted(field));
+    }
+    if (isAssignable(element, "io.camunda.zeebe.msgpack.value.PackedValue")) {
+      throw new IllegalArgumentException(
+          "Field %s: PackedValue can write zero bytes. Use @Raw on a buffer field instead. Lists of packed values are not supported."
+              .formatted(field));
+    }
     return isAssignable(element, "io.camunda.zeebe.msgpack.value.BaseValue");
   }
 

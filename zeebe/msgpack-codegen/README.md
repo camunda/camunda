@@ -56,7 +56,10 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   when callers work with bytes or usually forward the value without inspecting it. Both use the
   same msgpack string format as `StringProperty`. Java strings reject malformed UTF-8 on read;
   keep a buffer if the original bytes must be preserved even when they are not valid UTF-8.
-- `@Raw` embeds an already encoded msgpack value and replaces `PackedProperty`.
+- `@Raw` embeds an already encoded msgpack value and replaces `PackedProperty`. Use it on a
+  buffer field instead of `PackedValue`, which can write zero bytes after reset. The processor
+  rejects `PackedValue` and its subclasses as fields or list elements. Declare the specific legacy
+  type rather than `BaseValue` so the processor can check this.
 - List elements must be non-null at every nesting level. The processor rejects `@Nullable`
   on element types.
 - `@Document` replaces `DocumentProperty`. The codec stores the document as a msgpack binary that

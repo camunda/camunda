@@ -193,6 +193,31 @@ final class MsgpackPojoProcessorRejectionTest {
         fields("@Document @Binary DirectBuffer doc = Decoding.EMPTY;", "doc", "cannot be combined"),
         fields("@Document final DirectBuffer doc = Decoding.EMPTY;", "doc", "must not be final"),
         fields(
+            "final io.camunda.zeebe.msgpack.value.PackedValue data = new io.camunda.zeebe.msgpack.value.PackedValue();",
+            "data",
+            "PackedValue",
+            "@Raw"),
+        fields(
+            "final io.camunda.zeebe.msgpack.value.BaseValue data = new io.camunda.zeebe.msgpack.value.PackedValue();",
+            "data",
+            "specific BaseValue subtype",
+            "PackedValue"),
+        classes(
+            "PackedValue subtype",
+            List.of(
+                source(
+                    "Packed",
+                    "public class Packed extends io.camunda.zeebe.msgpack.value.PackedValue {}"),
+                pojo("Sample", "final List<List<Packed>> items = new ArrayList<>();")),
+            "items",
+            "PackedValue",
+            "not supported"),
+        fields(
+            "final List<io.camunda.zeebe.msgpack.value.PackedValue> items = new ArrayList<>();",
+            "items",
+            "PackedValue",
+            "not supported"),
+        fields(
             "final List<@Nullable DirectBuffer> ids = new ArrayList<>();",
             "ids",
             "must not be @Nullable"),

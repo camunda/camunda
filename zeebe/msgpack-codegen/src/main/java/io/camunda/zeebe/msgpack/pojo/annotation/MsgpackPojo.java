@@ -44,7 +44,8 @@ import java.lang.annotation.Target;
  * io.camunda.zeebe.msgpack.value.BaseValue}s (e.g. an {@code UnpackedObject}, embedded as a nested
  * map that references the source buffer), and {@code final List}s of those (also nested), stored as
  * an array of maps. A list of them starts empty and its items need a public constructor without
- * parameters. List elements cannot be nullable.
+ * parameters. List elements cannot be nullable. {@code PackedValue} is not supported as a field or
+ * list element because it can write zero bytes. Use {@link Raw} on a buffer field instead.
  *
  * <p>A property without default, like a legacy property declared without one, is a {@link
  * RequiredLong}, {@link RequiredInt} or {@link RequiredBuffer}, or a {@code @Nullable} {@code
