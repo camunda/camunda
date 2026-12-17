@@ -60,6 +60,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -295,6 +296,26 @@ public class LeaderRoleTest {
     verify(context, timeout(1000)).transition(Role.FOLLOWER);
 
     assertThat(caughtError.get()).isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void shouldStepDownIfLocalPersistenceStallsEvenWithReachableVoters() {
+    // given
+    when(log.flushesAsynchronously()).thenReturn(true);
+    final var flush = new CompletableFuture<Void>();
+    when(log.flush(2L)).thenReturn(flush);
+    when(context.getMaxQuorumResponseTimeout()).thenReturn(Duration.ofSeconds(5));
+    when(context.getCluster().getReplicationTargets()).thenReturn(Set.of());
+    final var appender = new LeaderAppender(leaderRole);
+    final var pending = appender.appendEntries(2);
+
+    // when - the heartbeat check runs after the quorum timeout, with the disk still blocked
+    appender.stepDownIfStalled(System.currentTimeMillis() + 5001);
+
+    // then
+    verify(context).stepDownUntilFlushed(flush);
+    appender.close();
+    assertThat(pending).isCompletedExceptionally();
   }
 
   @Test

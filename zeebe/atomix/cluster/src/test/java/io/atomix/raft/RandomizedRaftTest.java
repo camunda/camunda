@@ -18,12 +18,15 @@ package io.atomix.raft;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.storage.log.CoalescedFlusher;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -38,6 +41,7 @@ import net.jqwik.api.ShrinkingMode;
 import net.jqwik.api.Tag;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeProperty;
+import org.jmock.lib.concurrent.DeterministicScheduler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -49,6 +53,7 @@ public class RandomizedRaftTest {
   private static final int OPERATION_SIZE = 10000;
   private static final Logger LOG = LoggerFactory.getLogger(RandomizedRaftTest.class);
   private ControllableRaftContexts raftContexts;
+  private final Map<MemberId, DeterministicScheduler> disks = new HashMap<>();
   private List<RaftOperation> defaultOperations;
   private List<RaftOperation> operationsWithSnapshot;
   private List<RaftOperation> operationsWithRestarts;
@@ -82,8 +87,51 @@ public class RandomizedRaftTest {
   @AfterTry
   public void shutDownRaftNodes() throws IOException {
     raftContexts.shutdown();
+    disks.clear();
     FileUtil.deleteFolder(raftDataDirectory);
     raftDataDirectory = null;
+  }
+
+  @Property
+  void shouldPreserveCommittedEntriesAndConvergeWithCoalescedFlushes(
+      @ForAll("coalescedOperations") final List<RaftOperation> operations,
+      @ForAll("raftMembers") final List<MemberId> members,
+      @ForAll("seeds") final long seed)
+      throws Exception {
+    // given - a separate disk per member, replaced on restart together with its flusher
+    raftDataDirectory = Files.createTempDirectory(null);
+    raftContexts = new ControllableRaftContexts(3, config -> config.setMaxAppendsPerFollower(6));
+    for (final var member : raftMembers) {
+      raftContexts.setFlusherFactory(
+          member,
+          ignored -> {
+            final var disk = new DeterministicScheduler();
+            disks.put(member, disk);
+            return new CoalescedFlusher(new DeterministicSingleThreadContext(disk, member));
+          });
+    }
+    raftContexts.setup(raftDataDirectory, new Random(seed));
+
+    // when - schedule disk completions independently of messages and Raft tasks
+    checkConsistency(operations, members);
+
+    // then - allow all disks and messages to make progress
+    assertConvergence();
+  }
+
+  @Provide
+  Arbitrary<List<RaftOperation>> coalescedOperations() {
+    final var operations = RaftOperation.getRaftOperationsWithSnapshotsAndRestarts();
+    operations.add(
+        RaftOperation.of(
+            "Flush log",
+            (contexts, member) -> {
+              final var disk = disks.get(member);
+              if (!disk.isIdle()) {
+                disk.runNextPendingCommand();
+              }
+            }));
+    return Arbitraries.of(operations).list().ofSize(OPERATION_SIZE);
   }
 
   @Property
@@ -198,7 +246,11 @@ public class RandomizedRaftTest {
       final List<RaftOperation> raftOperations, final List<MemberId> raftMembers, final long seed)
       throws Exception {
     setUpRaftNodes(new Random(seed));
+    checkConsistency(raftOperations, raftMembers);
+  }
 
+  private void checkConsistency(
+      final List<RaftOperation> raftOperations, final List<MemberId> raftMembers) {
     int step = 0;
     final var memberIter = raftMembers.iterator();
     for (final RaftOperation operation : raftOperations) {
@@ -241,8 +293,10 @@ public class RandomizedRaftTest {
     raftContexts.assertAtMostOneVotePerMemberAndTerm();
     raftContexts.assertAllLogsEqual();
 
-    // when - no more message loss
+    assertConvergence();
+  }
 
+  private void assertConvergence() {
     // hoping that 2000 iterations are enough to replicate all entries
     int maxStepsToReplicateEntries = 2000;
     while (!(raftContexts.hasLeaderAtTheLatestTerm()
@@ -250,6 +304,7 @@ public class RandomizedRaftTest {
             && raftContexts.hasCommittedAllEntries()
             && raftContexts.allMembersAreReady())
         && maxStepsToReplicateEntries-- > 0) {
+      disks.values().forEach(DeterministicScheduler::runUntilIdle);
       raftContexts.runUntilDone();
       raftContexts.processAllMessage();
       raftContexts.tickHeartbeatTimeout();
