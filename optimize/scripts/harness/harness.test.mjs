@@ -238,7 +238,7 @@ describe('hook decisions', () => {
   });
 
   it('should recognise the harness however a command spells its path', () => {
-    for (const no of ['cd optimize/scripts/harness && node gate.mjs maintenance on', 'cd optimize/scripts && node harness/gate.mjs maintenance on', 'cd optimize/scripts && rm -r harness', 'node optimize/scripts//harness/gate.mjs abort', 'git -C optimize/scripts/harness checkout .', 'node gate.mjs maintenance on']) {
+    for (const no of ['cd optimize/scripts/harness && node gate.mjs maintenance on', 'cd optimize/scripts && node harness/gate.mjs maintenance on', 'cd optimize/scripts && rm -r harness', 'node optimize/scripts//harness/gate.mjs abort', 'git -C optimize/scripts/harness checkout .', 'node gate.mjs maintenance on', 'cd .claude && rm settings.json', 'cd .claude && echo {} > settings.json']) {
       assert.equal(decideBash(no, config).code, 2, no);
     }
     // The working directory counts too: inside the harness every command reaches it.

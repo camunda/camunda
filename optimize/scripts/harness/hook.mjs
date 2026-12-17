@@ -49,7 +49,7 @@ export function decideEdit(path, state, config, maintenance = false) {
 
 // The harness named by any spelling of its path: with or without the trailing slash, or by the
 // name of one of its scripts after a cd into a parent directory.
-const HARNESS_NAMES = /scripts[\\/]+harness\b|optimize-harness|\b(gate|hook|ticket|mutation|conventions|risk)\.mjs\b|\bharness\.(config\.json|test\.mjs)\b/;
+const HARNESS_NAMES = /scripts[\\/]+harness\b|optimize-harness|\b(gate|hook|ticket|mutation|conventions|risk)\.mjs\b|\bharness\.(config\.json|test\.mjs)\b|\bsettings\.json\b/;
 const CD_TOWARDS_HARNESS = /\b(cd|pushd)\s+\S*(optimize|scripts)\b/;
 
 /** Does a shell command, run in `cwd` (repo-relative), reach the harness or its state? */
