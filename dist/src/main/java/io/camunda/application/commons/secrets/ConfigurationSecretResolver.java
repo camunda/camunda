@@ -59,10 +59,22 @@ final class ConfigurationSecretResolver {
       final Optional<SecretStore> defaultStore) {
     final Map<String, ConfigurationSecretReference> references = new LinkedHashMap<>();
     final Map<String, ConfigurationSecretReference> rootReferences = new LinkedHashMap<>();
+    final Set<String> exporterProperties = new HashSet<>();
     ConfigurationValues.walk(
         configuration,
         (relative, field, value) -> {
           final var property = prefix + relative;
+          // A dotted key and a nested argument can have the same property path. Resolution and
+          // refresh both use that path, so neither can tell which argument to update.
+          if (property.startsWith("data.exporters.")
+              && !exporterProperties.add(property)
+              && (ConfigurationSecretReference.isReference(value)
+                  || references.containsKey(property)
+                  || rootReferences.containsKey(property))) {
+            throw new IllegalStateException(
+                "Physical tenant '%s' has an ambiguous exporter argument '%s': a secret reference must identify a single argument"
+                    .formatted(physicalTenantId, property));
+          }
           ConfigurationSecretReference.parse(value)
               .ifPresent(
                   reference ->
