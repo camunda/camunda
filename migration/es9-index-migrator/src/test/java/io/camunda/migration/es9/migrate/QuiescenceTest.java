@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.FakeTime;
+import io.camunda.migration.es9.es.Waiter;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
@@ -25,7 +26,8 @@ final class QuiescenceTest {
   private final ClusterInspector inspector = mock(ClusterInspector.class);
   private final FakeTime time = new FakeTime();
   private final Quiescence quiescence =
-      new Quiescence(inspector, Duration.ofSeconds(3), Duration.ofSeconds(1), time, time);
+      new Quiescence(
+          inspector, Duration.ofSeconds(3), new Waiter(Duration.ofSeconds(1), time, time));
 
   @Test
   void shouldReturnAtOnceWhenNothingRuns() throws IOException {

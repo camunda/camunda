@@ -32,7 +32,10 @@ final class IlmControlTest {
   private final FakeTime time = new FakeTime();
   private final IlmControl ilm =
       new IlmControl(
-          client, new Retrier(), Duration.ofSeconds(3), Duration.ofSeconds(1), time, time);
+          client,
+          new Retrier(),
+          Duration.ofSeconds(3),
+          new Waiter(Duration.ofSeconds(1), time, time));
 
   /** The modes that consecutive reads of the status return; the last one repeats. */
   private void statuses(final LifecycleOperationMode first, final LifecycleOperationMode... more)

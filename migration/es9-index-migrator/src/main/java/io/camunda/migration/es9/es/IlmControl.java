@@ -11,8 +11,8 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.LifecycleOperationMode;
 import io.camunda.migration.es9.MigratorSettings;
 import java.io.IOException;
-import java.time.Clock;
 import java.time.Duration;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,28 +31,22 @@ public final class IlmControl {
   private final ElasticsearchClient client;
   private final Retrier retrier;
   private final Duration timeout;
-  private final Duration pollInterval;
-  private final Clock clock;
-  private final Sleeper sleeper;
+  private final Waiter waiter;
 
   public IlmControl(
       final ElasticsearchClient client, final Retrier retrier, final MigratorSettings settings) {
-    this(client, retrier, settings.ilmTimeout(), POLL_INTERVAL, Clock.systemUTC(), Sleeper.real());
+    this(client, retrier, settings.ilmTimeout(), Waiter.real(POLL_INTERVAL));
   }
 
   IlmControl(
       final ElasticsearchClient client,
       final Retrier retrier,
       final Duration timeout,
-      final Duration pollInterval,
-      final Clock clock,
-      final Sleeper sleeper) {
+      final Waiter waiter) {
     this.client = client;
     this.retrier = retrier;
     this.timeout = timeout;
-    this.pollInterval = pollInterval;
-    this.clock = clock;
-    this.sleeper = sleeper;
+    this.waiter = waiter;
   }
 
   /**
@@ -76,18 +70,17 @@ public final class IlmControl {
   }
 
   private boolean await(final LifecycleOperationMode target) throws IOException {
-    final var deadline = clock.instant().plus(timeout);
-    while (true) {
-      final var mode = retrier.call("read the ILM status", () -> client.ilm().getStatus());
-      if (mode.operationMode() == target) {
-        return true;
-      }
-      if (!clock.instant().isBefore(deadline)) {
-        LOG.error("ILM is {} and not {} after {}", mode.operationMode(), target, timeout);
-        return false;
-      }
-      LOG.info("ILM is {}, waiting for {}", mode.operationMode(), target);
-      sleeper.sleep(pollInterval);
-    }
+    final var pending =
+        waiter.await(
+            timeout,
+            () -> {
+              final var mode =
+                  retrier
+                      .call("read the ILM status", () -> client.ilm().getStatus())
+                      .operationMode();
+              return mode == target ? Optional.empty() : Optional.of("ILM is " + mode);
+            });
+    pending.ifPresent(reason -> LOG.error("{}, not {}, after {}", reason, target, timeout));
+    return pending.isEmpty();
   }
 }
