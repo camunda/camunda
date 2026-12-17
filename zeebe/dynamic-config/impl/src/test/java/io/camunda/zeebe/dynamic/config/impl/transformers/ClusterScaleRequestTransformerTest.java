@@ -40,6 +40,7 @@ import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.PartitionGroupPhas
 import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.Phase;
 import io.camunda.zeebe.dynamic.config.state.PhasedChangeState;
 import io.camunda.zeebe.dynamic.config.util.ConfigurationUtil;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.util.Either;
 import java.time.Instant;
 import java.util.HashSet;
@@ -604,6 +605,21 @@ final class ClusterScaleRequestTransformerTest {
 
     // then
     assertThat(result).isLeft().left().isInstanceOf(InvalidRequest.class);
+  }
+
+  @Test
+  void shouldRejectPartitionCountAboveTheMaximum() {
+    // given — a count this large must be rejected before the new partitions are planned
+    final var transformer = scaleTransformer(Optional.of(Integer.MAX_VALUE), Optional.empty());
+
+    // when
+    final var result = transformer.phases(twoTenantCluster());
+
+    // then
+    assertThat(result).isLeft();
+    Assertions.assertThat(result.getLeft())
+        .isInstanceOf(InvalidRequest.class)
+        .hasMessageContaining("must not exceed " + Protocol.MAXIMUM_PARTITIONS);
   }
 
   @Test
