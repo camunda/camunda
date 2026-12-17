@@ -215,6 +215,66 @@ class OpenSearchUtilTest {
             });
   }
 
+  @Test
+  void shouldKeepVariablesOfTaskRestoredLaterInBulk() throws Exception {
+    // given task 1 is missing for ASSIGNED, then MIGRATED restores it and COMPLETED writes a
+    // variable
+    final OpenSearchClient osClient = mock(OpenSearchClient.class);
+    final BulkResponseItem missingTask =
+        BulkResponseItem.of(
+            i ->
+                i.operationType(OperationType.Update)
+                    .index("acme-task-task-8.5.0_")
+                    .id("1")
+                    .status(404)
+                    .error(
+                        ErrorCause.of(
+                            e ->
+                                e.type("document_missing_exception")
+                                    .reason("[1]: document missing"))));
+    final BulkResponseItem restoredTask =
+        BulkResponseItem.of(
+            i ->
+                i.operationType(OperationType.Update)
+                    .index("acme-task-task-8.5.0_")
+                    .id("1")
+                    .status(201));
+    when(osClient.bulk(any(BulkRequest.class)))
+        .thenReturn(
+            BulkResponse.of(
+                r ->
+                    r.errors(true)
+                        .took(1)
+                        .items(missingTask, restoredTask, variableWritten("1-a"))));
+
+    // when
+    OpenSearchUtil.processBulkRequest(
+        osClient,
+        BulkRequest.of(
+            b ->
+                b.operations(
+                    List.of(
+                        BulkOperation.of(
+                            op ->
+                                op.update(
+                                    u ->
+                                        u.index("acme-task-task-8.5.0_")
+                                            .id("1")
+                                            .document(Map.of("assignee", "demo")))),
+                        BulkOperation.of(
+                            op ->
+                                op.update(
+                                    u ->
+                                        u.index("acme-task-task-8.5.0_")
+                                            .id("1")
+                                            .document(Map.of("processDefinitionId", "2"))
+                                            .upsert(Map.of("processDefinitionId", "2")))),
+                        variableUpsert("1-a")))));
+
+    // then
+    verify(osClient, times(1)).bulk(any(BulkRequest.class));
+  }
+
   private static BulkResponseItem variableWritten(final String id) {
     return BulkResponseItem.of(
         i ->

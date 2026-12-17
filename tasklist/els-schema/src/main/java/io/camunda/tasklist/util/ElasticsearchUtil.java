@@ -405,6 +405,10 @@ public abstract class ElasticsearchUtil {
             LOGGER.info(
                 "Skipped update of task [{}]: it was already removed", responseItem.getId());
             skippedTaskIds.add(responseItem.getId());
+          } else if (!responseItem.isFailed()
+              && TaskTemplate.isRuntimeIndex(responseItem.getIndex())) {
+            // a later record of the bulk restored the task, e.g. MIGRATED
+            skippedTaskIds.remove(responseItem.getId());
           } else if (responseItem.isFailed()) {
             LOGGER.error(
                 String.format(

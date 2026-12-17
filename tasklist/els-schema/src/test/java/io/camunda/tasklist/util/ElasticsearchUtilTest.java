@@ -21,9 +21,11 @@ import static org.mockito.Mockito.when;
 import io.camunda.tasklist.exceptions.PersistenceException;
 import io.camunda.tasklist.exceptions.TasklistRuntimeException;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import org.apache.lucene.search.TotalHits;
 import org.elasticsearch.ElasticsearchException;
+import org.elasticsearch.action.DocWriteRequest;
 import org.elasticsearch.action.DocWriteRequest.OpType;
 import org.elasticsearch.action.DocWriteResponse.Result;
 import org.elasticsearch.action.admin.indices.refresh.RefreshRequest;
@@ -355,6 +357,89 @@ class ElasticsearchUtilTest {
               assertThat(request.index()).isEqualTo("acme-task-task-variable-8.3.0_");
               assertThat(request.id()).isEqualTo("1-a");
             });
+  }
+
+  @Test
+  void shouldKeepVariablesOfTaskRestoredLaterInBulk() throws Exception {
+    // given task 1 is missing for ASSIGNED, then MIGRATED restores it and COMPLETED writes a
+    // variable
+    final RestHighLevelClient esClient = mock(RestHighLevelClient.class);
+    when(esClient.bulk(any(BulkRequest.class), eq(RequestOptions.DEFAULT)))
+        .thenAnswer(invocation -> respondAsIfTaskMissing(invocation.getArgument(0)));
+
+    // when
+    ElasticsearchUtil.processBulkRequest(esClient, assignMigrateComplete());
+
+    // then
+    verify(esClient, times(1)).bulk(any(BulkRequest.class), eq(RequestOptions.DEFAULT));
+  }
+
+  @Test
+  void shouldKeepVariablesOfTaskRestoredInLaterSplitRequest() throws Exception {
+    // given the same records, each sent in its own request because of the size limit
+    final RestHighLevelClient esClient = mock(RestHighLevelClient.class);
+    when(esClient.bulk(any(BulkRequest.class), eq(RequestOptions.DEFAULT)))
+        .thenAnswer(invocation -> respondAsIfTaskMissing(invocation.getArgument(0)));
+    final BulkRequest bulkRequest = assignMigrateComplete();
+    final long maxBulkRequestSize =
+        bulkRequest.requests().stream().mapToLong(DocWriteRequest::ramBytesUsed).max().orElseThrow()
+            + 1;
+
+    // when
+    ElasticsearchUtil.processBulkRequest(
+        esClient, bulkRequest, RefreshPolicy.NONE, maxBulkRequestSize);
+
+    // then
+    final ArgumentCaptor<BulkRequest> requests = ArgumentCaptor.forClass(BulkRequest.class);
+    verify(esClient, times(3)).bulk(requests.capture(), eq(RequestOptions.DEFAULT));
+    assertThat(requests.getAllValues())
+        .flatMap(BulkRequest::requests)
+        .noneMatch(DeleteRequest.class::isInstance);
+  }
+
+  // similar-sized requests, so a size limit just above the largest fits only one per request
+  private static BulkRequest assignMigrateComplete() {
+    final Map<String, Object> padded = Map.of("name", "x".repeat(1000));
+    return new BulkRequest()
+        .add(new UpdateRequest("acme-task-task-8.5.0_", "1").doc(padded))
+        .add(new UpdateRequest("acme-task-task-8.5.0_", "1").doc(padded).upsert(padded))
+        .add(new UpdateRequest("acme-task-task-variable-8.3.0_", "1-a").doc(padded).upsert(padded));
+  }
+
+  // a plain update of the runtime task fails as missing, every other write succeeds
+  private static BulkResponse respondAsIfTaskMissing(final BulkRequest bulkRequest) {
+    final List<DocWriteRequest<?>> requests = bulkRequest.requests();
+    final BulkItemResponse[] items = new BulkItemResponse[requests.size()];
+    for (int i = 0; i < requests.size(); i++) {
+      final DocWriteRequest<?> request = requests.get(i);
+      if (request instanceof final UpdateRequest update
+          && update.upsertRequest() == null
+          && request.index().equals("acme-task-task-8.5.0_")) {
+        final var cause =
+            new ElasticsearchException(
+                "Elasticsearch exception [type=document_missing_exception, reason=[1]: document missing]");
+        items[i] =
+            BulkItemResponse.failure(
+                i,
+                OpType.UPDATE,
+                new BulkItemResponse.Failure(
+                    request.index(), "_doc", request.id(), cause, RestStatus.NOT_FOUND));
+      } else {
+        items[i] =
+            BulkItemResponse.success(
+                i,
+                OpType.UPDATE,
+                new UpdateResponse(
+                    new ShardId(request.index(), "uuid", 0),
+                    "_doc",
+                    request.id(),
+                    1,
+                    1,
+                    1,
+                    Result.UPDATED));
+      }
+    }
+    return new BulkResponse(items, 1);
   }
 
   private static BulkItemResponse variableWritten(final int itemId, final String id) {

@@ -224,6 +224,10 @@ public abstract class OpenSearchUtil {
           if (responseItem.error() != null && isMissingRuntimeTask(responseItem)) {
             LOGGER.info("Skipped update of task [{}]: it was already removed", responseItem.id());
             skippedTaskIds.add(responseItem.id());
+          } else if (responseItem.error() == null
+              && TaskTemplate.isRuntimeIndex(responseItem.index())) {
+            // a later record of the bulk restored the task, e.g. MIGRATED
+            skippedTaskIds.remove(responseItem.id());
           } else if (responseItem.error() != null) {
             LOGGER.error(
                 String.format(
