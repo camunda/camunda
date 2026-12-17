@@ -349,8 +349,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                 voter -> {
                   final var context = remoteMemberContexts.get(voter.memberId());
                   return isThisServer(voter)
-                      || (context != null
-                          && context.getMember().incarnation() == voter.incarnation());
+                      || (context != null && context.matchesIncarnation(voter));
                 })
             .count();
     return reachable < voters.size() / 2 + 1 && !voters.isEmpty();
@@ -365,7 +364,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    */
   private RaftMemberContext contextForQuorum(final RaftMember member) {
     final var context = remoteMemberContexts.get(member.memberId());
-    if (context != null && context.getMember().incarnation() == member.incarnation()) {
+    if (context != null && context.matchesIncarnation(member)) {
       return context;
     }
     return new RaftMemberContext(
@@ -735,7 +734,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
   private void followIncarnation(final RaftMember member) {
     final var context = remoteMemberContexts.get(member.memberId());
-    if (context != null && context.getMember().incarnation() != member.incarnation()) {
+    if (context != null && !context.matchesIncarnation(member)) {
       // what the context knows of the replication, it knows of the previous life of the member
       context.getMember().setIncarnation(member.incarnation());
       context.resetState(raft.getLog());

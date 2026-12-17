@@ -158,13 +158,9 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     return serializer.readTerm();
   }
 
-  /**
-   * Stores the last voted server.
-   *
-   * @param vote The server vote.
-   */
-  public synchronized void storeVote(final MemberId vote) {
-    storeVote(vote, 0);
+  /** Removes the last vote, which a server does when it moves to a new term. */
+  public synchronized void clearVote() {
+    storeVote(null, 0);
   }
 
   /**

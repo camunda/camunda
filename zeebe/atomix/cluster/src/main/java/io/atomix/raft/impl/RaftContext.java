@@ -544,9 +544,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   }
 
   private static RaftMember voter(final Configuration configuration, final MemberId id) {
-    return configuration.allMembers().stream()
-        .filter(m -> m.memberId().equals(id) && m.getType() == RaftMember.Type.ACTIVE)
-        .findAny()
+    return configuration
+        .getMember(id)
+        .filter(m -> m.getType() == RaftMember.Type.ACTIVE)
         .orElse(null);
   }
 
@@ -1263,15 +1263,6 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   }
 
   /**
-   * Sets the state last voted for candidate.
-   *
-   * @param candidate The candidate that was voted for.
-   */
-  public void setLastVotedFor(final MemberId candidate) {
-    setLastVotedFor(candidate, 0);
-  }
-
-  /**
    * Returns true if this server voted in its term for the given incarnation of the candidate.
    * Another incarnation of the same member is another candidate, which does not have the vote.
    */
@@ -1454,7 +1445,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       lastVotedFor = null;
       lastVotedForIncarnation = 0;
       meta.storeTerm(this.term);
-      meta.storeVote(null);
+      meta.clearVote();
       LOGGER.debug("Set term {}", term);
     }
   }

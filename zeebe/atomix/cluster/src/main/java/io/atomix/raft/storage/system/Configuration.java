@@ -29,6 +29,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
@@ -147,18 +148,21 @@ public record Configuration(
   }
 
   public boolean hasMember(final MemberId member) {
-    return allMembers().stream().anyMatch(m -> m.memberId().equals(member));
+    return getMember(member).isPresent();
+  }
+
+  /**
+   * @return the member with the given id, as {@link #allMembers()} has it
+   */
+  public Optional<RaftMember> getMember(final MemberId member) {
+    return allMembers().stream().filter(m -> m.memberId().equals(member)).findAny();
   }
 
   /**
    * @return the incarnation of the given member in this configuration, or 0 if it is not a member
    */
   public long incarnationOf(final MemberId member) {
-    return allMembers().stream()
-        .filter(m -> m.memberId().equals(member))
-        .mapToLong(RaftMember::incarnation)
-        .findAny()
-        .orElse(0L);
+    return getMember(member).map(RaftMember::incarnation).orElse(0L);
   }
 
   /**

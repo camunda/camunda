@@ -115,7 +115,7 @@ class MetaStoreTest {
     @Test
     void shouldStoreAndLoadVote() {
       // when
-      metaStore.storeVote(new MemberId("id"));
+      metaStore.storeVote(new MemberId("id"), 0);
 
       // then
       assertThat(metaStore.loadVote().id()).isEqualTo("id");
@@ -137,7 +137,7 @@ class MetaStoreTest {
     @Test
     void shouldLoadExistingVote() throws IOException {
       // given
-      metaStore.storeVote(new MemberId("id"));
+      metaStore.storeVote(new MemberId("id"), 0);
 
       // when
       metaStore.close();
@@ -170,11 +170,11 @@ class MetaStoreTest {
       //  given
       metaStore.storeTerm(2L);
       metaStore.storeCommitIndex(1L);
-      metaStore.storeVote(MemberId.from("1"));
+      metaStore.storeVote(MemberId.from("1"), 0);
       metaStore.storeTerm(3L);
       metaStore.storeCommitIndex(2L);
       // different length than previous value
-      metaStore.storeVote(MemberId.from("11029830219830192831"));
+      metaStore.storeVote(MemberId.from("11029830219830192831"), 0);
 
       // when
       metaStore.close();
@@ -235,7 +235,7 @@ class MetaStoreTest {
       metaStore.storeTerm(1L);
       metaStore.storeLastFlushedIndex(2L);
       metaStore.storeCommitIndex(12);
-      metaStore.storeVote(MemberId.from("a1029381092831"));
+      metaStore.storeVote(MemberId.from("a1029381092831"), 0);
 
       // then
       assertThat(metaStore.loadTerm()).isEqualTo(1L);
@@ -275,7 +275,7 @@ class MetaStoreTest {
 
       // when
       metaStore.storeTerm(3L);
-      metaStore.storeVote(MemberId.from("a-longer-member-id"));
+      metaStore.storeVote(MemberId.from("a-longer-member-id"), 0);
       metaStore.storeLastFlushedIndex(5L);
       metaStore.close();
       metaStore = new MetaStore(storage, meterRegistry);
@@ -302,14 +302,15 @@ class MetaStoreTest {
     }
 
     @Test
-    void shouldHaveIncarnationZeroForAVoteStoredWithoutOne() throws IOException {
+    void shouldClearTheVoteAndItsIncarnation() throws IOException {
       // given
       metaStore.storeVote(MemberId.from("2"), 7L);
 
       // when
-      metaStore.storeVote(MemberId.from("3"));
+      metaStore.clearVote();
 
       // then
+      assertThat(metaStore.loadVote()).isNull();
       assertThat(metaStore.loadVoteIncarnation()).isZero();
     }
 

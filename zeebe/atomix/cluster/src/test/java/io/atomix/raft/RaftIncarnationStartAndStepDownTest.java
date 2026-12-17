@@ -416,7 +416,7 @@ final class RaftIncarnationStartAndStepDownTest {
         metaStore.storeIncarnation(incarnation);
       }
       metaStore.storeTerm(term);
-      metaStore.storeVote(votedFor);
+      metaStore.storeVote(votedFor, 0);
       if (configuration != null) {
         metaStore.storeConfiguration(configuration);
       }
