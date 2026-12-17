@@ -90,9 +90,13 @@ final class RaftReplacementTest {
 
   @Test
   void shouldAcceptTheNextChangeBuiltFromTheResponseOfARemoval() {
-    // given a cluster of four voters, and a change that removes one of them
+    // given a new leader whose term differs from the last configuration's term
     final var cluster = startCluster(true, ID1, ID2, ID3, ID4);
+    final var first = awaitLeader(cluster);
+    stop(first);
+    cluster.remove(first);
     final var leader = awaitLeader(cluster);
+    assertThat(leader.getTerm()).isGreaterThan(configurationOf(leader).term());
     final var staying = idOf(votersOtherThan(cluster, leader, 1).getFirst());
     final var demoted = idOf(votersOtherThan(cluster, leader, 2).getFirst());
     final var removal =
@@ -105,6 +109,8 @@ final class RaftReplacementTest {
             List.of(),
             1L);
     assertThat(removal.status()).isEqualTo(Status.OK);
+    assertThat(removal.term()).isEqualTo(configurationOf(leader).term());
+    assertThat(removal.timestamp()).isEqualTo(configurationOf(leader).time());
 
     // when the requester makes its next change from what the response told it
     final var next =
@@ -238,9 +244,14 @@ final class RaftReplacementTest {
             member(idOf(leader), Type.ACTIVE, 0L),
             member(idOf(other), Type.ACTIVE, 0L),
             member(passive, Type.PASSIVE, 1L));
+    final var premature = reconfigure(leader, replaced, List.of(new FencedMember(passive, 0L)), 2L);
+    final var alreadyFenced =
+        reconfigure(leader, replaced, List.of(new FencedMember(passive, 1L)), 2L);
     final var response = reconfigure(leader, replaced, List.of(), 2L);
 
     // then the old incarnation is fenced, and not the new one
+    assertThat(premature.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(alreadyFenced.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
     assertThat(response.status()).isEqualTo(Status.OK);
     assertThat(configurationOf(leader).fenced()).containsExactly(new FencedMember(passive, 0L));
     assertThat(configurationOf(leader).newMembers())
@@ -556,25 +567,9 @@ final class RaftReplacementTest {
   }
 
   private RaftServer awaitLeader(final List<RaftServer> candidates) {
-    final var leader = new AtomicReference<RaftServer>();
-    Awaitility.await("a leader is elected")
-        .atMost(Duration.ofSeconds(30))
-        .until(
-            () -> {
-              candidates.stream()
-                  .filter(server -> server.getRole() == Role.LEADER)
-                  .findAny()
-                  .ifPresent(leader::set);
-              return leader.get() != null;
-            });
-    Awaitility.await("the leader is ready")
-        .atMost(Duration.ofSeconds(20))
-        .until(
-            () ->
-                leader.get().getContext().getRaftRole() instanceof LeaderRole
-                    && leader.get().isLeader());
-    appendEntry(leader.get()).orTimeout(10, TimeUnit.SECONDS).join();
-    return leader.get();
+    final var leader = RaftTestLeader.await(candidates);
+    appendEntry(leader).orTimeout(10, TimeUnit.SECONDS).join();
+    return leader;
   }
 
   private ReconfigureResponse reconfigure(
