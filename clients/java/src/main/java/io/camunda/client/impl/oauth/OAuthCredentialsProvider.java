@@ -55,7 +55,9 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import javax.net.ssl.HttpsURLConnection;
@@ -80,6 +82,24 @@ public final class OAuthCredentialsProvider implements CredentialsProvider {
   private static final ObjectReader CREDENTIALS_READER =
       JSON_MAPPER.readerFor(CamundaClientCredentials.class);
   private static final Logger LOG = LoggerFactory.getLogger(OAuthCredentialsProvider.class);
+
+  /**
+   * Creates one named daemon thread per refresh. A thread per task is not a pool, so a slow OAuth
+   * round-trip cannot starve a shared executor.
+   */
+  private static final ThreadFactory TOKEN_REFRESH_THREAD_FACTORY =
+      new ThreadFactory() {
+        private final AtomicInteger counter = new AtomicInteger();
+
+        @Override
+        public Thread newThread(final Runnable runnable) {
+          final Thread thread =
+              new Thread(runnable, "oauth-token-refresh-" + counter.incrementAndGet());
+          thread.setDaemon(true);
+          return thread;
+        }
+      };
+
   private final URL authorizationServerUrl;
   private final String clientId;
   private final String clientSecret;
@@ -211,9 +231,9 @@ public final class OAuthCredentialsProvider implements CredentialsProvider {
 
   /**
    * Triggers a background token refresh if one is not already in progress. The refresh runs
-   * asynchronously on a daemon thread, so it does not block the calling thread. If the refresh
-   * fails, the error is logged and the next call to {@link #applyCredentials} will fall back to the
-   * synchronized path when the grace period eventually kicks in.
+   * asynchronously on a dedicated daemon thread, so it does not block the calling thread. If the
+   * refresh fails, the error is logged and the next call to {@link #applyCredentials} will fall
+   * back to the synchronized path when the grace period eventually kicks in.
    *
    * <p>The token fetch (HTTP POST to the OAuth server) runs WITHOUT holding the cache monitor, so
    * concurrent {@link #applyCredentials} calls continue serving the current (still-valid) token
@@ -251,7 +271,8 @@ public final class OAuthCredentialsProvider implements CredentialsProvider {
                           clientId,
                           e.getMessage());
                     }
-                  });
+                  },
+                  runnable -> TOKEN_REFRESH_THREAD_FACTORY.newThread(runnable).start());
             });
     // winner is either the existing in-flight future or the one we just created — nothing to do
   }
