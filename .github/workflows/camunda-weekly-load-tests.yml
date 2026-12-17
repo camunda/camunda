@@ -8,9 +8,8 @@
 # calls: camunda-load-test.yml (4 parallel calls, one per main scenario) +
 #        camunda-ecs-weekly-load-test.yml (1 parallel call) — 5 load tests on main +
 #        camunda-load-test.yml@stable/8.x (one call per stable branch, cross-branch ref) —
-#        each stable branch's own copy already sparse-checks-out its
-#        load-tests/setup/stable-8x folder from main, so no backport is needed to pick up
-#        setup changes.
+#        each stable branch's own copy deploys through camunda-load-test-deploy.yml@main,
+#        so no backport is needed to pick up setup changes.
 # type: CI
 # owner: @camunda/reliability-testing
 name: Camunda weekly load tests
