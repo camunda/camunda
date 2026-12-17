@@ -44,9 +44,10 @@ import org.jspecify.annotations.Nullable;
  * non-string fields fail explicitly instead of silently coercing or defaulting to {@code 0}, while
  * still ignoring additive unknown JSON properties for forward compatibility.
  */
-final class ManifestCodec {
+public final class ManifestCodec {
 
-  private static final int MAX_JSON_LENGTH = 16 * 1024 * 1024;
+  /** Read one extra byte to distinguish an oversized manifest from one exactly at the limit. */
+  public static final int MAX_JSON_BYTES = 16 * 1024 * 1024;
 
   private static final ObjectMapper MAPPER =
       JsonMapper.builder()
@@ -177,7 +178,7 @@ final class ManifestCodec {
 
   private static <T> T readObject(final byte[] json, final Class<T> type, final String label)
       throws IOException {
-    if (json.length > MAX_JSON_LENGTH) {
+    if (json.length > MAX_JSON_BYTES) {
       throw new IOException(label + " exceeds maximum size: " + json.length);
     }
     final @Nullable T dto;
@@ -219,7 +220,7 @@ final class ManifestCodec {
       return output.bytes.toByteArray();
     } catch (final ManifestTooLargeException e) {
       throw new IllegalStateException(
-          label + " exceeds maximum size of " + MAX_JSON_LENGTH + " bytes", e);
+          label + " exceeds maximum size of " + MAX_JSON_BYTES + " bytes", e);
     } catch (final IOException e) {
       throw new IllegalStateException("Failed to serialize " + label, e);
     }
@@ -251,7 +252,7 @@ final class ManifestCodec {
     }
 
     private void checkLength(final int length) throws ManifestTooLargeException {
-      if (length > MAX_JSON_LENGTH - bytes.size()) {
+      if (length > MAX_JSON_BYTES - bytes.size()) {
         throw new ManifestTooLargeException();
       }
     }

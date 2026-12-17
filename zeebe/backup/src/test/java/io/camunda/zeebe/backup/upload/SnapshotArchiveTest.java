@@ -14,6 +14,7 @@ import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.segment.ManifestCodec;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.segment.SnapshotManifest.FileEntry;
 import io.camunda.zeebe.backup.upload.SnapshotArchive.ArchivedSnapshot;
@@ -49,6 +50,25 @@ final class SnapshotArchiveTest {
   private final SnapshotArchive archive = new SnapshotArchive(store, InstantSource.fixed(NOW));
 
   @Test
+  void shouldBoundOversizedSnapshotManifestReads() {
+    // given
+    final String id = "1-1-1-1";
+    final String key = LOG_ID.snapshotManifestKey(id);
+    backing.put(key, new byte[ManifestCodec.MAX_JSON_BYTES + 2]);
+    final String error =
+        "SnapshotManifest exceeds maximum size: " + (ManifestCodec.MAX_JSON_BYTES + 1);
+
+    // when / then
+    assertThatThrownBy(() -> archive.getManifest(LOG_ID, id))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasRootCauseMessage(error);
+    assertThat(archive.listComplete(LOG_ID)).isEmpty();
+    assertThat(store.operations)
+        .containsExactly(
+            "getRange " + key, "list " + LOG_ID.snapshotManifestsPrefix(), "getRange " + key);
+  }
+
+  @Test
   void shouldWriteManifestAfterFilesAndAwaitReplicationOfAllObjects() {
     // given
     final var snapshot = TestPersistedSnapshot.create(tempDir, 100);
@@ -62,7 +82,7 @@ final class SnapshotArchiveTest {
     // then
     assertThat(store.operations)
         .containsExactly(
-            "get " + manifestKey,
+            "getRange " + manifestKey,
             "putFile " + prefix + "000001.sst",
             "putFile " + checksumKey,
             "putFile " + prefix + "CURRENT",
@@ -110,7 +130,7 @@ final class SnapshotArchiveTest {
     assertThat(second.manifest()).isEqualTo(first.manifest());
     assertThat(store.operations)
         .containsExactly(
-            "get " + LOG_ID.snapshotManifestKey(snapshot.getId()),
+            "getRange " + LOG_ID.snapshotManifestKey(snapshot.getId()),
             "awaitReplication " + SnapshotArchive.objectKeys(LOG_ID, first.manifest()));
   }
 
@@ -178,7 +198,7 @@ final class SnapshotArchiveTest {
 
     // then
     assertThat(store.operations)
-        .containsExactly("list " + prefix, "get " + key, "list " + prefix, "get " + key);
+        .containsExactly("list " + prefix, "getRange " + key, "list " + prefix, "getRange " + key);
     assertThat(listed).extracting(ArchivedSnapshot::manifest).containsExactly(manifest);
     assertThat(newest).contains(manifest);
   }
@@ -400,6 +420,14 @@ final class SnapshotArchiveTest {
     public Optional<byte[]> get(final String key) {
       operations.add("get " + key);
       return super.get(key);
+    }
+
+    @Override
+    public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+      assertThat(offset).isZero();
+      assertThat(length).isEqualTo(ManifestCodec.MAX_JSON_BYTES + 1);
+      operations.add("getRange " + key);
+      return super.getRange(key, offset, length);
     }
 
     @Override
