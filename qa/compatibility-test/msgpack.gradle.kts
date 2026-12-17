@@ -1,3 +1,4 @@
+import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -20,14 +21,24 @@ val available = work.resolve("property-tree-available")
 val probe = tasks.register("probeMsgpackSnapshot") {
   val marker = available
   val base = "$repo/zeebe-protocol-impl/8.11.0-SNAPSHOT"
+  val dist = "$repo/camunda-zeebe/8.11.0-SNAPSHOT"
+  val pinned = snapshot
+  val checksum = sha256
   doLast {
     marker.parentFile.mkdirs()
     marker.delete()
-    val metadata = URI("$base/maven-metadata.xml").toURL().openConnection().apply {
-      setRequestProperty("User-Agent", "Gradle")
-    }.getInputStream().bufferedReader().use { it.readText() }
-    val version = Regex("<value>(8[.]11[.]0-[0-9.]+-[0-9]+)</value>").find(metadata)?.groupValues?.get(1)
-      ?: error("No protocol snapshot in $base")
+    fun latest(repository: String, extension: String): String {
+      val metadata = URI("$repository/maven-metadata.xml").toURL().openConnection().apply {
+        setRequestProperty("User-Agent", "Gradle")
+      }.getInputStream().bufferedReader().use { it.readText() }
+      val entry = metadata.split("<snapshotVersion>").drop(1)
+        .map { it.substringBefore("</snapshotVersion>") }
+        .single { "<extension>$extension</extension>" in it && "<classifier>" !in it }
+      return Regex("<value>(8[.]11[.]0-[0-9.]+-[0-9]+)</value>").find(entry)?.groupValues?.get(1)
+        ?: error("No $extension snapshot in $repository")
+    }
+
+    val version = latest(base, "jar")
     val url = URI("$base/zeebe-protocol-impl-$version.jar").toURL()
     val job = "io/camunda/zeebe/protocol/impl/record/value/job/JobRecord"
     val entries = ZipInputStream(url.openStream().buffered()).use { zip ->
@@ -37,6 +48,23 @@ val probe = tasks.register("probeMsgpackSnapshot") {
     if ("${job}Codec.class" in entries) {
       logger.lifecycle("Skipping MessagePack compatibility: $version already uses generated codecs")
     } else {
+      // Build numbers are module-specific. Compare the complete distribution, not the
+      // protocol jar's version, and avoid downloading a second 440 MB archive.
+      val latestDist = latest(dist, "tar.gz")
+      val request = URI("$dist/camunda-zeebe-$latestDist.tar.gz").toURL().openConnection() as HttpURLConnection
+      val latestHash = try {
+        request.requestMethod = "HEAD"
+        check(request.responseCode == 200) { "Cannot check $latestDist: HTTP ${request.responseCode}" }
+        checkNotNull(request.getHeaderField("X-Checksum-Sha256")) { "Missing SHA-256 for $latestDist" }
+      } finally {
+        request.disconnect()
+      }
+      if (latestDist == pinned) {
+        check(latestHash == checksum) { "Published SHA-256 changed for pinned distribution $pinned" }
+        logger.lifecycle("Latest distribution matches MessagePack baseline $pinned (SHA-256 verified)")
+      } else {
+        logger.lifecycle("Latest property-tree distribution: $latestDist ($latestHash). Keeping pin $pinned ($checksum).")
+      }
       marker.writeText(version)
     }
   }
