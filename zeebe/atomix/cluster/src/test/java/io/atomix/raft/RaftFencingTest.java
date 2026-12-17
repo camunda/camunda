@@ -64,6 +64,19 @@ import org.junit.jupiter.api.io.TempDir;
  */
 final class RaftFencingTest {
 
+  private static final long HEARTBEAT_MS = 100;
+
+  private final MemberId id1 = MemberId.from("1");
+  private final MemberId id2 = MemberId.from("2");
+  private final MemberId id3 = MemberId.from("3");
+  // a member that is not a server of the test, and the sender of the requests that it makes
+  private final MemberId id9 = MemberId.from("9");
+
+  private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
+  private final List<RaftServer> servers = new LinkedList<>();
+  @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
+  @TempDir private Path tmp;
+
   @Test
   void shouldRejectAnInstallRequestOfAFencedIncarnationWithoutUpdatingTheTerm() {
     // given a cluster whose committed configuration fences member 9 with incarnation 5
@@ -158,19 +171,6 @@ final class RaftFencingTest {
         .succeedsWithin(Duration.ofSeconds(20))
         .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));
   }
-
-  private static final long HEARTBEAT_MS = 100;
-
-  private final MemberId id1 = MemberId.from("1");
-  private final MemberId id2 = MemberId.from("2");
-  private final MemberId id3 = MemberId.from("3");
-  // a member that is not a server of the test, and the sender of the requests that it makes
-  private final MemberId id9 = MemberId.from("9");
-
-  private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
-  private final List<RaftServer> servers = new LinkedList<>();
-  @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
-  @TempDir private Path tmp;
 
   @AfterEach
   void cleanup() {
