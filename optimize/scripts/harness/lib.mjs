@@ -285,6 +285,18 @@ export function javaClassName(path) {
   return m ? m[1].replaceAll('/', '.') : null;
 }
 
+const RANK = { passed: 0, skipped: 1, failed: 2 };
+/** Several results for one test (parameterized runs, nested classes): the worst one counts. */
+export const worstStatus = (a, b) => (a === undefined ? b : RANK[b] > RANK[a] ? b : a);
+
+/** Is `file` the report of `className` or of one of its nested classes (Outer$Nested)? */
+export const isReportOf = (file, className) => file === `TEST-${className}.xml` || (file.startsWith(`TEST-${className}$`) && file.endsWith('.xml'));
+
+/** Production files whose current content is not the blessed one. Pure. */
+export function guardViolations(blessed, current) {
+  return Object.keys(current).filter((f) => current[f] !== blessed[f]).sort();
+}
+
 /** Surefire or failsafe XML -> [{ method, status }], status one of passed, failed, skipped. */
 export function parseTestReport(xml) {
   const out = [];
@@ -330,13 +342,15 @@ export function parseMutations(xml) {
       methodDescription: field('methodDescription'),
       lineNumber: Number(field('lineNumber')),
       mutator: field('mutator'),
+      index: field('index'),
       description: field('description'),
     });
   }
   return out;
 }
 
-export const mutantId = (m) => [m.mutatedClass, m.mutatedMethod, m.methodDescription, m.mutator, m.description].join('|');
+/** The instruction index tells two mutations of the same kind in one method apart. */
+export const mutantId = (m) => [m.mutatedClass, m.mutatedMethod, m.methodDescription, m.mutator, m.index, m.description].join('|');
 
 /** Mutants no test noticed on the changed lines of the changed classes, minus the accepted ones. */
 export function openMutants(mutations, targets, accepted = []) {
@@ -374,6 +388,8 @@ export function parseVerdict(text) {
 
 /** May the agent run this shell command, given that it names a protected path? */
 export function protectedCommandAllowed(command) {
+  // A newline separates commands just like ';', so a second line could carry anything.
+  if (/[\n\r]/.test(command)) return false;
   const c = command.trim();
   if (/[;&`]|\$\(|>|<\(/.test(c)) return false;
   const readOnly = /^(cat|head|tail|wc|ls|grep|rg|sed -n|git (diff|log|status|show)|jq)\b/;
@@ -423,6 +439,71 @@ export function productionSnapshot(root, base, config) {
     out[f] = content === null ? 'deleted' : sha256(content);
   }
   return out;
+}
+
+/** Content hash of every in-scope file that differs from `base`, as one fingerprint: what a gate validated. */
+export function inputsFingerprint(root, base, config) {
+  const changed = git(['diff', '--name-only', base], root).split('\n');
+  const untracked = git(['ls-files', '--others', '--exclude-standard'], root).split('\n');
+  const out = {};
+  for (const f of [...new Set([...changed, ...untracked])].filter((f) => f && inScope(f, config)).sort()) {
+    const content = readIfExists(join(root, f));
+    out[f] = content === null ? 'deleted' : sha256(content);
+  }
+  return sha256(JSON.stringify(out));
+}
+
+// ---------- production guard: content based, so it does not matter which tool wrote a file ----------
+
+export const guardPath = (root) => join(stateDir(root), 'guard.json');
+
+/** HEAD plus the content hash of every production file in scope with uncommitted changes. */
+export function productionNow(root, config) {
+  const dirty = {};
+  const status = git(['status', '--porcelain=v1', '--untracked-files=all', '--no-renames', '--', ...config.scopePaths], root).split('\n');
+  for (const line of status) {
+    const f = line.slice(3).replace(/^"|"$/g, '');
+    if (!f || !isProduction(f, config)) continue;
+    const content = readIfExists(join(root, f));
+    dirty[f] = content === null ? 'deleted' : sha256(content);
+  }
+  return { head: git(['rev-parse', 'HEAD'], root), dirty };
+}
+
+/** Records the current production state as the one that is allowed. */
+export function blessProduction(root, config) {
+  mkdirSync(stateDir(root), { recursive: true });
+  writeFileSync(guardPath(root), JSON.stringify(productionNow(root, config), null, 2) + '\n');
+}
+
+/**
+ * Production files changed since the last blessed state: uncommitted ones, and ones a new commit
+ * brought in with content that was never blessed. A checkout, pull or rebase is not a change made
+ * here, so only a head that moved by a commit is inspected. Returns [] and blesses when clean.
+ */
+export function productionChanges(root, config) {
+  const blessed = existsSync(guardPath(root)) ? JSON.parse(readFileSync(guardPath(root), 'utf8')) : null;
+  if (blessed === null) {
+    blessProduction(root, config);
+    return [];
+  }
+  const now = productionNow(root, config);
+  const changed = new Set(guardViolations(blessed.dirty, now.dirty));
+  if (now.head !== blessed.head && /^commit\b/.test(git(['reflog', '-1', '--format=%gs'], root))) {
+    let files = [];
+    try {
+      git(['merge-base', '--is-ancestor', blessed.head, now.head], root);
+      files = git(['diff', '--name-only', '--no-renames', blessed.head, now.head, '--', ...config.scopePaths], root).split('\n');
+    } catch {
+      files = [];
+    }
+    for (const f of files.filter((x) => x && isProduction(x, config))) {
+      const content = readIfExists(join(root, f));
+      if ((content === null ? 'deleted' : sha256(content)) !== blessed.dirty[f]) changed.add(f);
+    }
+  }
+  if (changed.size === 0) blessProduction(root, config);
+  return [...changed].sort();
 }
 
 /** Module that owns a file: the nearest directory with a pom.xml that is not below src/. */
@@ -499,16 +580,19 @@ export function runScenarioTests(root, tests, config) {
   for (const [key, classes] of [...groups.entries()].sort()) {
     const [module, kind] = key.split('|');
     const reportDir = join(root, module, 'target', kind === 'integration' ? 'failsafe-reports' : 'surefire-reports');
-    for (const c of classes) rmSync(join(reportDir, `TEST-${c}.xml`), { force: true });
+    const reportsOf = (c) => (existsSync(reportDir) ? readdirSync(reportDir).filter((f) => isReportOf(f, c)) : []);
+    for (const c of classes) for (const f of reportsOf(c)) rmSync(join(reportDir, f), { force: true });
     const argv = fill(config.test[kind], { module, classes: [...classes].map((c) => c.split('.').pop()).sort().join(',') });
     const r = run(argv, { cwd: root, env: javaEnv(config), timeoutSeconds: config.test.timeoutSeconds });
     logs.push({ module, kind, command: argv.join(' '), status: r.status, tail: r.output.split('\n').filter((l) => /ERROR|FAIL|Tests run/.test(l)).slice(-40).join('\n') });
     let sawReport = false;
     for (const c of classes) {
-      const xml = readIfExists(join(reportDir, `TEST-${c}.xml`));
-      if (xml === null) continue;
-      sawReport = true;
-      for (const tc of parseTestReport(xml)) results.set(`${c}#${tc.method}`, tc.status);
+      for (const f of reportsOf(c)) {
+        sawReport = true;
+        for (const tc of parseTestReport(readFileSync(join(reportDir, f), 'utf8'))) {
+          results.set(`${c}#${tc.method}`, worstStatus(results.get(`${c}#${tc.method}`), tc.status));
+        }
+      }
     }
     if (r.status !== 0 && !sawReport) {
       for (const f of compileErrorFiles(r.output, root)) errorFiles.add(f);

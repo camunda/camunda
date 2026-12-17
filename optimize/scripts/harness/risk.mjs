@@ -20,7 +20,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { git, owningModule, readIfExists, readState, repoRoot, stateDir } from './lib.mjs';
+import { git, inputsFingerprint, loadConfig, owningModule, readIfExists, readState, repoRoot, stateDir } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const loadRiskConfig = () => JSON.parse(readFileSync(join(HERE, 'risk.config.json'), 'utf8'));
@@ -150,17 +150,17 @@ export function collectFacts(root, base, config) {
     mutation: null,
   };
   const state = readState(root);
-  const isAncestor = (sha) => {
-    try {
-      git(['merge-base', '--is-ancestor', sha, 'HEAD'], root);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  if (state.ticket && state.startHead && isAncestor(state.startHead)) {
+  const harnessConfig = loadConfig();
+  // Harness evidence counts only for exactly the content the gates validated.
+  let current = null;
+  try {
+    current = state.validated ? inputsFingerprint(root, state.startHead, harnessConfig) : null;
+  } catch {
+    current = null;
+  }
+  if (state.ticket && state.validated && current === state.validated.fingerprint) {
     const total = state.scenarios.length;
-    facts.scenarios = { ticket: state.ticket, total, passing: ['review', 'done', 'escalated'].includes(state.phase) ? total : 0 };
+    facts.scenarios = { ticket: state.ticket, total, passing: total };
     const last = state.reviews.at(-1);
     if (last || state.phase === 'escalated') {
       facts.review = { fixRounds: state.fixRounds, open: last && !last.pass ? last.findings.filter((f) => f.severity === 'must-fix').length : 0, escalated: state.phase === 'escalated' };

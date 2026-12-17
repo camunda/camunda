@@ -24,7 +24,7 @@ import { changedLines, fill, git, inScope, isProduction, isTest, javaClassName, 
 
 /** Changed production classes: [{ file, module, className, lines:Set }]. */
 export function targets(root, base, config) {
-  const diff = git(['diff', '-U0', '--diff-filter=AM', `${base}...HEAD`, '--', ...config.scopePaths], root);
+  const diff = git(['diff', '-U0', '--diff-filter=AMR', `${base}...HEAD`, '--', ...config.scopePaths], root);
   return Object.entries(changedLines(diff))
     .filter(([file]) => inScope(file, config) && isProduction(file, config) && existsSync(join(root, file)))
     .map(([file, lines]) => ({ file, module: owningModule(root, file), className: javaClassName(file), lines }))

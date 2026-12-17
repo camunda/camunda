@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { changedLines, compileErrorFiles, mutantId, openMutants, parseFeature, parseMutations, parseTestReport, parseTicket, parseVerdict, protectedCommandAllowed, scenarioTestsInSource, validateDefinition } from './lib.mjs';
+import { changedLines, compileErrorFiles, guardViolations, isReportOf, mutantId, worstStatus, openMutants, parseFeature, parseMutations, parseTestReport, parseTicket, parseVerdict, protectedCommandAllowed, scenarioTestsInSource, validateDefinition } from './lib.mjs';
 import { decideBash, decideEdit } from './hook.mjs';
 
 const config = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'harness.config.json'), 'utf8'));
@@ -322,5 +322,42 @@ describe('risk band', async () => {
 
   it('should give the same result for the same facts', () => {
     assert.equal(JSON.stringify(score(facts(), rc)), JSON.stringify(score(facts(), rc)));
+  });
+});
+
+describe('review findings on the gates', () => {
+  it('refuses a command with a second line', () => {
+    assert.equal(protectedCommandAllowed('node optimize/scripts/harness/gate.mjs status'), true);
+    assert.equal(protectedCommandAllowed('node optimize/scripts/harness/gate.mjs status\nrm -rf optimize/scripts/harness'), false);
+    assert.equal(protectedCommandAllowed('cat optimize/scripts/harness/lib.mjs\r\ntouch x'), false);
+  });
+
+  it('does not let agents accept production changes', () => {
+    assert.equal(protectedCommandAllowed('node optimize/scripts/harness/gate.mjs accept'), false);
+  });
+
+  it('keeps the worst result of repeated invocations', () => {
+    assert.equal(worstStatus(undefined, 'passed'), 'passed');
+    assert.equal(worstStatus('failed', 'passed'), 'failed');
+    assert.equal(worstStatus('passed', 'failed'), 'failed');
+    assert.equal(worstStatus('skipped', 'passed'), 'skipped');
+  });
+
+  it('reads the reports of nested classes and of no other class', () => {
+    assert.equal(isReportOf('TEST-a.FooTest.xml', 'a.FooTest'), true);
+    assert.equal(isReportOf('TEST-a.FooTest$Inner.xml', 'a.FooTest'), true);
+    assert.equal(isReportOf('TEST-a.FooTestExtra.xml', 'a.FooTest'), false);
+    assert.equal(isReportOf('a.FooTest$Inner.txt', 'a.FooTest'), false);
+  });
+
+  it('tells two mutations of one kind in one method apart', () => {
+    const m = { mutatedClass: 'C', mutatedMethod: 'm', methodDescription: '()V', mutator: 'X', description: 'negated conditional' };
+    assert.notEqual(mutantId({ ...m, index: '5' }), mutantId({ ...m, index: '9' }));
+  });
+
+  it('reports production files whose content was not allowed', () => {
+    assert.deepEqual(guardViolations({ 'A.java': 'h1' }, { 'A.java': 'h1' }), []);
+    assert.deepEqual(guardViolations({ 'A.java': 'h1' }, { 'A.java': 'h2', 'B.java': 'h3' }), ['A.java', 'B.java']);
+    assert.deepEqual(guardViolations({ 'A.java': 'h1' }, {}), []);
   });
 });

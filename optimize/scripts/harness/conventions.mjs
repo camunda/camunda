@@ -72,7 +72,7 @@ function main(argv) {
   const root = repoRoot();
   const baseAt = argv.indexOf('--base');
   const range = argv.includes('--staged') ? ['--cached'] : [`${baseAt >= 0 ? argv[baseAt + 1] : config.base}...HEAD`];
-  const diff = git(['diff', '-U0', '--diff-filter=AM', ...range, '--', ...config.scopePaths], root);
+  const diff = git(['diff', '-U0', '--diff-filter=AMR', ...range, '--', ...config.scopePaths], root);
   const findings = lint(addedLines(diff), config);
   console.log(argv.includes('--json') ? JSON.stringify(findings, null, 2) : render(findings));
   return findings.some((f) => f.severity === 'error') ? 1 : 0;

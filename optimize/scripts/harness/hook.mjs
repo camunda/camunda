@@ -19,7 +19,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { featurePathFor, inScope, isProduction, isProtected, loadConfig, maintenancePath, protectedCommandAllowed, readState, relPath, repoRoot, writeState } from './lib.mjs';
+import { blessProduction, featurePathFor, inScope, productionChanges, isProduction, isProtected, loadConfig, maintenancePath, protectedCommandAllowed, readState, relPath, repoRoot, writeState } from './lib.mjs';
 import { green, review } from './gate.mjs';
 
 const allow = () => ({ code: 0, message: '' });
@@ -55,8 +55,25 @@ export function decideBash(command, config, maintenance = false) {
   return block('This command touches the delivery harness or its state. Agents may only read it and run: ticket.mjs check|selfcheck, gate.mjs start|red|green|review|status, mutation.mjs, conventions.mjs, risk.mjs, harness.test.mjs. Anything else is for the user to run.');
 }
 
+/**
+ * Production code may only change in the green phase, whichever tool writes it. The edit hook
+ * stops Edit and Write up front; a shell command cannot be judged before it runs, so its effect
+ * is checked afterwards, on the content of the files.
+ */
+function guard(root, config, state) {
+  if (state.phase === 'green') {
+    blessProduction(root, config);
+    return allow();
+  }
+  const changed = productionChanges(root, config);
+  if (changed.length === 0) return allow();
+  return block(`Production code changed outside the green phase (phase "${state.phase}"):\n${changed.map((f) => `- ${f}`).join('\n')}\nUndo these changes. Production code is written only after "gate.mjs red" has passed for a started ticket. If the user made them, the user runs: node optimize/scripts/harness/gate.mjs accept`);
+}
+
 function stop(root, config) {
   let state = readState(root);
+  const g0 = guard(root, config, state);
+  if (g0.code !== 0) return g0;
   if (state.phase === 'green') {
     const g = green(root);
     if (g.code === 2) return block(g.message);
@@ -88,7 +105,12 @@ function main(event) {
     return decideEdit(relPath(root, isAbsolute(file) ? file : join(input.cwd ?? root, file)), readState(root), config, maintenance);
   }
   if (event === 'pre-bash') return decideBash(input?.tool_input?.command ?? '', config, maintenance);
-  if (event === 'stop') return maintenance ? allow() : stop(root, config);
+  if (maintenance && ['post-bash', 'stop'].includes(event)) {
+    blessProduction(root, config); // what a person allowed during maintenance is the new baseline
+    return allow();
+  }
+  if (event === 'post-bash') return guard(root, config, readState(root));
+  if (event === 'stop') return stop(root, config);
   return allow();
 }
 

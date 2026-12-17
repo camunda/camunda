@@ -25,7 +25,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { featurePathFor, findScenarioTests, git, inScope, loadConfig, maintenancePath, normalize, parseVerdict, productionSnapshot, readIfExists, readState, repoRoot, run, runScenarioTests, sha256, stateDir, writeState } from './lib.mjs';
+import { blessProduction, featurePathFor, findScenarioTests, inputsFingerprint, git, inScope, loadConfig, maintenancePath, normalize, parseVerdict, productionSnapshot, readIfExists, readState, repoRoot, run, runScenarioTests, sha256, stateDir, writeState } from './lib.mjs';
 import { checkTicket } from './ticket.mjs';
 
 const out = (code, message) => ({ code, message });
@@ -56,6 +56,7 @@ export function start(root, ticket, opts = {}) {
     stopBlocks: 0,
     reviews: [],
   });
+  blessProduction(root, config);
   return out(0, `Ticket #${ticket} started, phase red. Write one failing test per scenario, tagged @Tag("<scenario>"), for: ${report.scenarios.join(', ')}. Production code is blocked until "gate.mjs red" passes.`);
 }
 
@@ -117,7 +118,13 @@ export function green(root) {
   if (r.compile) return out(1, `Not green: the build fails.\n${r.logs.map((l) => l.tail).join('\n')}`);
   const bad = tests.filter((t) => r.results.get(key(t)) !== 'passed').map((t) => `- ${key(t)}: ${r.results.get(key(t)) ?? 'did not run'}`);
   if (bad.length > 0) return out(1, `Not green:\n${bad.join('\n')}\n${r.logs.map((l) => l.tail).join('\n')}`);
-  writeState(root, { ...state, phase: 'review', stopBlocks: 0 });
+  // A report can exist while the build still failed: another test of the class, or a later goal.
+  const failedRuns = r.logs.filter((l) => l.status !== 0);
+  if (failedRuns.length > 0) return out(1, `Not green: the scenario tests pass, but the build did not:\n${failedRuns.map((l) => `- ${l.command} (exit ${l.status})\n${l.tail}`).join('\n')}`);
+  // What was just validated. Review and the risk score only count it for exactly this content.
+  const validated = { fingerprint: inputsFingerprint(root, state.startHead, config), tests: tests.length };
+  writeState(root, { ...state, phase: 'review', stopBlocks: 0, validated });
+  blessProduction(root, config);
   return out(0, `Green: ${tests.length} scenario tests pass. Phase review.`);
 }
 
@@ -175,6 +182,12 @@ export function review(root) {
   const config = loadConfig();
   const state = readState(root);
   if (state.phase !== 'review') return out(1, `phase is "${state.phase}", not review`);
+  const stale = () => inputsFingerprint(root, state.startHead, config) !== state.validated?.fingerprint;
+  const backToGreen = () => {
+    writeState(root, { ...state, phase: 'green', validated: undefined });
+    return out(1, `Files changed after the scenario tests last passed, so that result no longer covers them. Phase green again: run "gate.mjs green". This did not use a fix round.`);
+  };
+  if (stale()) return backToGreen();
   const round = state.reviews.length + 1;
   const argv = [...config.review.command, '--json-schema', JSON.stringify(VERDICT_SCHEMA), '--tools', 'Read,Grep,Glob'];
   const r = run(argv, { cwd: root, env: reviewerEnv(), timeoutSeconds: config.review.timeoutSeconds, input: reviewPrompt(root, state, config) });
@@ -191,6 +204,7 @@ export function review(root) {
     writeState(root, { ...state, phase: 'escalated', escalation: 'the reviewer did not return a verdict' });
     return out(2, `HAND BACK TO A PERSON: the reviewer could not be run or returned no verdict (round ${round}). Do not change code. Tell the user; the raw output is in ${join(stateDir(root), `review-${state.ticket}-${round}.json`)}.`);
   }
+  if (stale()) return backToGreen(); // changed while the reviewer was reading
   const reviews = [...state.reviews, { round, pass: verdict.pass, findings: verdict.findings }];
   const list = verdict.mustFix.map((f) => `- ${f.file}${f.line ? `:${f.line}` : ''}${f.scenario ? ` [${f.scenario}]` : ''} ${f.summary}`).join('\n');
   if (verdict.pass) {
@@ -198,7 +212,7 @@ export function review(root) {
     return out(0, `Review passed in round ${round}. Ticket #${state.ticket} is done: every scenario test passes and the reviewer has no must-fix finding.${verdict.findings.length ? `\nNotes:\n${verdict.findings.map((f) => `- ${f.file} ${f.summary}`).join('\n')}` : ''}`);
   }
   if (state.fixRounds < config.review.maxFixRounds) {
-    writeState(root, { ...state, phase: 'green', fixRounds: state.fixRounds + 1, reviews });
+    writeState(root, { ...state, phase: 'green', fixRounds: state.fixRounds + 1, reviews, validated: undefined });
     return out(1, `Review round ${round} found ${verdict.mustFix.length} must-fix finding(s). Fix round ${state.fixRounds + 1} of ${config.review.maxFixRounds}: fix them, keep the scenario tests passing, then stop again.\n${list}`);
   }
   writeState(root, { ...state, phase: 'escalated', reviews, escalation: `review still has must-fix findings after ${config.review.maxFixRounds} fix rounds` });
@@ -222,6 +236,10 @@ function human(root, command, arg) {
     writeState(root, { ...s, phase: 'green', fixRounds: 0, stopBlocks: 0, escalation: undefined });
     return out(0, `Ticket #${s.ticket} resumed in phase green with ${loadConfig().review.maxFixRounds} new fix rounds.`);
   }
+  if (command === 'accept') {
+    blessProduction(root, loadConfig());
+    return out(0, 'Accepted: the production code as it is now is the allowed state.');
+  }
   mkdirSync(stateDir(root), { recursive: true });
   if (arg === 'on') writeFileSync(maintenancePath(root), 'on\n');
   else rmSync(maintenancePath(root), { force: true });
@@ -238,8 +256,8 @@ function main(argv) {
   else if (command === 'green') r = green(root);
   else if (command === 'review') r = review(root);
   else if (command === 'status') r = status(root);
-  else if (['abort', 'resume'].includes(command) || (command === 'maintenance' && ['on', 'off'].includes(arg))) r = human(root, command, arg);
-  else r = out(3, 'usage: gate.mjs start <ticket> | red | green | review | status | resume | abort | maintenance on|off');
+  else if (['abort', 'resume', 'accept'].includes(command) || (command === 'maintenance' && ['on', 'off'].includes(arg))) r = human(root, command, arg);
+  else r = out(3, 'usage: gate.mjs start <ticket> | red | green | review | status | resume | abort | accept | maintenance on|off');
   (r.code === 0 ? process.stdout : process.stderr).write(r.message + '\n');
   return r.code;
 }
