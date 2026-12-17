@@ -30,6 +30,7 @@ import io.atomix.cluster.MemberId;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.metrics.RaftLogMetrics;
+import io.atomix.raft.storage.RaftStorage;
 import io.atomix.raft.storage.log.RaftLogFlusher.DirectFlusher;
 import io.atomix.raft.storage.log.RaftLogFlusher.NoopFlusher;
 import io.atomix.raft.storage.log.entry.ApplicationEntry;
@@ -37,6 +38,7 @@ import io.atomix.raft.storage.log.entry.ConfigurationEntry;
 import io.atomix.raft.storage.log.entry.InitialEntry;
 import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
+import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.zeebe.journal.CheckedJournalException;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.Journal;
@@ -52,6 +54,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.time.Instant;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
@@ -219,6 +222,64 @@ class RaftLogTest {
     // then
     assertThatThrownBy(() -> raftlog.deleteAfter(deleteIndex))
         .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void shouldCloseTheFlushContextWhenOpeningTheJournalFails(@TempDir final File directory) {
+    // given
+    final var context = mock(ThreadContext.class);
+    final var storage =
+        RaftStorage.builder(meterRegistry)
+            .withDirectory(directory)
+            .withFlusherFactory(factory -> new CoalescedFlusher(factory.createContext()))
+            .withSegmentAllocator(
+                (channel, fd, size) -> {
+                  throw new JournalException.OutOfDiskSpace("no space");
+                })
+            .build();
+
+    // when
+    try (final var meta = storage.openMetaStore()) {
+      assertThatThrownBy(() -> storage.openLog(meta, () -> context))
+          .isInstanceOf(JournalException.OutOfDiskSpace.class);
+    }
+
+    // then
+    verify(context).close();
+  }
+
+  @Test
+  void shouldForceTruncationEvenIfTheRetainedIndexIsDurable() throws FlushException {
+    // given
+    final var journal = mock(Journal.class);
+    when(journal.getLastFlushedIndex()).thenReturn(2L);
+    final var flusher = new CoalescedFlusher(mock(ThreadContext.class));
+    final var log = new RaftLog(journal, flusher, new RaftLogMetrics(meterRegistry));
+
+    // when
+    log.deleteAfter(2);
+
+    // then
+    final var order = org.mockito.Mockito.inOrder(journal);
+    order.verify(journal).deleteAfter(2);
+    order.verify(journal).flush();
+  }
+
+  @Test
+  void shouldNotifyFlusherOfTruncations() throws CheckedJournalException {
+    // given
+    final var journal = mock(Journal.class);
+    final var flusher = mock(RaftLogFlusher.class);
+    when(flusher.flush(journal, 2L)).thenReturn(CompletableFuture.completedFuture(null));
+    final var log = new RaftLog(journal, flusher, new RaftLogMetrics(meterRegistry));
+
+    // when
+    log.deleteAfter(2);
+    log.reset(5);
+
+    // then
+    verify(flusher).onLogTruncation(2);
+    verify(flusher).onLogTruncation(4);
   }
 
   @Test

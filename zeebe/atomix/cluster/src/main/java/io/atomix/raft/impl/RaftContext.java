@@ -231,7 +231,12 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     }
 
     threadContext =
-        createThreadContext("raft-server", partitionId, threadContextFactory, localMemberId.id());
+        createThreadContext(
+            "raft-server",
+            partitionId,
+            threadContextFactory,
+            localMemberId.id(),
+            this::onUncaughtException);
 
     // Open the metadata store.
     meta = storage.openMetaStore();
@@ -246,7 +251,11 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
             meta,
             () ->
                 createThreadContext(
-                    "raft-log", partitionId, threadContextFactory, localMemberId.id()));
+                    "raft-log",
+                    partitionId,
+                    threadContextFactory,
+                    localMemberId.id(),
+                    error -> threadContext.execute(() -> onUncaughtException(error))));
 
     // Open the snapshot store.
     persistedSnapshotStore = storage.getPersistedSnapshotStore();
@@ -312,15 +321,16 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     }
   }
 
-  private ThreadContext createThreadContext(
+  private static ThreadContext createThreadContext(
       final String name,
       final PartitionId partitionId,
       final RaftThreadContextFactory threadContextFactory,
-      final String localMemberId) {
+      final String localMemberId,
+      final Consumer<Throwable> onFailure) {
     final var context =
         threadContextFactory.createContext(
             namedThreads("%s-%s-%d".formatted(name, localMemberId, partitionId.number()), LOGGER),
-            this::onUncaughtException);
+            onFailure);
     // in order to set the partition id once in the raft thread
     context.execute(
         () -> {

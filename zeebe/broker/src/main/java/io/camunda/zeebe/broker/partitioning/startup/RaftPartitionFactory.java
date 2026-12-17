@@ -11,6 +11,7 @@ import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.partition.RaftPartition;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.partition.RaftStorageConfig;
+import io.atomix.raft.storage.log.CoalescedFlusher;
 import io.atomix.raft.storage.log.DelayedFlusher;
 import io.atomix.raft.storage.log.RaftLogFlusher;
 import io.camunda.cluster.PartitionId;
@@ -164,7 +165,7 @@ public final class RaftPartitionFactory {
     if (config.enabled()) {
       final Duration delayTime = config.delayTime();
       if (delayTime.isZero()) {
-        return RaftLogFlusher.Factory::direct;
+        return threadFactory -> new CoalescedFlusher(threadFactory.createContext());
       }
 
       return threadFactory -> new DelayedFlusher(threadFactory.createContext(), delayTime);

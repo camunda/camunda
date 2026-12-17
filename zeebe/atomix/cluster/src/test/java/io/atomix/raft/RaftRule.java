@@ -132,7 +132,11 @@ public final class RaftRule extends ExternalResource {
 
   @Override
   protected void before() throws Throwable {
-    directory = temporaryFolder.newFolder().toPath();
+    start(temporaryFolder.newFolder().toPath());
+  }
+
+  void start(final Path directory) throws Exception {
+    this.directory = directory;
 
     position = 0;
     members = new ArrayList<>();
