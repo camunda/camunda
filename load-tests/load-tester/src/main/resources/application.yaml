@@ -16,6 +16,10 @@ logging:
     # LOG_LEVEL=INFO. Pin this package to WARN; override with
     # LOGGING_LEVEL_ORG_APACHE_HC_CLIENT5_HTTP_IMPL_ASYNC=INFO to debug retries.
     org.apache.hc.client5.http.impl.async: WARN
+    # The starter and the worker log their effective configuration once at startup, through this
+    # logger. The root level above defaults to WARN, so without this pin the line would only show
+    # up when LOG_LEVEL=INFO is set.
+    io.camunda.zeebe.config.ConfigSummary: INFO
 
 management:
   server:
