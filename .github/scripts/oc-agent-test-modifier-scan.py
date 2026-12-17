@@ -457,6 +457,27 @@ def declaration_lines(text, name):
     return out
 
 
+def local_condition_names(text):
+    """Names a modifier condition in text depends on, followed through local
+    bindings and the bodies of local functions, as unavailable under
+    function unavailable() { return false; } test.skip(unavailable())."""
+    text = strip_comments(text)
+    conds = [c for c in modifier_conditions(text)
+             if c.strip() and not re.match(r"\s*(?:['\"`]|async\b|function\b|\(|\{)", c)]
+    names = set(IDENT.findall(re.sub(LITERAL, " ", " ".join(conds))))
+    lines = text.split("\n")
+    todo = list(names)
+    while todo:
+        name = todo.pop()
+        for start, end in declaration_lines(text, name):
+            body = "\n".join(lines[start - 1:end])
+            for n in IDENT.findall(re.sub(LITERAL, " ", body)):
+                if n not in names:
+                    names.add(n)
+                    todo.append(n)
+    return names - {"test", "expect"}
+
+
 def condition_helper_changed(patch):
     """Whether the change edits a helper that an unchanged modifier condition in
     another file depends on: partitionsCount returning 1 makes
@@ -484,10 +505,11 @@ def condition_helper_changed(patch):
         prefix = path[:path.index(SUITE_DIR) + len(SUITE_DIR)] if SUITE_DIR in path else ""
         if prefix not in helpers:
             helpers[prefix] = condition_helpers(prefix)
-        names = helpers[prefix]
+        target = read_target(path)
+        # A helper declared in the file that holds the condition is not imported.
+        names = helpers[prefix] | local_condition_names(target)
         if not names:
             continue
-        target = read_target(path)
         for n in names:
             for start, end in declaration_lines(target, n):
                 if any(start <= l <= end for l in info["lines"]):

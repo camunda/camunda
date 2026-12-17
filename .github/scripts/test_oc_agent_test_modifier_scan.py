@@ -835,3 +835,30 @@ def test_edit_below_a_closed_skip_above_the_hunk_passes(tmp_path):
     (root / "tests" / "a.spec.ts").write_text(SKIP_ABOVE_HUNK, encoding="utf-8")
     body = "@@ -6,1 +6,1 @@\n-  const x = 1;\n+  const x = 2;\n"
     assert scan_with_root(tmp_path, root, body) == 0
+
+
+LOCAL_PREDICATE = (
+    "import {test} from '@playwright/test';\n"
+    "function unavailable() {\n"
+    "  return false;\n"
+    "}\n"
+    "test('x', async () => {\n"
+    "  test.skip(unavailable(), 'reason');\n"
+    "  const a = 1;\n"
+    "});\n")
+
+
+def test_editing_a_local_predicate_of_an_unchanged_skip_is_refused(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(LOCAL_PREDICATE, encoding="utf-8")
+    body = "@@ -3,1 +3,1 @@\n-  return false;\n+  return true;\n"
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+def test_an_unrelated_edit_next_to_a_local_predicate_passes(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(LOCAL_PREDICATE, encoding="utf-8")
+    body = "@@ -7,1 +7,1 @@\n-  const a = 1;\n+  const a = 2;\n"
+    assert scan_with_root(tmp_path, root, body) == 0
