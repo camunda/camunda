@@ -968,3 +968,45 @@ def test_stepping_a_binding_an_existing_skip_reads_is_refused(tmp_path, added, r
         "     test.skip(partitions < 2, 'needs two partitions');\n"
     )
     assert scan_patch(tmp_path, body) == refused
+
+
+CONFIGURE_BLOCK = (
+    "@@ -1,3 +1,4 @@\n"
+    " test.describe.configure({\n"
+    "   mode: 'serial',\n"
+    "{0}\n"
+    " });\n"
+)
+
+
+@pytest.mark.parametrize("changed, refused", [
+    ("+  ...{['retr' + 'ies']: 100},", 1),
+    ("+  ...opts,", 1),
+    ("+  [key]: 100,", 1),
+    ("-  ...{retries: 0},", 1),
+    ("+  timeout: 60_000,", 0),
+])
+def test_a_spread_or_computed_key_in_a_configure_call_is_refused(tmp_path, changed, refused):
+    assert scan_patch(tmp_path, CONFIGURE_BLOCK.replace("{0}", changed)) == refused
+
+
+def test_a_spread_in_a_configure_call_opened_above_the_hunk_is_refused(tmp_path):
+    root = tmp_path / "repo"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests/a.spec.ts").write_text(
+        "test.describe.configure({\n  mode: 'serial',\n  timeout: 1,\n  x: 2,\n});\n", encoding="utf-8")
+    body = (
+        "@@ -4,2 +4,3 @@\n"
+        "   x: 2,\n"
+        "+  ...{['retr' + 'ies']: 100},\n"
+        " });\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+@pytest.mark.parametrize("added", [
+    "const data = {...defaults, name: 'x'};",
+    "const o = {[key]: 1};",
+])
+def test_a_spread_or_computed_key_outside_configure_passes(tmp_path, added):
+    assert scan(tmp_path, added) == 0

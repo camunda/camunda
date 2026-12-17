@@ -849,6 +849,61 @@ CONFIGURE = re.compile(r"\bconfigure\s*\(")
 RETRIES = re.compile(r"(?:(?<![.\w$])(['\"`]?)retries\1|[{,]\s*\.retries)\s*[:,}]")
 
 
+# Inside configure(...), a spread or a key computed from anything but a literal
+# can set retries without spelling it; such keys cannot be classified safely.
+OPAQUE_OPTION = re.compile(r"\.\.\.|\[[^\[\]]*\]\s*:")
+
+
+def track_configure_call(text, line):
+    """Text of a configure( call still open after this line, or None."""
+    norm = normalise(strip_comments(line))
+    opened = None
+    for opened in CONFIGURE.finditer(norm):
+        pass
+    if opened:
+        text = norm[opened.end():]
+    elif text is not None:
+        text += "\n" + norm
+    else:
+        return None
+    return None if call_closed(text) else text
+
+
+def configure_option_opaque(patch):
+    """Whether an added or removed line inside a configure( call, or the
+    line that opens one, holds a spread or a computed key. The call may open
+    above the hunk, so the target file's lines before it are replayed."""
+    path, in_hunk = None, False
+    old = new = None
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            m = re.match(r"diff --git a/(\S+) b/\S+", line)
+            path, old, new, in_hunk = (m.group(1) if m else None), None, None, False
+        elif line.startswith("@@ "):
+            in_hunk = True
+            m = re.match(r"@@ -(\d+)", line)
+            start, state = int(m.group(1)) if m else 1, None
+            for text in read_target(path).split("\n")[:max(start - 1, 0)]:
+                state = track_configure_call(state, text)
+            old = new = state
+        elif in_hunk and line[:1] in ("+", "-", " "):
+            before = new if line[0] == "+" else old
+            after = track_configure_call(before, line[1:])
+            if line[0] != " ":
+                norm = normalise(strip_comments(line[1:]))
+                opened = None
+                for opened in CONFIGURE.finditer(norm):
+                    pass
+                inside = norm[opened.end():] if opened else (norm if before is not None else "")
+                if OPAQUE_OPTION.search(inside):
+                    return True
+            if line[0] in (" ", "+"):
+                new = after if line[0] == "+" else track_configure_call(new, line[1:])
+            if line[0] in (" ", "-"):
+                old = after if line[0] == "-" else track_configure_call(old, line[1:])
+    return False
+
+
 def strip_comments(text):
     """Drop // and /* */ comments, leaving string and template contents."""
     out, i, n = [], 0, len(text)
@@ -1227,6 +1282,9 @@ def scan(patch_text):
         sys.exit(1)
     if context_state_changed(patch_text):
         print("the change adds or removes a comment or template delimiter around unchanged code")
+        sys.exit(1)
+    if configure_option_opaque(patch_text):
+        print("the change adds a spread or computed key to a configure() call")
         sys.exit(1)
     if removed_retries(patch_text):
         print("the change removes a Playwright retries setting")
