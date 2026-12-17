@@ -342,12 +342,13 @@ public final class ClusterInspector {
           "source index {} of a temporary copy is closed or unreadable, assuming it changed", name);
       return TmpCopy.Source.unreadable(pre8, cloneOfTheCopy);
     }
-    return new TmpCopy.Source(
-        true,
-        pre8,
-        exactDocCount(name) > 0,
-        cloneOfTheCopy,
-        pre8 && baselines != null && changedSince(name, baselines));
+    return TmpCopy.Source.builder()
+        .exists(true)
+        .pre8(pre8)
+        .nonEmpty(exactDocCount(name) > 0)
+        .cloneOfTheCopy(cloneOfTheCopy)
+        .changedSinceBaselines(pre8 && baselines != null && changedSince(name, baselines))
+        .build();
   }
 
   /** Whether the index is a clone or shrink of the named index, as its settings say. */

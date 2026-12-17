@@ -31,7 +31,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -135,7 +134,7 @@ public final class IndexCopier {
         }
         case FINISH_CLONE -> {
           LOG.info("finishing the clone of {}", source);
-          finishClone(source, TmpCopy.tmpName(source));
+          finishClone(source);
           return true;
         }
         case DONE -> {
@@ -202,7 +201,8 @@ public final class IndexCopier {
         tmp,
         original.settingsForTmp(),
         withMeta(
-            original.mappings(), marked(tmp, original.meta, baselines, Progress.CREATED, null)));
+            original.mappings(),
+            withMarker(original.meta, TmpCopy.Marker.created(source, baselines))));
     LOG.info("created {} without replicas", tmp);
     refreshForReindex(source);
     ops.reindex(source, tmp, fence::check);
@@ -224,7 +224,7 @@ public final class IndexCopier {
     LOG.info("continuing the copy of {} at the reindex", source);
     final var original = new IndexDescription(source, ops.read(source));
     refreshForReindex(source);
-    resumeReindex(source, TmpCopy.tmpName(source), marker.baselines());
+    resumeReindex(source, marker.baselines());
     return afterReindex(source, original, marker.baselines());
   }
 
@@ -234,13 +234,7 @@ public final class IndexCopier {
     LOG.info("continuing the copy of {} at the write block", source);
     final var tmp = TmpCopy.tmpName(source);
     final var copy = new IndexDescription(tmp, ops.read(tmp));
-    return blockAndSwap(
-        source,
-        tmp,
-        withoutMarker(copy.meta),
-        marker.baselines(),
-        copy.replicas(),
-        Objects.requireNonNull(marker.recorded()));
+    return blockAndSwap(marker, withoutMarker(copy.meta), copy.replicas());
   }
 
   /**
@@ -252,11 +246,11 @@ public final class IndexCopier {
       throws IOException {
     final var tmp = TmpCopy.tmpName(source);
     final var recorded = recordedOrHold(source, marker);
-    if (verificationFailed(source, tmp, marker.baselines())) {
+    if (verificationFailed(source, marker.baselines())) {
       throw hold(source, ReasonCode.SWAP_CONFLICT);
     }
     LOG.info("continuing the swap of {}, it is what {} was made of", source, tmp);
-    swap(source, tmp, replicasOf(tmp), recorded);
+    swap(source, replicasOf(tmp), recorded);
     return true;
   }
 
@@ -285,7 +279,7 @@ public final class IndexCopier {
       final String source, final IndexDescription original, final Map<String, Long> baselines)
       throws IOException {
     final var tmp = TmpCopy.tmpName(source);
-    if (verificationFailed(source, tmp, baselines)) {
+    if (verificationFailed(source, baselines)) {
       LOG.warn("deleting {}, the copy of {} did not verify after the reindex", tmp, source);
       deleter.deleteIndex(tmp);
       return false;
@@ -295,9 +289,11 @@ public final class IndexCopier {
     LOG.info("waiting for {} to be green with {} replicas", tmp, original.replicas());
     ops.awaitGreen(tmp);
 
-    final var recorded = original.recorded(inspector.exactDocCount(tmp));
-    writeMarker(tmp, original.meta, baselines, Progress.COPY_COMPLETE, recorded);
-    return blockAndSwap(source, tmp, original.meta, baselines, original.replicas(), recorded);
+    final var complete =
+        TmpCopy.Marker.created(source, baselines)
+            .withCopyComplete(original.recorded(inspector.exactDocCount(tmp)));
+    writeMarker(original.meta, complete);
+    return blockAndSwap(complete, original.meta, original.replicas());
   }
 
   /**
@@ -307,42 +303,40 @@ public final class IndexCopier {
    * @return false when the copy did not verify and was deleted
    */
   private boolean blockAndSwap(
-      final String source,
-      final String tmp,
-      final Map<String, JsonData> sourceMeta,
-      final Map<String, Long> baselines,
-      final int replicas,
-      final TmpCopy.Recorded recorded)
+      final TmpCopy.Marker complete, final Map<String, JsonData> sourceMeta, final int replicas)
       throws IOException {
+    final var source = complete.sourceName();
+    final var tmp = TmpCopy.tmpName(source);
     ops.putSetting(tmp, "index.blocks.write", "true");
     LOG.info("write-blocked {}, verifying it against {} again", tmp, source);
     // the source kept taking writes while the copy waited for its replicas, and the copy is all
     // that is left once the source is gone
-    if (verificationFailed(source, tmp, baselines)) {
+    if (verificationFailed(source, complete.baselines())) {
       LOG.warn("deleting {}, {} changed while the copy waited for its replicas", tmp, source);
       deleter.deleteIndex(tmp);
       return false;
     }
-    writeMarker(tmp, sourceMeta, baselines, Progress.SWAP_STARTED, recorded);
-    swap(source, tmp, replicas, recorded);
+    writeMarker(sourceMeta, complete.withSwapStarted());
+    swap(source, replicas, Objects.requireNonNull(complete.recorded()));
     return true;
   }
 
   /** Replaces the source with a clone of the copy and removes the copy and its marker. */
-  private void swap(
-      final String source, final String tmp, final int replicas, final TmpCopy.Recorded recorded)
+  private void swap(final String source, final int replicas, final TmpCopy.Recorded recorded)
       throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
     LOG.info("deleting {}, {} holds all its documents", source, tmp);
     deleter.deleteIndex(source);
 
     LOG.info("cloning {} to {}", tmp, source);
-    clone(tmp, source, replicas, recorded);
+    clone(source, replicas, recorded);
     LOG.info("cloned {} to {}", tmp, source);
-    finishClone(source, tmp);
+    finishClone(source);
   }
 
   /** What follows the clone, each step safe to run again */
-  private void finishClone(final String source, final String tmp) throws IOException {
+  private void finishClone(final String source) throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
     LOG.info("waiting for {} to be green", source);
     ops.awaitGreen(source);
 
@@ -362,12 +356,13 @@ public final class IndexCopier {
     final var tmp = TmpCopy.tmpName(source);
     LOG.info("rolling the swap of {} forward from {}", source, tmp);
     // deleting a source that is gone is a no-op, and a new empty one has to go before the clone
-    swap(source, tmp, replicasOf(tmp), recorded);
+    swap(source, replicasOf(tmp), recorded);
     return true;
   }
 
-  private void resumeReindex(
-      final String source, final String tmp, final Map<String, Long> baselines) throws IOException {
+  private void resumeReindex(final String source, final Map<String, Long> baselines)
+      throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
     final var runningTask = ops.findReindexTask(source);
     if (runningTask.isPresent()) {
       LOG.info(
@@ -391,8 +386,9 @@ public final class IndexCopier {
     return !changed && tmpCount < sourceCount;
   }
 
-  private boolean verificationFailed(
-      final String source, final String tmp, final Map<String, Long> baselines) throws IOException {
+  private boolean verificationFailed(final String source, final Map<String, Long> baselines)
+      throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
     final var sourceCount = inspector.exactDocCount(source);
     final var tmpCount = inspector.exactDocCount(tmp);
     final var changed = inspector.changedSince(source, baselines);
@@ -410,31 +406,17 @@ public final class IndexCopier {
     return changed || sourceCount != tmpCount;
   }
 
-  private void writeMarker(
-      final String tmp,
-      final Map<String, JsonData> sourceMeta,
-      final Map<String, Long> baselines,
-      final Progress progress,
-      final TmpCopy.Recorded recorded)
+  private void writeMarker(final Map<String, JsonData> sourceMeta, final TmpCopy.Marker marker)
       throws IOException {
     // a pod that was superseded must not set the progress back behind the pod that took over
-    ops.writeMeta(tmp, marked(tmp, sourceMeta, baselines, progress, recorded), fence::check);
+    ops.writeMeta(
+        TmpCopy.tmpName(marker.sourceName()), withMarker(sourceMeta, marker), fence::check);
   }
 
-  private static Map<String, JsonData> marked(
-      final String tmp,
-      final Map<String, JsonData> sourceMeta,
-      final Map<String, Long> baselines,
-      final Progress progress,
-      final TmpCopy.@Nullable Recorded recorded) {
+  /** The metadata of the source with the marker added, which the temporary copy is created with. */
+  private static Map<String, JsonData> withMarker(
+      final Map<String, JsonData> sourceMeta, final TmpCopy.Marker marker) {
     final var meta = new HashMap<>(sourceMeta);
-    final var marker =
-        new TmpCopy.Marker(
-            TmpCopy.sourceName(tmp),
-            baselines,
-            progress != Progress.CREATED,
-            progress == Progress.SWAP_STARTED,
-            recorded);
     meta.put(TmpCopy.Marker.KEY, JsonData.of(marker.toMap(), MAPPER));
     return meta;
   }
@@ -454,8 +436,7 @@ public final class IndexCopier {
    * Clones the copy to the source's name, from what the marker recorded, so that it also works when
    * the source is gone.
    */
-  private void clone(
-      final String tmp, final String source, final int replicas, final TmpCopy.Recorded recorded)
+  private void clone(final String source, final int replicas, final TmpCopy.Recorded recorded)
       throws IOException {
     final var settings = new HashMap<String, JsonData>();
     // a clone does not inherit the replicas of its source and would get the default
@@ -466,7 +447,7 @@ public final class IndexCopier {
     recorded.lifecycle().forEach((key, value) -> settings.put(key, JsonData.of(value)));
     final var aliases = new HashMap<String, Alias>();
     recorded.aliases().forEach((name, json) -> aliases.put(name, alias(json)));
-    ops.clone(tmp, source, settings, aliases);
+    ops.clone(TmpCopy.tmpName(source), source, settings, aliases);
   }
 
   private static Alias alias(final Object json) {
@@ -570,12 +551,5 @@ public final class IndexCopier {
   @FunctionalInterface
   private interface Attempt {
     boolean run() throws IOException;
-  }
-
-  /** How far the copy has got, as the temporary copy's marker says. */
-  private enum Progress {
-    CREATED,
-    COPY_COMPLETE,
-    SWAP_STARTED
   }
 }
