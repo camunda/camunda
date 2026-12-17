@@ -35,7 +35,6 @@ import {parseDocumentVariable} from '../parseDocumentVariable';
 import {ViewDocumentListButton} from './ViewDocumentListButton';
 import {VariablesError} from './VariablesError';
 import {VariableHistoryButton} from './VariableHistoryButton';
-import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {NewVariableName} from './NewVariableName';
 import {NewVariableValue} from './NewVariableValue';
 import {NewVariableOperations} from './NewVariableOperations';
@@ -57,7 +56,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 	const {isModificationModeEnabled} = useProcessInstanceModification();
 	const {canQuery, isVariableModificationAllowed} = useVariableScope();
 	const canEditVariables = useCanEditVariables();
-	const showHistoryButton = ENABLE_VARIABLE_HISTORY && !isModificationModeEnabled;
+	const showHistoryButton = !isModificationModeEnabled;
 	const operationsColumnWidth = showHistoryButton ? OPERATIONS_WITH_HISTORY_COLUMN_WIDTH : OPERATIONS_COLUMN_WIDTH;
 	const [searchValue, setSearchValue] = useState('');
 	const [showDocumentsOnly, setShowDocumentsOnly] = useState(false);

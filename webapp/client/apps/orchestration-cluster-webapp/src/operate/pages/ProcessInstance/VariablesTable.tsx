@@ -38,7 +38,6 @@ import {DocumentValueCell} from './DocumentValueCell';
 import {ViewDocumentListButton} from './ViewDocumentListButton';
 import {VariablesError} from './VariablesError';
 import {VariableHistoryButton} from './VariableHistoryButton';
-import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import type {NewVariableFormValues, VariableFormValues} from './variableFormValues';
 import {
 	DimmableResults,
@@ -62,7 +61,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 	const {isModificationModeEnabled} = useProcessInstanceModification();
 	const {canQuery, isVariableModificationAllowed} = useVariableScope();
 	const canEditVariables = useCanEditVariables();
-	const showHistoryButton = ENABLE_VARIABLE_HISTORY && !isModificationModeEnabled;
+	const showHistoryButton = !isModificationModeEnabled;
 	const operationsWidth = showHistoryButton ? '152px' : '120px';
 	const [searchValue, setSearchValue] = useState('');
 	const [showDocumentsOnly, setShowDocumentsOnly] = useState(false);

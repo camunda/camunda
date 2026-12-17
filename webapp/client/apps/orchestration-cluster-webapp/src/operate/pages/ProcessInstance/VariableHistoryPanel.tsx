@@ -10,7 +10,6 @@ import {Activity, useLayoutEffect, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useProcessInstancePage} from './useProcessInstancePage';
 import {useProcessInstanceModification} from './useProcessInstanceModification';
-import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 
 type Props = {
 	history: React.ComponentType<{variableKey: string}>;
@@ -21,7 +20,7 @@ function VariableHistoryPanel({history: History, children}: Props) {
 	const {t} = useTranslation();
 	const {processInstanceId, search} = useProcessInstancePage();
 	const {isModificationModeEnabled} = useProcessInstanceModification();
-	const variableKey = ENABLE_VARIABLE_HISTORY && !isModificationModeEnabled ? search.variableHistory : undefined;
+	const variableKey = !isModificationModeEnabled ? search.variableHistory : undefined;
 	const previousKey = useRef(variableKey);
 	const listRef = useRef<HTMLElement>(null);
 
@@ -33,10 +32,6 @@ function VariableHistoryPanel({history: History, children}: Props) {
 		}
 		previousKey.current = variableKey;
 	}, [variableKey]);
-
-	if (!ENABLE_VARIABLE_HISTORY) {
-		return children;
-	}
 
 	return (
 		<>

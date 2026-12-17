@@ -8,7 +8,7 @@
 
 import {z} from 'zod';
 
-const runtimeFeatureSchema = z.enum(['exampleFeature', 'variableHistory']);
+const runtimeFeatureSchema = z.enum(['exampleFeature']);
 
 type RuntimeFeature = z.infer<typeof runtimeFeatureSchema>;
 

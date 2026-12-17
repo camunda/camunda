@@ -25,7 +25,6 @@ import type {AuditLog, AuditLogEntityType} from '@camunda/camunda-api-zod-schema
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 import {cn} from '#/shared/cn';
-import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {AiAgentIcon} from '#/operate/shared/OperationsLogDetailsModal/AiAgentIcon';
 import {McpIcon} from '#/operate/shared/OperationsLogDetailsModal/McpIcon';
 import {
@@ -158,7 +157,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 		auditLog.decisionDefinitionId,
 	);
 	const detailsData = mapToCellDetailsData(t, auditLog);
-	const variableHistoryLink = getVariableHistoryLink(t, auditLog, ENABLE_VARIABLE_HISTORY);
+	const variableHistoryLink = getVariableHistoryLink(t, auditLog);
 
 	return (
 		<Sheet
