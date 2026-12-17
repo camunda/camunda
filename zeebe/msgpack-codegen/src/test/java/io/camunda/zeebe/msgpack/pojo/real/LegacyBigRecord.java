@@ -112,10 +112,14 @@ public final class LegacyBigRecord extends UnpackedObject {
     interrupted.setValue(true);
     state.setValue(RecordKind.TWO);
     tenantId.setValue("tenant-a");
-    final var json = new UnsafeBuffer("{\"orderId\":1}".getBytes());
-    payload.setValue(json, 0, json.capacity());
-    final var packed = new UnsafeBuffer(new byte[] {(byte) 0xa3, 'a', 'b', 'c'});
-    raw.setValue(packed, 0, packed.capacity());
+    if (!"payload".equals(skipped)) {
+      final var json = new UnsafeBuffer("{\"orderId\":1}".getBytes());
+      payload.setValue(json, 0, json.capacity());
+    }
+    if (!"raw".equals(skipped)) {
+      final var packed = new UnsafeBuffer(new byte[] {(byte) 0xa3, 'a', 'b', 'c'});
+      raw.setValue(packed, 0, packed.capacity());
+    }
     for (int i = 0; i < 3; i++) {
       tags.add().wrap(new UnsafeBuffer(("tag-" + i).getBytes()));
     }

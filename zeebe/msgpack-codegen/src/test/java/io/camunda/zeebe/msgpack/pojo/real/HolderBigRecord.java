@@ -46,9 +46,9 @@ public final class HolderBigRecord extends MsgpackBufferValue<HolderBigRecord> {
   RecordKind state = RecordKind.ONE;
   final UnsafeBuffer tenantId = new UnsafeBuffer("<default>".getBytes());
 
-  @Binary final UnsafeBuffer payload = new UnsafeBuffer(Decoding.EMPTY);
+  @Binary final RequiredBuffer payload = new RequiredBuffer();
 
-  @Raw final UnsafeBuffer raw = new UnsafeBuffer(Decoding.EMPTY);
+  @Raw final RequiredBuffer raw = new RequiredBuffer();
 
   final List<DirectBuffer> tags = new ArrayList<>();
   final GeneratedChild nested = new GeneratedChild();
@@ -112,8 +112,12 @@ public final class HolderBigRecord extends MsgpackBufferValue<HolderBigRecord> {
     interrupted = true;
     state = RecordKind.TWO;
     tenantId.wrap("tenant-a".getBytes());
-    payload.wrap("{\"orderId\":1}".getBytes());
-    raw.wrap(new byte[] {(byte) 0xa3, 'a', 'b', 'c'});
+    if (!"payload".equals(skipped)) {
+      payload.set(new UnsafeBuffer("{\"orderId\":1}".getBytes()));
+    }
+    if (!"raw".equals(skipped)) {
+      raw.set(new UnsafeBuffer(new byte[] {(byte) 0xa3, 'a', 'b', 'c'}));
+    }
     for (int i = 0; i < 3; i++) {
       tags.add(new UnsafeBuffer(("tag-" + i).getBytes()));
     }

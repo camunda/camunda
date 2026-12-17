@@ -170,7 +170,18 @@ final class BigRecordTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {"key", "parentKey", "partitionId", "index", "active", "kind", "name", "data"})
+      strings = {
+        "key",
+        "parentKey",
+        "partitionId",
+        "index",
+        "active",
+        "kind",
+        "name",
+        "data",
+        "payload",
+        "raw"
+      })
   void shouldFailToWriteLikeTheLegacyRecordWhenARequiredPropertyIsUnset(final String unset) {
     // given
     final var legacy = legacyExcept(unset);
@@ -194,7 +205,18 @@ final class BigRecordTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {"key", "parentKey", "partitionId", "index", "active", "kind", "name", "data"})
+      strings = {
+        "key",
+        "parentKey",
+        "partitionId",
+        "index",
+        "active",
+        "kind",
+        "name",
+        "data",
+        "payload",
+        "raw"
+      })
   void shouldFailToReadLikeTheLegacyRecordWhenARequiredKeyIsMissing(final String missing) {
     // given a message of a fully set record, without one key
     final var message = withoutKey(write(legacyExcept("")), missing);
@@ -215,7 +237,18 @@ final class BigRecordTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {"key", "parentKey", "partitionId", "index", "active", "kind", "name", "data"})
+      strings = {
+        "key",
+        "parentKey",
+        "partitionId",
+        "index",
+        "active",
+        "kind",
+        "name",
+        "data",
+        "payload",
+        "raw"
+      })
   void shouldPrintCopyAndCompareLikeTheLegacyRecordWhenARequiredPropertyIsUnset(
       final String unset) {
     // given
