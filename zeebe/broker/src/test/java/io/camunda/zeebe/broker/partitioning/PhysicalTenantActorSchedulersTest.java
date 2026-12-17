@@ -189,7 +189,7 @@ final class PhysicalTenantActorSchedulersTest {
                 resumeFactory.join();
               }
               final var group = new ThreadGroup(id);
-              return new TenantScheduler(newScheduler(id, id + "-", group), group);
+              return new TenantScheduler(newScheduler(id, id + "-", group), group, 2);
             });
     final var runningPool = sut.schedulingService("running-pool");
     threadNameOf(runningPool, SchedulingHints.cpuBound());
@@ -503,7 +503,7 @@ final class PhysicalTenantActorSchedulersTest {
         tenantId -> {
           factoryCalls.add(tenantId);
           final var group = new ThreadGroup(tenantId);
-          return new TenantScheduler(newScheduler(tenantId, tenantId + "-", group), group);
+          return new TenantScheduler(newScheduler(tenantId, tenantId + "-", group), group, 2);
         });
   }
 

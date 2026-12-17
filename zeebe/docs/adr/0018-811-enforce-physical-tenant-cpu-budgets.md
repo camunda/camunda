@@ -77,6 +77,8 @@ construction, the broker recreates out-of-group workers in the tenant group, pre
 settings but not custom thread subclasses or wrapped runnables. Exporters must not synchronously
 wait for background work from exporter callbacks.
 
+See [Monitor CPU capacity on a Zeebe broker](../broker-cpu-capacity.md) for the broker gauges and an overcommit alert rule.
+
 ## Alternatives
 
 - **Separate control and processing queues per worker.** Workers poll the control queues first

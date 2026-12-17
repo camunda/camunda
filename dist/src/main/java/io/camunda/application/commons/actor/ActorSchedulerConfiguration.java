@@ -104,6 +104,10 @@ public final class ActorSchedulerConfiguration {
           final int defaultThreadCount = actorPoolSizing.tenantDefaultCount(physicalTenantId);
           final var group =
               new ThreadGroup(tenantThreadGroups, "physical-tenant-" + physicalTenantId);
+          final int cpuThreads =
+              Objects.requireNonNullElse(tenantActorPool.getCpuThreadCount(), defaultThreadCount);
+          final int ioThreads =
+              Objects.requireNonNullElse(tenantActorPool.getIoThreadCount(), defaultThreadCount);
           final var tenantScheduler =
               newScheduler(schedulerConfiguration.schedulerPrefix())
                   .setSchedulerName(
@@ -112,16 +116,12 @@ public final class ActorSchedulerConfiguration {
                           schedulerConfiguration.schedulerPrefix(),
                           schedulerConfiguration.nodeId(),
                           physicalTenantId))
-                  .setCpuBoundActorThreadCount(
-                      Objects.requireNonNullElse(
-                          tenantActorPool.getCpuThreadCount(), defaultThreadCount))
-                  .setIoBoundActorThreadCount(
-                      Objects.requireNonNullElse(
-                          tenantActorPool.getIoThreadCount(), defaultThreadCount))
+                  .setCpuBoundActorThreadCount(cpuThreads)
+                  .setIoBoundActorThreadCount(ioThreads)
                   .setActorThreadFactory(
                       new DefaultActorThreadFactory(physicalTenantId + "-", group))
                   .build();
-          return new TenantScheduler(tenantScheduler, group);
+          return new TenantScheduler(tenantScheduler, group, cpuThreads + ioThreads);
         });
   }
 

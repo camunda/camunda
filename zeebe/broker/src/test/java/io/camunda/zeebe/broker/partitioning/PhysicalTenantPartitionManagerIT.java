@@ -101,7 +101,15 @@ final class PhysicalTenantPartitionManagerIT {
   }
 
   @Test
-  void shouldExhaustTheBudgetOfTheTenantThatBurnsCpu(@TempDir final Path tmp) throws Exception {
+  void shouldEnforceUnscaledBudgetsAndReportOvercommitAcrossRestart(@TempDir final Path tmp)
+      throws Exception {
+    startAndVerifyOvercommittedBroker(tmp);
+    startAndVerifyOvercommittedBroker(tmp);
+  }
+
+  private void startAndVerifyOvercommittedBroker(final Path tmp) throws Exception {
+    // Leave one usable CPU regardless of the host running the test.
+    final double reserved = 1.0 - 1.0 / Runtime.getRuntime().availableProcessors();
     final var cfg = new BrokerCfg();
     assignSocketAddresses(cfg);
     cfg.getCluster().setClusterSize(1);
@@ -134,7 +142,7 @@ final class PhysicalTenantPartitionManagerIT {
                               .setCpuBoundActorThreadCount(1)
                               .setIoBoundActorThreadCount(1)
                               .build();
-                      return new TenantScheduler(pool, group);
+                      return new TenantScheduler(pool, group, 2);
                     }))) {
       final var tenantContext =
           new PhysicalTenantContext(
@@ -179,7 +187,7 @@ final class PhysicalTenantPartitionManagerIT {
               Map.of(),
               NodeIdProvider.staticProvider(cfg.getCluster().getNodeId()),
               () -> tenants,
-              CpuAllocationConfiguration.enabled(Duration.ofMillis(100)));
+              CpuAllocationConfiguration.enabled(Duration.ofMillis(100), reserved));
 
       try (final var broker = new Broker(context, new SpringBrokerBridge(), List.of())) {
         broker.start().get(30, TimeUnit.SECONDS);
@@ -207,6 +215,10 @@ final class PhysicalTenantPartitionManagerIT {
             executor.shutdownNow();
           }
         }
+        assertThat(meterRegistry.get(BrokerCpuMetricsDoc.ALLOCATED.getName()).gauge().value())
+            .isEqualTo(2.01);
+        assertThat(meterRegistry.get(BrokerCpuMetricsDoc.OVERCOMMITTED.getName()).gauge().value())
+            .isOne();
 
         final var childGroup = new CompletableFuture<ThreadGroup>();
         final var actor =

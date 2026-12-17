@@ -280,7 +280,9 @@ public final class SystemContextLoader {
       final CpuAllocation allocation) {
     return switch (allocation.getMode()) {
       case NONE -> CpuAllocationConfiguration.disabled();
-      case FIXED -> CpuAllocationConfiguration.enabled(allocation.getSamplePeriod());
+      case FIXED ->
+          CpuAllocationConfiguration.enabled(
+              allocation.getSamplePeriod(), allocation.getReservedFraction());
     };
   }
 

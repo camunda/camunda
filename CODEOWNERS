@@ -97,6 +97,7 @@
 /zeebe/backup @camunda/zeebe-distributed-platform
 /zeebe/backup-stores @camunda/zeebe-distributed-platform
 /zeebe/broker-client @camunda/zeebe-distributed-platform
+/zeebe/docs/broker-cpu-capacity.md @camunda/zeebe-distributed-platform
 /zeebe/cluster-behavior @camunda/zeebe-distributed-platform
 /zeebe/docker @camunda/zeebe-distributed-platform
 /zeebe/dynamic-config @camunda/zeebe-distributed-platform
