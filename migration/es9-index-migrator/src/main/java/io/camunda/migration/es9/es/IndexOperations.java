@@ -123,8 +123,8 @@ public final class IndexOperations {
   }
 
   /**
-   * Reindexes the source into a destination that already holds some of its documents: those are
-   * skipped, so the rerun costs the missing ones plus a lookup for each present one.
+   * Reindexes the source into a destination that already holds some of its documents. Existing
+   * documents are skipped, so the rerun costs the missing ones plus a lookup for each present one.
    */
   public void reindexIntoPartial(
       final String source, final String destination, final Precondition precondition)

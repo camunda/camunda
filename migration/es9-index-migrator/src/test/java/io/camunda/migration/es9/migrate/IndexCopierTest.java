@@ -97,13 +97,13 @@ final class IndexCopierTest {
     final var original = new IndexDescription("source", state(SOURCE_STATE));
 
     // when
-    final var recorded = original.recorded(42);
+    final var cloneSpec = original.cloneSpec(42);
 
     // then
-    assertThat(recorded.docCount()).isEqualTo(42);
-    assertThat(recorded.blocks()).containsEntry("index.blocks.read_only_allow_delete", "true");
-    assertThat(recorded.lifecycle()).containsEntry("index.lifecycle.name", "policy");
-    final var alias = JSON.valueToTree(recorded.aliases().get("alias-1"));
+    assertThat(cloneSpec.docCount()).isEqualTo(42);
+    assertThat(cloneSpec.blocks()).containsEntry("index.blocks.read_only_allow_delete", "true");
+    assertThat(cloneSpec.lifecycle()).containsEntry("index.lifecycle.name", "policy");
+    final var alias = JSON.valueToTree(cloneSpec.aliases().get("alias-1"));
     assertThat(alias.get("is_hidden").asBoolean()).isTrue();
     assertThat(alias.get("routing").asText()).isEqualTo("r1");
   }

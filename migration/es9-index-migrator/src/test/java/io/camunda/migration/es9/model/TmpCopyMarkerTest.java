@@ -10,15 +10,15 @@ package io.camunda.migration.es9.model;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
+import io.camunda.migration.es9.model.TmpCopy.CloneSpec;
 import io.camunda.migration.es9.model.TmpCopy.Marker;
-import io.camunda.migration.es9.model.TmpCopy.Recorded;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 final class TmpCopyMarkerTest {
 
   @Test
-  void shouldParseAMarkerWithoutRecordedEntries() {
+  void shouldParseAMarkerWithoutCloneSpecEntries() {
     // given: a complete copy whose swap has not started, so that the two flags differ
     final var map =
         Map.of(
@@ -39,7 +39,7 @@ final class TmpCopyMarkerTest {
   }
 
   @Test
-  void shouldParseAMarkerWithRecordedEntries() {
+  void shouldParseAMarkerWithCloneSpecEntries() {
     // given
     final var map =
         Map.of(
@@ -64,13 +64,13 @@ final class TmpCopyMarkerTest {
     final var marker = Marker.parse(map);
 
     // then
-    final var recorded =
-        new Recorded(
+    final var cloneSpec =
+        new CloneSpec(
             20,
             Map.of("alias", Map.of("is_hidden", true)),
             Map.of("index.blocks.write", "true"),
             Map.of("index.lifecycle.name", "policy"));
-    assertThat(marker).isEqualTo(new Marker("source", Map.of("0", 5L), true, false, recorded));
+    assertThat(marker).isEqualTo(new Marker("source", Map.of("0", 5L), true, false, cloneSpec));
   }
 
   @Test
@@ -86,7 +86,7 @@ final class TmpCopyMarkerTest {
   }
 
   @Test
-  void shouldReadNothingRecordedFromAMarkerThatLacksAPartOfIt() {
+  void shouldReadNoCloneSpecFromAMarkerThatLacksAPartOfIt() {
     // given: the aliases, the blocks and the lifecycle are missing
     final var map = Map.of("source_name", "source", "baselines", Map.of("0", 5), "doc_count", 20);
 
@@ -95,7 +95,7 @@ final class TmpCopyMarkerTest {
 
     // then
     assertThat(marker).isNotNull();
-    assertThat(marker.recorded()).isNull();
+    assertThat(marker.cloneSpec()).isNull();
   }
 
   @Test
@@ -114,13 +114,13 @@ final class TmpCopyMarkerTest {
   @Test
   void shouldWriteTheKeysThatAMarkerOfAnEarlierRunHas() {
     // given
-    final var recorded =
-        new Recorded(
+    final var cloneSpec =
+        new CloneSpec(
             20,
             Map.of("alias", Map.of("is_hidden", true)),
             Map.of("index.blocks.write", "true"),
             Map.of("index.lifecycle.name", "policy"));
-    final var marker = new Marker("source", Map.of("0", 5L), true, false, recorded);
+    final var marker = new Marker("source", Map.of("0", 5L), true, false, cloneSpec);
 
     // when
     final var map = marker.toMap();

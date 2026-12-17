@@ -11,7 +11,7 @@ import org.jspecify.annotations.NullMarked;
 
 /**
  * Thrown after a HOLD was set in the state document: the indices are in a state that only a human
- * can resolve, so the run stops without touching them further.
+ * can resolve.
  */
 @NullMarked
 public final class HoldException extends RuntimeException {
