@@ -567,6 +567,23 @@ def info_binding_indexed(text, names):
     return bool(re.search(r"(?<![\w$.])(?:" + n + r")[\s)!]*\[\s*(?![\d\]])", text))
 
 
+def info_rebound(text, names, params=()):
+    """A TestInfo bound to another name or returned: writes through the copy
+    would escape every rule here. names are a file's TestInfo bindings; params
+    are parameters of helpers some call hands a TestInfo, which may also take
+    page objects, so reading fields out of them by destructuring stays allowed."""
+    def bound(group, destructure):
+        n = "|".join(sorted(map(re.escape, group)))
+        lead = r"(?:(?<![=!<>])=(?![=>])|\breturn\b|=>|\|\||&&|\?\?|[?:\[])" if destructure \
+            else r"(?:(?<![=!<>}\]\s])\s*=(?![=>])|\breturn\b|=>|\|\||&&|\?\?|[?:\[])"
+        return bool(re.search(lead + r"\s*(?:\(\s*)*(?<![\w$.])(?:" + n + r")\s*(?:\)\s*)*"
+                              r"(?:(?:as|satisfies)\b|[,;:)\]}]|$)", text, re.M)
+                    or destructure and re.search(r"\{[^{}]*(?<![\w$.])(?:" + n + r")\s*\}\s*=(?![=>])", text))
+    strong = set(names) | set(INFO_PARAM.findall(text)) | {"testInfo"}
+    weak = set(params) - strong
+    return bound(strong, True) or bool(weak) and bound(weak, False)
+
+
 def non_ascii_identifier(text):
     """A character outside ASCII that JavaScript accepts in a name: a letter,
     a combining mark, a digit, a connector or a zero-width joiner. Dashes and
@@ -776,7 +793,8 @@ def strip_comments_naive(text):
 
 def normalise(text):
     text = re.sub(r"\[\s*(['\"`])([A-Za-z_$][\w$]*)\1\s*\]", r".\2", text)
-    text = re.sub(r"\(\s*(" + NAMES + r"|testInfo)\s*(?:as\s+\w+\s*)?\)", r"\1", text)
+    # Unwraps (testInfo) but not a call's argument list, as in mark(testInfo).
+    text = re.sub(r"(?<![\w$)\]])(\s*)\(\s*(" + NAMES + r"|testInfo)\s*(?:as\s+\w+\s*)?\)", r"\1\2", text)
     # An optional call, f?.(x), calls f like f(x) does.
     text = re.sub(r"\s*\?\.\s*\(", "(", text)
     text = re.sub(r"\s*(?:\?\.|!\.|\.)\s*", ".", text)
@@ -933,7 +951,7 @@ def scan(patch_text):
             in_hunk = True
         elif in_hunk and line[:1] in (" ", "+"):
             file_lines.setdefault(cur_path, []).append(line[1:])
-    bindings, infos, exportable = {}, {}, {}
+    bindings, infos, info_names, exportable = {}, {}, {}, {}
     all_sources, all_infos = [], set()
     for path, lines in file_lines.items():
         m = re.match(r"diff --git a/\S+ b/(\S+)", path or "")
@@ -948,8 +966,8 @@ def scan(patch_text):
             exportable[path] = bindings[path] | derived_names(
                 strip_comments("\n".join(file_lines.get(path, [])) + "\n"
                                + read_target(m.group(1) if m else None)), bindings[path])
-            infos[path] = info_bindings(m.group(1) if m else None, file_lines.get(path, [])) \
-                | helper_params(normalise(strip_comments("\n".join(file_lines.get(path, [])))), receivers)
+            info_names[path] = info_bindings(m.group(1) if m else None, file_lines.get(path, []))
+            infos[path] = info_names[path] | helper_params(normalise(strip_comments("\n".join(file_lines.get(path, [])))), receivers)
         line_skips += sum(len(LINE_SKIP.findall(line)) for line in run)
         # \r, U+2028 and U+2029 end a line in JavaScript.
         raw = re.sub("[\r\u2028\u2029]", "\n", "\n".join(run))
@@ -988,6 +1006,9 @@ def scan(patch_text):
                 if pattern.search(text):
                     print(reason)
                     sys.exit(1)
+            if info_rebound(text, info_names[path], infos[path]):
+                print("the change binds a test's info to another name or returns it")
+                sys.exit(1)
             if (info_alias_indexed(text) or info_binding_indexed(text, infos[path])
                     or STATUS_WRITE.search(text)):
                 print("the change writes a computed member of a test's info")

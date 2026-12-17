@@ -260,6 +260,32 @@ def test_cast_writes_and_joined_spellings_are_refused(tmp_path, added):
     assert scan(tmp_path, added) == 1
 
 
+@pytest.mark.parametrize("added", [
+    "test('x', async ({page}, details) => { const copy = details as unknown as Record<string, unknown>;"
+    " copy['expected'.concat('Status')] = 'FAILED'.toLowerCase(); });",
+    "test('x', async ({page}, details) => { let c; c = (details); c.x = 1; });",
+    "test('x', async ({page}, testInfo) => { const o = {info: testInfo}; });",
+    "test('x', async ({page}, testInfo) => { const a = ok ? testInfo : null; });",
+    "function grab(testInfo: TestInfo) { return testInfo; }",
+    "function mark(details) { details[k] = 1; } "
+    "test('t', async ({page}, testInfo) => { mark(testInfo); });",
+    "function mark(details) { const c = details; c.x = 1; } "
+    "test('t', async ({page}, testInfo) => { mark(testInfo); });",
+])
+def test_a_test_info_bound_to_another_name_is_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+@pytest.mark.parametrize("added", [
+    "test('x', async ({page}, testInfo) => { await captureScreenshot(page, testInfo); });",
+    "test('x', async ({page}, testInfo) => { await page.goto(testInfo.project.name); });",
+    "async function shot(page, info) { const {url} = page; } "
+    "test('t', async ({page}, testInfo) => { await shot(page, testInfo); });",
+])
+def test_handing_a_test_info_to_a_call_passes(tmp_path, added):
+    assert scan(tmp_path, added) == 0
+
+
 def test_changing_a_binding_an_existing_skip_reads_is_refused(tmp_path):
     body = (
         "@@ -1,3 +1,3 @@\n"
