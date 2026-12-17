@@ -92,6 +92,7 @@ jobs:
           test_product: "${{ inputs.componentName }}"
       - uses: ./.github/actions/setup-build
         with:
+          locale: C.UTF-8
           maven-cache-key-modifier: ut-be-${{inputs.componentName}}
           test-run-order-key-modifier: ${{ inputs.suite }}
           build-tool: ${{ inputs.build-tool }}
