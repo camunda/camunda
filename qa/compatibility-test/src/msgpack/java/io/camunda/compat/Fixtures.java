@@ -8,6 +8,7 @@
 package io.camunda.compat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.compat.Compatibility.Inputs;
 import io.camunda.zeebe.msgpack.property.BaseProperty;
 import io.camunda.zeebe.msgpack.property.BooleanProperty;
 import io.camunda.zeebe.msgpack.property.ObjectProperty;
@@ -41,41 +42,36 @@ final class Fixtures {
   private static final MessagePackMapper MSGPACK = new MessagePackMapper();
 
   public static void main(final String[] args) throws Exception {
-    final var inputs = new TreeMap<String, Map<String, byte[]>>();
+    final var inputs = new TreeMap<String, Inputs>();
     for (final String name : Compatibility.classNames()) {
       final Class<?> type = Class.forName(name, false, Fixtures.class.getClassLoader());
       if (!ObjectValue.class.isAssignableFrom(type)
           || type.getSimpleName().equals("UnifiedRecordValue")) continue;
       try {
+        final byte[] defaults = seed(type, false, 0, null);
+        final byte[] full = seed(type, true, 1, null);
+        final byte[] unknown = seed(type, true, 1, "future");
         // AgentInfo.reset() resets only elementId and leaves unknown properties behind.
-        inputs.put(
-            name,
-            Map.of(
-                "defaults",
-                seed(type, false, false, 0),
-                "full",
-                seed(type, true, false, 1),
-                "unknown",
-                seed(type, true, true, 1),
-                "dirty",
-                seed(type, true, !type.getSimpleName().equals("AgentInfo"), 100)));
+        final String staleKey = type.getSimpleName().equals("AgentInfo") ? null : "stale";
+        final byte[] dirty = seed(type, true, 100, staleKey);
+        inputs.put(name, new Inputs(defaults, full, unknown, dirty));
       } catch (final Exception ex) {
         throw new IllegalStateException(name, ex);
       }
     }
     System.out.println("Discovered " + inputs.size() + " types");
     if (inputs.size() != 220) throw new AssertionError("Incomplete fixture set");
-    new ObjectMapper().writeValue(Path.of(args[0], "inputs.json").toFile(), inputs);
+    new ObjectMapper().writeValue(Path.of(args[0], Compatibility.INPUT_FILE).toFile(), inputs);
   }
 
   private static byte[] seed(
-      final Class<?> type, final boolean full, final boolean unknown, final int index)
+      final Class<?> type, final boolean full, final int index, final String extraKey)
       throws Exception {
     final var ctor = type.getDeclaredConstructor();
     ctor.setAccessible(true);
     final var buffer = new ExpandableArrayBuffer();
     final var writer = new MsgPackWriter().wrap(buffer, 0);
-    object(writer, (ObjectValue) ctor.newInstance(), full, unknown, index);
+    writeObject(writer, (ObjectValue) ctor.newInstance(), full, index, extraKey);
     return Arrays.copyOf(buffer.byteArray(), writer.getOffset());
   }
 
@@ -86,12 +82,12 @@ final class Fixtures {
     return field.get(object);
   }
 
-  private static void object(
+  private static void writeObject(
       final MsgPackWriter writer,
       final ObjectValue value,
       final boolean full,
-      final boolean unknown,
-      final int index)
+      final int index,
+      final String extraKey)
       throws Exception {
     final var fields =
         ((List<?>) field(ObjectValue.class, value, "declaredProperties"))
@@ -107,13 +103,13 @@ final class Fixtures {
     // 59d7608255a: the pinned snapshot predates checkpointTimestamp. Its reader must preserve
     // this as the first unknown property, after all seven declared properties.
     final boolean checkpoint = value instanceof CheckpointRecord;
-    writer.writeMapHeader(fields.size() + (unknown ? 1 : 0) + (checkpoint ? 1 : 0));
+    writer.writeMapHeader(fields.size() + (extraKey == null ? 0 : 1) + (checkpoint ? 1 : 0));
     if (checkpoint) {
       writer.writeString("checkpointTimestamp");
       writer.writeInteger(full ? 4294967296L + index : -1L);
     }
-    if (unknown) {
-      writer.writeString(index == 1 ? "future" : "stale");
+    if (extraKey != null) {
+      writer.writeString(extraKey);
       writer.writeArrayHeader(2);
       writer.writeInteger(128);
       writer.writeNil();
@@ -140,7 +136,7 @@ final class Fixtures {
       throws Exception {
 
     switch (value) {
-      case ObjectValue obj -> object(w, obj, full, false, n);
+      case ObjectValue obj -> writeObject(w, obj, full, n, null);
       case ArrayValue<?> array -> {
         // Permission types are exported from a HashSet, so their JSON order varies across JVMs.
         final int size = key.equals("permissionTypes") ? 1 : 2;
