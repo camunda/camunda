@@ -28,6 +28,7 @@ import io.atomix.raft.LeadershipTransferCoordinatorCheck;
 import io.atomix.raft.LeadershipTransferWriteBarrier;
 import io.atomix.raft.RaftApplicationEntryCommittedPositionListener;
 import io.atomix.raft.RaftCommitListener;
+import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftException.CommitFailedException;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
@@ -86,6 +87,7 @@ import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.util.CheckedRunnable;
+import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.exception.UnrecoverableException;
 import io.camunda.zeebe.util.health.FailureListener;
 import io.camunda.zeebe.util.health.HealthMonitorable;
@@ -421,7 +423,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     final CompletableFuture<R> future = new CompletableFuture<>();
     threadContext.execute(
         () ->
-            role.shouldAcceptRequest(request)
+            acceptRequest(request)
                 .ifRightOrLeft(
                     ignore ->
                         function
@@ -442,6 +444,16 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
                     }));
 
     return future;
+  }
+
+  private Either<RaftError, Void> acceptRequest(final RaftRequest request) {
+    // Until the start, the server has neither its incarnation nor the configuration it starts
+    // with: a configuration that it applied could be older than the stored one, and an answer
+    // could count for another life of the member.
+    if (!cluster.isStarted()) {
+      return Either.left(new RaftError(RaftError.Type.UNAVAILABLE, "The server is not started"));
+    }
+    return role.shouldAcceptRequest(request);
   }
 
   private <R extends RaftResponse> R stamped(final R response) {

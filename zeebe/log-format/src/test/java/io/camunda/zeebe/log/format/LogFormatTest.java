@@ -613,7 +613,7 @@ final class LogFormatTest {
         .hasMessageContaining("member type");
 
     // Forward-compatible future member types decode as UNKNOWN, while truncated memberId fails
-    final var futureTypes = encodeRawConfigEntryWithTypes(6, 99, 98);
+    final var futureTypes = encodeRawConfigEntryWithTypes(NEWER_SCHEMA_VERSION, 99, 98);
     assertThat(RaftEntry.readFrom(futureTypes))
         .isEqualTo(
             new RaftEntry.Configuration(
@@ -1159,7 +1159,7 @@ final class LogFormatTest {
     // when, then
     assertThatThrownBy(() -> RaftEntry.readFrom(raftBytes))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasMessageContaining("application entry (version 5) to end at byte");
+        .hasMessageContaining("application entry (version 6) to end at byte");
   }
 
   @Test
@@ -1181,24 +1181,25 @@ final class LogFormatTest {
         .hasMessageContaining("journal record (version 2) to end at byte");
     assertThatThrownBy(() -> RaftEntry.readFrom(applicationEntry))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasMessageContaining("application entry (version 5) to end at byte");
+        .hasMessageContaining("application entry (version 6) to end at byte");
     assertThatThrownBy(() -> RaftEntry.readFrom(configurationEntry))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasMessageContaining("configuration entry (version 5) to end at byte");
+        .hasMessageContaining("configuration entry (version 6) to end at byte");
     assertThatThrownBy(() -> RaftEntry.readFrom(configurationEntryV1))
         .isInstanceOf(MalformedLogEntryException.class)
         .hasMessageContaining("configuration entry (version 1) to end at byte");
     assertThatThrownBy(() -> RaftEntry.readFrom(initialEntry))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasMessageContaining("initial entry (version 5) to end at byte");
+        .hasMessageContaining("initial entry (version 6) to end at byte");
   }
 
   @Test
   void shouldAcceptTrailingBytesForNewerSchemaVersions() {
     // given: configuration and initial entries written by a newer schema version
-    final var configurationEntry = withTrailingByte(encodeRawConfigEntry(6, 17, 1, 17, 0));
+    final var configurationEntry =
+        withTrailingByte(encodeRawConfigEntry(NEWER_SCHEMA_VERSION, 17, 1, 17, 0));
     final var initialEntry = encodeInitialEntry(2L);
-    initialEntry.putShort(6, (short) 6, LITTLE_ENDIAN);
+    initialEntry.putShort(6, NEWER_SCHEMA_VERSION, LITTLE_ENDIAN);
 
     // when, then
     assertThat(RaftEntry.readFrom(configurationEntry))

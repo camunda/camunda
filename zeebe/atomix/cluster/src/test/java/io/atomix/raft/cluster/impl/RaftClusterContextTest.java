@@ -35,6 +35,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -840,23 +841,23 @@ final class RaftClusterContextTest {
   }
 
   @Test
-  void shouldHaveTheIncarnationOfTheConfigurationForTheLocalMember() {
-    // given a configuration in which the local member is the incarnation 4
+  void shouldHaveTheIncarnationOfTheMetaStoreForTheLocalMember() {
+    // given a meta store with the incarnation 5, and a stored configuration in which the local
+    // member is the incarnation 4
     final var time = Instant.now();
     final var members =
         List.<RaftMember>of(
             new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time, 4),
             new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time));
-
-    // when
     final var raft =
         raftWithStoredConfiguration(new Configuration(1, 1, time.toEpochMilli(), members));
+    when(raft.getMetaStore().loadIncarnation()).thenReturn(OptionalLong.of(5));
+
+    // when
     final var context = new RaftClusterContext(new MemberId("1"), raft);
     context.bootstrap(List.of()).join();
 
-    // then the server is that incarnation, until it is given one of its own
-    assertThat(context.getLocalIncarnation()).isEqualTo(4);
-    context.setLocalIncarnation(5);
+    // then the server is the incarnation of the meta store, whatever a configuration has
     assertThat(context.getLocalIncarnation()).isEqualTo(5);
     context.configure(
         new Configuration(
@@ -866,25 +867,6 @@ final class RaftClusterContextTest {
             List.of(
                 new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time, 6), members.get(1))));
     assertThat(context.getLocalIncarnation()).isEqualTo(5);
-  }
-
-  @Test
-  void shouldTakeTheIncarnationOfTheLocalMemberWhereverTheConfigurationListsIt() {
-    // given a configuration that lists the local member, incarnation 4, after another member
-    final var time = Instant.now();
-    final var members =
-        List.<RaftMember>of(
-            new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time),
-            new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time, 4));
-
-    // when
-    final var raft =
-        raftWithStoredConfiguration(new Configuration(1, 1, time.toEpochMilli(), members));
-    final var context = new RaftClusterContext(new MemberId("1"), raft);
-    context.bootstrap(List.of()).join();
-
-    // then
-    assertThat(context.getLocalIncarnation()).isEqualTo(4);
   }
 
   @Test
@@ -941,38 +923,7 @@ final class RaftClusterContextTest {
   }
 
   @Test
-  void shouldNotTakeTheIncarnationOfAConfigurationReceivedBeforeTheStart() {
-    // given a server that stored a configuration in which it is incarnation 7
-    final var time = Instant.now();
-    final var raft =
-        raftWithStoredConfiguration(
-            new Configuration(
-                1,
-                1,
-                time.toEpochMilli(),
-                List.of(
-                    new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time, 7),
-                    new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time))));
-    final var context = new RaftClusterContext(new MemberId("1"), raft);
-
-    // when, before it starts, it receives a configuration in which it is incarnation 0
-    context.configure(
-        new Configuration(
-            2,
-            1,
-            time.toEpochMilli(),
-            List.of(
-                new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time),
-                new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time))));
-    context.bootstrap(List.of()).join();
-
-    // then it is the incarnation of the configuration it starts with
-    assertThat(context.getConfiguration().index()).isOne();
-    assertThat(context.getLocalIncarnation()).isEqualTo(7);
-  }
-
-  @Test
-  void shouldTakeTheIncarnationOfTheStoredConfigurationOverAnOlderOneReceivedBeforeTheStart() {
+  void shouldStartWithTheStoredConfigurationOverAnOlderOneReceivedBeforeTheStart() {
     // given a server that stored a committed configuration in which it is incarnation 7
     final var time = Instant.now();
     final var stored =
@@ -998,9 +949,8 @@ final class RaftClusterContextTest {
                 new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time))));
     context.bootstrap(List.of()).join();
 
-    // then it starts with the stored configuration and its incarnation
+    // then it starts with the stored configuration
     assertThat(context.getConfiguration().index()).isEqualTo(2);
-    assertThat(context.getLocalIncarnation()).isEqualTo(7);
   }
 
   @Test
@@ -1024,42 +974,7 @@ final class RaftClusterContextTest {
   }
 
   @Test
-  void shouldTakeTheIncarnationOfTheConfigurationReceivedBeforeAJoinThatChangesNothing() {
-    // given a server that received, before it joins, the committed configuration that already
-    // has it as incarnation 7
-    final var time = Instant.now();
-    final var local = new MemberId("1");
-    final var peer = new MemberId("2");
-    final var configuration =
-        new Configuration(
-            2,
-            1,
-            time.toEpochMilli(),
-            List.of(
-                new DefaultRaftMember(local, Type.ACTIVE, time, 7),
-                new DefaultRaftMember(peer, Type.ACTIVE, time)));
-    final var raft = raftWithStoredConfiguration(configuration);
-    final var context = new RaftClusterContext(local, raft);
-    when(raft.getCluster()).thenReturn(context);
-    when(raft.getCommitIndex()).thenReturn(2L);
-    when(raft.getConfigurationChangeTimeout()).thenReturn(Duration.ofSeconds(5));
-    final var protocol = mock(RaftServerProtocol.class);
-    when(raft.getProtocol()).thenReturn(protocol);
-    when(protocol.join(any(), any()))
-        .thenReturn(
-            CompletableFuture.completedFuture(
-                JoinResponse.builder().withStatus(RaftResponse.Status.OK).withIndex(2).build()));
-    context.configure(configuration);
-
-    // when the leader accepts the join without a new configuration
-    context.join(Type.ACTIVE, List.of(peer)).join();
-
-    // then the server is the incarnation of that configuration
-    assertThat(context.getLocalIncarnation()).isEqualTo(7);
-  }
-
-  @Test
-  void shouldTakeTheIncarnationOfTheStoredConfigurationOverAnOlderOneReceivedBeforeAJoin() {
+  void shouldJoinWithTheStoredConfigurationOverAnOlderOneReceivedBeforeAJoin() {
     // given a joiner that restarts with a stored committed configuration at index 2, in which it is
     // incarnation 7. Its log does not offer the entry: the reload from the log skips committed
     // entries, which the stub of the log reader cannot do, so the stub has none.
@@ -1095,14 +1010,14 @@ final class RaftClusterContextTest {
     // when the leader accepts the join without a new configuration
     context.join(Type.ACTIVE, List.of(peer)).join();
 
-    // then it starts with the stored configuration and its incarnation
+    // then it starts with the stored configuration
     assertThat(context.getConfiguration().index()).isEqualTo(2);
-    assertThat(context.getLocalIncarnation()).isEqualTo(7);
   }
 
   @Test
-  void shouldTakeTheIncarnationOfTheLoggedConfigurationOverAnOlderOneReceivedBeforeAJoin() {
-    // given a server whose log has, at index 2, a configuration in which it is incarnation 7
+  void shouldNotTakeTheIncarnationOfALoggedConfigurationWhenItJoinsWithoutData() {
+    // given a server without an incarnation and without a stored configuration, whose log has, at
+    // index 2, a configuration in which its member is incarnation 7
     final var time = Instant.now();
     final var local = new MemberId("1");
     final var peer = new MemberId("2");
@@ -1136,9 +1051,9 @@ final class RaftClusterContextTest {
     // when
     context.join(Type.ACTIVE, List.of(peer)).join();
 
-    // then it is the incarnation of the newest configuration it has
+    // then it applies the configuration, but a configuration does not say which life it is
     assertThat(context.getConfiguration().index()).isEqualTo(2);
-    assertThat(context.getLocalIncarnation()).isEqualTo(7);
+    assertThat(context.getLocalIncarnation()).isZero();
   }
 
   @Test

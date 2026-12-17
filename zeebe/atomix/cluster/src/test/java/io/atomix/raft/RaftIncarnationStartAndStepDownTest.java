@@ -13,12 +13,17 @@ import io.atomix.cluster.MemberId;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.ReconfigureRequest;
+import io.atomix.raft.protocol.VersionedAppendRequest;
 import io.atomix.raft.protocol.VoteRequest;
+import io.atomix.raft.storage.RaftStorage;
 import io.atomix.raft.storage.system.Configuration;
+import io.atomix.raft.storage.system.MetaStore;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,6 +38,8 @@ import org.junit.jupiter.api.io.TempDir;
 final class RaftIncarnationStartAndStepDownTest {
 
   private static final Duration QUORUM_TIMEOUT = Duration.ofMillis(400);
+  private static final MemberId PEER = MemberId.from("1");
+  private static final MemberId SERVER = MemberId.from("2");
 
   private ControllableRaftContexts raft;
   @TempDir private Path directory;
@@ -140,52 +147,241 @@ final class RaftIncarnationStartAndStepDownTest {
 
   @Test
   void shouldNotGrantAVoteBeforeTheStart() throws Exception {
-    // given a server that is not started, whose stored configuration has it as incarnation 7, and
-    // that receives an older configuration that has it as incarnation 0
-    raft = new ControllableRaftContexts(3);
-    raft.setup(directory, new Random(1), List.of(0, 1));
-    final var server = raft.getRaftContext(2);
-    final var peerId = MemberId.from("1");
-    final var serverId = MemberId.from("2");
-    final var now = Instant.now();
-    final var peer = new DefaultRaftMember(peerId, Type.ACTIVE, now);
-    server
-        .getMetaStore()
-        .storeConfiguration(
-            new Configuration(
-                2,
-                1,
-                now.toEpochMilli(),
-                List.of(peer, new DefaultRaftMember(serverId, Type.ACTIVE, now, 7))));
+    // given a server that is not started, and that received an older configuration
+    final var server = serverWithData(7L, 0, null);
     final var sender = raft.getServerProtocol(1);
-    sender.configure(
-        serverId,
-        ConfigureRequest.builder()
-            .withTerm(1)
-            .withIndex(1)
-            .withTime(now.toEpochMilli())
-            .withNewMembers(List.of(peer, new DefaultRaftMember(serverId, Type.ACTIVE, now)))
-            .withLeader(peerId)
-            .build());
+    sender.configure(SERVER, olderConfiguration());
     deliver(2);
     deliver(1);
 
     // when a candidate with a log that is up to date asks for its vote
-    final var vote =
-        sender.vote(
-            serverId,
-            VoteRequest.builder()
-                .withCandidate(peerId)
-                .withTerm(10)
-                .withLastLogTerm(2)
-                .withLastLogIndex(5)
+    final var vote = sender.vote(SERVER, voteRequest(10));
+    deliver(2);
+    deliver(1);
+
+    // then it does not vote
+    assertThat(vote).isCompleted();
+    assertThat(vote.join().voted()).isFalse();
+    assertThat(server.getTerm()).isZero();
+  }
+
+  @Test
+  void shouldNotRepeatAVoteBeforeTheStart() throws Exception {
+    // given a server that is not started, and that voted for the candidate in term 10
+    serverWithData(7L, 10, PEER);
+    final var sender = raft.getServerProtocol(1);
+    sender.configure(SERVER, olderConfiguration());
+    deliver(2);
+    deliver(1);
+
+    // when the candidate asks for its vote again
+    final var vote = sender.vote(SERVER, voteRequest(10));
+    deliver(2);
+    deliver(1);
+
+    // then it does not answer with the vote, which would count for the incarnation of the older
+    // configuration
+    assertThat(vote).isCompleted();
+    assertThat(vote.join().voted()).isFalse();
+  }
+
+  @Test
+  void shouldNotBecomeLeaderBeforeTheStart() throws Exception {
+    // given a server that is not started, and that received an older configuration
+    final var server = serverWithData(7L, 0, null);
+    raft.getServerProtocol(1).configure(SERVER, olderConfiguration());
+    deliver(2);
+    deliver(1);
+
+    // when its election timeout fires
+    for (int round = 0; round < 5; round++) {
+      raft.tickElectionTimeout(2);
+      deliver(2);
+      deliver(1);
+    }
+
+    // then it has not applied the configuration, and it is not a candidate
+    assertThat(server.getRaftRole().role()).isEqualTo(RaftServer.Role.INACTIVE);
+    assertThat(server.getCluster().getConfiguration()).isNull();
+    assertThat(server.getTerm()).isZero();
+  }
+
+  @Test
+  void shouldNotAcknowledgeAnAppendBeforeTheStart() throws Exception {
+    // given a server that is not started, and that received an older configuration
+    serverWithData(7L, 0, null);
+    final var sender = raft.getServerProtocol(1);
+    sender.configure(SERVER, olderConfiguration());
+    deliver(2);
+    deliver(1);
+
+    // when a leader sends an append that matches its log
+    final var append =
+        sender.append(
+            SERVER,
+            VersionedAppendRequest.builder()
+                .withTerm(1)
+                .withLeader(PEER)
+                .withPrevLogIndex(0)
+                .withPrevLogTerm(0)
+                .withEntries(List.of())
+                .withCommitIndex(0)
                 .build());
     deliver(2);
     deliver(1);
 
-    // then it does not vote, as its answer would count for incarnation 0
-    assertThat(vote).isCompleted();
-    assertThat(vote.join().voted()).isFalse();
+    // then it does not acknowledge it
+    assertThat(append).isCompleted();
+    assertThat(append.join().status()).isEqualTo(Status.ERROR);
+    assertThat(append.join().succeeded()).isFalse();
+  }
+
+  @Test
+  void shouldStartAsTheIncarnationOfItsData() throws Exception {
+    // given a server with the data of incarnation 7
+    final var server = serverWithData(7L, 0, null);
+
+    // when it starts
+    start(server);
+
+    // then
+    assertThat(server.getLocalIncarnation()).isEqualTo(7);
+    assertThat(server.getMetaStore().loadIncarnation()).hasValue(7);
+  }
+
+  @Test
+  void shouldStoreIncarnationZeroWhenItStartsWithoutData() throws Exception {
+    // given
+    raft = new ControllableRaftContexts(3);
+    raft.setup(directory, new Random(1), List.of(0, 1));
+    final var server = raft.getRaftContext(2);
+    assertThat(server.getMetaStore().loadIncarnation()).isEmpty();
+
+    // when
+    start(server);
+
+    // then
+    assertThat(server.getLocalIncarnation()).isZero();
+    assertThat(server.getMetaStore().loadIncarnation()).hasValue(0);
+  }
+
+  @Test
+  void shouldKeepItsIncarnationWhenTheStoredConfigurationHasItsReplacement() throws Exception {
+    // given a server that is incarnation 0, and that stored the configuration that replaces it by
+    // incarnation 7
+    final var server = serverWithData(0L, 0, null, storedConfiguration(7));
+
+    // when it starts
+    start(server);
+
+    // then it is not the replacement
+    assertThat(server.getLocalIncarnation()).isZero();
+    assertThat(server.getMetaStore().loadIncarnation()).hasValue(0);
+  }
+
+  @Test
+  void shouldStartAsIncarnationZeroWhenItsDataHasNone() throws Exception {
+    // given the data of a version that did not store the incarnation, in which every member is
+    // incarnation 0
+    final var server = serverWithData(null, 0, null, storedConfiguration(0));
+
+    // when it starts
+    start(server);
+
+    // then
+    assertThat(server.getLocalIncarnation()).isZero();
+    assertThat(server.getMetaStore().loadIncarnation()).hasValue(0);
+  }
+
+  @Test
+  void shouldKeepItsIncarnationWhenAConfigurationHasAnotherOne() throws Exception {
+    // given a started server that is incarnation 7
+    final var server = serverWithData(7L, 0, null);
+    start(server);
+
+    // when it receives a configuration that has it as incarnation 0
+    raft.getServerProtocol(1).configure(SERVER, olderConfiguration());
+    deliver(2);
+    deliver(1);
+
+    // then
+    assertThat(server.getCluster().getConfiguration().index()).isOne();
+    assertThat(server.getLocalIncarnation()).isEqualTo(7);
+    assertThat(server.getMetaStore().loadIncarnation()).hasValue(7);
+  }
+
+  /**
+   * Returns server 2, not started, of a cluster in which the servers 0 and 1 are started. Its
+   * directory has the given values before the server is created, like after a restart.
+   */
+  private RaftContext serverWithData(
+      final Long incarnation, final long term, final MemberId votedFor) throws Exception {
+    return serverWithData(incarnation, term, votedFor, null);
+  }
+
+  private RaftContext serverWithData(
+      final Long incarnation,
+      final long term,
+      final MemberId votedFor,
+      final Configuration configuration)
+      throws Exception {
+    final var registry = new SimpleMeterRegistry();
+    final var storage =
+        RaftStorage.builder(registry).withDirectory(directory.resolve("2").toFile()).build();
+    try (final var metaStore = new MetaStore(storage, registry)) {
+      if (incarnation != null) {
+        metaStore.storeIncarnation(incarnation);
+      }
+      metaStore.storeTerm(term);
+      metaStore.storeVote(votedFor);
+      if (configuration != null) {
+        metaStore.storeConfiguration(configuration);
+      }
+    }
+    raft = new ControllableRaftContexts(3);
+    raft.setup(directory, new Random(1), List.of(0, 1));
+    return raft.getRaftContext(2);
+  }
+
+  private void start(final RaftContext server) {
+    final var started = server.getCluster().bootstrap(List.of(MemberId.from("0"), PEER, SERVER));
+    raft.runUntilDone(2);
+    assertThat(started).isCompleted();
+  }
+
+  private static Configuration storedConfiguration(final long incarnation) {
+    final var now = Instant.now();
+    return new Configuration(
+        2,
+        1,
+        now.toEpochMilli(),
+        List.of(
+            new DefaultRaftMember(PEER, Type.ACTIVE, now),
+            new DefaultRaftMember(SERVER, Type.ACTIVE, now, incarnation)));
+  }
+
+  /** A configuration that has the server as incarnation 0. */
+  private static ConfigureRequest olderConfiguration() {
+    final var now = Instant.now();
+    return ConfigureRequest.builder()
+        .withTerm(1)
+        .withIndex(1)
+        .withTime(now.toEpochMilli())
+        .withNewMembers(
+            List.of(
+                new DefaultRaftMember(PEER, Type.ACTIVE, now),
+                new DefaultRaftMember(SERVER, Type.ACTIVE, now)))
+        .withLeader(PEER)
+        .build();
+  }
+
+  private static VoteRequest voteRequest(final long term) {
+    return VoteRequest.builder()
+        .withCandidate(PEER)
+        .withTerm(term)
+        .withLastLogTerm(2)
+        .withLastLogIndex(5)
+        .build();
   }
 
   private void deliver(final int member) {

@@ -35,6 +35,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
+import java.util.OptionalLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -91,7 +92,8 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
       // all bytes in the empty file are now 0
       lastFlushedIndex = MetaEncoder.lastFlushedIndexNullValue();
       commitIndex = MetaEncoder.commitIndexNullValue();
-      record = new MetaStoreRecord(0, lastFlushedIndex, commitIndex, "");
+      record =
+          new MetaStoreRecord(0, lastFlushedIndex, commitIndex, "", MetaStoreRecord.NO_INCARNATION);
     }
 
     // After a failed write, the page cache may hold data that never reached the disk, and a restart
@@ -175,6 +177,42 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     readMetaFromFile();
     final String id = serializer.readVotedFor();
     return id.isEmpty() ? null : MemberId.from(id);
+  }
+
+  /**
+   * Stores the incarnation of this server: which life of its member the data in this directory
+   * belongs to. It is stored once, before the server takes part in Raft, and it is never changed:
+   * it is lost only together with the term and the vote, when the data is deleted.
+   *
+   * @throws IllegalStateException if another incarnation is already stored
+   */
+  public synchronized void storeIncarnation(final long incarnation) {
+    Preconditions.checkArgument(
+        incarnation != MetaStoreRecord.NO_INCARNATION, "incarnation is the reserved null value");
+    final var stored = loadIncarnation();
+    if (stored.isPresent()) {
+      Preconditions.checkState(
+          stored.getAsLong() == incarnation,
+          "Cannot store incarnation %s, incarnation %s is already stored",
+          incarnation,
+          stored.getAsLong());
+      return;
+    }
+    log.debug("Store incarnation {}", incarnation);
+    serializer.writeIncarnation(incarnation);
+    writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
+  }
+
+  /**
+   * Loads the incarnation of this server. It is empty for a new directory and for one written by a
+   * version that did not store it.
+   */
+  public synchronized OptionalLong loadIncarnation() {
+    readMetaFromFile();
+    final var incarnation = serializer.readIncarnation();
+    return incarnation == MetaStoreRecord.NO_INCARNATION
+        ? OptionalLong.empty()
+        : OptionalLong.of(incarnation);
   }
 
   @Override

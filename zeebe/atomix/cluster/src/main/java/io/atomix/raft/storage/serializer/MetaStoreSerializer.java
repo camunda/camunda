@@ -236,13 +236,25 @@ public class MetaStoreSerializer {
     metaEncoder.commitIndex(index);
   }
 
+  public void writeIncarnation(final long incarnation) {
+    metaEncoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerEncoder);
+    metaEncoder.incarnation(incarnation);
+  }
+
+  public long readIncarnation() {
+    metaDecoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerDecoder);
+    return metaDecoder.incarnation();
+  }
+
   public MetaStoreRecord readRecord() {
     metaDecoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerDecoder);
     final var term = metaDecoder.term();
     final var lastFlushedIndex = metaDecoder.lastFlushedIndex();
     final var commitIndex = commitIndexOrDefault(metaDecoder.commitIndex());
     final var votedFor = metaDecoder.votedForLength() == 0 ? null : metaDecoder.votedFor();
-    return new MetaStoreRecord(term, lastFlushedIndex, commitIndex, votedFor);
+    // a file of a version without the field reads as the null value: no incarnation
+    return new MetaStoreRecord(
+        term, lastFlushedIndex, commitIndex, votedFor, metaDecoder.incarnation());
   }
 
   public void writeRecord(final MetaStoreRecord record) {
@@ -251,6 +263,7 @@ public class MetaStoreSerializer {
         .term(record.term())
         .lastFlushedIndex(record.lastFlushedIndex())
         .commitIndex(record.commitIndex())
+        .incarnation(record.incarnation())
         .votedFor(record.votedFor());
   }
 

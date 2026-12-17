@@ -16,6 +16,7 @@
 package io.atomix.raft.storage.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Named.named;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -30,6 +31,10 @@ import io.camunda.zeebe.journal.fs.PosixFs;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,6 +50,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class MetaStoreTest {
   @TempDir Path temporaryFolder;
@@ -236,6 +242,110 @@ class MetaStoreTest {
       assertThat(metaStore.loadLastFlushedIndex()).isEqualTo(2L);
       assertThat(metaStore.commitIndex()).isEqualTo(12);
       assertThat(metaStore.loadVote()).isEqualTo(MemberId.from("a1029381092831"));
+    }
+  }
+
+  @Nested
+  final class IncarnationTest {
+
+    @Test
+    void shouldHaveNoIncarnationInANewDirectory() {
+      // then
+      assertThat(metaStore.loadIncarnation()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, 7L, Long.MAX_VALUE})
+    void shouldLoadTheStoredIncarnationAfterRestart(final long incarnation) throws IOException {
+      // given
+      metaStore.storeIncarnation(incarnation);
+
+      // when
+      metaStore.close();
+      metaStore = new MetaStore(storage, meterRegistry);
+
+      // then
+      assertThat(metaStore.loadIncarnation()).hasValue(incarnation);
+    }
+
+    @Test
+    void shouldKeepTheIncarnationWhenTermAndVoteChange() throws IOException {
+      // given
+      metaStore.storeIncarnation(7L);
+
+      // when
+      metaStore.storeTerm(3L);
+      metaStore.storeVote(MemberId.from("a-longer-member-id"));
+      metaStore.storeLastFlushedIndex(5L);
+      metaStore.close();
+      metaStore = new MetaStore(storage, meterRegistry);
+
+      // then
+      assertThat(metaStore.loadIncarnation()).hasValue(7L);
+      assertThat(metaStore.loadTerm()).isEqualTo(3L);
+      assertThat(metaStore.loadVote()).isEqualTo(MemberId.from("a-longer-member-id"));
+    }
+
+    @Test
+    void shouldNotReplaceTheStoredIncarnation() {
+      // given
+      metaStore.storeIncarnation(7L);
+
+      // when - then
+      assertThatThrownBy(() -> metaStore.storeIncarnation(8L))
+          .isInstanceOf(IllegalStateException.class);
+      assertThat(metaStore.loadIncarnation()).hasValue(7L);
+    }
+
+    @Test
+    void shouldAcceptTheStoredIncarnationAgain() {
+      // given
+      metaStore.storeIncarnation(0L);
+
+      // when
+      metaStore.storeIncarnation(0L);
+
+      // then
+      assertThat(metaStore.loadIncarnation()).hasValue(0L);
+    }
+
+    @Test
+    void shouldHaveNoIncarnationInAFileOfAVersionWithoutIt() throws IOException {
+      // given - a meta file as the schema version 5 wrote it, without the incarnation
+      metaStore.close();
+      final var votedFor = "2".getBytes(StandardCharsets.UTF_8);
+      final var legacy = ByteBuffer.allocate(256).order(ByteOrder.LITTLE_ENDIAN);
+      legacy.put((byte) 1); // version of the file
+      legacy.putShort((short) 24).putShort((short) 6).putShort((short) 8).putShort((short) 5);
+      legacy.putLong(4L).putLong(10L).putLong(9L); // term, lastFlushedIndex, commitIndex
+      legacy.putInt(votedFor.length).put(votedFor);
+      Files.write(temporaryFolder.resolve(storage.prefix() + ".meta"), legacy.array());
+
+      // when
+      metaStore = new MetaStore(storage, meterRegistry);
+
+      // then - 0 is not assumed, and the other values are kept
+      assertThat(metaStore.loadIncarnation()).isEmpty();
+      assertThat(metaStore.loadTerm()).isEqualTo(4L);
+      assertThat(metaStore.loadLastFlushedIndex()).isEqualTo(10L);
+      assertThat(metaStore.commitIndex()).isEqualTo(9L);
+      assertThat(metaStore.loadVote()).isEqualTo(MemberId.from("2"));
+    }
+
+    @Test
+    void shouldStoreTheIncarnationInAFileOfAVersionWithoutIt() throws IOException {
+      // given
+      shouldHaveNoIncarnationInAFileOfAVersionWithoutIt();
+
+      // when
+      metaStore.storeIncarnation(7L);
+      metaStore.close();
+      metaStore = new MetaStore(storage, meterRegistry);
+
+      // then
+      assertThat(metaStore.loadIncarnation()).hasValue(7L);
+      assertThat(metaStore.loadTerm()).isEqualTo(4L);
+      assertThat(metaStore.loadVote()).isEqualTo(MemberId.from("2"));
     }
   }
 

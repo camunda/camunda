@@ -77,13 +77,10 @@ public final class ReconfigurationHelper {
           // included it in the quorum, then the other member cannot become leader and continue the
           // reconfiguration step.
           try {
-            // A configuration received before the join can be older than the stored one, and the
-            // reload from the log skips the committed entries that the stored one covers.
+            raftContext.getCluster().start(0);
+            // The reload from the log skips the committed entries that the stored one covers.
             raftContext.getCluster().reloadStoredConfiguration();
             raftContext.getCluster().reloadConfigurationFromLog();
-            // A retried join can complete without a new configuration, so the configuration it
-            // starts with must resolve the incarnation.
-            raftContext.getCluster().resolveLocalIncarnationOnStart();
           } catch (final Exception e) {
             LOGGER.warn("Failed to join cluster, could not reload configuration from log", e);
             result.completeExceptionally(e);
