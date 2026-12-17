@@ -768,6 +768,13 @@ def test_a_helper_returning_test_info_and_a_computed_write_through_it_are_refuse
     ("const g = test?.info;", 1),
     ("const f = test.info?.();", 1),
     ("test.info()?.annotations.push({type: 'x'});", 0),
+    ("const ctx = await test.info(); ctx['expected' + 'Status'] = 'failed';", 1),
+    ("const ctx = await test.info();", 1),
+    ("const ctx = await Promise.resolve(test.info());", 1),
+    ("let ctx; ctx = void test.info();", 1),
+    ("const get = async () => await test.info();", 1),
+    ("test('t', async () => { await captureScreenshot(page, test.info()); });", 0),
+    ("const p = path.join(test.info().outputDir, 'x');", 0),
 ])
 def test_test_info_returned_or_stored_is_refused(tmp_path, added, refused):
     assert scan(tmp_path, added) == refused

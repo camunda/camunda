@@ -145,6 +145,11 @@ CHECKS = [
                 r"(?:" + NAMES + r")\s*\.\s*info\s*\(\s*\)\s*(?:\)\s*)*"
                 r"(?:(?:as|satisfies)\b|[,;:)\]}]|$)", re.M),
      "the change returns a test's info or binds it to a name"),
+    # The same TestInfo reached through await, void or a forwarding call such as
+    # Promise.resolve(test.info()); reading a member straight off it stays allowed.
+    (re.compile(r"(?:\breturn\b|=>|(?<![=!<>])=(?![=>]))[^;\n{}]*?\b(?:" + NAMES + r")"
+                r"\s*\.\s*info\s*(?:\?\.\s*)?\(\s*\)(?!\s*!?\s*\??\.\s*[\w$])"),
+     "the change binds a test's info through await or a call"),
     # test.info itself, not called, can be stored or passed and called later
     # where this scan cannot see what is done with the TestInfo it returns.
     (re.compile(r"\b(?:" + NAMES + r")\s*(?:\?\.|!\.|\.)\s*info\b(?!\s*(?:\?\.\s*)?\()"),
