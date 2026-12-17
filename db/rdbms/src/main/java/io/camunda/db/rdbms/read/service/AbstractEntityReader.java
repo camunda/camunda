@@ -111,10 +111,6 @@ abstract class AbstractEntityReader<T> {
     return page.searchBefore() ? hits.reversed() : hits;
   }
 
-  boolean includeNullsOnLowerComparison(final SearchColumn<T> column) {
-    return false;
-  }
-
   /**
    * To create key set pagination for rdbms, supporting mixed order (e.g. <code>ORDER BY name ASC,
    * startDate DESC, key ASC</code>), a simple solution like
@@ -160,6 +156,7 @@ abstract class AbstractEntityReader<T> {
           KeySetPaginationFieldEntry.of(sorting.column().name(), sortValues[i])
               .order(sorting.order())
               .isSearchAfter(isSearchAfter)
+              .alwaysSortNullsLast(sorting.column().alwaysSortNullsLast())
               .build();
 
       // a NO_MATCH comparator makes the whole OR-group unsatisfiable (e.g. nothing sorts after a
@@ -169,10 +166,8 @@ abstract class AbstractEntityReader<T> {
       if (comparator.operator() == DbQueryPage.Operator.NO_MATCH) {
         continue;
       }
-      // DESC seeks place NULLs last, but SQL "<" excludes them. Keep the same equality prefix
-      // for the NULL branch so it cannot pull in rows from an earlier sort group.
-      if (comparator.operator() == DbQueryPage.Operator.LOWER
-          && includeNullsOnLowerComparison(sorting.column())) {
+      // Neither strict comparison matches NULL. Include trailing NULLs under the same sort prefix.
+      if (sorting.column().alwaysSortNullsLast() && isSearchAfter && sortValues[i] != null) {
         final var nullEntries = new ArrayList<>(fieldEntries);
         nullEntries.add(KeySetPaginationFieldEntry.equality(sorting.column().name(), null));
         keySetPagination.add(new KeySetPagination(nullEntries));

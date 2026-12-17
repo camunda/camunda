@@ -29,6 +29,11 @@ public enum WaitStateSearchColumn implements SearchColumn<WaitStateEntity> {
   }
 
   @Override
+  public boolean alwaysSortNullsLast() {
+    return this == START_DATE;
+  }
+
+  @Override
   public Class<WaitStateEntity> getEntityClass() {
     return WaitStateEntity.class;
   }
