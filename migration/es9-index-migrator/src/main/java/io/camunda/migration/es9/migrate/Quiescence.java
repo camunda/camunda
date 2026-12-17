@@ -9,8 +9,8 @@ package io.camunda.migration.es9.migrate;
 
 import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.Sleeper;
 import java.io.IOException;
-import java.io.InterruptedIOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
@@ -33,20 +33,28 @@ public final class Quiescence {
   private final Duration timeout;
   private final Duration pollInterval;
   private final Clock clock;
+  private final Sleeper sleeper;
 
   public Quiescence(final ClusterInspector inspector, final MigratorSettings settings) {
-    this(inspector, settings.quiescenceTimeout(), DEFAULT_POLL_INTERVAL, Clock.systemUTC());
+    this(
+        inspector,
+        settings.quiescenceTimeout(),
+        DEFAULT_POLL_INTERVAL,
+        Clock.systemUTC(),
+        Sleeper.real());
   }
 
   Quiescence(
       final ClusterInspector inspector,
       final Duration timeout,
       final Duration pollInterval,
-      final Clock clock) {
+      final Clock clock,
+      final Sleeper sleeper) {
     this.inspector = inspector;
     this.timeout = timeout;
     this.pollInterval = pollInterval;
     this.clock = clock;
+    this.sleeper = sleeper;
   }
 
   /**
@@ -63,7 +71,7 @@ public final class Quiescence {
         return Optional.of(busy.get() + " still after " + timeout);
       }
       LOG.info("waiting for {}", busy.get());
-      sleep();
+      sleeper.sleep(pollInterval);
     }
   }
 
@@ -74,14 +82,5 @@ public final class Quiescence {
     }
     final var tasks = inspector.foreignWriteTasks();
     return tasks.isEmpty() ? Optional.empty() : Optional.of("tasks " + tasks);
-  }
-
-  private void sleep() throws InterruptedIOException {
-    try {
-      Thread.sleep(pollInterval.toMillis());
-    } catch (final InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new InterruptedIOException("interrupted while waiting for quiescence");
-    }
   }
 }

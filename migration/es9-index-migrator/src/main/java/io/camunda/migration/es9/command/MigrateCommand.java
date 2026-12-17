@@ -12,6 +12,7 @@ import io.camunda.migration.es9.classify.IndexClassifier;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
 import io.camunda.migration.es9.es.Fence;
+import io.camunda.migration.es9.es.IlmControl;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.es.Retrier;
@@ -60,7 +61,8 @@ public final class MigrateCommand implements Mode {
               new IndexCopier(
                   new IndexOperations(client, retrier, settings), inspector, deleter, fence),
               fence,
-              new Quiescence(inspector, settings))
+              new Quiescence(inspector, settings),
+              new IlmControl(client, retrier, settings))
           .run(group);
     }
   }

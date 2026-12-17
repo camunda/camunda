@@ -8,16 +8,14 @@
 package io.camunda.migration.es9.migrate;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.atLeast;
-import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.FakeTime;
 import java.io.IOException;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -25,8 +23,9 @@ import org.junit.jupiter.api.Test;
 final class QuiescenceTest {
 
   private final ClusterInspector inspector = mock(ClusterInspector.class);
+  private final FakeTime time = new FakeTime();
   private final Quiescence quiescence =
-      new Quiescence(inspector, Duration.ofMillis(200), Duration.ofMillis(5), Clock.systemUTC());
+      new Quiescence(inspector, Duration.ofSeconds(3), Duration.ofSeconds(1), time, time);
 
   @Test
   void shouldReturnAtOnceWhenNothingRuns() throws IOException {
@@ -85,8 +84,8 @@ final class QuiescenceTest {
 
     // then
     assertThat(busy)
-        .hasValueSatisfying(reason -> assertThat(reason).contains("repo/snap-1", "PT0.2S"));
-    verifyPolledAtTheInterval();
+        .hasValueSatisfying(reason -> assertThat(reason).contains("repo/snap-1", "PT3S"));
+    verifyPolledUntilTheTimeout();
   }
 
   @Test
@@ -100,13 +99,11 @@ final class QuiescenceTest {
 
     // then
     assertThat(busy).hasValueSatisfying(reason -> assertThat(reason).contains("n1:7"));
-    verifyPolledAtTheInterval();
+    verifyPolledUntilTheTimeout();
   }
 
-  /** It polled more than once, and every poll is followed by a sleep of the interval. */
-  private void verifyPolledAtTheInterval() throws IOException {
-    // 200 ms timeout / 5 ms interval: at most 40 sleeps, so at most 41 polls
-    verify(inspector, atLeast(2)).runningSnapshots();
-    verify(inspector, atMost(41)).runningSnapshots();
+  /** Polls at 0 s, 1 s, 2 s and 3 s, when the timeout is spent. */
+  private void verifyPolledUntilTheTimeout() throws IOException {
+    verify(inspector, times(4)).runningSnapshots();
   }
 }

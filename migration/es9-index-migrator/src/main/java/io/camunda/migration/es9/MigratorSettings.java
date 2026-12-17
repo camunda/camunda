@@ -27,6 +27,9 @@ public final class MigratorSettings {
   /** The apps are down while it waits, so the bound is short. */
   public static final Duration DEFAULT_QUIESCENCE_TIMEOUT = Duration.ofMinutes(5);
 
+  /** The apps are down while ILM changes its mode, so the bound is short. */
+  public static final Duration DEFAULT_ILM_TIMEOUT = Duration.ofMinutes(1);
+
   // For the current largest index of 218 GB at the default recovery throttle of 40 MB/s is about 90
   // minutes per replica. Set it to 4 times that to account for slower recoveries and multiple
   // replicas.
@@ -58,6 +61,9 @@ public final class MigratorSettings {
    */
   public static final String QUIESCENCE_TIMEOUT_VARIABLE = VARIABLE_PREFIX + "_QUIESCENCE_TIMEOUT";
 
+  /** How long ILM may take to reach STOPPED or RUNNING, for each. For example {@code 1m}. */
+  public static final String ILM_TIMEOUT_VARIABLE = VARIABLE_PREFIX + "_ILM_TIMEOUT";
+
   private final Environment environment;
 
   public MigratorSettings(final Environment environment) {
@@ -88,6 +94,10 @@ public final class MigratorSettings {
 
   public Duration quiescenceTimeout() {
     return duration(QUIESCENCE_TIMEOUT_VARIABLE, DEFAULT_QUIESCENCE_TIMEOUT);
+  }
+
+  public Duration ilmTimeout() {
+    return duration(ILM_TIMEOUT_VARIABLE, DEFAULT_ILM_TIMEOUT);
   }
 
   private Duration duration(final String variable, final Duration defaultValue) {
