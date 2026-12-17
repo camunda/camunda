@@ -57,7 +57,7 @@
         <artifactId>jackson-databind</artifactId>
         <version>3.1.10</version>
       </dependency>
-      <!-- jackson-core 3.1.5 is pulled in by jackson-databind 3.1.7 via spring-boot-jackson; pin the patched 3.1.10 (GHSA-p6pp-m3f8-5c89, GHSA-7hhh-6rmp-j9qf). -->
+      <!-- Pin jackson-core to the same patched 3.1.10 as jackson-databind above, so spring-boot-jackson cannot pull an older, vulnerable 3.1.x (GHSA-p6pp-m3f8-5c89, GHSA-7hhh-6rmp-j9qf). -->
       <dependency>
         <groupId>tools.jackson.core</groupId>
         <artifactId>jackson-core</artifactId>
