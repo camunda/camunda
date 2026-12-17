@@ -1,0 +1,218 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.migration.es9.migrate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import io.camunda.migration.es9.classify.IndexClassifier;
+import io.camunda.migration.es9.classify.IndexClassifier.Action;
+import io.camunda.migration.es9.classify.IndexClassifier.Classification;
+import io.camunda.migration.es9.command.ModeResult;
+import io.camunda.migration.es9.command.ReasonCode;
+import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.IndexDeleter;
+import io.camunda.migration.es9.model.Group;
+import io.camunda.migration.es9.model.IndexInfo;
+import java.io.IOException;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+final class MigrateExecutorTest {
+
+  private final ClusterInspector inspector = mock(ClusterInspector.class);
+  private final IndexDeleter deleter = mock(IndexDeleter.class);
+  private final IndexClassifier classifier = mock(IndexClassifier.class);
+  private final IndexCopier copier = mock(IndexCopier.class);
+  private final MigrateExecutor executor =
+      new MigrateExecutor(inspector, deleter, classifier, copier);
+
+  @Test
+  void shouldCopySmallestIndicesOfTheGroupFirst() {
+    // given
+    final var classified =
+        List.of(
+            classification("big", 1000, Action.COPY, Group.OC),
+            classification("small", 1, Action.COPY, Group.OC),
+            classification("tie-b", 10, Action.COPY, Group.OC),
+            classification("tie-a", 10, Action.COPY, Group.OC),
+            classification("other-group", 0, Action.COPY, Group.OPTIMIZE),
+            classification("deleted", 0, Action.DELETE, Group.OC));
+
+    // when
+    final var order = MigrateExecutor.copyOrder(Group.OC, classified);
+
+    // then
+    assertThat(order).containsExactly("small", "tie-a", "tie-b", "big");
+  }
+
+  @Test
+  void shouldBeDoneWhenThereIsNothingToMigrate() throws IOException {
+    // given
+    classified();
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    verifyNoInteractions(copier, deleter);
+  }
+
+  @Test
+  void shouldCleanUpBeforeCopyingAndCopySmallestFirst() throws IOException {
+    // given
+    classified(
+        classification("big", 1000, Action.COPY, Group.OC),
+        classification("obsolete", 5, Action.DELETE, Group.OC),
+        classification("small", 1, Action.COPY, Group.OC));
+    when(copier.copy(anyString())).thenReturn(true);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    final var order = inOrder(deleter, copier);
+    order.verify(deleter).deleteIndex("obsolete");
+    order.verify(copier).copy("small");
+    order.verify(copier).copy("big");
+  }
+
+  @Test
+  void shouldStopAtTheFirstIndexThatCannotBeVerified() throws IOException {
+    // given
+    classified(
+        classification("small", 1, Action.COPY, Group.OC),
+        classification("unstable", 2, Action.COPY, Group.OC),
+        classification("big", 3, Action.COPY, Group.OC));
+    when(copier.copy("small")).thenReturn(true);
+    when(copier.copy("unstable")).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result)
+        .isInstanceOfSatisfying(
+            ModeResult.NeedsHumanUnclean.class,
+            unclean ->
+                assertThat(unclean.reason())
+                    .startsWith(ReasonCode.COPY_NOT_VERIFIED.code())
+                    .contains("unstable"));
+    verify(copier, never()).copy("big");
+  }
+
+  @Test
+  void shouldNotCopyAnythingWhenADataStreamIsUnknown() throws IOException {
+    // given
+    classified(
+        classification("small", 1, Action.COPY, Group.OPTIMIZE),
+        classification(".ds-mystery-1", 1, Action.SYSTEM, Group.OPTIMIZE));
+    when(inspector.streamsWithPre8Backing(any())).thenReturn(Set.of("mystery"));
+    when(classifier.isDeletableStream("mystery")).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result)
+        .isInstanceOfSatisfying(
+            ModeResult.NeedsHumanUnclean.class,
+            unclean ->
+                assertThat(unclean.reason())
+                    .startsWith(ReasonCode.UNKNOWN_INDEX.code())
+                    .contains("mystery"));
+    verify(deleter, never()).deleteDataStream(anyString());
+    verifyNoInteractions(copier);
+  }
+
+  @Test
+  void shouldDeleteOnlyTheIndicesOfTheGroupThatTheClassifierMarks() throws IOException {
+    // given
+    final var classified =
+        List.of(
+            classification("obsolete", 1, Action.DELETE, Group.OC),
+            classification("kept", 1, Action.COPY, Group.OC),
+            classification("other-group", 1, Action.DELETE, Group.OPTIMIZE));
+
+    // when
+    final var result = executor.cleanup(Group.OC, classified);
+
+    // then
+    assertThat(result.indices()).containsExactly("obsolete");
+    verify(deleter).deleteIndex("obsolete");
+    verify(deleter, never()).deleteIndex("kept");
+    verify(deleter, never()).deleteIndex("other-group");
+    verify(inspector, never()).streamsWithPre8Backing(any());
+  }
+
+  @Test
+  void shouldDeleteDeletableDataStreamsAndReportTheUnknownOnesInTheOptimizeGroup()
+      throws IOException {
+    // given
+    final var classified =
+        List.of(
+            classification(".ds-ilm-history-5-1", 1, Action.SYSTEM, Group.OPTIMIZE),
+            classification(".ds-mystery-1", 1, Action.SYSTEM, Group.OPTIMIZE));
+    when(inspector.streamsWithPre8Backing(Set.of(".ds-ilm-history-5-1", ".ds-mystery-1")))
+        .thenReturn(Set.of("ilm-history-5", "mystery"));
+    when(classifier.isDeletableStream("ilm-history-5")).thenReturn(true);
+    when(classifier.isDeletableStream("mystery")).thenReturn(false);
+
+    // when
+    final var result = executor.cleanup(Group.OPTIMIZE, classified);
+
+    // then
+    assertThat(result.streams()).containsExactly("ilm-history-5");
+    assertThat(result.unknownStreams()).containsExactly("mystery");
+    verify(deleter).deleteDataStream("ilm-history-5");
+    verify(deleter, never()).deleteDataStream("mystery");
+  }
+
+  @Test
+  void shouldLookForStreamsOnlyThroughTheSystemIndices() throws IOException {
+    // given: a plain index to delete next to the backing index of a stream
+    final var classified =
+        List.of(
+            classification("optimize-process-instance_v8", 1, Action.DELETE, Group.OPTIMIZE),
+            classification(".ds-ilm-history-5-1", 1, Action.SYSTEM, Group.OPTIMIZE));
+    when(inspector.streamsWithPre8Backing(Set.of(".ds-ilm-history-5-1"))).thenReturn(Set.of());
+
+    // when
+    executor.cleanup(Group.OPTIMIZE, classified);
+
+    // then
+    verify(inspector).streamsWithPre8Backing(Set.of(".ds-ilm-history-5-1"));
+    verify(deleter).deleteIndex("optimize-process-instance_v8");
+  }
+
+  /** Makes the inspector report these indices and the classifier classify them as given. */
+  private void classified(final Classification... classifications) throws IOException {
+    when(inspector.pre8Indices())
+        .thenReturn(List.of(classifications).stream().map(Classification::index).toList());
+    for (final var classification : classifications) {
+      when(classifier.classify(classification.index())).thenReturn(classification);
+    }
+    when(inspector.streamsWithPre8Backing(any())).thenReturn(Set.of());
+  }
+
+  private static Classification classification(
+      final String name, final long size, final Action action, final Group group) {
+    return new Classification(
+        new IndexInfo(name, false, false, false, 1, size, false), action, group);
+  }
+}

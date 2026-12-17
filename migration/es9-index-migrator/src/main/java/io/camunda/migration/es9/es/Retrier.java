@@ -27,15 +27,19 @@ import org.jspecify.annotations.NullMarked;
  * cluster is overloaded (429) or unavailable (502, 503, 504). Other statuses are not retried. A 503
  * that is permanent, such as one from a red index, is retried until its attempts run out and then
  * reported by the caller. Failures that cannot pass, such as an untrusted certificate or an unknown
- * host, are not retried either. Only reads and idempotent calls may go through it: a write that
- * timed out may have been applied.
+ * host, are not retried either. Only reads and idempotent calls may go through {@link #call}: a
+ * write that timed out may have been applied. A call that must not run twice goes through {@link
+ * #callNonIdempotent}, which retries only an answer that proves the request was not applied.
  */
 @NullMarked
 public final class Retrier {
 
   private static final Set<Integer> TRANSIENT_STATUSES = Set.of(429, 502, 503, 504);
 
+  private static final Set<Integer> REJECTED_STATUSES = Set.of(429, 503);
+
   private final RetryDecorator decorator;
+  private final RetryDecorator rejectionDecorator;
 
   public Retrier() {
     this(new Defaults());
@@ -43,9 +47,27 @@ public final class Retrier {
 
   public Retrier(final RetryConfiguration configuration) {
     decorator = new RetryDecorator(configuration, Retrier::isTransient);
+    rejectionDecorator = new RetryDecorator(configuration, Retrier::isRejected);
   }
 
   public <T> T call(final String operation, final Callable<T> callable) throws IOException {
+    return run(decorator, operation, callable);
+  }
+
+  /**
+   * Calls Elasticsearch with a request that must not be sent twice, such as starting a reindex. It
+   * is retried only when Elasticsearch itself answered 429 or 503, which means it did not apply the
+   * request. A broken connection, a timeout or a gateway answer may hide an applied request, so
+   * those fail at once.
+   */
+  public <T> T callNonIdempotent(final String operation, final Callable<T> callable)
+      throws IOException {
+    return run(rejectionDecorator, operation, callable);
+  }
+
+  private static <T> T run(
+      final RetryDecorator decorator, final String operation, final Callable<T> callable)
+      throws IOException {
     try {
       return decorator.decorate(operation, callable, result -> false);
     } catch (final IOException | RuntimeException e) {
@@ -53,6 +75,14 @@ public final class Retrier {
     } catch (final Exception e) {
       throw new IllegalStateException("Unexpected failure of " + operation, e);
     }
+  }
+
+  static boolean isRejected(final Throwable error) {
+    return switch (error) {
+      case final ElasticsearchException e -> REJECTED_STATUSES.contains(e.status());
+      case final ResponseException e -> REJECTED_STATUSES.contains(e.getResponse().getStatusCode());
+      default -> false;
+    };
   }
 
   static boolean isTransient(final Throwable error) {

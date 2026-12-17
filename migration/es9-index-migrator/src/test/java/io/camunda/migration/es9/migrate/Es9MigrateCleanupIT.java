@@ -16,6 +16,7 @@ import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
+import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.migrate.MigrateExecutor.CleanupResult;
 import io.camunda.migration.es9.model.Group;
@@ -69,7 +70,7 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
 
   @AfterEach
   void removeEverythingTheTestAdded() throws Exception {
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     for (final var stream : STREAMS) {
       http("DELETE", url + "/_data_stream/" + stream, null, 404);
     }
@@ -104,7 +105,7 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
   @Test
   void shouldLeavePost8IndicesAloneEvenOnTheCleanupList() throws Exception {
     // given
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     http("PUT", url + "/" + POST8_LISTED, "{}");
     http("PUT", url + "/" + POST8_OUT_OF_DATE_EMPTY, "{}");
 
@@ -175,10 +176,14 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
 
   private static MigrateExecutor executor() {
     final var retrier = new Retrier();
+    final var inspector = new ClusterInspector(client, retrier);
+    final var deleter = new IndexDeleter(client, retrier);
     return new MigrateExecutor(
-        new ClusterInspector(client, retrier),
-        new IndexDeleter(client, retrier),
-        new IndexClassifier());
+        inspector,
+        deleter,
+        new IndexClassifier(),
+        new IndexCopier(
+            new IndexOperations(client, retrier, settings(Map.of())), inspector, deleter));
   }
 
   private static List<String> existing() throws IOException {

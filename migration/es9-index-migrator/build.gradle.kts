@@ -6,6 +6,8 @@ dependencies {
   implementation(project(":zeebe-util"))
   implementation(libs.co.elastic.clients.elasticsearch.java)
   implementation(libs.co.elastic.clients.elasticsearch.rest5.client)
+  implementation(libs.com.fasterxml.jackson.core.jackson.databind)
+  implementation(libs.jakarta.json.jakarta.json.api)
   implementation(libs.org.springframework.boot.spring.boot)
   implementation(libs.org.springframework.spring.core)
   implementation(libs.org.jspecify.jspecify)
@@ -21,6 +23,7 @@ dependencies {
   testImplementation(libs.org.testcontainers.testcontainers)
   testImplementation(libs.org.testcontainers.testcontainers.elasticsearch)
   testImplementation(libs.org.assertj.assertj.core)
+  testImplementation(libs.org.mockito.mockito.core)
 }
 
 description = "ES9 Index Migrator"

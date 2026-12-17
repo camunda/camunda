@@ -23,6 +23,7 @@ public record IndexInfo(
     boolean unreadable,
     boolean system,
     long docCount,
+    long sizeBytes,
     boolean aliased) {
 
   public boolean empty() {
