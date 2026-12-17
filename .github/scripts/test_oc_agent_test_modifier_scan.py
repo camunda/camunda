@@ -1032,6 +1032,19 @@ def test_a_rest_parameter_reaching_test_info_is_refused(tmp_path, added, refused
 
 
 @pytest.mark.parametrize("added, refused", [
+    ("test('t', async ({}, details = undefined!) => { "
+     "const m = details['SKIP'.toLowerCase()]; m.call(details); });", 1),
+    ("test('t', async ({page} = {} as any, details: TestInfo = make(x)) => { "
+     "const m = details[k]; m.call(details); });", 1),
+    ("export const test = base.extend({a: async ({}, use = noop(), details = undefined!) => { "
+     "const m = details[k]; m.call(details); await use(); }});", 1),
+    ("test('t', async ({page}, details = undefined!) => { await page.goto(details.title); });", 0),
+])
+def test_a_defaulted_test_info_parameter_is_still_tracked(tmp_path, added, refused):
+    assert scan(tmp_path, added) == refused
+
+
+@pytest.mark.parametrize("added, refused", [
     ("test.afterEach(async ({}, info) => { info.status = 'passed'; info.errors = []; });", 1),
     ("test('t', async () => { test.info().status = 'passed'; });", 1),
     ("test.afterEach(async ({}, info) => { info.error = undefined; });", 1),

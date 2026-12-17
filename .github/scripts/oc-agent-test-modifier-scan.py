@@ -253,8 +253,11 @@ def spells_modifier(text):
 # test('t', async ({page}, details) => ...); a fixture's is its third, after use:
 # async ({}, use, details) => .... A computed write through it can set
 # expectedStatus, so the name is treated like testInfo.
-INFO_PARAM = re.compile(r"\(\s*\{[^{}]*\}\s*(?::[^,()]*)?,\s*(?:[A-Za-z_$][\w$]*\s*(?::[^,()]*)?,\s*)?"
-                        r"([A-Za-z_$][\w$]*)\s*(?::[^()]*)?\)\s*(?:=>|\{)")
+# Any parameter may carry a default: async ({}, details = undefined!) => ....
+PARAM_DEFAULT = r"(?:\s*=(?!>)[^,()]*(?:\([^()]*\)[^,()]*)*)?"
+INFO_PARAM = re.compile(r"\(\s*\{[^{}]*\}\s*(?::[^,()=]*)?" + PARAM_DEFAULT + r",\s*"
+                        r"(?:[A-Za-z_$][\w$]*\s*(?::[^,()=]*)?" + PARAM_DEFAULT + r",\s*)?"
+                        r"([A-Za-z_$][\w$]*)\s*(?::[^()=]*)?" + PARAM_DEFAULT + r"\)\s*(?:=>|\{)")
 # A test status written through a computed key, on whatever object.
 STATUS_WRITE = re.compile(r"\]\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?)?=(?!=)\s*(['\"`])"
                           r"(?:passed|failed|timedOut|skipped|interrupted)\1")
