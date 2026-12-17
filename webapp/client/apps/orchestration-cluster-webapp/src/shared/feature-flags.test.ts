@@ -54,6 +54,14 @@ describe('runtime feature flags', () => {
 		expect(isRuntimeFeatureEnabled('exampleFeature')).toBe(true);
 	});
 
+	it('should keep a flag enabled when another stored flag has been retired', async () => {
+		sessionStorage.setItem('enabledFeatureFlags', JSON.stringify(['retiredFeature', 'exampleFeature']));
+
+		const {isRuntimeFeatureEnabled} = await loadPage();
+
+		expect(isRuntimeFeatureEnabled('exampleFeature')).toBe(true);
+	});
+
 	it('should disable a previously enabled flag from the URL', async () => {
 		const {isRuntimeFeatureEnabled: isEnabledOnFirstLoad} = await loadPage('?enableExampleFeature=true');
 		isEnabledOnFirstLoad('exampleFeature');

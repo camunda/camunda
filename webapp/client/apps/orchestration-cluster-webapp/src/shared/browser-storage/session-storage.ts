@@ -17,7 +17,12 @@ const {
 	clear: clearSessionState,
 } = createBrowserStorage(sessionStorage, {
 	clientConfig: systemConfigurationSchema,
-	enabledFeatureFlags: z.array(runtimeFeatureSchema),
+	enabledFeatureFlags: z.array(z.unknown()).transform((flags) =>
+		flags.flatMap((flag) => {
+			const result = runtimeFeatureSchema.safeParse(flag);
+			return result.success ? [result.data] : [];
+		}),
+	),
 });
 
 export {storeSessionState, getSessionState, clearSessionState};
