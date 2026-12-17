@@ -2013,6 +2013,7 @@
 					"added": "Variable ajoutée",
 					"updated": "Variable mise à jour",
 					"saveFailed": "La variable n’a pas pu être enregistrée",
+					"saveUnconfirmed": "Impossible de confirmer la valeur enregistrée. Actualisez la page avant de réessayer.",
 					"fetchFailed": "La variable n’a pas pu être récupérée",
 					"addVariable": "Ajouter une variable",
 					"edit": "Modifier la variable {{name}}",
@@ -2034,6 +2035,8 @@
 						"emptyName": "Le nom doit être renseigné",
 						"invalidName": "Le nom n’est pas valide",
 						"duplicateName": "Le nom doit être unique",
+						"browserPrecision": "Ce navigateur ne peut pas enregistrer ce nombre sans perte de précision. Essayez un navigateur plus récent.",
+						"decimalPrecision": "Un nombre serait arrondi lors de l’enregistrement. Utilisez moins de chiffres significatifs ou saisissez les nombres entiers sans point décimal ni exposant.",
 						"invalidValue": "La valeur doit être au format JSON",
 						"emptyValue": "La valeur doit être renseignée"
 					}
@@ -2329,9 +2332,8 @@
 				},
 				"variableHistory": {
 					"viewHistory": "Afficher l'historique de {{name}}",
-					"heading": "Historique de {{name}}",
+					"heading": "Historique de <code/>",
 					"back": "Retour aux variables",
-					"scope": "Portée",
 					"scopeGlobal": "Globale",
 					"scopeLocal": "Locale · {{element}}",
 					"currentValue": "Valeur actuelle",
@@ -2339,13 +2341,12 @@
 					"columns": {
 						"element": "Élément",
 						"actor": "Acteur",
-						"operation": "Opération",
 						"value": "Valeur",
 						"time": "Heure"
 					},
-					"count_one": "{{loaded}} sur {{count}} modification",
-					"count_other": "{{loaded}} sur {{count}} modifications",
-					"countLowerBound": "{{loaded}} sur {{count}}+ modifications",
+					"count_one": "{{count}} modification",
+					"count_other": "{{count}} modifications",
+					"countLowerBound": "{{count}}+ modifications",
 					"filterByElement": "Afficher uniquement les modifications dans {{element}}",
 					"filteredBy": "Filtré par : {{element}}",
 					"removeElementFilter": "Supprimer le filtre : {{element}}",
@@ -2433,7 +2434,8 @@
 					"entryError": "Nous n'avons pas pu charger cette modification",
 					"entryForbidden": "Vous n'avez pas l'autorisation d'afficher cette modification",
 					"meta": {
-						"elementInstanceKey": "Clé d'instance d'élément"
+						"elementInstanceKey": "Clé d'instance d'élément",
+						"operation": "Opération"
 					}
 				}
 			},

@@ -2022,6 +2022,7 @@
 					"added": "Variable added",
 					"updated": "Variable updated",
 					"saveFailed": "Variable could not be saved",
+					"saveUnconfirmed": "Could not confirm the saved value. Refresh before trying again.",
 					"fetchFailed": "Variable could not be fetched",
 					"addVariable": "Add Variable",
 					"edit": "Edit variable {{name}}",
@@ -2043,6 +2044,8 @@
 						"emptyName": "Name has to be filled",
 						"invalidName": "Name is invalid",
 						"duplicateName": "Name should be unique",
+						"browserPrecision": "This browser cannot save this number without losing precision. Try a newer browser.",
+						"decimalPrecision": "Saving would round a number. Use fewer significant digits or enter whole numbers without a decimal point or exponent.",
 						"invalidValue": "Value has to be JSON",
 						"emptyValue": "Value has to be filled"
 					}
@@ -2338,9 +2341,8 @@
 				},
 				"variableHistory": {
 					"viewHistory": "View history of {{name}}",
-					"heading": "History of {{name}}",
+					"heading": "History of <code/>",
 					"back": "Back to variables",
-					"scope": "Scope",
 					"scopeGlobal": "Global",
 					"scopeLocal": "Local · {{element}}",
 					"currentValue": "Current value",
@@ -2348,13 +2350,12 @@
 					"columns": {
 						"element": "Element",
 						"actor": "Actor",
-						"operation": "Operation",
 						"value": "Value",
 						"time": "Time"
 					},
-					"count_one": "{{loaded}} of {{count}} change",
-					"count_other": "{{loaded}} of {{count}} changes",
-					"countLowerBound": "{{loaded}} of {{count}}+ changes",
+					"count_one": "{{count}} change",
+					"count_other": "{{count}} changes",
+					"countLowerBound": "{{count}}+ changes",
 					"filterByElement": "Show only changes at {{element}}",
 					"filteredBy": "Filtered by: {{element}}",
 					"removeElementFilter": "Remove filter: {{element}}",
@@ -2442,7 +2443,8 @@
 					"entryError": "Couldn't load this change",
 					"entryForbidden": "You don't have permission to view this change",
 					"meta": {
-						"elementInstanceKey": "Element instance key"
+						"elementInstanceKey": "Element instance key",
+						"operation": "Operation"
 					}
 				}
 			},

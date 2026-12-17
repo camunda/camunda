@@ -14,6 +14,7 @@ import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {getVariableHistoryActor} from '../getVariableHistoryActor';
+import {getVariableOperationLabel} from '../getVariableOperationLabel';
 import {useVariableHistoryEntry} from '../useVariableHistoryEntry';
 import {useScrollIntoViewWhenReady} from '../useScrollIntoViewWhenReady';
 import {VariableHistoryValueDiff} from './VariableHistoryValueDiff';
@@ -104,6 +105,9 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 			<dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-3">
 				<MetaField label={t('operate.processInstance.variableHistory.meta.elementInstanceKey')}>
 					{item.elementInstanceKey ?? '—'}
+				</MetaField>
+				<MetaField label={t('operate.processInstance.variableHistory.meta.operation')}>
+					{getVariableOperationLabel(t, item.variableOperationType)}
 				</MetaField>
 			</dl>
 			{isFullDiffOpen && (

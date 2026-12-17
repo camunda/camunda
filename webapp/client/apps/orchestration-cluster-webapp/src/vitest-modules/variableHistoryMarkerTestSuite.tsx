@@ -337,7 +337,7 @@ function runVariableHistoryMarkerTestSuite({
 		it('should not mark a gap when the oldest unfiltered change created the variable', async ({worker}) => {
 			const screen = await openHistory(worker, [created, updated]);
 
-			await expect.element(screen.getByText('2 of 2 changes')).toBeVisible();
+			await expect.element(screen.getByText('2 changes')).toBeVisible();
 			await expect.element(screen.getByText('Earlier changes not recorded')).not.toBeInTheDocument();
 		});
 
@@ -445,7 +445,7 @@ function runVariableHistoryMarkerTestSuite({
 
 				const screen = await renderVariables({search});
 				await expect.element(screen.getByRole('heading', {name: 'History of order'})).toBeVisible();
-				await expect.element(screen.getByText('2 of 2 changes')).toBeVisible();
+				await expect.element(screen.getByText('2 changes')).toBeVisible();
 				await expect.element(screen.getByRole('row').nth(1)).toMatchTextContent('newer-filtered-change');
 				await expect.element(screen.getByRole('row').nth(2)).toMatchTextContent('older-filtered-change');
 				await expect.element(screen.getByText('Earlier changes not recorded')).not.toBeInTheDocument();

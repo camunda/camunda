@@ -2010,6 +2010,7 @@
 					"added": "Variable hinzugefügt",
 					"updated": "Variable aktualisiert",
 					"saveFailed": "Variable konnte nicht gespeichert werden",
+					"saveUnconfirmed": "Der gespeicherte Wert konnte nicht bestätigt werden. Aktualisieren Sie die Seite, bevor Sie es erneut versuchen.",
 					"fetchFailed": "Variable konnte nicht abgerufen werden",
 					"addVariable": "Variable hinzufügen",
 					"edit": "Variable {{name}} bearbeiten",
@@ -2031,6 +2032,8 @@
 						"emptyName": "Name muss ausgefüllt sein",
 						"invalidName": "Name ist ungültig",
 						"duplicateName": "Name muss eindeutig sein",
+						"browserPrecision": "Dieser Browser kann diese Zahl nicht ohne Genauigkeitsverlust speichern. Versuchen Sie es mit einem neueren Browser.",
+						"decimalPrecision": "Beim Speichern würde eine Zahl gerundet. Verwenden Sie weniger signifikante Stellen oder geben Sie ganze Zahlen ohne Dezimalpunkt oder Exponenten ein.",
 						"invalidValue": "Wert muss JSON sein",
 						"emptyValue": "Wert muss ausgefüllt sein"
 					}
@@ -2326,9 +2329,8 @@
 				},
 				"variableHistory": {
 					"viewHistory": "Verlauf von {{name}} anzeigen",
-					"heading": "Verlauf von {{name}}",
+					"heading": "Verlauf von <code/>",
 					"back": "Zurück zu den Variablen",
-					"scope": "Gültigkeitsbereich",
 					"scopeGlobal": "Global",
 					"scopeLocal": "Lokal · {{element}}",
 					"currentValue": "Aktueller Wert",
@@ -2336,13 +2338,12 @@
 					"columns": {
 						"element": "Element",
 						"actor": "Akteur",
-						"operation": "Vorgang",
 						"value": "Wert",
 						"time": "Zeit"
 					},
-					"count_one": "{{loaded}} von {{count}} Änderung",
-					"count_other": "{{loaded}} von {{count}} Änderungen",
-					"countLowerBound": "{{loaded}} von {{count}}+ Änderungen",
+					"count_one": "{{count}} Änderung",
+					"count_other": "{{count}} Änderungen",
+					"countLowerBound": "{{count}}+ Änderungen",
 					"filterByElement": "Nur Änderungen bei {{element}} anzeigen",
 					"filteredBy": "Gefiltert nach: {{element}}",
 					"removeElementFilter": "Filter entfernen: {{element}}",
@@ -2430,7 +2431,8 @@
 					"entryError": "Wir konnten diese Änderung nicht laden",
 					"entryForbidden": "Sie haben keine Berechtigung, diese Änderung anzuzeigen",
 					"meta": {
-						"elementInstanceKey": "Elementinstanzschlüssel"
+						"elementInstanceKey": "Elementinstanzschlüssel",
+						"operation": "Vorgang"
 					}
 				}
 			},

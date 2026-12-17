@@ -14,7 +14,6 @@ import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod
 import type {BusinessObjects} from 'bpmn-js/lib/NavigatedViewer';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {getVariableHistoryActor} from '../getVariableHistoryActor';
-import {getVariableOperationLabel} from '../getVariableOperationLabel';
 import {getVariableHistoryElementId} from '../getVariableHistoryElementId';
 import {VariableHistoryEntryDetails} from './VariableHistoryEntryDetails';
 import {VariableHistoryElement} from './VariableHistoryElement';
@@ -88,13 +87,6 @@ const VariableHistoryTable: React.FC<Props> = ({
 						</span>
 					);
 				},
-			},
-			{
-				id: 'operation',
-				header: t('operate.processInstance.variableHistory.columns.operation'),
-				cell: ({row}) => (
-					<span className="text-sm">{getVariableOperationLabel(t, row.original.variableOperationType)}</span>
-				),
 			},
 			{
 				id: 'value',

@@ -7,7 +7,7 @@
  */
 
 import {useEffect, useId, useRef} from 'react';
-import {useTranslation} from 'react-i18next';
+import {Trans, useTranslation} from 'react-i18next';
 import {Button, DataTableSkeleton, IconButton, Tag} from '@carbon/react';
 import {ArrowLeft, Close, Filter, InformationFilled} from '@carbon/react/icons';
 import {EmptyMessage} from '#/operate/shared/EmptyMessage/EmptyMessage';
@@ -16,6 +16,8 @@ import {useVariableHistory} from './useVariableHistory';
 import {useVariableHistoryFilterFocus} from './useVariableHistoryFilterFocus';
 import {VariableHistoryTable} from './VariableHistoryTable';
 import {VariableHistoryError} from './VariableHistoryError';
+import {VariableHistoryCurrentValue} from './VariableHistoryCurrentValue';
+import {VariablesForm} from './VariablesForm';
 import {
 	BackButton,
 	Container,
@@ -27,9 +29,9 @@ import {
 	GapHeading,
 	HeaderNote,
 	HeadingRow,
+	InlineCode,
 	MessageContainer,
 	Title,
-	ValuePreview,
 } from './variableHistory.styled';
 
 const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
@@ -57,26 +59,34 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 						{t('operate.processInstance.variableHistory.back')}
 					</BackButton>
 					<Title id={headingId} ref={headingRef} tabIndex={-1}>
-						{t('operate.processInstance.variableHistory.heading', {name: history.name})}
+						<Trans
+							i18nKey="operate.processInstance.variableHistory.heading"
+							components={{code: <InlineCode>{history.name}</InlineCode>}}
+						/>
 					</Title>
+					{history.scopeLabel !== undefined && (
+						<Tag type="gray" size="sm">
+							{history.scopeLabel}
+						</Tag>
+					)}
 					{history.countLabel !== null && <Count>{history.countLabel}</Count>}
 				</HeadingRow>
-				<Facts>
-					{history.scopeLabel !== undefined && (
-						<div>
-							<dt>{t('operate.processInstance.variableHistory.scope')}</dt>
-							<dd>{history.scopeLabel}</dd>
-						</div>
-					)}
-					{history.currentValue !== undefined && (
-						<div>
-							<dt>{t('operate.processInstance.variableHistory.currentValue')}</dt>
-							<dd>
-								<ValuePreview>{history.currentValue}</ValuePreview>
-							</dd>
-						</div>
-					)}
-				</Facts>
+				{history.currentVariable !== undefined && (
+					<VariablesForm scopeKey={history.currentVariable.scopeKey}>
+						<Facts>
+							<div>
+								<dt>{t('operate.processInstance.variableHistory.currentValue')}</dt>
+								<dd>
+									<VariableHistoryCurrentValue
+										variable={history.currentVariable}
+										canEdit={history.canEditCurrentVariable}
+										forbiddenInfo={history.forbiddenInfo}
+									/>
+								</dd>
+							</div>
+						</Facts>
+					</VariablesForm>
+				)}
 				<span
 					role="status"
 					aria-label={t('operate.processInstance.variableHistory.currentValue')}
@@ -159,7 +169,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					</Button>
 				</MessageContainer>
 			) : history.isLoading ? (
-				<DataTableSkeleton columnCount={6} rowCount={5} showHeader={false} showToolbar={false} />
+				<DataTableSkeleton columnCount={5} rowCount={5} showHeader={false} showToolbar={false} />
 			) : history.items.length === 0 ? (
 				<MessageContainer>
 					{history.filterLabel === null ? (

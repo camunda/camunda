@@ -15,6 +15,7 @@ import {EmptyMessage} from '#/operate/shared/EmptyMessage/EmptyMessage';
 import {ErrorMessage} from '#/operate/shared/ErrorMessage/ErrorMessage';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {getVariableHistoryActor} from './getVariableHistoryActor';
+import {getVariableOperationLabel} from './getVariableOperationLabel';
 import {useVariableHistoryEntry} from './useVariableHistoryEntry';
 import {useScrollIntoViewWhenReady} from './useScrollIntoViewWhenReady';
 import {VariableHistoryValueDiff} from './VariableHistoryValueDiff';
@@ -116,6 +117,10 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 				<div>
 					<dt>{t('operate.processInstance.variableHistory.meta.elementInstanceKey')}</dt>
 					<dd>{item.elementInstanceKey ?? '—'}</dd>
+				</div>
+				<div>
+					<dt>{t('operate.processInstance.variableHistory.meta.operation')}</dt>
+					<dd>{getVariableOperationLabel(t, item.variableOperationType)}</dd>
 				</div>
 			</Meta>
 			<VariableHistoryFullDiffModal

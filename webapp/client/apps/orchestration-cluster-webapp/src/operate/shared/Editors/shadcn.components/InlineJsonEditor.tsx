@@ -9,7 +9,7 @@
 import {useMemo, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {cn} from '#/shared/cn';
-import {beautifyJSON} from '#/shared/json/beautifyJSON';
+import {beautifyEditorJSON} from '#/operate/shared/Editors/variableJSON';
 import {isValidJSON} from '#/shared/json/isValidJSON';
 import {beautifyTruncatedJSON} from '#/operate/shared/Editors/beautifyTruncatedJSON';
 import {RichTextEditor} from './RichTextEditor';
@@ -61,7 +61,7 @@ const InlineJsonEditor = ({
 		if (!isReadOnly && isModified) {
 			return value;
 		}
-		return isTruncatedValue ? beautifyTruncatedJSON(value) : beautifyJSON(value);
+		return isTruncatedValue ? beautifyTruncatedJSON(value) : beautifyEditorJSON(value);
 	}, [value, isReadOnly, isModified, isTruncatedValue]);
 	const height =
 		Math.min(Math.max(1, displayValue.split('\n').length), maxLines) * LINE_HEIGHT_PX + 2 * VERTICAL_PADDING_PX;

@@ -12,6 +12,7 @@ import {useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from 'react-i18next';
 import {Button} from '@carbon/react';
 import {RichTextEditorModal} from '#/operate/shared/Editors/RichTextEditorModal';
+import {ForbiddenError} from '#/shared/errors';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {variableQuery} from './variables.queries';
 import {MaximizeButton} from './MaximizeButton';
@@ -23,9 +24,16 @@ type Props = {
 	variableName: string;
 	buttonLabel?: string;
 	canEdit?: boolean;
+	forbiddenInfo?: string;
 };
 
-const ViewFullVariableButton: React.FC<Props> = ({variableKey, variableName, buttonLabel, canEdit = false}) => {
+const ViewFullVariableButton: React.FC<Props> = ({
+	variableKey,
+	variableName,
+	buttonLabel,
+	canEdit = false,
+	forbiddenInfo,
+}) => {
 	const {t} = useTranslation();
 	const queryClient = useQueryClient();
 	const form = useForm<VariableFormValues>();
@@ -40,12 +48,21 @@ const ViewFullVariableButton: React.FC<Props> = ({variableKey, variableName, but
 		setIsLoading(true);
 		try {
 			setFullValue((await queryClient.fetchQuery(variableQuery(variableKey))).value);
-		} catch {
-			notificationsStore.displayNotification({
-				kind: 'error',
-				title: t('operate.shared.editors.fetchFailed', {label: variableName}),
-				isDismissable: true,
-			});
+		} catch (error) {
+			notificationsStore.displayNotification(
+				error instanceof ForbiddenError && forbiddenInfo !== undefined
+					? {
+							kind: 'info',
+							title: t('operate.processInstance.variableHistory.currentVariableForbidden'),
+							subtitle: forbiddenInfo,
+							isDismissable: true,
+						}
+					: {
+							kind: 'error',
+							title: t('operate.shared.editors.fetchFailed', {label: variableName}),
+							isDismissable: true,
+						},
+			);
 		} finally {
 			setIsLoading(false);
 		}
