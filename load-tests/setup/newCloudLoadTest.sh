@@ -6,10 +6,13 @@ set -exo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: newCloudLoadTest.sh <namespace>
+Usage: newCloudLoadTest.sh <namespace> [ttl_days]
 
 Arguments:
   namespace          Base namespace name. Will be prefixed with "c8-" if missing.
+  ttl_days           Optional. Non-negative integer for namespace TTL in days. Default: 1.
+                     The TTL cleanup workflow deletes the namespace on its deadline date
+                     (daily run at 04:00 UTC, benchmark cluster only).
 
 Options:
   -h, --help         Show this help message.
@@ -17,6 +20,7 @@ Options:
 Examples:
   ./newCloudLoadTest.sh demo
   ./newCloudLoadTest.sh c8-demo
+  ./newCloudLoadTest.sh demo 7
 EOF
 }
 
@@ -44,6 +48,9 @@ if [[ ! "$namespace" =~ ^c8- ]]; then
   echo "Namespace prefix added: $namespace"
 fi
 
+ttl_days="$(parse_ttl "${2:-1}")"
+deadline_date="$(compute_deadline_date "$ttl_days")"
+
 git_author=${GIT_AUTHOR:-$(compute_git_author)}
 
 # LOAD_TEST_SKIP_KUBECTL=true only scaffolds the folder, for the golden file tests.
@@ -56,6 +63,10 @@ if [ "${LOAD_TEST_SKIP_KUBECTL:-false}" != "true" ]; then
   # Label namespace with author and purpose
   kubectl label namespace "$namespace" camunda.io/purpose=load-test --overwrite
   kubectl label namespace "$namespace" camunda.io/created-by="$git_author" --overwrite
+
+  # Label namespace with the deadline, so the TTL cleanup workflow (which only selects
+  # namespaces carrying a deadline-date label) deletes it on the deadline date.
+  kubectl label namespace "$namespace" deadline-date="$deadline_date" --overwrite
 fi
 
 cp -rv saas-default/ $namespace
