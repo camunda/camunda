@@ -101,6 +101,10 @@ public class Engine implements EngineProcessor {
     return supportedClusterBehavior;
   }
 
+  boolean isVersionCheckRestrictionEnabled() {
+    return config.isVersionCheckRestrictionEnabled();
+  }
+
   /**
    * Returns whether scaling is currently in progress. This can be used to determine if certain
    * operations like checkpoint creation should be blocked.
@@ -183,7 +187,9 @@ public class Engine implements EngineProcessor {
 
     committedClusterBehaviorCheck =
         new CommittedClusterBehaviorCheck(
-            recordProcessorContext.getPartitionId(), supportedClusterBehavior);
+            recordProcessorContext.getPartitionId(),
+            supportedClusterBehavior,
+            config.isVersionCheckRestrictionEnabled());
     checkCommittedClusterBehavior();
   }
 

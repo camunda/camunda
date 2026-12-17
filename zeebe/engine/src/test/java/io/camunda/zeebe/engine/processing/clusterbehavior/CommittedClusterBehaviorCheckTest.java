@@ -23,7 +23,7 @@ final class CommittedClusterBehaviorCheckTest {
     // given
     final var version = new SemanticVersion(8, 11, 0, null, null);
     final var supported = ClusterBehavior.ofOrdinals(version, 0, 1, 2, 5);
-    final var check = new CommittedClusterBehaviorCheck(1, supported);
+    final var check = new CommittedClusterBehaviorCheck(1, supported, true);
     // ordinals 0 to 2147483645 are implied, and the one word holds 2147483647 but not 2147483646
     final var committed =
         new ClusterBehavior(2147483646, new long[] {0xbfffffffffffffffL}, version);

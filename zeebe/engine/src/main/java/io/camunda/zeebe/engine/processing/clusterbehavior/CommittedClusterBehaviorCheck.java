@@ -16,20 +16,27 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Checks that this binary can run a partition with the committed cluster behavior. It cannot if the
- * committed set has a capability that this binary does not support.
+ * committed set has a capability that this binary does not support, or if the committed behavior
+ * version is newer than this binary's version. The version check is skipped if either version is
+ * unknown or if {@code versionCheckRestrictionEnabled} is off.
  */
 @NullMarked
 public final class CommittedClusterBehaviorCheck {
 
   private final int partitionId;
   private final ClusterBehavior supported;
+  private final boolean versionCheckRestrictionEnabled;
 
   /**
    * @param supported the whole catalog of this binary with its version, not the enabled behavior
    */
-  public CommittedClusterBehaviorCheck(final int partitionId, final ClusterBehavior supported) {
+  public CommittedClusterBehaviorCheck(
+      final int partitionId,
+      final ClusterBehavior supported,
+      final boolean versionCheckRestrictionEnabled) {
     this.partitionId = partitionId;
     this.supported = supported;
+    this.versionCheckRestrictionEnabled = versionCheckRestrictionEnabled;
   }
 
   /**
@@ -37,16 +44,27 @@ public final class CommittedClusterBehaviorCheck {
    *     cluster behavior
    */
   public void check(final ClusterBehavior committed) {
-    if (ClusterBehavior.isSuperset(supported, committed)) {
+    final boolean versionCheckFailed = failsVersionCheck(committed);
+    if (ClusterBehavior.isSuperset(supported, committed) && !versionCheckFailed) {
       return;
     }
 
     final var minimumVersion = minimumVersion(committed);
-    throw new IncompatibleStateException(reason(committed, minimumVersion), minimumVersion);
+    throw new IncompatibleStateException(
+        reason(committed, versionCheckFailed, minimumVersion), minimumVersion);
+  }
+
+  private boolean failsVersionCheck(final ClusterBehavior committed) {
+    return versionCheckRestrictionEnabled
+        && !isUnknown(supported.behaviorVersion())
+        && !isUnknown(committed.behaviorVersion())
+        && committed.behaviorVersion().compareTo(supported.behaviorVersion()) > 0;
   }
 
   private String reason(
-      final ClusterBehavior committed, final @Nullable VersionInfo minimumVersion) {
+      final ClusterBehavior committed,
+      final boolean versionCheckFailed,
+      final @Nullable VersionInfo minimumVersion) {
     final var reason =
         new StringBuilder("Partition ")
             .append(partitionId)
@@ -56,7 +74,13 @@ public final class CommittedClusterBehaviorCheck {
             .append(supported.behaviorVersion())
             .append("; unknown capabilities [")
             .append(unknownCapabilities(committed))
-            .append("]. Upgrade to a compatible broker");
+            .append(']');
+    if (versionCheckFailed) {
+      reason.append("; committed behavior version is newer than the binary version");
+    } else if (!versionCheckRestrictionEnabled) {
+      reason.append("; version check skipped because versionCheckRestrictionEnabled=false");
+    }
+    reason.append(". Upgrade to a compatible broker");
     if (minimumVersion != null) {
       reason.append(", version ").append(minimumVersion).append(" or newer");
     }

@@ -207,6 +207,167 @@ public final class ClusterBehaviorReplayTest {
   }
 
   @Test
+  public void shouldStopOnUnknownCapabilitiesInASnapshotWhenTheVersionCheckIsDisabled() {
+    // given
+    final var committed =
+        engine
+            .clusterBehavior()
+            .withClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 2, 3, 4))
+            .commit();
+    assertThat(committed.getRecordType()).isEqualTo(RecordType.EVENT);
+    engine.awaitStateCommitFor(committed);
+    engine.snapshot();
+    engine.stop();
+    engine
+        .withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0))
+        .withEngineConfig(cfg -> cfg.setVersionCheckRestrictionEnabled(false));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    assertStopped(
+        "the disabled flag skips neither the snapshot's capability check nor the next patch as"
+            + " minimum",
+        "Partition 1 cannot replay committed cluster behavior: committed behavior version 8.11.0,"
+            + " binary version 8.11.0; unknown capabilities [2-4]; version check skipped because"
+            + " versionCheckRestrictionEnabled=false. Upgrade to a compatible broker, version"
+            + " 8.11.1 or newer.",
+        new VersionInfo(8, 11, 1));
+  }
+
+  @Test
+  public void shouldStopOnANewerPatchVersion() {
+    // given
+    engine.stop();
+    engine.writeRecords(committedBatch(301, ClusterBehavior.ofOrdinals(version("8.11.1"), 0, 2)));
+    engine.withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0, 2));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    assertStopped(
+        "a newer patch version stops the binary even with the same capabilities",
+        "Partition 1 cannot replay committed cluster behavior: committed behavior version 8.11.1,"
+            + " binary version 8.11.0; unknown capabilities []; committed behavior version is"
+            + " newer than the binary version. Upgrade to a compatible broker, version 8.11.1 or"
+            + " newer.",
+        new VersionInfo(8, 11, 1));
+  }
+
+  @Test
+  public void shouldStopOnANewerMinorVersion() {
+    // given
+    engine.stop();
+    engine.writeRecords(committedBatch(401, ClusterBehavior.ofOrdinals(version("8.12.0"))));
+    engine.withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0, 2));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    assertStopped(
+        "a newer minor version stops the binary even with an empty set",
+        "Partition 1 cannot replay committed cluster behavior: committed behavior version 8.12.0,"
+            + " binary version 8.11.0; unknown capabilities []; committed behavior version is"
+            + " newer than the binary version. Upgrade to a compatible broker, version 8.12.0 or"
+            + " newer.",
+        new VersionInfo(8, 12, 0));
+  }
+
+  @Test
+  public void shouldStopOnANewerMajorVersion() {
+    // given
+    engine.stop();
+    engine.writeRecords(committedBatch(501, ClusterBehavior.ofOrdinals(version("9.0.0"), 2)));
+    engine.withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0, 2));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    assertStopped(
+        "a newer major version stops the binary even with a subset",
+        "Partition 1 cannot replay committed cluster behavior: committed behavior version 9.0.0,"
+            + " binary version 8.11.0; unknown capabilities []; committed behavior version is"
+            + " newer than the binary version. Upgrade to a compatible broker, version 9.0.0 or"
+            + " newer.",
+        new VersionInfo(9, 0, 0));
+  }
+
+  @Test
+  public void shouldStopOnANewerVersionInASnapshotWithoutATail() {
+    // given
+    final var committed =
+        engine
+            .clusterBehavior()
+            .withClusterBehavior(ClusterBehavior.ofOrdinals(version("8.12.0")))
+            .commit();
+    assertThat(committed.getRecordType()).isEqualTo(RecordType.EVENT);
+    engine.awaitStateCommitFor(committed);
+    engine.snapshot();
+    engine.stop();
+    engine.withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0, 2));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    assertStopped(
+        "the snapshot's version is checked on recovery",
+        "Partition 1 cannot replay committed cluster behavior: committed behavior version 8.12.0,"
+            + " binary version 8.11.0; unknown capabilities []; committed behavior version is"
+            + " newer than the binary version. Upgrade to a compatible broker, version 8.12.0 or"
+            + " newer.",
+        new VersionInfo(8, 12, 0));
+  }
+
+  @Test
+  public void shouldReportBothUnknownCapabilitiesAndANewerVersion() {
+    // given
+    engine.stop();
+    engine.writeRecords(
+        committedBatch(601, ClusterBehavior.ofOrdinals(version("8.12.0"), 0, 1, 200)));
+    engine.withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0, 2));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    assertStopped(
+        "both checks fail and the committed version is the minimum",
+        "Partition 1 cannot replay committed cluster behavior: committed behavior version 8.12.0,"
+            + " binary version 8.11.0; unknown capabilities [1, 200]; committed behavior version"
+            + " is newer than the binary version. Upgrade to a compatible broker, version 8.12.0"
+            + " or newer.",
+        new VersionInfo(8, 12, 0));
+  }
+
+  @Test
+  public void shouldStopOnUnknownCapabilitiesWhenTheVersionCheckIsDisabled() {
+    // given
+    engine.stop();
+    engine.writeRecords(
+        committedBatch(701, ClusterBehavior.ofOrdinals(version("8.12.0"), 2, 3, 4)));
+    engine
+        .withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0))
+        .withEngineConfig(cfg -> cfg.setVersionCheckRestrictionEnabled(false));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    assertStopped(
+        "the disabled flag skips only the version check",
+        "Partition 1 cannot replay committed cluster behavior: committed behavior version 8.12.0,"
+            + " binary version 8.11.0; unknown capabilities [2-4]; version check skipped because"
+            + " versionCheckRestrictionEnabled=false. Upgrade to a compatible broker, version"
+            + " 8.12.0 or newer.",
+        new VersionInfo(8, 12, 0));
+  }
+
+  @Test
   public void shouldStopOnUnknownCapabilitiesWhenTheBinaryVersionIsUnknown() {
     // given
     engine.stop();
@@ -253,6 +414,159 @@ public final class ClusterBehaviorReplayTest {
     final long markerPosition =
         engine.writeRecords(committedBatch(1002, ClusterBehavior.ofOrdinals(version("8.11.0"))));
     engine.withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0, 2));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    awaitReplayedPast(markerPosition);
+    if (mode == StreamProcessorMode.PROCESSING) {
+      final var resetted = engine.clock().reset();
+      assertThat(resetted.getRecordType())
+          .describedAs("the leader processes a fresh command")
+          .isEqualTo(RecordType.EVENT);
+      assertThat(resetted.getIntent())
+          .describedAs("the leader processes a fresh command")
+          .isEqualTo(ClockIntent.RESETTED);
+    }
+    assertThat(engine.getStreamProcessor(1).isFailed())
+        .describedAs("the stream processor keeps running")
+        .isFalse();
+  }
+
+  @Test
+  public void shouldContinueWithAnOlderVersionAndASubset() {
+    // given
+    engine.stop();
+    engine.writeRecords(committedBatch(1101, ClusterBehavior.ofOrdinals(version("8.9.9"), 2)));
+    final long markerPosition =
+        engine.writeRecords(committedBatch(1102, ClusterBehavior.ofOrdinals(version("8.11.0"))));
+    engine.withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0, 2));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    awaitReplayedPast(markerPosition);
+    if (mode == StreamProcessorMode.PROCESSING) {
+      final var resetted = engine.clock().reset();
+      assertThat(resetted.getRecordType())
+          .describedAs("the leader processes a fresh command")
+          .isEqualTo(RecordType.EVENT);
+      assertThat(resetted.getIntent())
+          .describedAs("the leader processes a fresh command")
+          .isEqualTo(ClockIntent.RESETTED);
+    }
+    assertThat(engine.getStreamProcessor(1).isFailed())
+        .describedAs("the stream processor keeps running")
+        .isFalse();
+  }
+
+  @Test
+  public void shouldContinueWithAnUnknownCommittedVersion() {
+    // given
+    engine.stop();
+    engine.writeRecords(
+        committedBatch(1201, ClusterBehavior.ofOrdinals(ClusterBehavior.UNKNOWN_VERSION, 2)));
+    final long markerPosition =
+        engine.writeRecords(committedBatch(1202, ClusterBehavior.ofOrdinals(version("8.11.0"))));
+    engine.withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0, 2));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    awaitReplayedPast(markerPosition);
+    if (mode == StreamProcessorMode.PROCESSING) {
+      final var resetted = engine.clock().reset();
+      assertThat(resetted.getRecordType())
+          .describedAs("the leader processes a fresh command")
+          .isEqualTo(RecordType.EVENT);
+      assertThat(resetted.getIntent())
+          .describedAs("the leader processes a fresh command")
+          .isEqualTo(ClockIntent.RESETTED);
+    }
+    assertThat(engine.getStreamProcessor(1).isFailed())
+        .describedAs("the stream processor keeps running")
+        .isFalse();
+  }
+
+  @Test
+  public void shouldContinueWithAnUnknownBinaryVersion() {
+    // given
+    engine.stop();
+    engine.writeRecords(committedBatch(1301, ClusterBehavior.ofOrdinals(version("8.12.0"), 2)));
+    final long markerPosition =
+        engine.writeRecords(committedBatch(1302, ClusterBehavior.ofOrdinals(version("8.11.0"))));
+    engine.withSupportedClusterBehavior(
+        ClusterBehavior.ofOrdinals(ClusterBehavior.UNKNOWN_VERSION, 0, 2));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    awaitReplayedPast(markerPosition);
+    if (mode == StreamProcessorMode.PROCESSING) {
+      final var resetted = engine.clock().reset();
+      assertThat(resetted.getRecordType())
+          .describedAs("the leader processes a fresh command")
+          .isEqualTo(RecordType.EVENT);
+      assertThat(resetted.getIntent())
+          .describedAs("the leader processes a fresh command")
+          .isEqualTo(ClockIntent.RESETTED);
+    }
+    assertThat(engine.getStreamProcessor(1).isFailed())
+        .describedAs("the stream processor keeps running")
+        .isFalse();
+  }
+
+  @Test
+  public void shouldContinueWithANewerVersionWhenTheVersionCheckIsDisabled() {
+    // given
+    engine.stop();
+    engine.writeRecords(committedBatch(1401, ClusterBehavior.ofOrdinals(version("8.12.0"), 2)));
+    final long markerPosition =
+        engine.writeRecords(committedBatch(1402, ClusterBehavior.ofOrdinals(version("8.11.0"))));
+    engine
+        .withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0, 2))
+        .withEngineConfig(cfg -> cfg.setVersionCheckRestrictionEnabled(false));
+
+    // when
+    engine.start(mode, false);
+
+    // then
+    awaitReplayedPast(markerPosition);
+    if (mode == StreamProcessorMode.PROCESSING) {
+      final var resetted = engine.clock().reset();
+      assertThat(resetted.getRecordType())
+          .describedAs("the leader processes a fresh command")
+          .isEqualTo(RecordType.EVENT);
+      assertThat(resetted.getIntent())
+          .describedAs("the leader processes a fresh command")
+          .isEqualTo(ClockIntent.RESETTED);
+    }
+    assertThat(engine.getStreamProcessor(1).isFailed())
+        .describedAs("the stream processor keeps running")
+        .isFalse();
+  }
+
+  @Test
+  public void shouldContinueFromANewerVersionInASnapshotWhenTheVersionCheckIsDisabled() {
+    // given
+    final var committed =
+        engine
+            .clusterBehavior()
+            .withClusterBehavior(ClusterBehavior.ofOrdinals(version("8.12.0")))
+            .commit();
+    assertThat(committed.getRecordType()).isEqualTo(RecordType.EVENT);
+    engine.awaitStateCommitFor(committed);
+    engine.snapshot();
+    engine.stop();
+    final long markerPosition =
+        engine.writeRecords(committedBatch(1601, ClusterBehavior.ofOrdinals(version("8.11.0"))));
+    engine
+        .withSupportedClusterBehavior(ClusterBehavior.ofOrdinals(version("8.11.0"), 0, 2))
+        .withEngineConfig(cfg -> cfg.setVersionCheckRestrictionEnabled(false));
 
     // when
     engine.start(mode, false);

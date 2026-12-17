@@ -139,13 +139,16 @@ public final class StreamProcessorTransitionStep implements PartitionTransitionS
         || (newRole == Role.CANDIDATE && currentRole != Role.FOLLOWER);
   }
 
-  // the max message size is a network setting, so EngineCfg can't set it
+  // EngineCfg can't set these: the max message size is a network setting and the version check
+  // flag an experimental broker setting
   static EngineConfiguration createEngineConfiguration(final BrokerCfg brokerCfg) {
     return brokerCfg
         .getExperimental()
         .getEngine()
         .createEngineConfiguration()
-        .setMaxResponseMessageSize((int) brokerCfg.getNetwork().getMaxMessageSizeInBytes());
+        .setMaxResponseMessageSize((int) brokerCfg.getNetwork().getMaxMessageSizeInBytes())
+        .setVersionCheckRestrictionEnabled(
+            brokerCfg.getExperimental().isVersionCheckRestrictionEnabled());
   }
 
   /**
