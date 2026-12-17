@@ -14,6 +14,7 @@ import {AnalysisPage} from './pages/AnalysisPage';
 import {CollectionPage} from './pages/CollectionPage';
 import {DashboardPage} from './pages/DashboardPage';
 import {HomePage} from './pages/HomePage';
+import {ProcessesPage} from './pages/ProcessesPage';
 import {ReportPage} from './pages/ReportPage';
 import {login, LOGIN_TIMEOUT, NO_SESSION} from './setup/login';
 
@@ -38,6 +39,7 @@ type Fixtures = {
   /** A page without any session, e.g. to open public share links. */
   anonymousPage: Page;
   homePage: HomePage;
+  processesPage: ProcessesPage;
   collectionPage: CollectionPage;
   reportPage: ReportPage;
   dashboardPage: DashboardPage;
@@ -99,6 +101,9 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   },
   homePage: async ({page}, use) => {
     await use(new HomePage(page));
+  },
+  processesPage: async ({page}, use) => {
+    await use(new ProcessesPage(page));
   },
   collectionPage: async ({page}, use) => {
     await use(new CollectionPage(page));

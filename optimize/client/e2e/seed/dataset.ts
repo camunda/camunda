@@ -119,8 +119,8 @@ export const INCIDENT_PROCESS = {
 } as const;
 
 export const USERS = {
-  demo: {username: 'demo', password: 'demo'},
-  john: {username: 'john', password: 'john'},
+  demo: {username: 'demo', password: 'demo', email: 'demo@example.com'},
+  john: {username: 'john', password: 'john', email: 'john@example.com'},
 } as const;
 
 export type UserName = keyof typeof USERS;

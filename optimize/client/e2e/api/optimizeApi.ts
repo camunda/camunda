@@ -112,6 +112,11 @@ export class OptimizeApi {
     return id;
   }
 
+  /** Sets or, with `null`, removes the owner of a process. The owner is a user id, not a name. */
+  async setProcessOwner(processKey: ProcessKey, ownerId: string | null): Promise<void> {
+    await this.put(`/api/process/${processKey}`, {ownerId, processDigest: {enabled: false}});
+  }
+
   private post<T>(url: string, data: unknown): Promise<T> {
     return this.send('post', url, data);
   }
