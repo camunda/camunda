@@ -433,6 +433,8 @@ registerProject(":camunda-secret-store-env", "secret-store/secret-store-env")
 
 registerProject(":camunda-secret-store-azure", "secret-store/secret-store-azure")
 
+registerProject(":camunda-secret-store-hashicorp-vault", "secret-store/secret-store-hashicorp-vault")
+
 registerProject(":zeebe-rebalance", "zeebe/rebalance")
 
 registerProject(":zeebe-test-util", "zeebe/test-util")

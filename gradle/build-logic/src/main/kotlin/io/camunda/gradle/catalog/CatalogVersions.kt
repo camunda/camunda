@@ -39,6 +39,7 @@ internal fun VersionCatalogBuilder.catalogVersions(
     optimizePomVersion("version.elasticsearch-java-client"),
   )
   version("azure-sdk", pomVersion("version.azure-sdk"))
+  version("vault-java-driver", pomVersion("version.vault-java-driver"))
   version("com-cronutils-cron-utils", pomVersion("version.cron-utils"))
   version("com-esotericsoftware-kryo", pomVersion("version.kryo"))
   version("com-esotericsoftware-minlog", pomVersion("version.minlog"))

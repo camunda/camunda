@@ -207,6 +207,7 @@
     <!-- renovate: datasource=docker depName=nagyesta/lowkey-vault -->
     <version.lowkey-vault.container>7.4.38-ubi10-minimal@sha256:5481360c1092a7eba0802472de67965428c1c8585bed9fe0ffdc030dc2966ceb</version.lowkey-vault.container>
     <version.awssdk>2.60.4</version.awssdk>
+    <version.vault-java-driver>7.0.0</version.vault-java-driver>
     <version.toxiproxy>2.1.11</version.toxiproxy>
     <version.validation-api>3.1.1</version.validation-api>
     <version.bind-api>4.0.6</version.bind-api>
@@ -1188,6 +1189,18 @@
         <groupId>io.camunda</groupId>
         <artifactId>camunda-secret-store-azure</artifactId>
         <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>camunda-secret-store-hashicorp-vault</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.github.jopenlibs</groupId>
+        <artifactId>vault-java-driver</artifactId>
+        <version>${version.vault-java-driver}</version>
       </dependency>
 
       <!-- Camunda Process Testing modules -->
