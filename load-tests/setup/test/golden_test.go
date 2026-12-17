@@ -341,7 +341,7 @@ func TestSaasGoldenFiles(t *testing.T) {
 }
 
 // TestInstallLoadTestSetupKeepsMakefileFlagsWhenAdditionalConfigurationIsProvided
-// simulates the real CI invocation (camunda-load-test.yml), which always sets
+// simulates the real CI invocation (load-test-install-camunda-platform.sh), which always sets
 // additional_load_test_setup_configuration on the make command line. In GNU
 // Make, a command-line-origin variable silently suppresses any later `+=` to
 // it inside the Makefile, so a makefile-computed default routed through that
@@ -508,10 +508,10 @@ func writeStub(t *testing.T, dir, name, body string) {
 	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755))
 }
 
-// TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone simulates stable-branch
-// workflows (stable/8.7, stable/8.8, stable/8.9), which pass
-// `secondary_storage=none enable_optimize=true` on the make command line when the
-// user leaves enable-optimize at its default. Command-line origin overrides the
+// TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone simulates a caller that
+// passes `secondary_storage=none enable_optimize=true` on the make command line when the
+// user leaves enable-optimize at its default, as the stable workflows did before they
+// deployed through camunda-load-test-deploy.yml. Command-line origin overrides the
 // `enable_optimize ?= false` baked by newLoadTest.sh, so common.mk itself must
 // skip the un-scaffolded camunda-platform-values-optimize*.yaml files for none.
 func TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone(t *testing.T) {
