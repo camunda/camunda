@@ -139,6 +139,12 @@ CHECKS = [
      "the change binds job to a test object"),
     (re.compile(r"\.\.\.\s*\(?\s*(?:" + NAMES + r"|testInfo)\b"),
      "the change spreads a test object"),
+    # A helper that returns test.info() hands it to callers this scan does not
+    # follow; passing it to a call, as in captureScreenshot(page, test.info()), is fine.
+    (re.compile(r"(?:\breturn\b|=>|(?<![=!<>])=(?![=>])|[?:\[]|\|\||&&|\?\?)\s*(?:\(\s*)*"
+                r"(?:" + NAMES + r")\s*\.\s*info\s*\(\s*\)\s*(?:\)\s*)*"
+                r"(?:(?:as|satisfies)\b|[,;:)\]}]|$)", re.M),
+     "the change returns a test's info or binds it to a name"),
     # A destructuring pattern, in an assignment or a parameter list, that takes
     # a modifier by name or by a computed key from whatever it is given.
     # A type annotation may follow the pattern, as in ({skip}: TestInfo) =>.
@@ -885,6 +891,60 @@ def removal_exposes_code(patch):
     return False
 
 
+def lex_state(line, state):
+    """The lexer state after one line: "code", "comment" (inside /* */) or
+    "template" (inside a template literal). Strings close on their line."""
+    i, n = 0, len(line)
+    while i < n:
+        if state == "comment":
+            j = line.find("*/", i)
+            if j < 0:
+                return state
+            state, i = "code", j + 2
+        elif state == "template":
+            if line[i] == "\\":
+                i += 2
+            elif line[i] == "`":
+                state, i = "code", i + 1
+            else:
+                i += 1
+        elif line.startswith("//", i):
+            return state
+        elif line.startswith("/*", i):
+            state, i = "comment", i + 2
+        elif line[i] == "`":
+            state, i = "template", i + 1
+        elif line[i] in "'\"":
+            q, i = line[i], i + 1
+            while i < n and line[i] != q:
+                i += 2 if line[i] == "\\" else 1
+            i += 1
+        else:
+            i += 1
+    return state
+
+
+def context_state_changed(patch):
+    """Whether an added or removed line puts an unchanged line shown in a hunk
+    into, or out of, a comment or template literal, as an added "/*" above an
+    unchanged if (...) { line does to a test.skip guarded by it."""
+    in_hunk, old, new = False, "code", "code"
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif line.startswith("@@ "):
+            in_hunk, old, new = True, "code", "code"
+        elif in_hunk and line[:1] == " ":
+            if old != new:
+                return True
+            old = new = lex_state(line[1:], old)
+        elif in_hunk and line[:1] == "-":
+            old = lex_state(line[1:], old)
+        elif in_hunk and line[:1] == "+":
+            new = lex_state(line[1:], new)
+    return False
+
+
 def worker_context_changed(patch):
     """Whether a hunk shows a job.fail() call or removes a worker callback line."""
     in_hunk = False
@@ -1057,6 +1117,9 @@ def scan(patch_text):
 
     if removal_exposes_code(patch_text):
         print("the change removes a comment or template delimiter, which can expose unchanged code")
+        sys.exit(1)
+    if context_state_changed(patch_text):
+        print("the change adds or removes a comment or template delimiter around unchanged code")
         sys.exit(1)
     if removed_retries(patch_text):
         print("the change removes a Playwright retries setting")

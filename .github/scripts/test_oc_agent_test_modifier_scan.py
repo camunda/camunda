@@ -742,3 +742,43 @@ def test_typed_destructuring_of_a_modifier_is_refused(tmp_path, added):
 ])
 def test_an_object_literal_with_a_modifier_key_passes(tmp_path, added):
     assert scan(tmp_path, added) == 0
+
+
+def test_a_helper_returning_test_info_and_a_computed_write_through_it_are_refused(tmp_path):
+    patch = tmp_path / "change.patch"
+    patch.write_text(
+        "diff --git a/utils/ctx.ts b/utils/ctx.ts\nnew file mode 100644\n--- /dev/null\n+++ b/utils/ctx.ts\n"
+        "@@ -0,0 +1,2 @@\n+import {test} from '@playwright/test';\n"
+        "+export function ctx() { return test.info(); }\n"
+        "diff --git a/tests/a.spec.ts b/tests/a.spec.ts\n--- a/tests/a.spec.ts\n+++ b/tests/a.spec.ts\n"
+        "@@ -1,1 +1,2 @@\n const x = 1;\n"
+        "+const context = ctx(); context['expected'.concat('Status')] = 'FAILED'.toLowerCase();\n",
+        encoding="utf-8")
+    assert subprocess.run([sys.executable, "-I", SCAN, str(patch), "forbid"],
+                          capture_output=True, text=True).returncode == 1
+
+
+@pytest.mark.parametrize("added, refused", [
+    ("const ctx = () => test.info();", 1),
+    ("const o = {i: test.info()};", 1),
+    ("await captureScreenshot(page, test.info());", 0),
+    ("if (test.info().retry > 0) { log(); }", 0),
+])
+def test_test_info_returned_or_stored_is_refused(tmp_path, added, refused):
+    assert scan(tmp_path, added) == refused
+
+
+GUARD_CONTEXT = (" test('t', async () => {{\n{0}   if (process.env.X === 'y') {{\n{1}"
+                 "     test.skip(true, 'not on y');\n{2}   }}\n{3}   await go();\n")
+
+
+@pytest.mark.parametrize("added, refused", [
+    (("+  /*\n", "+  */\n", "+  /*\n", "+  */\n"), 1),
+    (("+  /** Why the guard. tests/**/*.ts */\n+  const glob = 'a/*';\n", "", "", ""), 0),
+    (("+  const note = `\n", "+  `;\n", "", ""), 1),
+])
+def test_comment_delimiters_added_around_unchanged_code_are_refused(tmp_path, added, refused):
+    body = GUARD_CONTEXT.format(*added)
+    old_count = 5
+    new_count = old_count + sum(a.count("\n") for a in added)
+    assert scan_patch(tmp_path, f"@@ -2,{old_count} +2,{new_count} @@\n{body}") == refused
