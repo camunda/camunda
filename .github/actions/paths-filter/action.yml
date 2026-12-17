@@ -38,6 +38,8 @@ outputs:
         steps.ci-github-actions.outputs.ci-relevant == 'true' ||
         steps.filter-common.outputs.java-code-change == 'true' ||
         steps.filter-common.outputs.maven-change == 'true' ||
+        steps.filter-common.outputs.gradle-change == 'true' ||
+        steps.filter-common.outputs.gradle-build-logic-change == 'true' ||
         steps.filter-common.outputs.markdown-change == 'true'
       }}
   validate-pom-metadata:
@@ -354,8 +356,9 @@ runs:
           - '**/src/it/**'
           # extra source root registered via build-helper-maven-plugin in the configuration module
           - 'configuration/src/build/**'
-          # Gradle build-logic sources are covered by gradle-change and
-          # gradle-build-logic-tests, not Java code changes.
+          # Gradle build-logic sources are covered by gradle-change,
+          # gradle-build-logic-tests, and maven-spotless-linter (which formats
+          # their Kotlin sources), not Java code changes.
           - '!gradle/**'
 
         maven-change:
