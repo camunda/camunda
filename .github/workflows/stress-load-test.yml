@@ -108,6 +108,9 @@ env:
   SOAK_SECONDS: 2700 # 15-min warmup + the 30-min metrics window, same as the PR load test
 
 jobs:
+  # Every setup job sets the Elasticsearch disk through load-test-load, which common.mk appends to
+  # the load-test-setup chart install. The 8.8 and 8.9 workflows have no load-test-setup-helm-values
+  # input, and a stress test runs about an hour, so it does not need the chart's large default disk.
   setup:
     name: Setup
     if: inputs.stable-branch == ''
@@ -121,13 +124,10 @@ jobs:
       scenario: stress
       build-frontend: ${{ inputs.build-frontend }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      load-test-load: ${{ inputs.load-test-load }}
-      load-test-setup-helm-values: ${{ inputs.load-test-setup-helm-values || (inputs.secondary-storage-type == 'elasticsearch' && '--set elasticsearch.storage.requests=64Gi' || '') }}
+      load-test-load: ${{ inputs.load-test-load }} ${{ inputs.load-test-setup-helm-values || (inputs.secondary-storage-type == 'elasticsearch' && '--set elasticsearch.storage.requests=64Gi' || '') }}
 
   # A `uses:` path cannot be dynamic, so each stable branch has its own setup job, and one runs per call.
   # enable-optimize is off without secondary storage, as newLoadTest.sh then skips Optimize's values file.
-  # The 8.8 and 8.9 workflows lack the load-test-setup-helm-values input, so their disk size goes
-  # through load-test-load, which common.mk appends to the same load-test-setup chart install.
   setup-88:
     name: Setup (stable/8.8)
     if: inputs.stable-branch == '8.8'
@@ -174,8 +174,7 @@ jobs:
       build-frontend: ${{ inputs.build-frontend }}
       enable-optimize: ${{ inputs.secondary-storage-type != 'none' }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      load-test-load: ${{ inputs.load-test-load }}
-      load-test-setup-helm-values: ${{ inputs.load-test-setup-helm-values || (inputs.secondary-storage-type == 'elasticsearch' && '--set elasticsearch.storage.requests=64Gi' || '') }}
+      load-test-load: ${{ inputs.load-test-load }} ${{ inputs.load-test-setup-helm-values || (inputs.secondary-storage-type == 'elasticsearch' && '--set elasticsearch.storage.requests=64Gi' || '') }}
 
   # Joins the setup jobs and waits for the pods, so the soak starts when the load test is running.
   # The jobs below use an explicit `!cancelled()`: the implicit success() would skip them because
