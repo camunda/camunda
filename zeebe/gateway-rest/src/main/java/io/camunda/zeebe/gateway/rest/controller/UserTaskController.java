@@ -308,7 +308,7 @@ public class UserTaskController {
                     request.userTaskKey(),
                     request.fetchVariables(),
                     authenticationProvider.getCamundaAuthentication())
-                .thenApplyAsync(ResponseMapper::toUserTaskLookupResult),
+                .thenApply(ResponseMapper::toUserTaskLookupResult),
         Function.identity(),
         HttpStatus.OK);
   }
