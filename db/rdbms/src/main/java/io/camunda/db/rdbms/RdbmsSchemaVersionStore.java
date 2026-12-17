@@ -349,12 +349,12 @@ public class RdbmsSchemaVersionStore {
         && schemaVersion.minor() - appVersion.minor() >= -1;
   }
 
-  private static boolean isNewer(final String recordedVersion, final String stableVersion) {
+  private static boolean isSameOrNewer(final String recordedVersion, final String stableVersion) {
     if (recordedVersion == null) {
       return false;
     }
     return SemanticVersion.parse(recordedVersion)
-        .map(recorded -> recorded.compareTo(SemanticVersion.parse(stableVersion).get()) > 0)
+        .map(recorded -> recorded.compareTo(SemanticVersion.parse(stableVersion).get()) >= 0)
         .orElse(false);
   }
 
@@ -369,7 +369,7 @@ public class RdbmsSchemaVersionStore {
       throws SQLException {
     while (true) {
       final var recordedVersion = readSchemaVersion(connection, prefix);
-      if (isNewer(recordedVersion, stableVersion)) {
+      if (isSameOrNewer(recordedVersion, stableVersion)) {
         return;
       }
       if (recordedVersion != null) {
