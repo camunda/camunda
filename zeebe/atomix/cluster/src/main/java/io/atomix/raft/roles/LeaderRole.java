@@ -72,9 +72,11 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.stream.Stream;
 
 /** Leader state. */
 public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
@@ -292,6 +294,35 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                       "Requested configuration %s must be empty or have at least one active member"
                           .formatted(updatedMembers))
                   .build()));
+    }
+
+    if (raft.isSystemPartition()) {
+      final var fenced = request.fenced();
+      if (!fenced.containsAll(configuration.fenced())) {
+        return CompletableFuture.completedFuture(
+            logResponse(
+                ReconfigureResponse.builder()
+                    .withStatus(Status.ERROR)
+                    .withError(
+                        Type.CONFIGURATION_ERROR,
+                        "A reconfiguration cannot remove committed fences")
+                    .build()));
+      }
+      if (Stream.concat(currentMembers.stream(), updatedMembers.stream())
+          .anyMatch(
+              member ->
+                  member.getType() == RaftMember.Type.ACTIVE
+                      && fenced.contains(
+                          new FencedMember(member.memberId(), member.incarnation())))) {
+        return CompletableFuture.completedFuture(
+            logResponse(
+                ReconfigureResponse.builder()
+                    .withStatus(Status.ERROR)
+                    .withError(
+                        Type.CONFIGURATION_ERROR,
+                        "A voter must not be fenced during joint consensus")
+                    .build()));
+      }
     }
 
     if (Configuration.equalMembership(
@@ -563,9 +594,13 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                   .build()));
       return;
     }
-    // The final configuration keeps the fence list and the membership version of the joint one.
+    // The final configuration keeps the membership version of the joint one. In the system
+    // partition, it also fences the members that leave. It is the final configuration and not the
+    // joint one that fences them, as a leaving voter still counts for the old quorum in the joint
+    // phase. Every leader that ends a joint phase does this, also one that did not start it.
     final var joint = raft.getCluster().getConfiguration();
-    configure(updatedMembers, List.of(), joint.fenced(), joint.membershipVersion())
+    final var fenced = raft.isSystemPartition() ? withLeavingMembersFenced(joint) : joint.fenced();
+    configure(updatedMembers, List.of(), fenced, joint.membershipVersion())
         .whenComplete(
             (leftJointConsensusIndex, leftJointConsensusError) -> {
               if (leftJointConsensusError == null) {
@@ -577,7 +612,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                             .withTerm(configuration.term())
                             .withTime(configuration.time())
                             .withMembers(updatedMembers)
-                            .withFenced(joint.fenced())
+                            .withFenced(fenced)
                             .withMembershipVersion(joint.membershipVersion())
                             .build()));
               } else {
@@ -589,6 +624,28 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                             .build()));
               }
             });
+  }
+
+  /**
+   * The fence list of the configuration that ends the joint phase: the fence list of the joint
+   * configuration, and each member that is in its old members but not in its new members, with its
+   * incarnation. The replaced incarnation of a member is such a member, as the new members have the
+   * member with another incarnation.
+   */
+  private static Collection<FencedMember> withLeavingMembersFenced(final Configuration joint) {
+    final var fenced = new LinkedHashSet<>(joint.fenced());
+    for (final var old : joint.oldMembers()) {
+      final var stays =
+          joint.newMembers().stream()
+              .anyMatch(
+                  member ->
+                      member.memberId().equals(old.memberId())
+                          && member.incarnation() == old.incarnation());
+      if (!stays) {
+        fenced.add(new FencedMember(old.memberId(), old.incarnation()));
+      }
+    }
+    return List.copyOf(fenced);
   }
 
   private boolean isDuplicateReconfigureRequest(final ReconfigureRequest request) {

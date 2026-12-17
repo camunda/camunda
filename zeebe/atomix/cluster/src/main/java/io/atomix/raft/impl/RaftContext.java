@@ -35,6 +35,7 @@ import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.RebalanceConfiguration;
 import io.atomix.raft.SnapshotReplicationListener;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
@@ -381,10 +382,10 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private void registerHandlers(final RaftServerProtocol protocol) {
     protocol.registerConfigureHandler(
         request ->
-            request.committed()
-                ? handleFencedNotice(request)
-                : handleRequestOnContext(
-                    request, () -> role.onConfigure(request), ConfigureResponse::builder));
+            handleRequestOnContext(
+                request,
+                () -> request.committed() ? handleFencedNotice(request) : role.onConfigure(request),
+                ConfigureResponse::builder));
     protocol.registerInstallHandler(
         request ->
             handleRequestOnContext(
@@ -473,7 +474,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       return null;
     }
     final var type =
-        cluster.isConfigurationCommitted()
+        cluster.isCommittedFence(sender, sent.incarnation())
             ? RaftError.Type.FENCED
             : RaftError.Type.ILLEGAL_MEMBER_STATE;
     return new RaftError(
@@ -489,33 +490,17 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    * it.
    */
   private CompletableFuture<ConfigureResponse> handleFencedNotice(final ConfigureRequest request) {
-    final var future = new CompletableFuture<ConfigureResponse>();
-    threadContext.execute(
-        () -> {
-          // like any request: until the start, the server does not know which incarnation it is
-          if (!cluster.isStarted()) {
-            future.complete(
-                stamped(
-                    ConfigureResponse.builder()
-                        .withStatus(Status.ERROR)
-                        .withError(RaftError.Type.UNAVAILABLE, "The server is not started")
-                        .build()));
-            return;
-          }
-          if (isSystemPartition()
-              && request.fenced().stream()
-                  .anyMatch(
-                      entry ->
-                          entry.memberId().equals(cluster.getLocalMember().memberId())
-                              && entry.incarnation() == getLocalIncarnation())) {
-            onFenced(
-                "the leader %s sent the committed configuration that fences it"
-                    .formatted(request.leader()));
-          }
-          final var response = ConfigureResponse.builder().withStatus(Status.OK).build();
-          future.complete(stamped(response));
-        });
-    return future;
+    if (isSystemPartition()
+        && request
+            .fenced()
+            .contains(
+                new FencedMember(cluster.getLocalMember().memberId(), getLocalIncarnation()))) {
+      onFenced(
+          "the leader %s sent the committed configuration that fences it"
+              .formatted(request.leader()));
+    }
+    return CompletableFuture.completedFuture(
+        ConfigureResponse.builder().withStatus(Status.OK).build());
   }
 
   /**
@@ -621,23 +606,19 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     if (error != null || response == null) {
       return error;
     }
-    if (isSystemPartition()) {
-      if (response.status() == Status.ERROR
-          && response.error() != null
-          && response.error().type() == RaftError.Type.FENCED) {
-        // the member rejected a request of this server, which carried its own incarnation
-        onFenced(
-            "%s rejected its request as fenced: %s".formatted(from, response.error().message()));
-        return new FencedException(from, response.incarnation());
-      }
-      if (cluster.isFencedAndLeft(from, response.incarnation())) {
-        // a response of a fenced member counts as no response, and its term is ignored
-        return new FencedException(from, response.incarnation());
-      }
+    if (isSystemPartition() && cluster.isFenced(from, response.incarnation())) {
+      return new FencedException(from, response.incarnation());
     }
     final var expected = cluster.getExpectedIncarnation(from);
     if (expected.isPresent() && expected.getAsLong() != response.incarnation()) {
       return new UnexpectedIncarnationException(from, expected.getAsLong(), response.incarnation());
+    }
+    if (isSystemPartition()
+        && response.status() == Status.ERROR
+        && response.error() != null
+        && response.error().type() == RaftError.Type.FENCED) {
+      onFenced("%s rejected its request as fenced: %s".formatted(from, response.error().message()));
+      return new FencedException(from, response.incarnation());
     }
     return null;
   }
