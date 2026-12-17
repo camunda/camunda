@@ -1004,6 +1004,7 @@ def scan(patch_text):
 
     line_skips = norm_skips = 0
     job_fail = foreign_job = foreign_worker = False
+    foreign_job_files = set()
     retries_files = set()
     file_lines, cur_path, in_hunk = {}, None, False
     for line in patch_text.split("\n"):
@@ -1085,6 +1086,7 @@ def scan(patch_text):
                 job_fail = True
             if JOB_DECL.search(text):
                 foreign_job = True
+                foreign_job_files.add(path)
             if (WORKER_BIND.search(text)
                     or any(not ZEEBE_CLIENT.search(m.group(0))
                            for m in WORKER_IMPORT.finditer(text))):
@@ -1095,6 +1097,7 @@ def scan(patch_text):
                     continue
                 if not WORKER_CALLBACK.search(prefix):
                     foreign_job = True
+                    foreign_job_files.add(path)
             if len(ANY_SKIP.findall(text)) != len(LINE_SKIP.findall(text)):
                 print("the change adds .skip on an object other than test")
                 sys.exit(1)
@@ -1106,6 +1109,13 @@ def scan(patch_text):
 
     # Unchanged job.fail() calls may sit under a new binding: refused when the
     # patch adds or shows one, or rewrites a worker callback they may sit in.
+    # The job.fail() call the new binding reaches may sit outside every hunk,
+    # so the files that bind job are read whole from the target checkout.
+    for path in foreign_job_files:
+        m = re.match(r"diff --git a/\S+ b/(\S+)", path or "")
+        if re.search(r"\bjob\s*(?:\?\.|!\.|\.)\s*fail\b",
+                     normalise(strip_comments(read_target(m.group(1) if m else None)))):
+            job_fail = True
     if foreign_job and (job_fail or worker_context_changed(patch_text)):
         print("the change binds job outside a Zeebe worker callback")
         sys.exit(1)

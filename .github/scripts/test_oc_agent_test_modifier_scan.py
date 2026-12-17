@@ -782,3 +782,19 @@ def test_comment_delimiters_added_around_unchanged_code_are_refused(tmp_path, ad
     old_count = 5
     new_count = old_count + sum(a.count("\n") for a in added)
     assert scan_patch(tmp_path, f"@@ -2,{old_count} +2,{new_count} @@\n{body}") == refused
+
+
+JOB_SOURCE = ("import {test} from '@playwright/test';\n"
+              "test('t', async ({page}, details) => {\n  let job: any = null;\n"
+              + "".join(f"  step{i}();\n" for i in range(6)) + "  {0}\n}});\n")
+
+
+@pytest.mark.parametrize("last, refused", [("job.fail();", 1), ("done();", 0)])
+def test_rebinding_job_above_an_out_of_hunk_job_fail_is_refused(tmp_path, last, refused):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(JOB_SOURCE.replace("{0}", last).replace("}});", "});"),
+                                              encoding="utf-8")
+    body = ("@@ -2,3 +2,4 @@\n test('t', async ({page}, details) => {\n   let job: any = null;\n"
+            "+  job = await Promise.resolve(details as any);\n   step0();\n")
+    assert scan_with_root(tmp_path, root, body) == refused
