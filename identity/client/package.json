@@ -71,7 +71,7 @@
     "event-source-polyfill": "1.0.31",
     "license-checker": "25.0.1",
     "monaco-editor": "0.58.0",
-    "prettier": "3.10.2",
+    "prettier": "3.10.3",
     "rollup-plugin-sbom": "5.0.4",
     "sass": "1.109.0",
     "tailwindcss": "4.3.5",
