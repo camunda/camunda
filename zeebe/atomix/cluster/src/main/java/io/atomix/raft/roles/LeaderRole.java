@@ -87,7 +87,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   private final LeadershipTransferRunner leadershipTransferRunner;
   private Scheduled appendTimer;
   private long configuring;
-  private CompletableFuture<Void> commitInitialEntriesFuture;
+  private volatile CompletableFuture<Void> commitInitialEntriesFuture;
   private ApplicationEntry lastZbEntry = null;
   private CompletableFuture<ReconfigureResponse> ongoingReconfigurationRequestFuture;
 
