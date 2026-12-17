@@ -627,25 +627,9 @@ final class RaftReplacementTest {
   }
 
   private RaftServer awaitLeader(final List<RaftServer> candidates) {
-    final var leader = new AtomicReference<RaftServer>();
-    Awaitility.await("a leader is elected")
-        .atMost(Duration.ofSeconds(30))
-        .until(
-            () -> {
-              candidates.stream()
-                  .filter(server -> server.getRole() == Role.LEADER)
-                  .findAny()
-                  .ifPresent(leader::set);
-              return leader.get() != null;
-            });
-    Awaitility.await("the leader is ready")
-        .atMost(Duration.ofSeconds(20))
-        .until(
-            () ->
-                leader.get().getContext().getRaftRole() instanceof LeaderRole
-                    && leader.get().isLeader());
-    appendEntry(leader.get()).orTimeout(10, TimeUnit.SECONDS).join();
-    return leader.get();
+    final var leader = RaftTestLeader.await(candidates);
+    appendEntry(leader).orTimeout(10, TimeUnit.SECONDS).join();
+    return leader;
   }
 
   private ReconfigureResponse reconfigure(
