@@ -50,6 +50,7 @@ import java.net.InetSocketAddress;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
@@ -60,6 +61,8 @@ import org.slf4j.LoggerFactory;
 /** Netty unicast service. */
 public class NettyUnicastService implements ManagedUnicastService {
   private static final Logger LOGGER = LoggerFactory.getLogger(NettyUnicastService.class);
+  private static final ThreadFactory STOP_THREAD_FACTORY =
+      Thread.ofPlatform().daemon().name("netty-unicast-stop-", 0).factory();
   private static final Serializer SERIALIZER =
       Serializer.using(
           new Namespace.Builder()
@@ -261,7 +264,8 @@ public class NettyUnicastService implements ManagedUnicastService {
       return CompletableFuture.completedFuture(null);
     }
 
-    return CompletableFuture.runAsync(this::doStop);
+    return CompletableFuture.runAsync(
+        this::doStop, runnable -> STOP_THREAD_FACTORY.newThread(runnable).start());
   }
 
   private void doStop() {
