@@ -32,7 +32,6 @@ import io.camunda.optimize.dto.optimize.query.report.combined.CombinedReportDefi
 import io.camunda.optimize.dto.optimize.query.report.combined.CombinedReportItemDto;
 import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.SingleReportDataDto;
-import io.camunda.optimize.dto.optimize.query.report.single.configuration.DistributedByType;
 import io.camunda.optimize.dto.optimize.query.report.single.decision.DecisionReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.decision.SingleDecisionReportDefinitionRequestDto;
 import io.camunda.optimize.dto.optimize.query.report.single.decision.SingleDecisionReportDefinitionUpdateDto;
@@ -40,8 +39,6 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessRepor
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessVisualization;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionUpdateDto;
-import io.camunda.optimize.dto.optimize.query.report.single.process.group.ProcessGroupByType;
-import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
 import io.camunda.optimize.dto.optimize.rest.AuthorizationType;
 import io.camunda.optimize.dto.optimize.rest.AuthorizedReportDefinitionResponseDto;
 import io.camunda.optimize.dto.optimize.rest.ConflictResponseDto;
@@ -682,20 +679,17 @@ public class ReportService implements CollectionReferencingService {
   }
 
   /**
-   * Agent run views, model group-bys and model splits only serve the seeded agent insights reports
-   * that Hub reads. Users cannot save their own reports with them.
+   * The agent run report parts only serve the seeded agent insights reports that Hub reads, so a
+   * user cannot save a report of their own with them. The seeded reports are written through {@link
+   * ReportWriter} directly and never reach this check.
    */
-  public void validateNotAgentRunReport(final ProcessReportDataDto data) {
-    final boolean agentRunView =
-        data.getView() != null && data.getView().getEntity() == ProcessViewEntity.AGENT_RUN;
-    final boolean groupByModel =
-        data.getGroupBy() != null && data.getGroupBy().getType() == ProcessGroupByType.AGENT_MODEL;
-    final boolean distributedByModel =
-        data.getDistributedBy() != null
-            && data.getDistributedBy().getType() == DistributedByType.AGENT_MODEL;
-    if (agentRunView || groupByModel || distributedByModel) {
-      throw new OptimizeValidationException(
-          "Agent run reports are only available in the agent insights reports and cannot be saved.");
+  private void validateNotAgentRunReport(final ProcessReportDataDto data) {
+    final List<String> agentRunOnlyParts = data.getAgentRunOnlyParts();
+    if (!agentRunOnlyParts.isEmpty()) {
+      throw new BadRequestException(
+          "The report uses "
+              + String.join(", ", agentRunOnlyParts)
+              + ", which only the agent insights reports may use.");
     }
   }
 

@@ -172,24 +172,28 @@ public abstract class ReportEvaluationHandler {
   }
 
   /**
-   * Agent insights reports and agent run views belong to agentic Phase 2: while it is switched off
-   * they do not exist (404). Agent run views are only evaluated in the seeded, non-editable agent
-   * insights reports, which get the user's definitions filled in below. They are served to Hub
-   * through report evaluation only, so the CSV and JSON exports reject them.
+   * Agent insights reports and the agent run report parts ({@link
+   * ProcessReportDataDto#getAgentRunOnlyParts()}) belong to agentic Phase 2: while it is switched
+   * off they do not exist (404). The agent run parts are only evaluated in the seeded, non-editable
+   * agent insights reports, which get the user's definitions filled in below. They are served to
+   * Hub through report evaluation only, so the CSV and JSON exports reject them.
    */
   private void validateAgentInsightsReport(final ReportEvaluationInfo evaluationInfo) {
     final ReportDefinitionDto<?> report = evaluationInfo.getReport();
     if (report == null || !(report.getData() instanceof final ProcessReportDataDto data)) {
       return;
     }
+    final List<String> agentRunOnlyParts = data.getAgentRunOnlyParts();
     final boolean agentRunView =
         data.getView() != null && data.getView().getEntity() == ProcessViewEntity.AGENT_RUN;
-    if (data.isAgentInsightsReport() || agentRunView) {
+    if (data.isAgentInsightsReport() || !agentRunOnlyParts.isEmpty()) {
       agenticPhase2Guard.requireEnabled();
     }
-    if (agentRunView && !data.isAgentInsightsReport()) {
+    if (!agentRunOnlyParts.isEmpty() && !data.isAgentInsightsReport()) {
       throw new BadRequestException(
-          "The agentRun view is only supported in agent insights reports.");
+          "The report uses "
+              + String.join(", ", agentRunOnlyParts)
+              + ", which only the agent insights reports may use.");
     }
     if (data.isAgentInsightsReport()
         && (evaluationInfo.isCsvExport() || evaluationInfo.isJsonExport())) {

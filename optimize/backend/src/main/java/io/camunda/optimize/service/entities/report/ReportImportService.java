@@ -408,7 +408,6 @@ public class ReportImportService {
       case SINGLE_PROCESS_REPORT:
         final SingleProcessReportDefinitionExportDto processExport =
             (SingleProcessReportDefinitionExportDto) reportToImport;
-        reportService.validateNotAgentRunReport(processExport.getData());
 
         validateIndexVersionOrFail(
             SingleProcessReportIndex.VERSION, SINGLE_PROCESS_REPORT_INDEX_NAME, processExport);

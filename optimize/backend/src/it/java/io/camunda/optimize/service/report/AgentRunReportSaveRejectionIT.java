@@ -13,19 +13,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.query.report.ReportDefinitionDto;
+import io.camunda.optimize.dto.optimize.query.report.single.configuration.DistributedByType;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.AgentModelDistributedByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.AgentModelGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.NoneGroupByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.ProcessGroupByType;
 import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
 import io.camunda.optimize.dto.optimize.rest.export.OptimizeEntityExportDto;
 import io.camunda.optimize.dto.optimize.rest.export.report.SingleProcessReportDefinitionExportDto;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.db.reader.ReportReader;
 import io.camunda.optimize.service.db.writer.ReportWriter;
 import io.camunda.optimize.service.entities.EntityImportService;
-import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -56,10 +58,10 @@ class AgentRunReportSaveRejectionIT extends AbstractBrokerlessZeebeCCSMIT {
     reportReader = embeddedOptimizeExtension.getBean(ReportReader.class);
   }
 
-  @ParameterizedTest(name = "{0}")
+  @ParameterizedTest(name = "{1}")
   @MethodSource("agentRunReportShapes")
   void shouldRejectCreatingReport(
-      final String shape, final Supplier<ProcessReportDataDto> agentRunData) {
+      final Supplier<ProcessReportDataDto> agentRunData, final String expectedPart) {
     // given
     final SingleProcessReportDefinitionRequestDto report =
         new SingleProcessReportDefinitionRequestDto(agentRunData.get());
@@ -67,15 +69,15 @@ class AgentRunReportSaveRejectionIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // when / then
     assertThatThrownBy(() -> reportService.createNewSingleProcessReport(USER_ID, report))
-        .isInstanceOf(OptimizeValidationException.class)
-        .hasMessageContaining("Agent run reports");
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining(expectedPart);
     assertNoReportNamed(report.getName());
   }
 
-  @ParameterizedTest(name = "{0}")
+  @ParameterizedTest(name = "{1}")
   @MethodSource("agentRunReportShapes")
   void shouldRejectUpdatingReportIntoAgentRunReport(
-      final String shape, final Supplier<ProcessReportDataDto> agentRunData) {
+      final Supplier<ProcessReportDataDto> agentRunData, final String expectedPart) {
     // given
     final String reportId = "user-report-" + UUID.randomUUID();
     embeddedOptimizeExtension
@@ -90,18 +92,19 @@ class AgentRunReportSaveRejectionIT extends AbstractBrokerlessZeebeCCSMIT {
     // when / then
     assertThatThrownBy(
             () -> reportService.updateSingleProcessReport(reportId, update, USER_ID, true))
-        .isInstanceOf(OptimizeValidationException.class)
-        .hasMessageContaining("Agent run reports");
-    assertThat(reportReader.getReport(reportId))
-        .get()
-        .extracting(stored -> ((ProcessReportDataDto) stored.getData()).getView().getEntity())
-        .isEqualTo(ProcessViewEntity.PROCESS_INSTANCE);
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining(expectedPart);
+    final ProcessReportDataDto stored =
+        (ProcessReportDataDto) reportReader.getReport(reportId).orElseThrow().getData();
+    assertThat(stored.getView().getEntity()).isEqualTo(ProcessViewEntity.PROCESS_INSTANCE);
+    assertThat(stored.getGroupBy().getType()).isEqualTo(ProcessGroupByType.NONE);
+    assertThat(stored.getDistributedBy().getType()).isEqualTo(DistributedByType.NONE);
   }
 
-  @ParameterizedTest(name = "{0}")
+  @ParameterizedTest(name = "{1}")
   @MethodSource("agentRunReportShapes")
   void shouldRejectImportingReport(
-      final String shape, final Supplier<ProcessReportDataDto> agentRunData) {
+      final Supplier<ProcessReportDataDto> agentRunData, final String expectedPart) {
     // given
     final SingleProcessReportDefinitionRequestDto report =
         new SingleProcessReportDefinitionRequestDto(agentRunData.get());
@@ -116,37 +119,38 @@ class AgentRunReportSaveRejectionIT extends AbstractBrokerlessZeebeCCSMIT {
                 embeddedOptimizeExtension
                     .getBean(EntityImportService.class)
                     .importEntitiesAsUser(USER_ID, null, export))
-        .isInstanceOf(OptimizeValidationException.class)
-        .hasMessageContaining("Agent run reports");
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining(report.getId())
+        .hasMessageContaining(expectedPart);
     assertNoReportNamed(report.getName());
   }
 
   private static Stream<Arguments> agentRunReportShapes() {
     return Stream.of(
         Arguments.of(
-            "agent run view",
             (Supplier<ProcessReportDataDto>)
                 () -> {
                   final ProcessReportDataDto data = processInstanceReportData();
                   data.setView(new ProcessViewDto(ProcessViewEntity.AGENT_RUN, FREQUENCY));
                   return data;
-                }),
+                },
+            "the agentRun view"),
         Arguments.of(
-            "group by agent model",
             (Supplier<ProcessReportDataDto>)
                 () -> {
                   final ProcessReportDataDto data = processInstanceReportData();
                   data.setGroupBy(new AgentModelGroupByDto());
                   return data;
-                }),
+                },
+            "the agentModel group-by"),
         Arguments.of(
-            "split by agent model",
             (Supplier<ProcessReportDataDto>)
                 () -> {
                   final ProcessReportDataDto data = processInstanceReportData();
                   data.setDistributedBy(new AgentModelDistributedByDto());
                   return data;
-                }));
+                },
+            "the agentModel split"));
   }
 
   private static ProcessReportDataDto processInstanceReportData() {
