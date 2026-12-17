@@ -455,7 +455,7 @@ final class ExporterContainer implements Controller {
    * @param onRestarted runs once the new exporter is configured and, if needed, opened
    */
   void restart(final ExporterDescriptor descriptor, final Runnable onRestarted) {
-    LOG.debug("Restart exporter with id '{}'", getId());
+    LOG.info("Restarting exporter '{}'", getId());
     pendingRestart = new PendingRestart(descriptor, onRestarted);
     closingForRestart = true;
     close();
