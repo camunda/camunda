@@ -47,7 +47,9 @@ export class OperateVariableHistoryPage {
       name: 'Back to variables',
     });
     this.scope = this.panel.getByText(/^(Global|Local · .+)$/);
-    this.currentValue = this.panel.locator('dt:text-is("Current value") + dd');
+    this.currentValue = this.panel.locator(
+      'dt:text-is("Current value") + dd > div > :first-child',
+    );
     this.count = this.panel.getByText(/^\d+\+? changes?$/);
     this.changesTable = this.panel.getByRole('table', {name: /^Changes of /});
     this.changeRows = this.changesTable.getByRole('row').filter({
