@@ -126,10 +126,16 @@ else ifeq ($(scenario),stress)
 ifeq ($(scenario_stress_override_key),)
 $(error scenario=stress requires scenario_stress_override_key to be declared by the version Makefile)
 endif
-# Regression rate, below the measured capacity of about 650 to 727 PI/s (gRPC) and 572 to 648 PI/s
-# (REST) with Elasticsearch, see https://github.com/camunda/camunda/issues/73728.
-# Keep the rate in sync with load-tests/docs/scripts/optimal.json, which the PR benchmark comment shows.
-_scenario_load_test_flags = --set load-tester.starter.rate=650
+# Regression rate by secondary storage, below the measured capacity, see
+# https://github.com/camunda/camunda/issues/73728. Elasticsearch and no secondary storage hold 650 PI/s
+# on gRPC and REST. Every other storage gets 550 PI/s, the rate that held on REST for OpenSearch and
+# PostgreSQL. The protocol is not part of the choice, REST is the default.
+# Keep the rates in sync with load-tests/docs/scripts/optimal.json, which the PR benchmark comment shows.
+_stress_rate = 550
+ifneq ($(filter elasticsearch none,$(secondary_storage)),)
+_stress_rate = 650
+endif
+_scenario_load_test_flags = --set load-tester.starter.rate=$(_stress_rate)
 # CUSTOMIZATION: archive after 1 minute so the 45 minute stress test exercises the archiver, the
 # default of 1 hour would never archive within the test.
 _scenario_platform_flags = --set-file '$(scenario_stress_override_key)./camunda-platform-override-values.yaml' $(scenario_stress_archive_wait_flag)

@@ -43,6 +43,108 @@
       "data-availability": {
         "expected": null
       }
+    },
+    "opensearch": {
+      "process-instances-started": {
+        "expected": 990000
+      },
+      "process-instances-completed": {
+        "expected": 990000
+      },
+      "throughput-per-second": {
+        "expected": 550
+      },
+      "completed-pi-rate-per-second": {
+        "expected": 550
+      },
+      "starter-rate-per-second": {
+        "expected": 550
+      }
+    },
+    "postgresql": {
+      "process-instances-started": {
+        "expected": 990000
+      },
+      "process-instances-completed": {
+        "expected": 990000
+      },
+      "throughput-per-second": {
+        "expected": 550
+      },
+      "completed-pi-rate-per-second": {
+        "expected": 550
+      },
+      "starter-rate-per-second": {
+        "expected": 550
+      }
+    },
+    "mysql": {
+      "process-instances-started": {
+        "expected": 990000
+      },
+      "process-instances-completed": {
+        "expected": 990000
+      },
+      "throughput-per-second": {
+        "expected": 550
+      },
+      "completed-pi-rate-per-second": {
+        "expected": 550
+      },
+      "starter-rate-per-second": {
+        "expected": 550
+      }
+    },
+    "mariadb": {
+      "process-instances-started": {
+        "expected": 990000
+      },
+      "process-instances-completed": {
+        "expected": 990000
+      },
+      "throughput-per-second": {
+        "expected": 550
+      },
+      "completed-pi-rate-per-second": {
+        "expected": 550
+      },
+      "starter-rate-per-second": {
+        "expected": 550
+      }
+    },
+    "mssql": {
+      "process-instances-started": {
+        "expected": 990000
+      },
+      "process-instances-completed": {
+        "expected": 990000
+      },
+      "throughput-per-second": {
+        "expected": 550
+      },
+      "completed-pi-rate-per-second": {
+        "expected": 550
+      },
+      "starter-rate-per-second": {
+        "expected": 550
+      }
+    },
+    "oracle": {
+      "process-instances-started": {
+        "expected": 990000
+      },
+      "process-instances-completed": {
+        "expected": 990000
+      },
+      "throughput-per-second": {
+        "expected": 550
+      },
+      "completed-pi-rate-per-second": {
+        "expected": 550
+      },
+      "starter-rate-per-second": {
+        "expected": 550
+      }
     }
   }
 }
