@@ -53,6 +53,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.unit.DataSize;
 
 class StreamProcessorTransitionStepTest {
@@ -187,6 +188,21 @@ class StreamProcessorTransitionStepTest {
 
     // then
     assertThat(engineCfg.getMaxResponseMessageSize()).isEqualTo(7 * 1024 * 1024);
+  }
+
+  @ParameterizedTest(name = "versionCheckRestrictionEnabled={0}")
+  @ValueSource(booleans = {true, false})
+  void shouldPassTheVersionCheckFlagToTheEngine(final boolean versionCheckRestrictionEnabled) {
+    // given
+    final var brokerCfg = new BrokerCfg();
+    brokerCfg.getExperimental().setVersionCheckRestrictionEnabled(versionCheckRestrictionEnabled);
+
+    // when
+    final var engineCfg = StreamProcessorTransitionStep.createEngineConfiguration(brokerCfg);
+
+    // then
+    assertThat(engineCfg.isVersionCheckRestrictionEnabled())
+        .isEqualTo(versionCheckRestrictionEnabled);
   }
 
   @Test

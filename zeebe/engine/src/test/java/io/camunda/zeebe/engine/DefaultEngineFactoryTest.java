@@ -7,7 +7,6 @@
  */
 package io.camunda.zeebe.engine;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -24,14 +23,18 @@ import io.camunda.zeebe.engine.processing.streamprocessor.ProbeNotifier;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.camunda.zeebe.util.SemanticVersion;
 import java.util.Map;
+import org.assertj.core.api.SoftAssertions;
 import org.jspecify.annotations.NullMarked;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @NullMarked
 final class DefaultEngineFactoryTest {
 
-  @Test
-  void shouldGiveTheEngineTheTrackersSupportedBehavior() {
+  @ParameterizedTest(name = "versionCheckRestrictionEnabled={0}")
+  @ValueSource(booleans = {true, false})
+  void shouldGiveTheEngineTheTrackersSupportedBehaviorAndTheVersionCheckFlag(
+      final boolean versionCheckRestrictionEnabled) {
     // given
     final var tracker = mock(ClusterBehaviorTracker.class);
     when(tracker.supported())
@@ -56,12 +59,20 @@ final class DefaultEngineFactoryTest {
             new DefaultEngineFactory()
                 .createEngine(
                     dependencies,
-                    new EngineConfiguration(),
+                    new EngineConfiguration()
+                        .setVersionCheckRestrictionEnabled(versionCheckRestrictionEnabled),
                     EngineSecurityConfigurations.defaultConfig());
 
     // then
-    assertThat(engine.supportedClusterBehavior())
+    final var softly = new SoftAssertions();
+    softly
+        .assertThat(engine.supportedClusterBehavior())
         .describedAs("the binary's fixed support, not the broker's enabled view")
         .isEqualTo(ClusterBehavior.ofOrdinals(new SemanticVersion(8, 11, 0, null, null), 0, 2));
+    softly
+        .assertThat(engine.isVersionCheckRestrictionEnabled())
+        .describedAs("the version check flag from the engine configuration")
+        .isEqualTo(versionCheckRestrictionEnabled);
+    softly.assertAll();
   }
 }
