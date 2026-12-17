@@ -270,11 +270,26 @@ if [ "${#fix_ids[@]}" -gt 0 ]; then
   if [ -n "${REUSE_BRANCH:-}" ] \
      && git_fetch --shallow-since="$(date -u -d '90 days ago' +%Y-%m-%d)" \
           "+refs/heads/${REUSE_BRANCH}:refs/remotes/origin/${REUSE_BRANCH}" "${BASE_SHA}" >&2; then
-    git -C "$repo" checkout -q -B "$REUSE_BRANCH" "refs/remotes/origin/${REUSE_BRANCH}"
+    # The PR may hold changes no check has seen, such as a package or lint
+    # config from an earlier agent; later jobs run those as the runner user.
+    # Checked before the checkout, against the base, like a new change.
+    git -C "$repo" diff --no-ext-diff --no-textconv --binary \
+      "${BASE_SHA}...refs/remotes/origin/${REUSE_BRANCH}" > "${work}/reused.patch"
+    reuse_reason=""
+    if [ -s "${work}/reused.patch" ]; then
+      reuse_reason=$("$checker" "${work}/reused.patch" fix) || reuse_reason="${reuse_reason:-refused}"
+    fi
+    if [ -n "$reuse_reason" ]; then
+      echo "::warning::${REUSE_BRANCH} holds a change the fix check refuses (${reuse_reason}); opening a new PR instead"
+    else
+      git -C "$repo" checkout -q -B "$REUSE_BRANCH" "refs/remotes/origin/${REUSE_BRANCH}"
+    fi
     # A PR reopened by triage can be behind its base. Only a fast-forward to
     # the base (never main) is taken: the reject-updates-using-merge-commit
     # check fails a PR that carries a merge commit.
-    if ! git -C "$repo" merge -q --ff-only "$BASE_SHA" >&2; then
+    if [ -n "$reuse_reason" ]; then
+      :
+    elif ! git -C "$repo" merge -q --ff-only "$BASE_SHA" >&2; then
       echo "::warning::${REUSE_BRANCH} and ${TARGET_REF} have diverged; opening a new PR instead"
     # A reviewer may have marked the reused PR ready; new agent changes must
     # land on a draft, so a PR that cannot be returned to draft is not reused.
