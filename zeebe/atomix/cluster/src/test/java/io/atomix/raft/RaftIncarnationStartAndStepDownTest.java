@@ -10,6 +10,7 @@ package io.atomix.raft;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
@@ -165,6 +166,38 @@ final class RaftIncarnationStartAndStepDownTest {
     assertThat(vote).isCompleted();
     assertThat(vote.join().voted()).isFalse();
     assertThat(server.getTerm()).isZero();
+  }
+
+  @Test
+  void shouldNotActOnAFencedNoticeBeforeTheStart() throws Exception {
+    // given a server of the system partition without data, which is not started: it has no
+    // incarnation yet, and answers as 0 until its start gives it one
+    raft = new ControllableRaftContexts(3, config -> config.setSystemPartition(true));
+    raft.setup(directory, new Random(1), List.of(0, 1));
+    final var server = raft.getRaftContext(2);
+
+    // when the leader sends the notice that incarnation 0 of the member is fenced
+    final var now = Instant.now();
+    final var notice =
+        raft.getServerProtocol(1)
+            .configure(
+                SERVER,
+                ConfigureRequest.builder()
+                    .withTerm(1)
+                    .withIndex(1)
+                    .withTime(now.toEpochMilli())
+                    .withNewMembers(List.of(new DefaultRaftMember(PEER, Type.ACTIVE, now)))
+                    .withFenced(List.of(new FencedMember(SERVER, 0L)))
+                    .withLeader(PEER)
+                    .withCommitted(true)
+                    .build());
+    deliver(2);
+    deliver(1);
+
+    // then the server rejects it, and is not fenced as an incarnation that it may not be
+    assertThat(notice).isCompleted();
+    assertThat(notice.join().status()).isEqualTo(Status.ERROR);
+    assertThat(server.isFenced()).isFalse();
   }
 
   @Test
