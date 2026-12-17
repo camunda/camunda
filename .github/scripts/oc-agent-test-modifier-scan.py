@@ -141,8 +141,10 @@ CHECKS = [
      "the change spreads a test object"),
     # A destructuring pattern, in an assignment or a parameter list, that takes
     # a modifier by name or by a computed key from whatever it is given.
+    # A type annotation may follow the pattern, as in ({skip}: TestInfo) =>.
     (re.compile(r"\{[^{}]*(?:\b(?:skip|fixme|only|fail)\b|\[[^\]]*\]\s*:)[^{}]*\}\s*"
-                r"(?:=(?![=>])|\)\s*(?::[^=;{()]*)?(?:=>|\{))"),
+                r"(?::(?:[^=;{}()]|\{[^{}]*\})*)?"
+                r"(?:=(?![=>])|(?:,[^()]*)?\)\s*(?::[^=;{()]*)?(?:=>|\{))"),
      "the change destructures a modifier or a computed key"),
     (re.compile(r"\[\s*(?:" + NAMES + r"|testInfo)\s*[\],]|,\s*(?:"
                 + NAMES + r"|testInfo)\s*\]"),

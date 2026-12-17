@@ -725,3 +725,20 @@ def test_retries_added_far_below_an_unchanged_configure_is_refused(tmp_path, sou
     (root / "tests" / "a.spec.ts").write_text(source, encoding="utf-8")
     body = "@@ -11,2 +11,3 @@\n   mode: 'serial',\n   timeout: 60000,\n+  retries: 3,\n"
     assert scan_with_root(tmp_path, root, body) == refused
+
+
+@pytest.mark.parametrize("added", [
+    "test('example', async ({}, {skip: omit}: TestInfo) => { omit.call(test.info(), true, 'disabled'); });",
+    "test('e', async ({}, {skip}: TestInfo) => { skip(); });",
+    "function f({fixme: z}: TestInfo, n: number) {}",
+])
+def test_typed_destructuring_of_a_modifier_is_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+@pytest.mark.parametrize("added", [
+    "expect(opts).toEqual({skip: true});",
+    "render({fail: false}, x);",
+])
+def test_an_object_literal_with_a_modifier_key_passes(tmp_path, added):
+    assert scan(tmp_path, added) == 0
