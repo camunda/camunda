@@ -70,7 +70,7 @@ public class RaftServerReceiverSubjectsTest {
             metadata,
             meterRegistry);
     // the handlers are registered by the start, once the server owns its directory
-    server.startWithoutConfiguration(1).orTimeout(30, TimeUnit.SECONDS).join();
+    server.startWithoutConfiguration().orTimeout(30, TimeUnit.SECONDS).join();
     return server;
   }
 
