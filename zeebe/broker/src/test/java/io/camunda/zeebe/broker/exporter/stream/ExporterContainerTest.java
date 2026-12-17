@@ -112,6 +112,16 @@ final class ExporterContainerTest {
     }
   }
 
+  public static final class ReplayOnExport extends FakeExporter {
+    @Override
+    public void export(final Record<?> record) {
+      if (getRecord() == null) {
+        getController().requestReplay(RequestReplay.REPLAY_POSITION);
+      }
+      super.export(record);
+    }
+  }
+
   public static final class FakeExporterWithMetrics extends FakeExporter implements Exporter {
     @Override
     public void configure(final Context context) throws Exception {
@@ -1119,6 +1129,29 @@ final class ExporterContainerTest {
       assertThat(exporterContainer.getPosition()).isEqualTo(REPLAY_POSITION);
       assertThat(exporterContainer.getLastUnacknowledgedPosition()).isEqualTo(REPLAY_POSITION);
       assertThat(runtime.getState().getPosition(EXPORTER_ID)).isEqualTo(REPLAY_POSITION);
+    }
+
+    @Test
+    void shouldDeliverEarlierRecordsWhenTheExporterRequestsReplayDuringExport() throws Exception {
+      // given
+      final var descriptor = new ExporterDescriptor(EXPORTER_ID, ReplayOnExport.class, Map.of());
+      exporterContainer = runtime.newContainer(descriptor, PARTITION_ID);
+      exporterContainer.configureExporter();
+      runtime.getState().setPosition(EXPORTER_ID, INITIAL_POSITION);
+      exporterContainer.initMetadata();
+      exporterContainer.openExporter();
+      final var current = mock(TypedRecord.class);
+      when(current.getPosition()).thenReturn(INITIAL_POSITION + 1);
+      final var earlier = mock(TypedRecord.class);
+      when(earlier.getPosition()).thenReturn(REPLAY_POSITION + 1);
+
+      // when
+      exporterContainer.exportRecord(new RecordMetadata(), current);
+      assertThat(exporterContainer.getPosition()).isEqualTo(REPLAY_POSITION);
+      exporterContainer.exportRecord(new RecordMetadata(), earlier);
+
+      // then
+      assertThat(((ReplayOnExport) exporterContainer.getExporter()).getRecord()).isSameAs(earlier);
     }
 
     @Test

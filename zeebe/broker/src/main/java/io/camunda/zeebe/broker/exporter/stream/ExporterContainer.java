@@ -62,7 +62,7 @@ final class ExporterContainer implements Controller {
   private ActorControl actor;
   private final ExporterInitializationInfo initializationInfo;
   private final ExporterReplayControl replayControl;
-  private boolean replayAcceptedOnReopen;
+  private boolean replayAccepted;
   private boolean reopenPending;
   private boolean removed;
   private boolean closed;
@@ -158,7 +158,7 @@ final class ExporterContainer implements Controller {
 
   private void openCurrentExporter() {
     LOG.debug("Open exporter with id '{}'", getId());
-    replayAcceptedOnReopen = false;
+    replayAccepted = false;
     ThreadContextUtil.runWithClassLoader(
         () -> exporter.open(this), exporter.getClass().getClassLoader());
   }
@@ -319,7 +319,7 @@ final class ExporterContainer implements Controller {
       lastAcknowledgedPosition = lastExportedPosition;
       lastExportedMetadata = null;
       exportersState.setPosition(getId(), lastExportedPosition);
-      replayAcceptedOnReopen = true;
+      replayAccepted = true;
     }
     return replayResult;
   }
@@ -347,7 +347,7 @@ final class ExporterContainer implements Controller {
       if (!reopenIfPending()) {
         return ExportOutcome.RETRY;
       }
-      if (replayAcceptedOnReopen) {
+      if (replayAccepted) {
         return ExportOutcome.ABORT_REPLAY;
       }
     }
@@ -369,7 +369,7 @@ final class ExporterContainer implements Controller {
             .warn(
                 "Export error for exporter '{}' requires reopen to re-sync position", getId(), ex);
         reopenPending = true;
-        if (reopenIfPending() && replayAcceptedOnReopen) {
+        if (reopenIfPending() && replayAccepted) {
           context
               .getLogger()
               .info(
@@ -416,9 +416,13 @@ final class ExporterContainer implements Controller {
   }
 
   private void export(final Record<?> record) {
+    replayAccepted = false;
     ThreadContextUtil.runWithClassLoader(
         () -> exporter.export(record), exporter.getClass().getClassLoader());
-    lastUnacknowledgedPosition = record.getPosition();
+    // A replay requested during export() already reset the delivery position.
+    if (!replayAccepted) {
+      lastUnacknowledgedPosition = record.getPosition();
+    }
   }
 
   /**
