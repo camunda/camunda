@@ -50,7 +50,7 @@ Inside each decompressed frame, journal entries appear back-to-back with no padd
 
 ### Metadata block
 
-Uncompressed little-endian binary key-value directory:
+Uncompressed little-endian binary key-value directory (at most 16 MiB including values):
 
 ```text
 u32   entryCount
@@ -191,5 +191,6 @@ interpreting v1 offsets or checksums.
 - `SnapshotManifest` describes an archived snapshot's files and log positions (`isBefore` tests
   whether log replay can reach a checkpoint position from the snapshot).
 - Both manifests serialize as flat JSON ignoring unknown properties for forward compatibility, while
-  explicitly rejecting omitted or `null` required fields on read.
+  explicitly rejecting omitted or `null` required fields on read. Both codecs limit JSON to 16 MiB.
+  Callers must bound the download before passing the byte array to `fromJson`.
 

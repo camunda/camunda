@@ -10,6 +10,7 @@ package io.camunda.zeebe.backup.upload;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.segment.ManifestCodec;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.segment.SnapshotManifest.FileEntry;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
@@ -136,7 +137,12 @@ public final class SnapshotArchive {
   /** Reads the {@link SnapshotManifest} for {@code snapshotId}, if completely uploaded. */
   public Optional<SnapshotManifest> getManifest(final LogId logId, final String snapshotId) {
     final String manifestKey = logId.snapshotManifestKey(snapshotId);
-    return objectStore.get(manifestKey).map(bytes -> parseManifest(manifestKey, snapshotId, bytes));
+    return readManifestBytes(manifestKey)
+        .map(bytes -> parseManifest(manifestKey, snapshotId, bytes));
+  }
+
+  private Optional<byte[]> readManifestBytes(final String key) {
+    return objectStore.getRange(key, 0, ManifestCodec.MAX_JSON_BYTES + 1);
   }
 
   /**
@@ -186,7 +192,7 @@ public final class SnapshotArchive {
         if (id.isEmpty()) {
           continue;
         }
-        final var bytes = objectStore.get(key);
+        final var bytes = readManifestBytes(key);
         if (bytes.isEmpty()) {
           // Deleted between listing and reading.
           continue;

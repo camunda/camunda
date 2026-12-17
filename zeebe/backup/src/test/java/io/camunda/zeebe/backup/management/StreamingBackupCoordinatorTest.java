@@ -891,7 +891,9 @@ final class StreamingBackupCoordinatorTest {
 
     @Override
     public Optional<byte[]> getRange(final String key, final long offset, final int length) {
-      onGetRange.run();
+      if (key.endsWith(".seg")) {
+        onGetRange.run();
+      }
       return super.getRange(key, offset, length);
     }
 

@@ -82,8 +82,12 @@ public final class BackupSegment {
     final var tail = fetchExact(fetcher, objectSize - guess, guess);
     final var footer = FooterCodec.decode(tail);
     final long metadataLength = objectSize - BackupSegmentFooter.LENGTH - footer.bodyLength();
-    if (metadataLength < 0 || metadataLength > Integer.MAX_VALUE) {
+    if (metadataLength < 0) {
       throw new BackupSegmentException.Corrupt("The footer's body length exceeds the object size");
+    }
+    if (metadataLength > MetadataCodec.MAX_BLOCK_LENGTH) {
+      throw new BackupSegmentException.Corrupt(
+          "Metadata block exceeds maximum size: " + metadataLength);
     }
     final int metaLen = (int) metadataLength;
     final byte[] metadataSource;
