@@ -94,6 +94,58 @@ class TestOptimalMetrics:
         assert metrics["throughput-per-second"]["tolerance-percent"] == 5
 
 
+class TestRateOverrides:
+    _QUERY = {"name": "completed-pi-rate-per-second", "description": "Completed", "higher_is_better": True}
+
+    def _optimal(self):
+        return TestOptimalMetrics()._load()
+
+    def test_storage_at_the_base_rate_has_no_rate_overrides(self):
+        # when / then
+        assert rc.rate_overrides(self._optimal(), "elasticsearch") == set()
+        assert rc.rate_overrides(self._optimal(), "none") == set()
+
+    def test_storage_at_another_rate_overrides_the_rate_metrics_only(self):
+        # when
+        names = rc.rate_overrides(self._optimal(), "postgresql")
+        # then
+        assert names == {
+            "process-instances-started",
+            "process-instances-completed",
+            "throughput-per-second",
+            "completed-pi-rate-per-second",
+            "starter-rate-per-second",
+        }
+
+    def test_rate_row_compares_with_optimal_and_not_with_the_daily_run(self):
+        # given: a healthy 550 PI/s run against a daily run at 650 PI/s
+        optimal = self._optimal()
+        ctx = {
+            "results": {"completed-pi-rate-per-second": 550.0},
+            "daily_results": {"completed-pi-rate-per-second": 650.0},
+            "optimal_metrics": rc.optimal_metrics(optimal, "postgresql"),
+            "rate_overrides": rc.rate_overrides(optimal, "postgresql"),
+        }
+        # when
+        row = rc.render_row(self._QUERY, ctx)
+        # then: no delta against the daily run, and no regression flag
+        assert "-15" not in row
+        assert "⚠️" not in row
+        assert row.rstrip().endswith("✅ |")
+
+    def test_rate_row_still_flags_a_run_below_the_storage_rate(self):
+        # given
+        optimal = self._optimal()
+        ctx = {
+            "results": {"completed-pi-rate-per-second": 450.0},
+            "daily_results": {"completed-pi-rate-per-second": 650.0},
+            "optimal_metrics": rc.optimal_metrics(optimal, "postgresql"),
+            "rate_overrides": rc.rate_overrides(optimal, "postgresql"),
+        }
+        # when / then
+        assert "⚠️" in rc.render_row(self._QUERY, ctx)
+
+
 class TestReadResults:
     def test_reads_metrics_from_file(self, tmp_path):
         # given
