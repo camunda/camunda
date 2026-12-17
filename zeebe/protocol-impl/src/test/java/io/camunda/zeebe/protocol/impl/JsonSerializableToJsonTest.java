@@ -115,6 +115,7 @@ import io.camunda.zeebe.protocol.impl.record.value.scaling.ScaleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.secretreference.SecretReferenceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalRecord;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalSubscriptionRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.impl.record.value.tenant.TenantRecord;
 import io.camunda.zeebe.protocol.impl.record.value.timer.TimerRecord;
 import io.camunda.zeebe.protocol.impl.record.value.user.UserRecord;
@@ -156,6 +157,7 @@ import io.camunda.zeebe.protocol.record.value.ProbeOutcome;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionOutcome;
 import io.camunda.zeebe.protocol.record.value.ResolutionState;
 import io.camunda.zeebe.protocol.record.value.ResourceType;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import io.camunda.zeebe.protocol.record.value.TenantFilter;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.UsageMetricRecordValue.EventType;
@@ -5691,6 +5693,52 @@ final class JsonSerializableToJsonTest {
           "data": {},
           "message": "",
           "endReason": "UNSPECIFIED"
+        }
+        """
+      },
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      /////////////////////////////////// StorageOrdinalManagementRecord
+      // ///////////////////////////////////
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      {
+        "StorageOrdinalManagementRecord",
+        (Supplier<StorageOrdinalManagementRecord>)
+            () ->
+                new StorageOrdinalManagementRecord()
+                    .setStorageOrdinal(11)
+                    .setCreatedAt(1000L)
+                    .setStatus(StorageOrdinalStatus.CLOSED)
+                    .setTransitionedAt(2000L)
+                    .setIssuedByStrategy("fixed")
+                    .setIssuedByStrategyScope("global")
+                    .setReplacedStorageOrdinal(10)
+                    .setClosedByStrategy("fixed"),
+        """
+        {
+          "storageOrdinal": 11,
+          "createdAt": 1000,
+          "status": "CLOSED",
+          "transitionedAt": 2000,
+          "issuedByStrategy": "fixed",
+          "issuedByStrategyScope": "global",
+          "replacedStorageOrdinal": 10,
+          "closedByStrategy": "fixed"
+        }
+        """
+      },
+      {
+        "Empty StorageOrdinalManagementRecord",
+        (Supplier<StorageOrdinalManagementRecord>) StorageOrdinalManagementRecord::new,
+        """
+        {
+          "storageOrdinal": 0,
+          "createdAt": -1,
+          "status": "PENDING",
+          "transitionedAt": -1,
+          "issuedByStrategy": "",
+          "issuedByStrategyScope": "",
+          "replacedStorageOrdinal": -1,
+          "closedByStrategy": ""
         }
         """
       },

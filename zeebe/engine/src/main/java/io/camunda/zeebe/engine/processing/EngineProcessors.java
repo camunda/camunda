@@ -101,6 +101,7 @@ import io.camunda.zeebe.engine.processing.secretreference.SecretReferenceProcess
 import io.camunda.zeebe.engine.processing.secretreference.SecretResolutionScheduler;
 import io.camunda.zeebe.engine.processing.signal.SignalBroadcastProcessor;
 import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalProvider;
+import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalSetupProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
 import io.camunda.zeebe.engine.processing.streamprocessor.ProbeNotifier;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
@@ -334,6 +335,15 @@ public final class EngineProcessors {
             interPartitionCommandSender,
             distributionMetrics,
             clock);
+
+    StorageOrdinalSetupProcessor.addStorageOrdinalProcessors(
+        processingState.getStorageOrdinalManagementState(),
+        scheduledTaskStateFactory,
+        typedRecordProcessors,
+        writers,
+        keyGenerator,
+        config,
+        clock);
 
     final var deploymentDistributionCommandSender =
         new DeploymentDistributionCommandSender(

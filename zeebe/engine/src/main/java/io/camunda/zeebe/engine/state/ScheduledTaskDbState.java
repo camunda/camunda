@@ -24,6 +24,7 @@ import io.camunda.zeebe.engine.state.immutable.PendingProcessMessageSubscription
 import io.camunda.zeebe.engine.state.immutable.ProbeState;
 import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.engine.state.immutable.SecretReferenceState;
+import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState;
 import io.camunda.zeebe.engine.state.immutable.UserTaskState;
 import io.camunda.zeebe.engine.state.instance.DbJobState;
@@ -39,6 +40,7 @@ import io.camunda.zeebe.engine.state.message.TransientPendingSubscriptionState;
 import io.camunda.zeebe.engine.state.probe.DbProbeState;
 import io.camunda.zeebe.engine.state.routing.DbRoutingState;
 import io.camunda.zeebe.engine.state.secretreference.DbSecretReferenceState;
+import io.camunda.zeebe.engine.state.storageordinal.DbStorageOrdinalManagementState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import java.time.InstantSource;
 
@@ -59,6 +61,7 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
   private final DbRoutingState routingState;
   private final SecretReferenceState secretReferenceState;
   private final ProbeState probeState;
+  private final StorageOrdinalManagementState storageOrdinalManagementState;
 
   public ScheduledTaskDbState(
       final ZeebeDb<ZbColumnFamilies> zeebeDb,
@@ -88,6 +91,8 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
     routingState = new DbRoutingState(zeebeDb, transactionContext);
     secretReferenceState = new DbSecretReferenceState(zeebeDb, transactionContext);
     probeState = new DbProbeState(zeebeDb, transactionContext);
+    storageOrdinalManagementState =
+        new DbStorageOrdinalManagementState(zeebeDb, transactionContext);
   }
 
   @Override
@@ -158,5 +163,10 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
   @Override
   public DbRoutingState getRoutingState() {
     return routingState;
+  }
+
+  @Override
+  public StorageOrdinalManagementState getStorageOrdinalManagementState() {
+    return storageOrdinalManagementState;
   }
 }
