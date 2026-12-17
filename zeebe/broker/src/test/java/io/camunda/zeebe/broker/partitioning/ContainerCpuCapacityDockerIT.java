@@ -20,16 +20,12 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy;
-import org.testcontainers.utility.DockerImageName;
+import org.testcontainers.utility.MountableFile;
 
-/**
- * Verifies that a fractional container CPU limit is read from the real cgroup filesystem. The image
- * is built before this test by the Gradle {@code dockerIt} task or the Maven {@code
- * pre-integration-test} phase, and skipped when the test itself runs inside a container.
- */
+/** Verifies that a fractional CPU limit is read from the container's real cgroup filesystem. */
 @Tag("container")
 final class ContainerCpuCapacityDockerIT {
-  private static final String IMAGE = "localhost/camunda-container-cpu-test:current";
+  private static final String CLASSPATH = "/tmp/probe/";
 
   @Test
   void shouldReadFractionalCpuQuotaInNonRootContainer() {
@@ -46,8 +42,8 @@ final class ContainerCpuCapacityDockerIT {
       final String cpus, final String expectedProcessors, final String expectedCapacity) {
     final long nanoCpus = Math.round(Double.parseDouble(cpus) * 1_000_000_000d);
     try (final var container =
-        new GenericContainer<>(DockerImageName.parse(IMAGE))
-            .withImagePullPolicy(image -> false)
+        new GenericContainer<>("eclipse-temurin:21-jre-noble")
+            .withCommand("java", "-cp", CLASSPATH, ContainerCpuCapacityProbe.class.getName())
             .withCreateContainerCmdModifier(
                 cmd -> {
                   cmd.withUser("1000:1000");
@@ -55,6 +51,12 @@ final class ContainerCpuCapacityDockerIT {
                 })
             .withStartupCheckStrategy(
                 new OneShotStartupCheckStrategy().withTimeout(Duration.ofMinutes(1)))) {
+      for (final var type :
+          new Class<?>[] {ContainerCpuCapacity.class, ContainerCpuCapacityProbe.class}) {
+        final var resource = type.getName().replace('.', '/') + ".class";
+        container.withCopyFileToContainer(
+            MountableFile.forClasspathResource(resource), CLASSPATH + resource);
+      }
       container.start();
       assertThat(container.getLogs())
           .contains(
