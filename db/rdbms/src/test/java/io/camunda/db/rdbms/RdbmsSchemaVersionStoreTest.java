@@ -9,6 +9,7 @@ package io.camunda.db.rdbms;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,9 +20,12 @@ import io.camunda.db.rdbms.exception.RdbmsSchemaVersionIndeterminateException;
 import io.camunda.db.rdbms.exception.RdbmsSchemaVersionUnreadableException;
 import io.camunda.zeebe.util.migration.CurrentSchemaVersion.Kind;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.Timeout.ThreadMode;
 
 /** Unit tests for the schema-version read/check/write concern extracted into a dedicated store. */
 class RdbmsSchemaVersionStoreTest {
@@ -41,9 +45,20 @@ class RdbmsSchemaVersionStoreTest {
   }
 
   @Test
-  void shouldRejectDowngrade() {
-    // given - schema=8.10.0, app=8.9.0
-    final var store = versionStore("8.10.0", "8.9.0");
+  void shouldAllowMinorDowngrade() {
+    // given - schema=8.12.0, app=8.11.0 (rollback)
+    versionStore("8.12.0", "8.11.0").checkCompatibility();
+  }
+
+  @Test
+  void shouldAllowPatchDowngrade() {
+    versionStore("8.11.3", "8.11.1").checkCompatibility();
+  }
+
+  @Test
+  void shouldRejectMajorDowngrade() {
+    // given - schema=9.0.0, app=8.11.0
+    final var store = versionStore("9.0.0", "8.11.0");
 
     // when / then
     assertThatThrownBy(store::checkCompatibility)
@@ -172,6 +187,31 @@ class RdbmsSchemaVersionStoreTest {
 
     // then - the datasource is never touched
     verify(dataSource, never()).getConnection();
+  }
+
+  @Test
+  @Timeout(value = 10, threadMode = ThreadMode.SEPARATE_THREAD)
+  void shouldNotRecordVersionThatIsAlreadyRecorded() throws Exception {
+    // given: an update that changes nothing reports 0 rows, as MySQL with useAffectedRows=true
+    final var connection = mock(Connection.class);
+    final var statement = mock(PreparedStatement.class);
+    when(connection.prepareStatement(anyString())).thenReturn(statement);
+    when(statement.executeUpdate()).thenReturn(0);
+    final var dataSource = mock(DataSource.class);
+    when(dataSource.getConnection()).thenReturn(connection);
+    final var store =
+        new RdbmsSchemaVersionStore(dataSource, "", "8.10.0") {
+          @Override
+          protected String readSchemaVersion(final Connection connection, final String prefix) {
+            return "8.10.0";
+          }
+        };
+
+    // when
+    store.recordCurrentVersion();
+
+    // then
+    verify(statement, never()).executeUpdate();
   }
 
   // ---- getCurrentSchemaVersion (upgrade-readiness facts) ----
