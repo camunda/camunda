@@ -66,7 +66,7 @@ class PhysicalTenantLifecycleConfigurationTest {
     final var gateway = new SpringGatewayBridge();
     final var service = mock(BrokerHealthCheckService.class);
     broker.registerBrokerHealthCheckServiceSupplier(() -> service);
-    beans.registerSingleton(role, role.equals("broker") ? broker : gateway);
+    beans.registerSingleton(role, "broker".equals(role) ? broker : gateway);
     final var manager = mock(BrokerTopologyManager.class);
     final var topology = mock(BrokerClusterState.class);
     final var leader = BrokerMemberId.from(0);
