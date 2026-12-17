@@ -15,6 +15,7 @@ import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ClusterInspector.TmpMarked;
 import io.camunda.migration.es9.es.Fence;
+import io.camunda.migration.es9.es.IlmControl;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.SupersededException;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -45,6 +47,7 @@ public final class MigrateExecutor {
   private final IndexCopier copier;
   private final Fence fence;
   private final Quiescence quiescence;
+  private final IlmControl ilm;
 
   public MigrateExecutor(
       final ClusterInspector inspector,
@@ -52,13 +55,15 @@ public final class MigrateExecutor {
       final IndexClassifier classifier,
       final IndexCopier copier,
       final Fence fence,
-      final Quiescence quiescence) {
+      final Quiescence quiescence,
+      final IlmControl ilm) {
     this.inspector = inspector;
     this.deleter = deleter;
     this.classifier = classifier;
     this.copier = copier;
     this.fence = fence;
     this.quiescence = quiescence;
+    this.ilm = ilm;
   }
 
   public ModeResult run(final Group group) throws IOException {
@@ -86,6 +91,12 @@ public final class MigrateExecutor {
     if (busy.isPresent()) {
       return new ModeResult.NeedsHumanClean(ReasonCode.QUIESCENCE_TIMEOUT.with(busy.get()));
     }
+    if (group == Group.OC) {
+      final var abort = stopIlmOrAbort();
+      if (abort.isPresent()) {
+        return abort.get();
+      }
+    }
     final var classified = classify();
     final var interrupted = interrupted(group);
     final var cleanupResult = cleanup(group, classified, interrupted);
@@ -101,8 +112,33 @@ public final class MigrateExecutor {
                 index + " could not be verified after the allowed attempts to copy it"));
       }
     }
+    if (group == Group.OC && !ilm.start()) {
+      final var reason = ReasonCode.ILM_NOT_STARTED.with("the copy is done, but ILM is stopped");
+      fence.write(doc -> doc.withOutcome("failed:" + reason));
+      return new ModeResult.NeedsHumanUnclean(reason);
+    }
     fence.write(doc -> doc.withOutcome(StateDoc.DONE));
     return new ModeResult.Done();
+  }
+
+  /**
+   * Stops ILM, so that it cannot delete an index in the middle of its copy. If ILM does not stop in
+   * time, it is started again, so that the cluster is not left in a state where ILM is stopped.
+   *
+   * @return empty when ILM is stopped, else the result the run ends with.
+   */
+  private Optional<ModeResult> stopIlmOrAbort() throws IOException {
+    if (ilm.stop()) {
+      return Optional.empty();
+    }
+    if (ilm.start()) {
+      return Optional.of(
+          new ModeResult.NeedsHumanClean(
+              ReasonCode.ILM_NOT_STOPPED.with("ILM did not reach STOPPED in time")));
+    }
+    return Optional.of(
+        new ModeResult.NeedsHumanUnclean(
+            ReasonCode.ILM_NOT_STARTED.with("ILM did not stop in time and could not be started")));
   }
 
   /**

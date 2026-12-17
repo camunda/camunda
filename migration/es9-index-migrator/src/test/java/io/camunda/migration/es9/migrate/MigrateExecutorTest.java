@@ -27,6 +27,7 @@ import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ClusterInspector.MarkerScan;
 import io.camunda.migration.es9.es.ClusterInspector.TmpMarked;
 import io.camunda.migration.es9.es.Fence;
+import io.camunda.migration.es9.es.IlmControl;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.SupersededException;
@@ -52,13 +53,16 @@ final class MigrateExecutorTest {
   private final IndexCopier copier = mock(IndexCopier.class);
   private final Fence fence = mock(Fence.class);
   private final Quiescence quiescence = mock(Quiescence.class);
+  private final IlmControl ilm = mock(IlmControl.class);
   private final MigrateExecutor executor =
-      new MigrateExecutor(inspector, deleter, classifier, copier, fence, quiescence);
+      new MigrateExecutor(inspector, deleter, classifier, copier, fence, quiescence, ilm);
 
   @BeforeEach
   void noHold() throws IOException {
     when(fence.state()).thenReturn(new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of()));
     when(quiescence.await()).thenReturn(Optional.empty());
+    when(ilm.stop()).thenReturn(true);
+    when(ilm.start()).thenReturn(true);
   }
 
   @Test
@@ -95,6 +99,106 @@ final class MigrateExecutorTest {
                 ReasonCode.QUIESCENCE_TIMEOUT.with("snapshots [repo/snap-1] still after PT5M")));
     verifyNoInteractions(deleter, copier);
     verify(fence, never()).write(any());
+  }
+
+  @Test
+  void shouldStopIlmBeforeDeletingOrCopyingAndStartItAfterTheOcGroup() throws IOException {
+    // given
+    final var stale = classification("operate-stale", 0, Action.DELETE, Group.OC);
+    final var live = classification("operate-live", 5, Action.COPY, Group.OC);
+    classified(stale, live);
+    when(copier.copy("operate-live")).thenReturn(true);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    final var order = inOrder(ilm, deleter, copier, fence);
+    order.verify(ilm).stop();
+    order.verify(deleter).deleteIndex("operate-stale");
+    order.verify(copier).copy("operate-live");
+    order.verify(ilm).start();
+    order.verify(fence).write(any());
+  }
+
+  @Test
+  void shouldNeverTouchIlmInTheOptimizeGroup() throws IOException {
+    // given
+    classified();
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    verifyNoInteractions(ilm);
+  }
+
+  @Test
+  void shouldExitCleanWhenIlmDoesNotStopAndIsStartedAgain() throws IOException {
+    // given
+    when(ilm.stop()).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanClean.class);
+    assertThat(((ModeResult.NeedsHumanClean) result).reason())
+        .startsWith(ReasonCode.ILM_NOT_STOPPED.code());
+    verify(ilm).start();
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldExitUncleanWhenIlmDoesNotStopAndCannotBeStartedAgain() throws IOException {
+    // given
+    when(ilm.stop()).thenReturn(false);
+    when(ilm.start()).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.ILM_NOT_STARTED.code());
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldExitUncleanAndRecordTheFailureWhenIlmCannotBeStartedAfterTheCopy() throws IOException {
+    // given
+    classified();
+    when(ilm.start()).thenReturn(false);
+    final ArgumentCaptor<UnaryOperator<StateDoc>> change = ArgumentCaptor.captor();
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.ILM_NOT_STARTED.code());
+    verify(fence).write(change.capture());
+    final var doc = new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of());
+    assertThat(change.getValue().apply(doc).outcome())
+        .startsWith("failed:" + ReasonCode.ILM_NOT_STARTED.code());
+  }
+
+  @Test
+  void shouldLeaveIlmStoppedWhenACopyCannotBeVerified() throws IOException {
+    // given
+    classified(classification("operate-live", 5, Action.COPY, Group.OC));
+    when(copier.copy("operate-live")).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    verify(ilm, never()).start();
   }
 
   @Test

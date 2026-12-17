@@ -17,6 +17,7 @@ import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.Fence;
+import io.camunda.migration.es9.es.IlmControl;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.es.Retrier;
@@ -251,7 +252,8 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
         new IndexCopier(
             new IndexOperations(client, retrier, settings(Map.of())), inspector, deleter, fence),
         fence,
-        new Quiescence(inspector, settings(Map.of())));
+        new Quiescence(inspector, settings(Map.of())),
+        new IlmControl(client, retrier, settings(Map.of())));
   }
 
   private static List<String> existing() throws IOException {
