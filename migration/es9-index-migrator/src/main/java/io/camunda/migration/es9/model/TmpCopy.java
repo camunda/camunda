@@ -67,6 +67,21 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
       this(sourceName, baselines, copyComplete, swapStarted, null);
     }
 
+    /** The marker of a copy that has just been created, before any document is in it. */
+    public static Marker created(final String sourceName, final Map<String, Long> baselines) {
+      return new Marker(sourceName, baselines, false, false);
+    }
+
+    /** The marker once the copy holds every document and has its replicas. */
+    public Marker withCopyComplete(final Recorded recorded) {
+      return new Marker(sourceName, baselines, true, false, recorded);
+    }
+
+    /** The marker once the swap has begun, which is the last step before the source is deleted. */
+    public Marker withSwapStarted() {
+      return new Marker(sourceName, baselines, true, true, recorded);
+    }
+
     /**
      * The marker as it is read back from {@code _meta}. A marker without the source's name or the
      * baselines is not ours, and neither is a malformed one, so that the caller reports it instead
@@ -161,13 +176,62 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
       boolean cloneOfTheCopy,
       boolean changedSinceBaselines) {
 
+    /** Every flag is false until it is set, which is what a missing index looks like. */
+    public static Builder builder() {
+      return new Builder();
+    }
+
     public static Source missing() {
-      return new Source(false, false, false, false, false);
+      return builder().build();
     }
 
     /** A closed or red index cannot be counted or compared, so it counts as full and changed. */
     public static Source unreadable(final boolean pre8, final boolean cloneOfTheCopy) {
-      return new Source(true, pre8, true, cloneOfTheCopy, true);
+      return builder()
+          .exists(true)
+          .pre8(pre8)
+          .nonEmpty(true)
+          .cloneOfTheCopy(cloneOfTheCopy)
+          .changedSinceBaselines(true)
+          .build();
+    }
+
+    /** Names each flag of a {@link Source} where it is set, as five booleans in a row do not. */
+    public static final class Builder {
+      private boolean exists;
+      private boolean pre8;
+      private boolean nonEmpty;
+      private boolean cloneOfTheCopy;
+      private boolean changedSinceBaselines;
+
+      public Builder exists(final boolean exists) {
+        this.exists = exists;
+        return this;
+      }
+
+      public Builder pre8(final boolean pre8) {
+        this.pre8 = pre8;
+        return this;
+      }
+
+      public Builder nonEmpty(final boolean nonEmpty) {
+        this.nonEmpty = nonEmpty;
+        return this;
+      }
+
+      public Builder cloneOfTheCopy(final boolean cloneOfTheCopy) {
+        this.cloneOfTheCopy = cloneOfTheCopy;
+        return this;
+      }
+
+      public Builder changedSinceBaselines(final boolean changedSinceBaselines) {
+        this.changedSinceBaselines = changedSinceBaselines;
+        return this;
+      }
+
+      public Source build() {
+        return new Source(exists, pre8, nonEmpty, cloneOfTheCopy, changedSinceBaselines);
+      }
     }
   }
 }

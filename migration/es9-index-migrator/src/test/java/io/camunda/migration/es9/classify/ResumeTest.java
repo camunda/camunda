@@ -20,11 +20,14 @@ import org.junit.jupiter.api.Test;
 final class ResumeTest {
 
   private static final Source MISSING = Source.missing();
-  private static final Source OLD = new Source(true, true, true, false, false);
-  private static final Source OLD_CHANGED = new Source(true, true, true, false, true);
-  private static final Source CLONE = new Source(true, false, true, true, false);
-  private static final Source FRESH_EMPTY = new Source(true, false, false, false, false);
-  private static final Source FRESH_NON_EMPTY = new Source(true, false, true, false, false);
+  private static final Source OLD = Source.builder().exists(true).pre8(true).nonEmpty(true).build();
+  private static final Source OLD_CHANGED =
+      Source.builder().exists(true).pre8(true).nonEmpty(true).changedSinceBaselines(true).build();
+  private static final Source CLONE =
+      Source.builder().exists(true).nonEmpty(true).cloneOfTheCopy(true).build();
+  private static final Source FRESH_EMPTY = Source.builder().exists(true).build();
+  private static final Source FRESH_NON_EMPTY =
+      Source.builder().exists(true).nonEmpty(true).build();
   private static final Source ES8_NO_MARKER = FRESH_NON_EMPTY;
 
   private static final TmpCopy.Marker CREATED = marker(false, false);

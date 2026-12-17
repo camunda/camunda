@@ -173,7 +173,13 @@ final class PreflightChecksTest {
   @Test
   void shouldBlockSourceThatChangedAfterSwapStarted() {
     // given
-    final var changed = new TmpCopy.Source(true, true, true, false, true);
+    final var changed =
+        TmpCopy.Source.builder()
+            .exists(true)
+            .pre8(true)
+            .nonEmpty(true)
+            .changedSinceBaselines(true)
+            .build();
 
     // when / then
     assertThat(PreflightChecks.tmpBlockers(List.of(copy(true, changed))))
@@ -185,7 +191,8 @@ final class PreflightChecksTest {
   @Test
   void shouldNotCallASourceThatIsNotPre8AConflictWhenItChanged() {
     // given: only a pre-8 source is compared with the baselines
-    final var recreated = new TmpCopy.Source(true, false, true, false, true);
+    final var recreated =
+        TmpCopy.Source.builder().exists(true).nonEmpty(true).changedSinceBaselines(true).build();
 
     // when / then
     assertThat(PreflightChecks.tmpBlockers(List.of(copy(true, recreated))))
@@ -197,7 +204,7 @@ final class PreflightChecksTest {
   @Test
   void shouldBlockFreshNonEmptySourceAfterSwapStarted() {
     // given
-    final var fresh = new TmpCopy.Source(true, false, true, false, false);
+    final var fresh = TmpCopy.Source.builder().exists(true).nonEmpty(true).build();
 
     // when / then
     assertThat(PreflightChecks.tmpBlockers(List.of(copy(true, fresh))))
@@ -210,8 +217,9 @@ final class PreflightChecksTest {
   void shouldNotBlockStatesThatMigrateRecoversFrom() {
     // given: the swap did not start and the source is there; swap started and the source is
     // unchanged; swap started and the clone carries the marker
-    final var unchanged = new TmpCopy.Source(true, true, true, false, false);
-    final var clone = new TmpCopy.Source(true, false, true, true, false);
+    final var unchanged = TmpCopy.Source.builder().exists(true).pre8(true).nonEmpty(true).build();
+    final var clone =
+        TmpCopy.Source.builder().exists(true).nonEmpty(true).cloneOfTheCopy(true).build();
 
     // when / then
     assertThat(
