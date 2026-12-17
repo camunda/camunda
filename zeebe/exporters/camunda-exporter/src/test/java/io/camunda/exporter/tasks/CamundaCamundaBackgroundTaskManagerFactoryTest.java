@@ -77,7 +77,6 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
         new ObjectMapper(),
         mock(ExporterEntityCacheImpl.class),
         InstantSource.system(),
-        new TargetIndexLocator(),
         context);
   }
 

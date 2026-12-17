@@ -108,7 +108,6 @@ public final class CamundaBackgroundTaskManagerFactory {
   private AuditLogArchiverRepository auditLogArchiverRepository;
   private final ExporterEntityCacheImpl<Long, CachedProcessEntity> processCache;
   private final InstantSource clock;
-  private final TargetIndexLocator indexLocator;
   private final Context context;
 
   public CamundaBackgroundTaskManagerFactory(
@@ -123,7 +122,6 @@ public final class CamundaBackgroundTaskManagerFactory {
       final ObjectMapper objectMapper,
       final ExporterEntityCacheImpl<Long, CachedProcessEntity> processCache,
       final InstantSource clock,
-      final TargetIndexLocator indexLocator,
       final Context context) {
     this.partitionId = partitionId;
     this.exporterId = exporterId;
@@ -136,7 +134,6 @@ public final class CamundaBackgroundTaskManagerFactory {
     this.objectMapper = objectMapper;
     this.processCache = processCache;
     this.clock = clock;
-    this.indexLocator = indexLocator;
     this.context = context;
   }
 
@@ -349,7 +346,7 @@ public final class CamundaBackgroundTaskManagerFactory {
         partitionId,
         config.getHistoryDeletion(),
         clock,
-        indexLocator);
+        targetIndexLocator);
   }
 
   private ElasticsearchHistoryDeletionRepository createHistoryDeletionRepository(
@@ -362,7 +359,7 @@ public final class CamundaBackgroundTaskManagerFactory {
         partitionId,
         config.getHistoryDeletion(),
         clock,
-        indexLocator);
+        targetIndexLocator);
   }
 
   private OpensearchAuditLogArchiverRepository createAuditLogArchiverRepository(
