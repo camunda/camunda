@@ -51,6 +51,19 @@ import org.junit.jupiter.api.io.TempDir;
  * phase adds, in the system partition. The data partitions fence nobody.
  */
 final class RaftReplacementTest {
+
+  private static final MemberId ID1 = MemberId.from("1");
+  private static final MemberId ID2 = MemberId.from("2");
+  private static final MemberId ID3 = MemberId.from("3");
+  private static final MemberId ID4 = MemberId.from("4");
+  private static final MemberId ID5 = MemberId.from("5");
+
+  private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
+  private final List<RaftServer> servers = new LinkedList<>();
+  private final Map<MemberId, TestRaftServerProtocol> protocols = new HashMap<>();
+  @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
+  @TempDir private Path tmp;
+
   @Test
   void shouldAnswerWithTheFenceListOfTheConfigurationThatEndsTheJointPhase() {
     // given a cluster of three voters
@@ -115,18 +128,6 @@ final class RaftReplacementTest {
     // then it is accepted
     assertThat(next.status()).describedAs("error %s", next.error()).isEqualTo(Status.OK);
   }
-
-  private static final MemberId ID1 = MemberId.from("1");
-  private static final MemberId ID2 = MemberId.from("2");
-  private static final MemberId ID3 = MemberId.from("3");
-  private static final MemberId ID4 = MemberId.from("4");
-  private static final MemberId ID5 = MemberId.from("5");
-
-  private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
-  private final List<RaftServer> servers = new LinkedList<>();
-  private final Map<MemberId, TestRaftServerProtocol> protocols = new HashMap<>();
-  @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
-  @TempDir private Path tmp;
 
   @AfterEach
   void cleanup() {
