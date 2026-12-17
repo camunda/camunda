@@ -23,6 +23,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
 
+import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalException.InvalidAsqn;
 import io.camunda.zeebe.journal.JournalException.OutOfDiskSpace;
 import io.camunda.zeebe.journal.JournalReader;
@@ -31,7 +32,6 @@ import io.camunda.zeebe.journal.record.PersistedJournalRecord;
 import io.camunda.zeebe.journal.record.RecordData;
 import io.camunda.zeebe.journal.util.MockJournalMetastore;
 import io.camunda.zeebe.journal.util.PosixPathAssert;
-import io.camunda.zeebe.util.CheckedRunnable;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.camunda.zeebe.util.buffer.DirectBufferWriter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -43,7 +43,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Queue;
 import java.util.SortedMap;
@@ -1523,55 +1522,117 @@ class SegmentedJournalTest {
     journal.append(2, journalFactory.entry());
   }
 
-  // this test ensure that flushing is thread-safe w.r.t. write-exclusive methods such as
-  // deleteUntil, deleteAfter, and reset
   @Test
-  void shouldPreventWriteExclusiveOperationsWhileFlushing() {
+  void shouldReportFlushedRecords() throws FlushException {
     // given
-    journalFactory = new TestJournalFactory("test", 2);
-    final SortedMap<Long, FlushableSegment> sortedMap = new TreeMap<>();
-    sortedMap.put(1L, new TestSegment(15, true));
-    sortedMap.put(2L, new TestSegment(30, true));
-    final var segments = spy(journalFactory.segmentsManager(directory));
+    journal = openJournal(2);
+    journal.append(1, journalFactory.entry());
+    journal.append(2, journalFactory.entry());
+    journal.append(3, journalFactory.entry());
 
-    final var barrier = new Phaser(2);
+    // when
+    journal.flush();
 
-    // intercept SegmentedJournalWriter construction to inject barrier
-    try (final var ignored =
-        Mockito.mockConstruction(
-            SegmentedJournalWriter.class,
-            Mockito.withSettings().defaultAnswer(Mockito.CALLS_REAL_METHODS),
-            (mock, context) -> {
-              doAnswer(
-                      (invocation) -> {
-                        barrier.arriveAndAwaitAdvance();
-                        barrier.arriveAndAwaitAdvance();
-                        /// get reference of private {@link
-                        /// SegmentedJournalWriter#flush(Collection)}
-                        /// to provide segments for flushing
-                        final var method =
-                            SegmentedJournalWriter.class.getDeclaredMethod(
-                                "flush", Collection.class);
-                        method.setAccessible(true);
-                        return method.invoke(mock, sortedMap.values());
-                      })
-                  .when(mock)
-                  .flush();
+    // then
+    assertThat(journal.getLastFlushedIndex()).isEqualTo(3);
+  }
 
-              doReturn(-1L).when(mock).getNextIndex();
-            })) {
-      journal = journalFactory.journal(segments);
+  @Test
+  void shouldReportNothingAsFlushedInEmptyJournal() {
+    // given
+    journal = openJournal(2);
 
-      // when
-      final var flushed = CompletableFuture.runAsync(CheckedRunnable.toUnchecked(journal::flush));
+    // when - then
+    assertThat(journal.getLastFlushedIndex()).isLessThan(journal.getFirstIndex());
+  }
 
-      // then
-      barrier.arriveAndAwaitAdvance();
-      assertThat(journal.rwlock().isReadLocked()).isTrue();
-      barrier.arrive();
-      assertThat(flushed).succeedsWithin(Duration.ofSeconds(5));
-      assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(30L);
+  @Test
+  void shouldReportRecordsBeforeResetIndexAsFlushed() {
+    // given
+    journal = openJournal(2);
+    journal.append(1, journalFactory.entry());
+
+    // when - the log is reset, e.g. after receiving a snapshot
+    journal.reset(10);
+
+    // then - the records before the reset index are covered by the snapshot
+    assertThat(journal.getLastFlushedIndex()).isEqualTo(9);
+  }
+
+  @Test
+  void shouldReportRecordsBeforeResetIndexAsFlushedAfterRestart() {
+    // given
+    journal = openJournal(2);
+    journal.append(1, journalFactory.entry());
+    journal.reset(10);
+
+    // when
+    journal.close();
+    journal = journalFactory.journal(journalFactory.segmentsManager(directory));
+    closeables.add(journal);
+
+    // then - the reset cleared the stored index, and nothing was flushed since
+    assertThat(journalFactory.metaStore().hasLastFlushedIndex()).isFalse();
+    assertThat(journal.getLastFlushedIndex()).isEqualTo(9);
+  }
+
+  @Test
+  void shouldNotFlushAnEntryBeforeItsFrameIsComplete() throws FlushException {
+    // given
+    journal = openJournal(2);
+    journal.append(journalFactory.entry());
+    journal.flush();
+
+    // when - flush at the last possible point before the frame becomes readable
+    try (final var frame = Mockito.mockStatic(FrameUtil.class, Mockito.CALLS_REAL_METHODS)) {
+      frame
+          .when(() -> FrameUtil.writeVersion(Mockito.any(), Mockito.anyInt()))
+          .thenAnswer(
+              invocation -> {
+                journal.flush();
+                assertThat(journal.getLastFlushedIndex()).isOne();
+                assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isOne();
+                return invocation.callRealMethod();
+              });
+      journal.append(journalFactory.entry());
+      frame.verify(() -> FrameUtil.writeVersion(Mockito.any(), Mockito.anyInt()));
     }
+
+    // then
+    journal.flush();
+    assertThat(journal.getLastFlushedIndex()).isEqualTo(2);
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(2);
+  }
+
+  @Test
+  void shouldPreventTruncationUntilTheFlushedIndexIsStored() throws FlushException {
+    // given
+    journalFactory = new TestJournalFactory(2);
+    final var segments = spy(journalFactory.segmentsManager(directory));
+    journal = journalFactory.journal(segments);
+    closeables.add(journal);
+    journal.append(journalFactory.entry());
+    final var segment = spy(journal.getLastSegment());
+    final var tail = new TreeMap<Long, Segment>();
+    tail.put(1L, segment);
+    doReturn(tail).when(segments).getTailSegments(anyLong());
+    doAnswer(
+            invocation -> {
+              assertThat(journal.rwlock().isReadLocked()).isTrue();
+              return invocation.callRealMethod();
+            })
+        .when(segment)
+        .flush();
+    journalFactory
+        .metaStore()
+        .setOnStoreFlushedIndex(() -> assertThat(journal.rwlock().isReadLocked()).isTrue());
+
+    // when
+    journal.flush();
+
+    // then
+    Mockito.verify(segment).flush();
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(1L);
   }
 
   @Test

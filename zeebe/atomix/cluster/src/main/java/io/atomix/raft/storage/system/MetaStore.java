@@ -59,7 +59,6 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   // volatile to avoid synchronizing on the whole meta store when reading this single value
   private volatile long lastFlushedIndex;
   private volatile long commitIndex;
-  // kept here so that reading it does not reload the buffer, which holds the pending commit index
   private volatile OptionalLong incarnation = OptionalLong.empty();
 
   public MetaStore(final RaftStorage storage, final MeterRegistry meterRegistry)
@@ -145,7 +144,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   public synchronized void storeTerm(final long term) {
     log.trace("Store term {}", term);
     serializer.writeTerm(term);
-    writeToFile(serializer.metaByteBuffer(), metaFileChannel, false);
+    writeMeta(false);
   }
 
   /**
@@ -174,7 +173,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     log.trace("Store vote {} of incarnation {}", vote, incarnation);
     final String id = vote == null ? null : vote.id();
     serializer.writeVotedFor(id, incarnation);
-    writeToFile(serializer.metaByteBuffer(), metaFileChannel, false);
+    writeMeta(false);
   }
 
   /**
@@ -216,7 +215,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     }
     log.debug("Store incarnation {}", incarnation);
     serializer.writeIncarnation(incarnation);
-    writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
+    writeMeta(true);
     this.incarnation = OptionalLong.of(incarnation);
   }
 
@@ -230,15 +229,11 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
 
   @Override
   public synchronized void storeLastFlushedIndex(final long index) {
-    if (index == lastFlushedIndex) {
-      log.trace("Skip storing same last flushed index {}", index);
-      return;
-    }
-
+    // Truncation may need to restore this same index after an uncertain write.
     log.trace("Store last flushed index {} and commitIndex {}", index, commitIndex);
     try (final var ignored = metrics.observeLastFlushedIndexUpdate()) {
       serializer.writeLastFlushedIndex(index);
-      writeToFile(serializer.metaByteBuffer(), metaFileChannel, false);
+      writeMeta(false);
       lastFlushedIndex = index;
     }
   }
@@ -258,16 +253,10 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     return lastFlushedIndex != MetaEncoder.lastFlushedIndexNullValue();
   }
 
+  // The Raft thread must not wait for a background flush holding the metadata I/O lock.
   public void storeCommitIndex(final long index) {
     Preconditions.checkArgument(index >= 0, "commit index must be >= 0");
-    if (index == commitIndex) {
-      log.trace("Skip storing same last flushed commit index {}", index);
-      return;
-    }
     commitIndex = index;
-    // the commitIndex is only stored in the ByteBuffer, it will be flushed when "lastFlushedIndex"
-    // is updated.
-    serializer.writeCommitIndex(index);
   }
 
   public boolean hasCommitIndex() {
@@ -315,7 +304,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     try {
       // write to disk what's present in the buffer, as it may have not yet been written.
       try {
-        writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
+        writeMeta(true);
       } catch (final Exception e) {
         log.warn("Failed to write to metaStore before closing", e);
       }
@@ -338,7 +327,13 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
    */
   private void initializeMetaBuffer(final MetaStoreRecord record) {
     serializer.writeRecord(record);
-    writeToFile(serializer.metaByteBuffer(), metaFileChannel, true);
+    writeMeta(true);
+  }
+
+  private void writeMeta(final boolean force) {
+    // Snapshot the pending commit index under the same lock as the other serializer updates.
+    serializer.writeCommitIndex(commitIndex);
+    writeToFile(serializer.metaByteBuffer(), metaFileChannel, force);
   }
 
   /** Load the Meta file into metaBuffer */

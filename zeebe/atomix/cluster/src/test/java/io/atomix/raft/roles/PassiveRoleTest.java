@@ -40,6 +40,7 @@ import io.atomix.raft.protocol.ProtocolVersionHandler;
 import io.atomix.raft.protocol.ReplicatableJournalRecord;
 import io.atomix.raft.protocol.VersionedAppendRequest;
 import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.StorageException;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogReader;
@@ -64,6 +65,8 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
@@ -524,6 +527,33 @@ final class PassiveRoleTest {
     // then - the divergent entry is deleted and so is a configuration that came from it
     verify(log).deleteAfter(0);
     verify(ctx.getCluster()).dropConfigurationsWithoutLogEntry(0);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {11, 12})
+  void shouldRejectReplacementWhenStoringTheRetainedPrefixFails(final long index)
+      throws CheckedJournalException {
+    // given - a conflict in the middle or at the end, before any entry is deleted
+    givenLogAfterSnapshot();
+    doThrow(new StorageException("metadata write failed")).when(log).deleteAfter(index - 1);
+    final var request =
+        VersionedAppendRequest.builder()
+            .withTerm(6)
+            .withLeader(MemberId.anonymous())
+            .withPrevLogTerm(5)
+            .withPrevLogIndex(index - 1)
+            .withEntries(List.of(new ReplicatableJournalRecord(6, index, 1, new byte[1])))
+            .withCommitIndex(index)
+            .build();
+
+    // when
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(request)).join();
+
+    // then - reject at the conflict, but keep configurations still backed by the local log
+    assertThat(response.succeeded()).isFalse();
+    assertThat(response.lastLogIndex()).isEqualTo(index - 1);
+    verify(ctx.getCluster()).dropConfigurationsWithoutLogEntry(12L);
+    verify(log, never()).append(any(ReplicatableJournalRecord.class));
   }
 
   @Test

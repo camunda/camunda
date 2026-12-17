@@ -52,8 +52,11 @@ final class SegmentWriter {
   private final long firstIndex;
   private final long firstAsqn;
   private long lastAsqn;
-  private @Nullable JournalRecord lastEntry;
-  private int lastEntryPosition;
+  // Volatile, as flushing threads read it to find out up to which index a flush covers the segment.
+  // It is only published once all bytes of the record are written, so a thread which sees a record
+  // here is guaranteed to also see all of its bytes, and to flush them.
+  private volatile @Nullable JournalRecord lastEntry;
+  private volatile int lastEntryPosition;
   private final JournalRecordReaderUtil recordUtil;
   private final ChecksumGenerator checksumGenerator = new ChecksumGenerator();
   private final JournalRecordSerializer serializer = new SBESerializer();
@@ -94,7 +97,8 @@ final class SegmentWriter {
   }
 
   long getLastIndex() {
-    return lastEntry != null ? lastEntry.index() : segment.index() - 1;
+    final var entry = lastEntry;
+    return entry != null ? entry.index() : segment.index() - 1;
   }
 
   int getLastEntryPosition() {
@@ -106,8 +110,9 @@ final class SegmentWriter {
   }
 
   long getNextIndex() {
-    if (lastEntry != null) {
-      return lastEntry.index() + 1;
+    final var entry = lastEntry;
+    if (entry != null) {
+      return entry.index() + 1;
     } else {
       return firstIndex;
     }
@@ -278,10 +283,10 @@ final class SegmentWriter {
   }
 
   private void updateLastWrittenEntry(final JournalRecord record, final int startPosition) {
-    lastEntry = record;
     updateLastAsqn(record.asqn());
     index.index(record, startPosition);
     lastEntryPosition = startPosition;
+    lastEntry = record;
   }
 
   private void updateLastAsqn(final long asqn) {
@@ -367,10 +372,7 @@ final class SegmentWriter {
   private void advanceToNextEntry(final long nextIndex) {
     final int position = buffer.position();
     FrameUtil.readVersion(buffer);
-    lastEntry = recordUtil.read(buffer, nextIndex, FrameUtil.getLength());
-    updateLastAsqn(lastEntry.asqn());
-    lastEntryPosition = position;
-    index.index(lastEntry, position);
+    updateLastWrittenEntry(recordUtil.read(buffer, nextIndex, FrameUtil.getLength()), position);
     buffer.mark();
   }
 

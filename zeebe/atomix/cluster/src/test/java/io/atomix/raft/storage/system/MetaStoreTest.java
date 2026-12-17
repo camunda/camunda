@@ -36,10 +36,12 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
@@ -206,6 +208,41 @@ class MetaStoreTest {
 
       // then
       assertThat(metaStore.loadLastFlushedIndex()).isEqualTo(5L);
+    }
+
+    @Test
+    void shouldRestoreTheCachedIndexWhenAnUncertainWriteReachedDisk() throws IOException {
+      // given - simulate a failed advance that reached disk but did not update the cache
+      metaStore.storeLastFlushedIndex(5L);
+      try (final var disk = new MetaStore(storage, meterRegistry)) {
+        disk.storeLastFlushedIndex(7L);
+      }
+
+      // when - truncation rewrites the safe prefix
+      metaStore.storeLastFlushedIndex(5L);
+
+      // then - reopen without closing the original store, which would rewrite its buffer
+      try (final var reopened = new MetaStore(storage, meterRegistry)) {
+        assertThat(reopened.loadLastFlushedIndex()).isEqualTo(5L);
+      }
+    }
+
+    @Test
+    void shouldUpdateCommitIndexDuringMetadataIoAndPersistItWithTheNextWrite() throws IOException {
+      // given - a background metadata write holds the monitor
+      synchronized (metaStore) {
+        final var update = CompletableFuture.runAsync(() -> metaStore.storeCommitIndex(5));
+        assertThat(update).succeedsWithin(Duration.ofSeconds(5));
+      }
+
+      // when - reloading the buffer must not lose the pending commit index
+      metaStore.loadTerm();
+      metaStore.storeLastFlushedIndex(6);
+
+      // then - inspect the file before close writes it again
+      try (final var reopened = new MetaStore(storage, meterRegistry)) {
+        assertThat(reopened.commitIndex()).isEqualTo(5);
+      }
     }
 
     @Test

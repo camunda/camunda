@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.journal.file;
 
+import static io.camunda.zeebe.test.util.TestUtil.waitUntil;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatCode;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
@@ -14,10 +15,12 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
+import io.camunda.zeebe.util.CheckedRunnable;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileChannel.MapMode;
@@ -25,6 +28,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.agrona.CloseHelper;
 import org.agrona.IoUtil;
 import org.junit.jupiter.api.AfterEach;
@@ -98,6 +105,140 @@ final class SegmentedJournalWriterTest {
 
     // then - they are not claimed as flushed, so the next flush still covers segment 2
     assertThat(writer.getLastFlushedIndex()).isEqualTo(3L);
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(3L);
+  }
+
+  @Test
+  void shouldNotAdvanceLastFlushedIndexIfStoringItFails() throws FlushException {
+    // given
+    writer.append(1, journalFactory.entry());
+    writer.flush();
+    writer.append(2, journalFactory.entry());
+    failNextStore();
+
+    // when
+    assertThatThrownBy(writer::flush).isInstanceOf(UncheckedIOException.class);
+
+    // then - the index is only published once stored, so a retry stores it
+    assertThat(writer.getLastFlushedIndex()).isEqualTo(1L);
+    writer.flush();
+    assertThat(writer.getLastFlushedIndex()).isEqualTo(2L);
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(2L);
+  }
+
+  @Test
+  void shouldRestoreTheSafePrefixBeforeDeletingSegmentsAfterAnUncertainWrite()
+      throws FlushException {
+    // given - a failed write of index 3 nevertheless reached the metadata file
+    writer.append(1, journalFactory.entry());
+    writer.flush();
+    writer.append(2, journalFactory.entry());
+    writer.append(3, journalFactory.entry());
+    failNextStore();
+    assertThatThrownBy(writer::flush).isInstanceOf(UncheckedIOException.class);
+    journalFactory.metaStore().storeLastFlushedIndex(3);
+
+    // when - delete the segment containing 3 and restart before another flush
+    writer.deleteAfter(2, false);
+    segments.close();
+    segments.open();
+
+    // then
+    assertThat(segments.getLastSegment().lastIndex()).isEqualTo(2);
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(1);
+  }
+
+  @Test
+  void shouldNotRegressWhenAnEarlierFlushFinishesLast() throws FlushException {
+    // given - the first flush captures index 1, but a second flush finishes before it
+    final var manager = Mockito.mock(SegmentsManager.class);
+    final var segment = Mockito.mock(Segment.class);
+    when(manager.getLastSegment()).thenReturn(segment);
+    final var tail = new TreeMap<Long, Segment>();
+    tail.put(1L, segment);
+    when(manager.getTailSegments(anyLong())).thenReturn(tail);
+    when(segment.lastIndex()).thenReturn(1L, 2L);
+    final var journalWriter =
+        new SegmentedJournalWriter(manager, journalFactory.metaStore(), journalFactory.metrics());
+    Mockito.doAnswer(
+            invocation -> {
+              journalWriter.flush();
+              return null;
+            })
+        .doNothing()
+        .when(segment)
+        .flush();
+
+    // when
+    journalWriter.flush();
+
+    // then
+    assertThat(journalWriter.getLastFlushedIndex()).isEqualTo(2L);
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(2L);
+  }
+
+  @Test
+  void shouldSerializeConcurrentFlushedIndexUpdates() throws Exception {
+    // given - the first flush has forced index 1 but not yet stored it
+    writer.append(1, journalFactory.entry());
+    final var storing = new CompletableFuture<Void>();
+    final var release = new CompletableFuture<Void>();
+    final var store = journalFactory.metaStore();
+    store.setOnStoreFlushedIndex(
+        () -> {
+          if (storing.complete(null)) {
+            release.join();
+          }
+        });
+    final var first = CompletableFuture.runAsync(CheckedRunnable.toUnchecked(writer::flush));
+    final var second = new FutureTask<>(CheckedRunnable.toCallable(writer::flush));
+    try {
+      storing.get(5, TimeUnit.SECONDS);
+      writer.append(2, journalFactory.entry());
+
+      // when - the later flush must wait to publish index 2
+      final var thread = Thread.ofPlatform().start(second);
+      waitUntil(() -> thread.getState() == Thread.State.BLOCKED || second.isDone());
+      assertThat(second.isDone()).isFalse();
+    } finally {
+      release.complete(null);
+    }
+
+    // then
+    first.get(5, TimeUnit.SECONDS);
+    second.get(5, TimeUnit.SECONDS);
+    assertThat(writer.getLastFlushedIndex()).isEqualTo(2L);
+    assertThat(store.loadLastFlushedIndex()).isEqualTo(2L);
+  }
+
+  @Test
+  void shouldRetryLoweringTheStoredIndexBeforeTruncating() throws FlushException {
+    // given
+    writer.append(1, journalFactory.entry());
+    writer.append(2, journalFactory.entry());
+    writer.flush();
+    failNextStore();
+
+    // when
+    assertThatThrownBy(() -> writer.deleteAfter(1, false)).isInstanceOf(UncheckedIOException.class);
+    assertThat(writer.getLastIndex()).isEqualTo(2L);
+    writer.deleteAfter(1, false);
+
+    // then
+    assertThat(writer.getLastIndex()).isEqualTo(1L);
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(1L);
+  }
+
+  private void failNextStore() {
+    final var failStore = new AtomicBoolean(true);
+    journalFactory
+        .metaStore()
+        .setOnStoreFlushedIndex(
+            () -> {
+              if (failStore.getAndSet(false)) {
+                throw new UncheckedIOException(new IOException("Failed to write meta store"));
+              }
+            });
   }
 
   @Test

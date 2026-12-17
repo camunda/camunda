@@ -44,6 +44,7 @@ import io.atomix.raft.protocol.ReplicatableRaftRecord;
 import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.protocol.VoteResponse;
 import io.atomix.raft.snapshot.impl.SnapshotChunkImpl;
+import io.atomix.raft.storage.StorageException;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLogReader;
 import io.atomix.raft.storage.system.Configuration;
@@ -119,15 +120,15 @@ public class PassiveRole extends InactiveRole {
 
   /**
    * Deletes the entries after the given index and drops a configuration that came from one of them.
-   * The journal is truncated before the flush that can fail, so the configuration has to be dropped
-   * in that case too: the retry sees an already truncated log and would never do it.
    */
-  private void deleteLogAfter(final long index) throws FlushException {
+  private void deleteLogAfter(final long index) throws CheckedJournalException {
     try {
       raft.getLog().deleteAfter(index);
-    } catch (final FlushException e) {
-      raft.getCluster().dropConfigurationsWithoutLogEntry(index);
-      throw e;
+    } catch (final FlushException | StorageException e) {
+      // The metadata write can fail before deletion, or the flush can fail after it. Only drop
+      // configurations whose entries are actually gone: a retry won't truncate them again.
+      raft.getCluster().dropConfigurationsWithoutLogEntry(raft.getLog().getLastIndex());
+      throw new CheckedJournalException("Failed to truncate the log after index " + index, e);
     }
     raft.getCluster().dropConfigurationsWithoutLogEntry(index);
   }
@@ -1048,7 +1049,7 @@ public class PassiveRole extends InactiveRole {
         if (lastEntry.term() != entry.term()) {
           try {
             deleteLogAfter(index - 1);
-          } catch (final FlushException e) {
+          } catch (final CheckedJournalException e) {
             return !failAppend(index - 1, future);
           }
 
@@ -1107,7 +1108,7 @@ public class PassiveRole extends InactiveRole {
       if (existingEntry.term() != entry.term()) {
         try {
           deleteLogAfter(index - 1);
-        } catch (final FlushException e) {
+        } catch (final CheckedJournalException e) {
           return failAppend(index - 1, future);
         }
 
