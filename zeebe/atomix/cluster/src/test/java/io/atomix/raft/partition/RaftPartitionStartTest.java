@@ -8,6 +8,7 @@
 package io.atomix.raft.partition;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -129,6 +130,20 @@ final class RaftPartitionStartTest {
     // then the server that failed does not keep the directory
     assertThat(start).failsWithin(Duration.ofSeconds(10));
     assertThat(DefaultRaftServer.isDirectoryInUse(directory.toFile())).isFalse();
+  }
+
+  @Test
+  void shouldKeepTheServerOfAFirstStartThatFailed() {
+    // given
+    final var partition = newPartition();
+
+    // when the first start of the partition fails
+    final var start = partition.join(Type.INACTIVE, managementService, snapshotStore);
+
+    // then the partition still answers for its health, as the broker keeps monitoring it
+    assertThat(start).failsWithin(Duration.ofSeconds(10));
+    assertThat(partition.getServer()).isNotNull();
+    assertThatCode(partition::getHealthReport).doesNotThrowAnyException();
   }
 
   private RaftPartition newPartition() {

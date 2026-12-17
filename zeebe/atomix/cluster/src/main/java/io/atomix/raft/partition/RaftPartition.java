@@ -157,7 +157,7 @@ public final class RaftPartition implements Partition, HealthMonitorable {
    * Replaces the server of the partition with a new one and starts it. It fails at once while a
    * server of the partition's directory is not shut down: creating the new server would already
    * open the files that the running server writes. If the start fails, the new server is stopped
-   * and the previous server stays the server of the partition.
+   * and the previous server, if there is one, stays the server of the partition.
    */
   private CompletableFuture<RaftPartition> startNewServer(
       final PartitionManagementService managementService,
@@ -211,7 +211,9 @@ public final class RaftPartition implements Partition, HealthMonitorable {
                   .<RaftPartition>handle(
                       (stopped, stopError) -> {
                         synchronized (RaftPartition.this) {
-                          if (server == startedServer) {
+                          // without a previous server, the stopped one stays: the partition is
+                          // still asked for its health and its role after a failed start
+                          if (server == startedServer && previous != null) {
                             server = previous;
                           }
                         }
