@@ -121,10 +121,9 @@ final class SegmentedJournalWriter {
       // the new segment is empty; the next flush stores this
       lastFlushedIndex = index - 1;
     } catch (final RuntimeException e) {
-      // the old segments are left, or the oldest of them; the next flush must not store an index
-      // after them. Until then, no index is stored: the reset was to delete these entries anyway
-      final var lastSegment = requireNonNull(segments.getCurrentSegment(), "journal not open");
-      lastFlushedIndex = Math.min(lastFlushedIndex, lastSegment.lastIndex());
+      // The store was cleared. Even if all old records survived, the next flush must store
+      // their index again rather than skipping them as already flushed.
+      lastFlushedIndex = metaStore.loadLastFlushedIndex();
       throw e;
     } finally {
       currentSegment = requireNonNull(segments.getCurrentSegment(), "journal not open");
@@ -148,8 +147,8 @@ final class SegmentedJournalWriter {
     // truncation (e.g. the node crashed while deleting segments); never raise it, otherwise
     // entries before the truncation index that were not flushed yet are skipped by later flushes
     if (index < lastFlushedIndex) {
-      lastFlushedIndex = index;
       metaStore.storeLastFlushedIndex(index);
+      lastFlushedIndex = index;
     }
 
     // Delete all segments with first indexes greater than the given index.
@@ -238,8 +237,10 @@ final class SegmentedJournalWriter {
     if (flushedIndex > lastFlushedIndex) {
       // only checked when assertions are enabled, i.e. in tests
       assert segments.firstSegmentNotForcedUpTo(flushedIndex) == null
-          : "Expected all records up to index %d to be forced, but segment %s was not"
-              .formatted(flushedIndex, segments.firstSegmentNotForcedUpTo(flushedIndex));
+          : "Expected all records up to index "
+              + flushedIndex
+              + " to be forced, but segment was not: "
+              + segments.firstSegmentNotForcedUpTo(flushedIndex);
       LOGGER.trace(
           "Flushed {} segment(s), from index {} to index {}",
           segmentsCount,

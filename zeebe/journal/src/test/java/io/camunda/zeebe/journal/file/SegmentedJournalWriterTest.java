@@ -132,15 +132,7 @@ final class SegmentedJournalWriterTest {
     writer.append(1, journalFactory.entry());
     writer.flush();
     writer.append(2, journalFactory.entry());
-    final var failStore = new AtomicBoolean(true);
-    journalFactory
-        .metaStore()
-        .setOnStoreFlushedIndex(
-            () -> {
-              if (failStore.getAndSet(false)) {
-                throw new UncheckedIOException(new IOException("Failed to write meta store"));
-              }
-            });
+    failNextStore();
 
     // when
     assertThatThrownBy(writer::flush).isInstanceOf(UncheckedIOException.class);
@@ -150,6 +142,36 @@ final class SegmentedJournalWriterTest {
     writer.flush();
     assertThat(writer.getLastFlushedIndex()).isEqualTo(2L);
     assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(2L);
+  }
+
+  @Test
+  void shouldRetryLoweringTheStoredIndexBeforeTruncating() throws FlushException {
+    // given
+    writer.append(1, journalFactory.entry());
+    writer.append(2, journalFactory.entry());
+    writer.flush();
+    failNextStore();
+
+    // when
+    assertThatThrownBy(() -> writer.deleteAfter(1, false)).isInstanceOf(UncheckedIOException.class);
+    assertThat(writer.getLastIndex()).isEqualTo(2L);
+    writer.deleteAfter(1, false);
+
+    // then
+    assertThat(writer.getLastIndex()).isEqualTo(1L);
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(1L);
+  }
+
+  private void failNextStore() {
+    final var failStore = new AtomicBoolean(true);
+    journalFactory
+        .metaStore()
+        .setOnStoreFlushedIndex(
+            () -> {
+              if (failStore.getAndSet(false)) {
+                throw new UncheckedIOException(new IOException("Failed to write meta store"));
+              }
+            });
   }
 
   @Test
