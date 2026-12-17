@@ -8,9 +8,6 @@
 package io.camunda.zeebe.msgpack.pojo;
 
 import io.camunda.zeebe.msgpack.Recyclable;
-import io.camunda.zeebe.msgpack.pojo.Ignore;
-import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
-import io.camunda.zeebe.msgpack.pojo.Sanitized;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
