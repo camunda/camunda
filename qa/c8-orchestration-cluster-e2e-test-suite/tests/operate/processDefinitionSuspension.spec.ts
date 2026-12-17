@@ -61,7 +61,7 @@ test.describe('Operate Process Definition Suspension', () => {
     );
     await suspendDefinitionAndWait(request, v3!.processDefinitionKey);
 
-    await operateProcessesPage.gotoProcessesPage({
+    await operateProcessesPage.gotoWithDefinitionSuspension({
       process: processDefinitionId,
       version: 'all',
     });
@@ -90,7 +90,7 @@ test.describe('Operate Process Definition Suspension', () => {
       (key) => instancesToCancel.push(key),
     );
 
-    await operateProcessesPage.gotoProcessesPage({
+    await operateProcessesPage.gotoWithDefinitionSuspension({
       process: processDefinitionId,
       version: '1',
     });
@@ -137,7 +137,7 @@ test.describe('Operate Process Definition Suspension', () => {
       (key) => instancesToCancel.push(key),
     );
 
-    await operateProcessesPage.gotoProcessesPage({
+    await operateProcessesPage.gotoWithDefinitionSuspension({
       process: processDefinitionId,
       version: '1',
     });
@@ -186,7 +186,7 @@ test.describe('Operate Process Definition Suspension', () => {
       'SUSPENDED',
     );
 
-    await operateProcessesPage.gotoProcessesPage({
+    await operateProcessesPage.gotoWithDefinitionSuspension({
       process: processDefinitionId,
       version: '1',
     });
@@ -234,7 +234,7 @@ test.describe('Operate Process Definition Suspension', () => {
       'SUSPENDED',
     );
 
-    await operateProcessesPage.gotoProcessesPage({
+    await operateProcessesPage.gotoWithDefinitionSuspension({
       process: processDefinitionId,
       version: '1',
     });
@@ -307,7 +307,7 @@ test.describe('Operate Process Definition Suspension — authorization', () => {
     await navigateToApp(page, 'operate');
     await loginPage.login(viewer.username, viewer.password);
     await expect(operateHomePage.operateBanner).toBeVisible();
-    await operateProcessesPage.gotoProcessesPage({
+    await operateProcessesPage.gotoWithDefinitionSuspension({
       process: processDefinitionId,
       version: '1',
     });

@@ -73,6 +73,18 @@ export class OperateOperationsLogPage {
     await this.page.getByRole('option', {name: option, exact: true}).click();
   }
 
+  /** The suspension flag is read once, when the app boots from this URL. */
+  async gotoWithDefinitionSuspension(
+    searchParams: Record<string, string>,
+  ): Promise<void> {
+    await this.gotoOperationsLogPage({
+      searchParams: {
+        ...searchParams,
+        enableProcessDefinitionSuspension: 'true',
+      },
+    });
+  }
+
   async gotoOperationsLogPage(options?: {
     searchParams?: Record<string, string>;
   }): Promise<void> {

@@ -797,7 +797,7 @@ test.describe('Process Instance Migration — suspended target version', () => {
     );
 
     await test.step('The process is not offered while its only other version is suspended', async () => {
-      await operateProcessesPage.gotoProcessesPage({
+      await operateProcessesPage.gotoWithDefinitionSuspension({
         process: processDefinitionId,
         version: '1',
         active: 'true',
@@ -829,7 +829,7 @@ test.describe('Process Instance Migration — suspended target version', () => {
         'ACTIVE',
       );
 
-      await operateProcessesPage.gotoProcessesPage({
+      await operateProcessesPage.gotoWithDefinitionSuspension({
         process: processDefinitionId,
         version: '1',
         active: 'true',
