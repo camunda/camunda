@@ -98,7 +98,9 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   the key is missing (`reset` makes every one unset again), and `get()` of an unset holder fails
   with an `IllegalStateException` with the message of the legacy `getValue`. `toString` leaves an
   unset property out together with its comma, like `ObjectValue#toString`.
-  `copyFrom` copies the unset state too. `equals` fails with the `MsgpackPropertyException` of the
+  `copyFrom` copies unset generated properties too. Legacy `BaseValue` children and list items
+  must be writable: copying them serializes them, so an unset required property can fail the copy.
+  `equals` fails with the `MsgpackPropertyException` of the
   legacy `getValue()` if a property of either value is unset (not if both are the same instance),
   like `UnpackedObject#equals`; `hashCode` does not fail.
 - A buffer field with a default needs an initializer. `reset` assigns (or
