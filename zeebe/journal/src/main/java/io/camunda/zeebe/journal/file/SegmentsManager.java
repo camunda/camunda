@@ -429,6 +429,9 @@ final class SegmentsManager implements AutoCloseable {
         deleteReplacedSegment(segment);
         continue;
       }
+      // Even an empty recovered segment may contain old records beyond a truncation. Only
+      // the page cache may know where the log ends.
+      segment.requireForceBeforeSeal();
       segments.put(segment.descriptor().index(), segment);
       journalMetrics.incSegmentCount();
     }
