@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { changedLines, compileErrorFiles, guardViolations, isHarnessState, isReportOf, mutantId, worstStatus, openMutants, parseFeature, parseMutations, parseTestReport, parseTicket, parseVerdict, protectedCommandAllowed, scenarioTestsInSource, validateDefinition } from './lib.mjs';
+import { changedLines, compileErrorFiles, compileErrors, guardViolations, isHarnessState, isReportOf, mutantId, worstStatus, openMutants, parseFeature, parseMutations, parseTestReport, parseTicket, parseVerdict, protectedCommandAllowed, scenarioTestsInSource, validateDefinition } from './lib.mjs';
 import { decideBash, decideEdit } from './hook.mjs';
 
 const config = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'harness.config.json'), 'utf8'));
@@ -145,7 +145,7 @@ class FooTest {
   void helper() {}
 }`;
   it('should map tagged test methods to scenarios', () => {
-    assert.deepEqual(scenarioTestsInSource(SRC), [
+    assert.deepEqual(scenarioTestsInSource(SRC).map(({ span, ...rest }) => rest), [
       { method: 'shouldRefuse', tags: ['scenario-7-1'], disabled: false, renamed: false, nested: '' },
       { method: 'shouldAccept', tags: ['scenario-7-2', 'scenario-7-1'], disabled: false, renamed: false, nested: '' },
       { method: 'shouldBeDisabled', tags: ['scenario-7-2'], disabled: true, renamed: false, nested: '' },
@@ -387,5 +387,16 @@ describe('review findings on the gates', () => {
     assert.equal(isHarnessState('/r/.git/optimize-harness/maintenance', '/r/.git/optimize-harness'), true);
     assert.equal(isHarnessState('/r/.git/worktrees/w/optimize-harness/state.json', '/r/.git/optimize-harness'), true);
     assert.equal(isHarnessState('/r/optimize/backend/src/main/java/A.java', '/r/.git/optimize-harness'), false);
+  });
+
+  it('gives each test its own lines, so a compile error counts only for the test it is in', () => {
+    const src = 'class T {\n @Test @Tag("scenario-7-1")\n void a() {\n  missing();\n }\n\n @Test\n @Tag("scenario-7-2")\n void b() {\n  ok();\n }\n}';
+    assert.deepEqual(scenarioTestsInSource(src).map((t) => [t.method, t.span]), [['a', [2, 5]], ['b', [7, 11]]]);
+    assert.deepEqual(compileErrors('[ERROR] /r/a/T.java:[4,3] cannot find symbol\n', '/r'), [{ file: 'a/T.java', line: 4 }]);
+  });
+
+  it('refuses read-only commands that would overwrite the hook settings', () => {
+    assert.equal(protectedCommandAllowed("sed -n 'w .claude/settings.json' input.txt"), false);
+    assert.equal(protectedCommandAllowed('git diff --output=.claude/settings.json'), false);
   });
 });

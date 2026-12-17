@@ -94,8 +94,10 @@ export function red(root) {
     const testFiles = new Set(active.map((t) => t.file));
     const elsewhere = r.errorFiles.filter((f) => !testFiles.has(f));
     if (elsewhere.length > 0) return out(1, `Not red yet: compilation fails outside the scenario tests, fix that first:\n${elsewhere.map((f) => `- ${f}`).join('\n')}`);
-    const quiet = state.scenarios.filter((s) => !active.some((t) => t.tags.includes(s) && r.errorFiles.includes(t.file)));
-    if (quiet.length > 0) return out(1, `Not red yet: the build stops at test compilation, but not in a test of:\n${quiet.map((s) => `- ${s}`).join('\n')}`);
+    // An error somewhere in the file is not evidence for every test in it: it has to be inside the test.
+    const broken = (t) => r.errors.some((e) => e.file === t.file && e.line >= t.span[0] && e.line <= t.span[1]);
+    const quiet = state.scenarios.filter((s) => !active.some((t) => t.tags.includes(s) && broken(t)));
+    if (quiet.length > 0) return out(1, `Not red yet: the build stops at test compilation, but no compile error is inside a test of:\n${quiet.map((s) => `- ${s}`).join('\n')}`);
   } else {
     const notFailing = state.scenarios.filter((s) => !active.some((t) => t.tags.includes(s) && r.results.get(key(t)) === 'failed'));
     if (notFailing.length > 0) return out(1, `Not red yet: these scenarios have no failing test, so their tests prove nothing yet:\n${notFailing.map((s) => `- ${s}: ${active.filter((t) => t.tags.includes(s)).map((t) => `${key(t)} ${r.results.get(key(t)) ?? 'did not run'}`).join(', ')}`).join('\n')}`);
@@ -110,10 +112,14 @@ export function green(root) {
   if (state.phase !== 'green') return out(1, `phase is "${state.phase}", not green`);
   const frozen = frozenFeatureProblem(root, state, config);
   if (frozen) return out(2, frozen);
+  // Taken before the tests are found and run: what is validated is the content the build started from.
+  const fingerprint = inputsFingerprint(root, state.startHead, config);
   const { tests, problems } = scenarioTests(root, state, config);
-  const present = new Set(tests.map(key));
   for (const t of state.red.tests) {
-    if (!present.has(t.test)) problems.push(`the test ${t.test} that failed in the red phase is gone or lost its scenario tag`);
+    const now = tests.find((x) => key(x) === t.test);
+    const lost = t.tags.filter((tag) => state.scenarios.includes(tag) && !(now?.tags ?? []).includes(tag));
+    if (!now) problems.push(`the test ${t.test} that failed in the red phase is gone or lost its scenario tag`);
+    else if (lost.length > 0) problems.push(`the test ${t.test} no longer carries ${lost.join(', ')}, which it proved in the red phase`);
   }
   for (const t of tests.filter((x) => x.disabled)) problems.push(`${key(t)} is @Disabled`);
   if (problems.length > 0) return out(1, `Not green:\n${problems.map((p) => `- ${p}`).join('\n')}`);
@@ -125,7 +131,8 @@ export function green(root) {
   const failedRuns = r.logs.filter((l) => l.status !== 0);
   if (failedRuns.length > 0) return out(1, `Not green: the scenario tests pass, but the build did not:\n${failedRuns.map((l) => `- ${l.command} (exit ${l.status})\n${l.tail}`).join('\n')}`);
   // What was just validated. Review and the risk score only count it for exactly this content.
-  const validated = { fingerprint: inputsFingerprint(root, state.startHead, config), tests: tests.length };
+  if (inputsFingerprint(root, state.startHead, config) !== fingerprint) return out(1, 'Not green: files changed while the scenario tests were running, so the result does not cover them. Run "gate.mjs green" again.');
+  const validated = { fingerprint, tests: tests.length };
   writeState(root, { ...state, phase: 'review', stopBlocks: 0, validated });
   blessProduction(root, config);
   return out(0, `Green: ${tests.length} scenario tests pass. Phase review.`);

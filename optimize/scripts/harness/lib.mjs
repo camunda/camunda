@@ -296,7 +296,16 @@ export function scenarioTestsInSource(source) {
     const renamed = /@DisplayName\b|@(ParameterizedTest|RepeatedTest)\([^)]*\bname\s*=/.test(annotations);
     // The build reports a test of a @Nested class under Outer$Nested, and siblings may share method names.
     const nested = chain.slice(1).map((c) => c.name).join('$');
-    if (tags.length > 0) out.push({ method: m[2], tags, disabled: /@Disabled\b/.test(annotations), renamed, nested });
+    // First and last line of the test, annotations included: a compile error counts for it only when it is in there.
+    const open = bare.indexOf('{', at);
+    let end = open;
+    for (let depth = 0; open >= 0 && end < bare.length; end++) {
+      if (bare[end] === '{') depth++;
+      else if (bare[end] === '}' && --depth === 0) break;
+    }
+    const lineOf = (offset) => bare.slice(0, offset).split('\n').length;
+    const span = [lineOf(m.index), lineOf(open < 0 ? at : end)];
+    if (tags.length > 0) out.push({ method: m[2], tags, disabled: /@Disabled\b/.test(annotations), renamed, nested, span });
   }
   return out;
 }
@@ -586,13 +595,15 @@ export function run(argv, { cwd, env, timeoutSeconds, input }) {
 }
 
 /** Repo-relative files that javac reported errors in, read from Maven output. */
-export function compileErrorFiles(output, root) {
-  const files = new Set();
-  for (const m of output.matchAll(/^\[ERROR\] (\/[^\n:]+\.java):\[\d+,\d+\]/gm)) {
-    files.add(m[1].startsWith(`${root}/`) ? m[1].slice(root.length + 1) : m[1]);
+export function compileErrors(output, root) {
+  const errors = [];
+  for (const m of output.matchAll(/^\[ERROR\] (\/[^\n:]+\.java):\[(\d+),\d+\]/gm)) {
+    errors.push({ file: m[1].startsWith(`${root}/`) ? m[1].slice(root.length + 1) : m[1], line: Number(m[2]) });
   }
-  return [...files].sort();
+  return errors;
 }
+
+export const compileErrorFiles = (output, root) => [...new Set(compileErrors(output, root).map((e) => e.file))].sort();
 
 /**
  * Runs the given scenario tests and reads their reports.
@@ -602,6 +613,7 @@ export function runScenarioTests(root, tests, config) {
   const results = new Map();
   let compile = null;
   const errorFiles = new Set();
+  const errors = [];
   const logs = [];
   const groups = new Map();
   for (const t of tests) {
@@ -630,10 +642,13 @@ export function runScenarioTests(root, tests, config) {
       }
     }
     if (r.status !== 0 && !sawReport) {
-      for (const f of compileErrorFiles(r.output, root)) errorFiles.add(f);
+      for (const e of compileErrors(r.output, root)) {
+        errorFiles.add(e.file);
+        errors.push(e);
+      }
       if (/COMPILATION ERROR/.test(r.output)) compile = /maven-compiler-plugin:[^:]+:testCompile/.test(r.output) && compile !== 'main' ? 'test' : 'main';
       else compile = compile ?? 'unknown';
     }
   }
-  return { results, compile, errorFiles: [...errorFiles].sort(), logs };
+  return { results, compile, errorFiles: [...errorFiles].sort(), errors, logs };
 }
