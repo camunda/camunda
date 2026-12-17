@@ -82,6 +82,7 @@ public final class EngineConfiguration {
   public static final Duration DEFAULT_COMMAND_REDISTRIBUTION_MAX_BACKOFF_DURATION =
       Duration.ofMinutes(5);
   public static final boolean DEFAULT_ENABLE_IDENTITY_SETUP = true;
+  public static final boolean DEFAULT_VERSION_CHECK_RESTRICTION_ENABLED = true;
   public static final Duration DEFAULT_EXPRESSION_EVALUATION_TIMEOUT = Duration.ofSeconds(5);
   public static final boolean DEFAULT_BUSINESS_ID_UNIQUENESS_ENABLED = false;
   public static final Duration DEFAULT_MESSAGE_START_DEDUP_EXPIRATION_SWEEP_INTERVAL =
@@ -172,6 +173,7 @@ public final class EngineConfiguration {
   private Duration commandRedistributionMaxBackoff =
       DEFAULT_COMMAND_REDISTRIBUTION_MAX_BACKOFF_DURATION;
   private boolean enableIdentitySetup = DEFAULT_ENABLE_IDENTITY_SETUP;
+  private boolean versionCheckRestrictionEnabled = DEFAULT_VERSION_CHECK_RESTRICTION_ENABLED;
   private GlobalListenersConfiguration globalListeners = GlobalListenersConfiguration.empty();
   private Duration expressionEvaluationTimeout = DEFAULT_EXPRESSION_EVALUATION_TIMEOUT;
   private boolean includeVariablesInJobCompletedEvent =
@@ -625,6 +627,16 @@ public final class EngineConfiguration {
 
   public EngineConfiguration setEnableIdentitySetup(final boolean enableIdentitySetup) {
     this.enableIdentitySetup = enableIdentitySetup;
+    return this;
+  }
+
+  public boolean isVersionCheckRestrictionEnabled() {
+    return versionCheckRestrictionEnabled;
+  }
+
+  public EngineConfiguration setVersionCheckRestrictionEnabled(
+      final boolean versionCheckRestrictionEnabled) {
+    this.versionCheckRestrictionEnabled = versionCheckRestrictionEnabled;
     return this;
   }
 

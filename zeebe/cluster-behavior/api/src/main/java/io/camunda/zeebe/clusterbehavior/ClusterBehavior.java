@@ -33,12 +33,11 @@ import org.jspecify.annotations.Nullable;
  * behavior keeps ordinals that the {@link CapabilityCatalog} of this binary does not list.
  *
  * <p>The behavior version is a semantic version without pre-release and build metadata (it is only
- * meaningful for a released version). It is never used for gating. {@link #equals(Object)} and
- * {@link #hashCode()} compare the set and the behavior version, so two behaviors are equal exactly
- * when {@link #compare} returns {@link Comparison#EQUAL}. {@link #compare} uses the version only to
- * order two behaviors that have the same set. To check only the capabilities, use {@link
- * #isSuperset}. {@link #UNKNOWN_VERSION} stands for a version that is not known and orders before
- * every known one.
+ * meaningful for a released version). {@link #equals(Object)} and {@link #hashCode()} compare the
+ * set and the behavior version, so two behaviors are equal exactly when {@link #compare} returns
+ * {@link Comparison#EQUAL}. {@link #compare} uses the version only to order two behaviors that have
+ * the same set. To check only the capabilities, use {@link #isSuperset}. {@link #UNKNOWN_VERSION}
+ * stands for a version that is not known and orders before every known one.
  */
 public final class ClusterBehavior {
 
@@ -242,7 +241,9 @@ public final class ClusterBehavior {
    * <p>Do not use it to check whether a binary supports the enabled capabilities, for example in
    * the join guard or the self-check of a broker: a binary with a lower behavior version than the
    * cluster can still support every enabled capability, and must not be refused for that. Use
-   * {@link #isSuperset} for such checks, which ignores the behavior versions.
+   * {@link #isSuperset} for such checks, which ignores the behavior versions. The engine's check of
+   * a committed behavior differs on purpose: when both versions are known, it also refuses a newer
+   * behavior version, because committing it closes the rollback window to the older version.
    *
    * <p>Examples, with each set written as its ordinals and the behavior version in front:
    *

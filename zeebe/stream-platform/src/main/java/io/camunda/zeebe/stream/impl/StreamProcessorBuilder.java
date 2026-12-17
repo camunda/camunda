@@ -16,6 +16,7 @@ import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.stream.api.CommandResponseWriter;
 import io.camunda.zeebe.stream.api.EventFilter;
+import io.camunda.zeebe.stream.api.IncompatibleStateException;
 import io.camunda.zeebe.stream.api.InterPartitionCommandSender;
 import io.camunda.zeebe.stream.api.RecordProcessor;
 import io.camunda.zeebe.stream.api.StreamClock.ControllableStreamClock;
@@ -104,6 +105,18 @@ public final class StreamProcessorBuilder {
   public StreamProcessorBuilder onRecordFromNewerVersion(
       final Consumer<VersionInfo> onRecordFromNewerVersion) {
     streamProcessorContext.onRecordFromNewerVersion(onRecordFromNewerVersion);
+    return this;
+  }
+
+  /**
+   * Invoked, in {@link StreamProcessorMode#PROCESSING} and {@link StreamProcessorMode#REPLAY} mode
+   * alike, when a record processor throws an {@link IncompatibleStateException} because this broker
+   * cannot run the partition's state. It receives the original failure. Defaults to doing nothing.
+   * Runs on the stream processor's actor, so it must not block.
+   */
+  public StreamProcessorBuilder onIncompatibleState(
+      final Consumer<IncompatibleStateException> onIncompatibleState) {
+    streamProcessorContext.onIncompatibleState(onIncompatibleState);
     return this;
   }
 
