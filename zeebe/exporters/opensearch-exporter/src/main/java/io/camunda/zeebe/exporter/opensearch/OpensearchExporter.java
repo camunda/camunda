@@ -8,6 +8,7 @@
 package io.camunda.zeebe.exporter.opensearch;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.search.connect.plugin.PluginRepository;
 import io.camunda.zeebe.exporter.api.Exporter;
@@ -44,7 +45,8 @@ public class OpensearchExporter implements Exporter {
   private static final int RECOMMENDED_MAX_BULK_MEMORY_LIMIT = 100 * 1024 * 1024;
 
   private Logger log = LoggerFactory.getLogger(getClass().getPackageName());
-  private final ObjectMapper exporterMetadataObjectMapper = new ObjectMapper();
+  private final ObjectMapper exporterMetadataObjectMapper =
+      new ObjectMapper().enable(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL);
 
   private final OpensearchExporterMetadata exporterMetadata = new OpensearchExporterMetadata();
   private final PluginRepository pluginRepository = new PluginRepository();
