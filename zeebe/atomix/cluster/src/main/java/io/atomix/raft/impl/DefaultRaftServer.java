@@ -31,6 +31,8 @@ import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.RaftStorage;
 import io.camunda.zeebe.util.health.FailureListener;
 import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Map;
@@ -125,7 +127,6 @@ public class DefaultRaftServer implements RaftServer {
 
   @Override
   public CompletableFuture<RaftServer> startWithoutConfiguration() {
-    // the start registers the handlers itself, once the server knows it has no configuration
     return start(() -> context.getCluster().startWithoutConfiguration(), true, false);
   }
 
@@ -344,7 +345,11 @@ public class DefaultRaftServer implements RaftServer {
   }
 
   private static Path normalized(final File directory) {
-    return directory.toPath().toAbsolutePath().normalize();
+    try {
+      return directory.getCanonicalFile().toPath();
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   /** Default Raft server builder. */
