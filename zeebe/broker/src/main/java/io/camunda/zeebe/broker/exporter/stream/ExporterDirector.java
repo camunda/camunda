@@ -951,6 +951,11 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
                 return true;
               }
               final ExportOutcome outcome = recordExporter.export();
+              // A reopen can accept a replay ahead of the shared reader. Without a rewind the
+              // current record won't be read again, so retry it for the remaining exporters.
+              if (outcome == ExportOutcome.ABORT_REPLAY && !replayRequestedWhileExporting) {
+                return false;
+              }
               lastOutcome.set(outcome);
               return outcome != ExportOutcome.RETRY;
             },

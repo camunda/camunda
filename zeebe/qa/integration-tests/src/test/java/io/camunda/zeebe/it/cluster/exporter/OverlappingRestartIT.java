@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.client.CamundaClient;
 import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.exporter.api.Exporter;
+import io.camunda.zeebe.exporter.api.ExporterException;
 import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.exporter.api.context.Controller;
 import io.camunda.zeebe.model.bpmn.Bpmn;
@@ -25,6 +26,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,6 +63,7 @@ final class OverlappingRestartIT {
     BatchExporter.BETA_ORIGINAL.clear();
     BatchExporter.invalidReplay = null;
     BatchExporter.backwardReplay = null;
+    BatchExporter.failedReopen = null;
     BatchExporter.retrying = false;
     BatchExporter.available = false;
     cluster.start().awaitCompleteTopology();
@@ -148,6 +151,27 @@ final class OverlappingRestartIT {
   }
 
   @Test
+  void shouldKeepDeliveringTheCurrentRecordWhenAReopenDoesNotRewindTheReader() throws Exception {
+    // given - whichever exporter goes first fails to reopen until the other one restarts
+    final var failed = new CompletableFuture<String>();
+    BatchExporter.failedReopen = failed;
+    client.newCreateInstanceCommand().bpmnProcessId(processId).latestVersion().send().join();
+    final var alphaFirst = "alpha".equals(failed.get(30, TimeUnit.SECONDS));
+    final var expected =
+        List.copyOf(alphaFirst ? BatchExporter.BETA_ORIGINAL : BatchExporter.ALPHA_ORIGINAL);
+    final var replayed = alphaFirst ? BatchExporter.BETA_REPLAYED : BatchExporter.ALPHA_REPLAYED;
+
+    // when - the first exporter reopens at the ninth record while the other is still catching up
+    restart(alphaFirst ? "beta" : "alpha");
+
+    // then
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> replayed.stream().anyMatch(p -> p > expected.getLast()));
+    assertThat(replayed).startsWith(expected.toArray(Long[]::new));
+  }
+
+  @Test
   void shouldNotRedeliverBufferedRecordsToAnExporterThatDidNotRestart() {
     // given
     final var lastBuffered = BatchExporter.BETA_ORIGINAL.get(9);
@@ -184,10 +208,12 @@ final class OverlappingRestartIT {
     static final List<Long> BETA_REPLAYED = new CopyOnWriteArrayList<>();
     static volatile CompletableFuture<Boolean> invalidReplay;
     static volatile CompletableFuture<Boolean> backwardReplay;
+    static volatile CompletableFuture<String> failedReopen;
     static volatile boolean retrying;
     static volatile boolean available;
     private boolean alpha;
     private boolean replacement;
+    private boolean reopening;
     private Controller controller;
 
     @Override
@@ -200,6 +226,16 @@ final class OverlappingRestartIT {
     @Override
     public void open(final Controller controller) {
       this.controller = controller;
+      if (failedReopen != null && replacement) {
+        controller.requestReplay(-1);
+        available = true;
+      } else if (reopening) {
+        if (!available) {
+          failedReopen.complete(alpha ? "alpha" : "beta");
+          throw new IllegalStateException("Reopen once the other exporter restarts");
+        }
+        controller.requestReplay(controller.getLastExportedRecordPosition());
+      }
       if (!alpha && replacement && invalidReplay != null) {
         invalidReplay.complete(controller.requestReplay(Long.MAX_VALUE));
       }
@@ -208,6 +244,11 @@ final class OverlappingRestartIT {
     @Override
     public void export(final Record<?> record) {
       final long position = record.getPosition();
+      if (failedReopen != null && !failedReopen.isDone()) {
+        controller.updateLastExportedRecordPosition(ALPHA_ORIGINAL.get(8));
+        reopening = true;
+        throw new ExporterException("Reopen", ExporterException.Compensation.REOPEN);
+      }
       if (!replacement && !alpha && backwardReplay != null) {
         if (!backwardReplay.isDone()) {
           backwardReplay.complete(controller.requestReplay(0L));
