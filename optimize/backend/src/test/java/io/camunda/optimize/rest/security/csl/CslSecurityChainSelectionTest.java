@@ -25,6 +25,7 @@ import io.camunda.optimize.tomcat.CCSMRequestAdjustmentFilter;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.core.port.out.MembershipPort;
 import io.camunda.security.core.port.out.SecurityPathPort;
+import io.camunda.security.spring.oidc.OidcTokenEndpointCustomizer;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.LazyInitializationBeanFactoryPostProcessor;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -318,6 +319,39 @@ class CslSecurityChainSelectionTest {
               assertThat(context).hasNotFailed();
               assertThat(context).doesNotHaveBean(OptimizePublicApiAccessConfiguration.class);
               assertThat(context).doesNotHaveBean("ccsmPublicApiAccessFilterCustomizer");
+            });
+  }
+
+  /**
+   * Optimize's component scan finds {@link OptimizePrivateKeyJwtConfiguration} directly, not only
+   * through {@link OptimizeCamundaSecurityConfig}. In legacy mode, its beans would replace nothing
+   * and need CSL beans that do not exist, even when the CSL OIDC properties are still set.
+   */
+  @Test
+  void shouldNotRegisterPrivateKeyJwtBeansForCcsmWhenFlagExplicitlyDisabled() {
+    ccsmRunner
+        .withPropertyValues(CSL_FLAG_DISABLED)
+        .withPropertyValues(STATIC_OIDC_PROPERTIES)
+        .withUserConfiguration(OptimizePrivateKeyJwtConfiguration.class)
+        .run(
+            context -> {
+              assertThat(context).hasNotFailed();
+              assertThat(context).doesNotHaveBean(OptimizePrivateKeyJwtConfiguration.class);
+              assertThat(context).doesNotHaveBean(OidcTokenEndpointCustomizer.class);
+            });
+  }
+
+  @Test
+  void shouldNotRegisterPrivateKeyJwtBeansForCcsaasWhenFlagExplicitlyDisabled() {
+    ccsaasRunner
+        .withPropertyValues(CSL_FLAG_DISABLED)
+        .withPropertyValues(STATIC_OIDC_PROPERTIES)
+        .withUserConfiguration(OptimizePrivateKeyJwtConfiguration.class)
+        .run(
+            context -> {
+              assertThat(context).hasNotFailed();
+              assertThat(context).doesNotHaveBean(OptimizePrivateKeyJwtConfiguration.class);
+              assertThat(context).doesNotHaveBean(OidcTokenEndpointCustomizer.class);
             });
   }
 

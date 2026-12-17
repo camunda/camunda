@@ -14,6 +14,7 @@ import io.camunda.security.spring.security.ProtectedOidcWebappCondition;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
@@ -49,9 +50,16 @@ import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
  * Both clients add an assertion only for a client registration that uses {@code private_key_jwt},
  * so a client with a client secret authenticates as before.
  *
- * <p>Active under the same condition as the CSL beans it extends: OIDC with the webapp enabled.
+ * <p>Active under the same condition as the CSL beans it extends: OIDC with the webapp enabled. It
+ * also carries the CSL flag condition itself, because Optimize's component scan finds this class
+ * directly, not only through {@link OptimizeCamundaSecurityConfig}. In legacy mode, the CSL beans
+ * it needs do not exist, even when the CSL OIDC properties are set.
  */
 @Configuration
+@ConditionalOnProperty(
+    name = "optimize.security.csl.enabled",
+    havingValue = "true",
+    matchIfMissing = true)
 @Conditional(ProtectedOidcWebappCondition.class)
 public class OptimizePrivateKeyJwtConfiguration {
 
