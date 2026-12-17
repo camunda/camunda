@@ -46,6 +46,12 @@ CHECKS = [
     # second parameter; the suite never reads arguments.
     (re.compile(r"(?<![\w$.])arguments\b"),
      "the change reads a function's arguments object"),
+    # A rest parameter reaches TestInfo as rest[0] or args[1] without naming it:
+    # after a test or fixture callback's {...} first parameter (and use), or in
+    # an unnamed callback. Named helpers such as f(...names: string[]) pass.
+    (re.compile(r"\(\s*\{[^{}]*\}\s*(?::[^,()]*)?,\s*(?:[A-Za-z_$][\w$]*\s*(?::[^,()]*)?,\s*)?\.\.\."
+                r"|(?:\basync|\bfunction|=>|[(,=:?|&])\s*\(\s*\.\.\.\s*[A-Za-z_$]"),
+     "the change declares a rest parameter in a callback"),
     # Specs import shared modules, so an environment write in one file can flip
     # a skip condition in another that the per-file checks never read.
     (re.compile(r"(?:\bprocess\s*\??)?\.\s*env\b\s*(?:\??\.\s*[\w$]+|\[[^\]]*\])+\s*"
@@ -601,8 +607,9 @@ def info_receivers(sources, infos):
                           r"(?:[^()]*,)?\s*" + arg + r"\s*[,)]", sources))
 
 
-def helper_params(text, receivers):
-    """Parameter names of the functions in text that receive a TestInfo."""
+def helper_params(text, receivers, rest_only=False):
+    """Parameter names of the functions in text that receive a TestInfo; with
+    rest_only, just their rest parameters, whose every element may be one."""
     if not receivers:
         return set()
     r = "|".join(sorted(map(re.escape, receivers)))
@@ -611,9 +618,9 @@ def helper_params(text, receivers):
                          r"(?:function\s*\*?\s*)?|(?<![\w$.])(?:async\s+)?(?:" + r + r"))\s*(?:<[^<>()]*>)?"
                          r"\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)", text):
         for part in m.group(1).split(","):
-            name = re.match(r"\s*(?:\.\.\.)?\s*([A-Za-z_$][\w$]*)", part)
-            if name:
-                params.add(name.group(1))
+            name = re.match(r"\s*(\.\.\.)?\s*([A-Za-z_$][\w$]*)", part)
+            if name and (name.group(1) or not rest_only):
+                params.add(name.group(2))
     return params
 
 
@@ -623,6 +630,15 @@ def info_binding_indexed(text, names):
         return False
     n = "|".join(sorted(map(re.escape, names)))
     return bool(re.search(r"(?<![\w$.])(?:" + n + r")[\s)!]*\[\s*(?![\d\]])", text))
+
+
+def rest_indexed(text, names):
+    """A rest parameter that receives a TestInfo, read at any index: a[0] is
+    the TestInfo itself, so a literal index counts too."""
+    if not names:
+        return False
+    n = "|".join(sorted(map(re.escape, names)))
+    return bool(re.search(r"(?<![\w$.])(?:" + n + r")[\s)!]*\[", text))
 
 
 def info_rebound(text, names, params=()):
@@ -1166,7 +1182,7 @@ def scan(patch_text):
             in_hunk = True
         elif in_hunk and line[:1] in (" ", "+"):
             file_lines.setdefault(cur_path, []).append(line[1:])
-    bindings, infos, info_names, exportable = {}, {}, {}, {}
+    bindings, infos, info_names, exportable, rest_infos = {}, {}, {}, {}, {}
     all_sources, all_infos = [], set()
     for path, lines in file_lines.items():
         m = re.match(r"diff --git a/\S+ b/(\S+)", path or "")
@@ -1182,7 +1198,9 @@ def scan(patch_text):
                 strip_comments("\n".join(file_lines.get(path, [])) + "\n"
                                + read_target(m.group(1) if m else None)), bindings[path])
             info_names[path] = info_bindings(m.group(1) if m else None, file_lines.get(path, []))
-            infos[path] = info_names[path] | helper_params(normalise(strip_comments("\n".join(file_lines.get(path, [])))), receivers)
+            helper_text = normalise(strip_comments("\n".join(file_lines.get(path, []))))
+            infos[path] = info_names[path] | helper_params(helper_text, receivers)
+            rest_infos[path] = helper_params(helper_text, receivers, rest_only=True)
         line_skips += sum(len(LINE_SKIP.findall(line)) for line in run)
         # \r, U+2028 and U+2029 end a line in JavaScript.
         raw = re.sub("[\r\u2028\u2029]", "\n", "\n".join(run))
@@ -1225,7 +1243,7 @@ def scan(patch_text):
                 print("the change binds a test's info to another name or returns it")
                 sys.exit(1)
             if (info_alias_indexed(text) or info_binding_indexed(text, infos[path])
-                    or STATUS_WRITE.search(text)):
+                    or rest_indexed(text, rest_infos[path]) or STATUS_WRITE.search(text)):
                 print("the change writes a computed member of a test's info")
                 sys.exit(1)
             if spells_modifier(text):

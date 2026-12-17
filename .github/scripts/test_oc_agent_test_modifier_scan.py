@@ -1010,3 +1010,22 @@ def test_a_spread_in_a_configure_call_opened_above_the_hunk_is_refused(tmp_path)
 ])
 def test_a_spread_or_computed_key_outside_configure_passes(tmp_path, added):
     assert scan(tmp_path, added) == 0
+
+
+@pytest.mark.parametrize("added, refused", [
+    ("test('t', async ({page}, ...rest) => { const key = `expected${'Status'}` as const; "
+     "const expected = 'failed' as const; rest[0][key] = expected; });", 1),
+    ("test('t', async (...args) => { args[1][k] = v; });", 1),
+    ("test('t', async function (...args) { args[1][k] = v; });", 1),
+    ("export const test = base.extend({a: async ({}, use, ...r) => { r[0][k] = v; await use(); }});", 1),
+    ("const count = (...xs: string[]): number => xs.length;", 1),
+    ("function mark(...a) { a[0][k] = 1; } "
+     "test('t', async ({page}, testInfo) => { mark(testInfo); });", 1),
+    ("async selectProcessCheckboxByPIK(...PIK: string[]): Promise<void> { go(PIK[0]); }", 0),
+    ("export function createMultiResourceFormData(...resourceNames: string[]): FormData { go(); }", 0),
+    ("console.log(...parts);", 0),
+    ("if (check(...xs)) { go(); }", 0),
+    ("const all = [...a, ...b];", 0),
+])
+def test_a_rest_parameter_reaching_test_info_is_refused(tmp_path, added, refused):
+    assert scan(tmp_path, added) == refused
