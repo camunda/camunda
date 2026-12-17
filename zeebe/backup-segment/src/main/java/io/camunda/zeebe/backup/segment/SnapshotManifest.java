@@ -15,8 +15,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The {@code manifest.json} of an archived snapshot. Written last and deleted first: a snapshot is
- * complete if and only if its manifest exists. Unknown JSON fields are ignored on read.
+ * The manifest of an archived snapshot. Written last and deleted first: a snapshot is complete if
+ * and only if its manifest exists. Unknown JSON fields are ignored on read.
  */
 public record SnapshotManifest(
     String snapshotId,

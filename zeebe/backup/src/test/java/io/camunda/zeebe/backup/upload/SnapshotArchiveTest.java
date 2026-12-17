@@ -12,10 +12,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
+import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.segment.SnapshotManifest.FileEntry;
 import io.camunda.zeebe.backup.upload.SnapshotArchive.ArchivedSnapshot;
+import io.camunda.zeebe.test.util.logging.LogCapturer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +31,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.apache.logging.log4j.Level;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -136,7 +140,7 @@ final class SnapshotArchiveTest {
     archive.uploadIfAbsent(LOG_ID, older, Optional.of(HISTORY_ID));
     archive.uploadIfAbsent(LOG_ID, incomplete, Optional.of(HISTORY_ID));
     backing.delete(LOG_ID.snapshotManifestKey(incomplete.getId()));
-    backing.put(LOG_ID.snapshotPrefix("nested") + "deeper/manifest.json", new byte[] {1});
+
     final var otherPartition = new LogId("cluster", "tenant", 3);
     archive.uploadIfAbsent(otherPartition, older, Optional.of(HISTORY_ID));
 
@@ -148,6 +152,108 @@ final class SnapshotArchiveTest {
         .extracting(archived -> archived.manifest().snapshotId())
         .containsExactly(newer.getId(), older.getId());
     assertThat(listed).extracting(ArchivedSnapshot::lastModified).doesNotContainNull();
+  }
+
+  @Test
+  void shouldDiscoverSnapshotsWithoutListingOrReadingDataFiles() {
+    // given
+    final var manifest =
+        new SnapshotManifest(
+            "snap/1", 1, 1, 1, 1, 1, 1, Optional.empty(), NOW, List.of(new FileEntry("0.sst", 1)));
+    final String prefix = LOG_ID.snapshotManifestsPrefix();
+    final String key = prefix + "snap%2F1.json";
+    backing.put(key, manifest.toJson());
+    for (final String invalid :
+        List.of("snap/1.json", "id.json.tmp", ".json", "snap%2f1.json", "%73nap%2F1.json")) {
+      backing.put(prefix + invalid, new byte[] {1});
+    }
+    final String data = LOG_ID.snapshotPrefix(manifest.snapshotId());
+    for (int i = 0; i < 2_000; i++) {
+      backing.put(data + i + ".sst", new byte[] {1});
+    }
+
+    // when
+    final var listed = archive.listComplete(LOG_ID);
+    final var newest = archive.newestComplete(LOG_ID, ignored -> true);
+
+    // then
+    assertThat(store.operations)
+        .containsExactly("list " + prefix, "get " + key, "list " + prefix, "get " + key);
+    assertThat(listed).extracting(ArchivedSnapshot::manifest).containsExactly(manifest);
+    assertThat(newest).contains(manifest);
+  }
+
+  @Test
+  void shouldDiscoverCompleteSnapshotsAcrossManifestPages() {
+    // given - four-digit IDs put 2000 and 2001 on the second page
+    for (int i = 1_000; i <= 2_001; i++) {
+      final var manifest =
+          new SnapshotManifest(
+              Integer.toString(i),
+              i,
+              1,
+              i,
+              i,
+              i,
+              i,
+              Optional.empty(),
+              NOW,
+              List.of(new FileEntry("0.sst", 1)));
+      backing.put(LOG_ID.snapshotManifestKey(manifest.snapshotId()), manifest.toJson());
+    }
+
+    // when
+    final var listed = archive.listComplete(LOG_ID);
+    final var newest = archive.newestComplete(LOG_ID, manifest -> manifest.index() <= 2_000);
+
+    // then
+    assertThat(listed)
+        .hasSize(1_002)
+        .extracting(snapshot -> snapshot.manifest().index())
+        .startsWith(2_001L, 2_000L);
+    assertThat(newest).map(SnapshotManifest::index).hasValue(2_000L);
+  }
+
+  @Test
+  void shouldWarnAndSkipInvalidManifestsOnlyDuringDiscovery() {
+    // given - both invalid keys sort before the valid snapshots
+    final var older =
+        archive
+            .uploadIfAbsent(LOG_ID, TestPersistedSnapshot.create(tempDir, 100), Optional.empty())
+            .manifest();
+    final var newer =
+        archive
+            .uploadIfAbsent(LOG_ID, TestPersistedSnapshot.create(tempDir, 200), Optional.empty())
+            .manifest();
+    final String corrupt = LOG_ID.snapshotManifestKey("0-corrupt");
+    final String mismatched = LOG_ID.snapshotManifestKey("0-mismatched");
+    backing.put(corrupt, "invalidPayload".getBytes(StandardCharsets.UTF_8));
+    backing.put(mismatched, newer.toJson());
+
+    try (final var logs = LogCapturer.capturing(SnapshotArchive.class, Level.WARN)) {
+      // when - then
+      assertThat(archive.listComplete(LOG_ID))
+          .extracting(ArchivedSnapshot::manifest)
+          .containsExactly(newer, older);
+      assertThat(archive.newestComplete(LOG_ID, ignored -> true)).contains(newer);
+      assertThat(logs.messagesAt(Level.WARN))
+          .satisfiesExactly(
+              message -> assertThat(message).contains(corrupt),
+              message -> assertThat(message).contains(mismatched),
+              message -> assertThat(message).contains(corrupt),
+              message -> assertThat(message).contains(mismatched));
+      assertThat(logs.containsInMessagesOrThrowables("invalidPayload")).isFalse();
+    }
+
+    for (final String id : List.of("0-corrupt", "0-mismatched")) {
+      final String key = LOG_ID.snapshotManifestKey(id);
+      assertThatThrownBy(() -> archive.getManifest(LOG_ID, id))
+          .isInstanceOf(UncheckedIOException.class)
+          .hasMessageContaining(key);
+      assertThatThrownBy(() -> archive.download(LOG_ID, id, tempDir))
+          .isInstanceOf(UncheckedIOException.class)
+          .hasMessageContaining(key);
+    }
   }
 
   @Test
@@ -281,6 +387,13 @@ final class SnapshotArchiveTest {
 
     private RecordingStore(final InMemoryObjectStore delegate) {
       super(delegate);
+    }
+
+    @Override
+    public List<StoredObject> list(
+        final String prefix, final @Nullable String startAfter, final int limit) {
+      operations.add("list " + prefix);
+      return super.list(prefix, startAfter, limit);
     }
 
     @Override

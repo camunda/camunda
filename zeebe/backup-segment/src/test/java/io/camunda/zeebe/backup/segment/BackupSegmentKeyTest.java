@@ -19,6 +19,7 @@ import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class BackupSegmentKeyTest {
 
@@ -62,7 +63,7 @@ final class BackupSegmentKeyTest {
   }
 
   @Test
-  void shouldEncodeSlashInSnapshotManifestKey() {
+  void shouldEncodeSnapshotIdUnderSeparateManifestAndDataPrefixes() {
     // given
     final var logId = new LogId("cluster-1", "<default>", 7);
 
@@ -70,7 +71,20 @@ final class BackupSegmentKeyTest {
     final var key = logId.snapshotManifestKey("snap/1");
 
     // then
-    assertThat(key).isEqualTo(logId.snapshotsPrefix() + "snap%2F1/manifest.json");
+    assertThat(key).isEqualTo(logId.snapshotsPrefix() + "manifests/snap%2F1.json");
+    assertThat(logId.tryParseSnapshotManifestKey(key)).contains("snap/1");
+    assertThat(new LogId("cluster-1", "<default>", 8).tryParseSnapshotManifestKey(key)).isEmpty();
+    assertThat(logId.snapshotPrefix("snap/1"))
+        .isEqualTo(logId.snapshotsPrefix() + "data/snap%2F1/");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"a/b", "a b", "a%2fb", "%61", "a/b%20c", "a%20b/c"})
+  void shouldRejectNonCanonicalSnapshotManifestKeys(final String rawId) {
+    final var logId = new LogId("cluster", "tenant", 1);
+    final var key = logId.snapshotManifestsPrefix() + rawId + ".json";
+
+    assertThat(logId.tryParseSnapshotManifestKey(key)).isEmpty();
   }
 
   @Test

@@ -32,6 +32,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Archives each snapshot under its ID. The manifest is the commit marker: write it last, delete it
@@ -40,8 +42,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class SnapshotArchive {
 
-  private static final String MANIFEST_SUFFIX = "/manifest.json";
-  private static final String MANIFEST_FILE_NAME = "manifest.json";
+  private static final Logger LOG = LoggerFactory.getLogger(SnapshotArchive.class);
   private static final int LIST_PAGE_SIZE = 1_000;
 
   /**
@@ -80,8 +81,8 @@ public final class SnapshotArchive {
   }
 
   /**
-   * Uploads {@code snapshot} to the archive if {@code manifest.json} is not already present, and
-   * waits until every object of the archived snapshot is replicated.
+   * Uploads {@code snapshot} to the archive if its manifest is not already present, and waits until
+   * every object of the archived snapshot is replicated.
    *
    * <p>Callers must hold a reservation on {@code snapshot} for the duration of this call so local
    * compaction cannot delete files while they are being streamed to the object store.
@@ -135,13 +136,13 @@ public final class SnapshotArchive {
   /** Reads the {@link SnapshotManifest} for {@code snapshotId}, if completely uploaded. */
   public Optional<SnapshotManifest> getManifest(final LogId logId, final String snapshotId) {
     final String manifestKey = logId.snapshotManifestKey(snapshotId);
-    return objectStore.get(manifestKey).map(bytes -> parseManifest(manifestKey, bytes));
+    return objectStore.get(manifestKey).map(bytes -> parseManifest(manifestKey, snapshotId, bytes));
   }
 
   /**
-   * Lists all complete archived snapshots for {@code logId} (those with a valid {@code
-   * manifest.json}), ordered newest first by {@code (index, processedPosition, minExportedPosition,
-   * term, maxExportedPosition, lastFollowupEventPosition, snapshotId)}.
+   * Lists complete archived snapshots for {@code logId} (those with a valid manifest), ordered
+   * newest first by {@code (index, processedPosition, minExportedPosition, term,
+   * maxExportedPosition, lastFollowupEventPosition, snapshotId)}.
    */
   public List<ArchivedSnapshot> listComplete(final LogId logId) {
     Objects.requireNonNull(logId, "logId");
@@ -175,21 +176,29 @@ public final class SnapshotArchive {
 
   /** Passes every complete archived snapshot for {@code logId} to {@code action}, page by page. */
   private void forEachComplete(final LogId logId, final Consumer<ArchivedSnapshot> action) {
-    final String snapshotsPrefix = logId.snapshotsPrefix();
+    final String prefix = logId.snapshotManifestsPrefix();
     String startAfter = null;
     while (true) {
-      final List<StoredObject> page = objectStore.list(snapshotsPrefix, startAfter, LIST_PAGE_SIZE);
+      final List<StoredObject> page = objectStore.list(prefix, startAfter, LIST_PAGE_SIZE);
       for (final StoredObject object : page) {
         final String key = object.key();
-        if (isDirectSnapshotManifestKey(snapshotsPrefix, key)) {
-          // a manifest deleted between listing and reading is no longer a complete snapshot
-          objectStore
-              .get(key)
-              .ifPresent(
-                  bytes ->
-                      action.accept(
-                          new ArchivedSnapshot(parseManifest(key, bytes), object.lastModified())));
+        final var id = logId.tryParseSnapshotManifestKey(key);
+        if (id.isEmpty()) {
+          continue;
         }
+        final var bytes = objectStore.get(key);
+        if (bytes.isEmpty()) {
+          // Deleted between listing and reading.
+          continue;
+        }
+        final SnapshotManifest manifest;
+        try {
+          manifest = parseManifest(key, id.get(), bytes.get());
+        } catch (final UncheckedIOException e) {
+          LOG.warn("Skipping invalid snapshot manifest at {}", key);
+          continue;
+        }
+        action.accept(new ArchivedSnapshot(manifest, object.lastModified()));
       }
       if (page.size() < LIST_PAGE_SIZE) {
         break;
@@ -241,8 +250,8 @@ public final class SnapshotArchive {
   }
 
   /**
-   * Deletes an archived snapshot, removing {@code manifest.json} first so concurrent readers stop
-   * observing the snapshot before its data files are removed.
+   * Deletes an archived snapshot, removing its manifest first so concurrent readers stop observing
+   * the snapshot before its data files are removed.
    */
   public void delete(final LogId logId, final String snapshotId) {
     objectStore.delete(logId.snapshotManifestKey(snapshotId));
@@ -250,8 +259,8 @@ public final class SnapshotArchive {
   }
 
   /**
-   * Returns all object keys belonging to {@code manifest} (every data file plus {@code
-   * manifest.json}), suitable for {@link ObjectStore#awaitReplication(java.util.Collection)}.
+   * Returns the keys of all data files and the manifest itself, suitable for {@link
+   * ObjectStore#awaitReplication(java.util.Collection)}.
    */
   public static List<String> objectKeys(final LogId logId, final SnapshotManifest manifest) {
     final String prefix = logId.snapshotPrefix(manifest.snapshotId());
@@ -263,23 +272,11 @@ public final class SnapshotArchive {
     return List.copyOf(keys);
   }
 
-  /** Matches {@code {snapshotsPrefix}{snapshotId}/manifest.json} with a non-empty, flat ID. */
-  private static boolean isDirectSnapshotManifestKey(
-      final String snapshotsPrefix, final String key) {
-    if (!key.startsWith(snapshotsPrefix) || !key.endsWith(MANIFEST_SUFFIX)) {
-      return false;
-    }
-    final int idStart = snapshotsPrefix.length();
-    final int idEnd = key.length() - MANIFEST_SUFFIX.length();
-    return idEnd > idStart && key.indexOf('/', idStart) == idEnd;
-  }
-
   private static String validateFileName(final String name) {
     Objects.requireNonNull(name, "fileName");
     if (name.isEmpty()
         || ".".equals(name)
         || "..".equals(name)
-        || MANIFEST_FILE_NAME.equals(name)
         || name.indexOf('/') >= 0
         || name.indexOf('\\') >= 0) {
       throw new IllegalArgumentException("Invalid snapshot file name: '" + name + "'");
@@ -295,12 +292,19 @@ public final class SnapshotArchive {
     }
   }
 
-  private static SnapshotManifest parseManifest(final String key, final byte[] bytes) {
+  private static SnapshotManifest parseManifest(
+      final String key, final String snapshotId, final byte[] bytes) {
+    final SnapshotManifest manifest;
     try {
-      return SnapshotManifest.fromJson(bytes);
+      manifest = SnapshotManifest.fromJson(bytes);
     } catch (final IOException e) {
       throw new UncheckedIOException("Failed to parse snapshot manifest at " + key, e);
     }
+    if (!snapshotId.equals(manifest.snapshotId())) {
+      throw new UncheckedIOException(
+          new IOException("Snapshot ID " + manifest.snapshotId() + " does not match key " + key));
+    }
+    return manifest;
   }
 
   /** Uploaded bytes include the manifest and are zero only for an existing snapshot. */
