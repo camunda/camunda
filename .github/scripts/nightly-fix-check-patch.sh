@@ -102,8 +102,11 @@ case "$kind" in
           bug=$(sed -E 's/.*\{\{BUG:([a-z0-9-]+)\}\}.*/\1/' <<< "$prev")
           # The bug's test_name is checked against the dispatched failures when
           # the bug is filed, so a skip on that test skips only a known failure.
+          # Dispatched paths are relative to testDir, which is ./tests/ on
+          # stable/8.7 and stable/8.8, so the bug may name the file without it.
           title=$(jq -r --arg b "$bug" --arg f "${file#"${suite}"/}" \
-            '[(.product_bugs // [])[] | select(.id == $b and .file == $f) | .test_name][0] // empty' "$meta")
+            '[(.product_bugs // [])[] | select(.id == $b and (.file == $f or "tests/" + .file == $f))
+              | .test_name][0] // empty' "$meta")
           [ -n "$title" ] || refuse "a test.skip in ${file} is not in the file bug ${bug} names"
           # The title is the declaration's first argument: the same string in
           # its callback would otherwise authorize skipping a different test.
