@@ -8,12 +8,16 @@
 package io.camunda.secretstore.hashicorpvault;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import io.camunda.secretstore.SecretErrorCode;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
+import io.camunda.secretstore.SecretStoreUnavailableException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -46,9 +50,12 @@ final class HashiCorpVaultSecretStoreTest {
   @Test
   void shouldReportEveryNameAsNotFoundUntilResolutionIsImplemented() {
     // given
-    try (final var store = HashiCorpVaultSecretStore.fromConfig(config(null, null))) {
+    try (final var store = signedInStore("token-1")) {
 
       // when
+      await()
+          .untilAsserted(
+              () -> assertThatCode(() -> store.resolve(Set.of())).doesNotThrowAnyException());
       final var results = store.resolve(Set.of("a", "b"));
 
       // then
@@ -83,7 +90,12 @@ final class HashiCorpVaultSecretStoreTest {
     try (final var vault = StubVault.http();
         final var clients =
             new HashiCorpVaultClients(TestConfig.at(vault.address("http")).build());
-        final var store = new HashiCorpVaultSecretStore(new OneByOneSecretResolver(), clients)) {
+        final var store =
+            new HashiCorpVaultSecretStore(
+                new OneByOneSecretResolver(),
+                clients,
+                new HashiCorpVaultSession(
+                    TestConfig.at(vault.address("http")).build(), clients, name -> null))) {
       final var client = clients.create("store-token");
 
       // when
@@ -94,6 +106,33 @@ final class HashiCorpVaultSecretStoreTest {
           .isInstanceOf(Exception.class);
       assertThat(vault.requests()).isEmpty();
     }
+  }
+
+  @Test
+  void shouldReportUnavailableUntilSignedIn() throws Exception {
+    // given: Vault is sealed, so signing in keeps failing
+    try (final var vault = StubVault.http().answering(503, "{\"errors\":[\"sealed\"]}");
+        final var store =
+            HashiCorpVaultSecretStore.fromConfig(
+                TestConfig.at(vault.address("http")).appRole("r", null, "SECRET_ID").build(),
+                name -> "the-secret-id")) {
+
+      // when / then: never a NullPointerException
+      assertThatThrownBy(() -> store.resolve(Set.of("a")))
+          .isInstanceOf(SecretStoreUnavailableException.class);
+      assertThatThrownBy(store::list).isInstanceOf(SecretStoreUnavailableException.class);
+
+      // and once Vault is unsealed, the store recovers by itself
+      vault.answering(200, StubVault.OK_BODY);
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> store.resolve(Set.of("a")));
+    }
+  }
+
+  private static HashiCorpVaultSecretStore signedInStore(final String token) {
+    final var config = TestConfig.valid();
+    config.tokenFile = null;
+    config.tokenEnv = "TOKEN";
+    return HashiCorpVaultSecretStore.fromConfig(config.build(), name -> token);
   }
 
   private static HashiCorpVaultStoreConfig config(

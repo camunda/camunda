@@ -9,8 +9,8 @@ package io.camunda.secretstore.hashicorpvault;
 
 /**
  * Vault answered a sign-in with 400, 401 or 403: it did not accept the credential, or has locked
- * the role out, so asking again with the same credential will not help and may make it worse.
- * Holds no part of Vault's answer, only the status.
+ * the role out, so asking again with the same credential will not help and may make it worse. Holds
+ * no part of Vault's answer, only the status.
  */
 final class SignInRefusedException extends RuntimeException {
 

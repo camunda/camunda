@@ -13,6 +13,11 @@
  * value in {@code field}. When {@code containerPath} is set, every reference is instead a field of
  * one entry, {@code <mount>/<pathPrefix><containerPath>}.
  *
+ * <p>Each store signs in to Vault in the background, with Kubernetes auth, AppRole or a token, and
+ * reports itself unavailable until that has worked; see {@link
+ * io.camunda.secretstore.hashicorpvault.HashiCorpVaultSession}. No token, {@code secret_id}, role
+ * or service account token is ever logged.
+ *
  * <p>The store reaches Vault only with its own settings: it never falls back to the host's {@code
  * VAULT_ADDR}, {@code VAULT_TOKEN} or {@code ~/.vault-token}, see {@link
  * io.camunda.secretstore.hashicorpvault.HashiCorpVaultClients}.
