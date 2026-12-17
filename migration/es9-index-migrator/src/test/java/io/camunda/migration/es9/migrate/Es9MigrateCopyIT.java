@@ -1085,7 +1085,8 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         new IndexClassifier(),
         new IndexCopier(
             new IndexOperations(client, retrier, settings(Map.of())), inspector, deleter, fence),
-        fence);
+        fence,
+        new Quiescence(inspector, settings(Map.of())));
   }
 
   @Test
