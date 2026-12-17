@@ -330,18 +330,27 @@ class OperateProcessesPage {
     });
   }
 
-  async clickProcessInstanceLink(): Promise<void> {
+  async clickProcessInstanceLink(
+    processInstanceKey?: string | number,
+  ): Promise<void> {
     const maxRetries = 3;
     let retryCount = 0;
     while (retryCount < maxRetries) {
       try {
-        // Click only once the list has settled, so the link belongs to the
-        // filtered results rather than the previous list. The loader alone is
-        // not enough: right after a filter change the search may not have
-        // started yet. Require the same target on two consecutive reads.
+        if (processInstanceKey !== undefined) {
+          // The link names its instance, so this waits until the filtered
+          // results contain the expected one; stale rows can never match.
+          await this.page
+            .getByRole('link', {name: `View instance ${processInstanceKey}`})
+            .click({timeout: 30_000});
+          return;
+        }
+        // Without a key, click only once the list has settled, so the link
+        // belongs to the filtered results rather than the previous list. The
+        // table exposes no loading state to wait on (its overlay is
+        // aria-hidden), so require the same target on two consecutive reads.
         let previousHref: string | null | undefined;
         await expect(async () => {
-          await expect(this.page.getByTestId('data-table-loader')).toBeHidden();
           const href = await this.processInstanceLink.getAttribute('href', {
             timeout: 5_000,
           });

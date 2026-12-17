@@ -195,6 +195,8 @@ const setVariables = async (
   await zeebeGrpc.setVariables({elementInstanceKey, variables, local});
 };
 
+const INDEXED_CHECK_CHUNK_SIZE = 100;
+
 /**
  * Waits until every given process instance is visible in secondary storage,
  * so UI pages and search APIs opened afterwards can find them. Returns as
@@ -208,14 +210,18 @@ async function waitForProcessInstancesIndexed(
   await expect
     .poll(
       async () => {
-        for (const key of [...pending]) {
+        // One search per chunk of keys, not one per key: setups that create
+        // hundreds of instances would otherwise pay a round trip for each.
+        const keys = [...pending];
+        for (let i = 0; i < keys.length; i += INDEXED_CHECK_CHUNK_SIZE) {
+          const chunk = keys.slice(i, i + INDEXED_CHECK_CHUNK_SIZE);
           const res = await zeebe.searchProcessInstances({
-            filter: {processInstanceKey: key},
+            filter: {processInstanceKey: {$in: chunk}},
+            page: {from: 0, limit: chunk.length},
           });
-          if (!res?.items?.length) {
-            break;
+          for (const item of res?.items ?? []) {
+            pending.delete(String(item.processInstanceKey));
           }
-          pending.delete(key);
         }
         return [...pending];
       },
