@@ -20,7 +20,7 @@ function useDefinitionRunningInstancesCount(processDefinitionKey: string) {
 				endpoints.queryProcessInstances({
 					filter: {
 						processDefinitionKey: {$eq: processDefinitionKey},
-						$or: [{state: {$eq: 'ACTIVE'}}, {hasIncident: true}],
+						$or: [{state: {$in: ['ACTIVE', 'SUSPENDED']}}, {hasIncident: true}],
 					},
 					page: {from: 0, limit: 0},
 				}),

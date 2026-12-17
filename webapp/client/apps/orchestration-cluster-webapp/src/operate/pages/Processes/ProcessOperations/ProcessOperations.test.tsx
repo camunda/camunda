@@ -57,7 +57,7 @@ function mockRunningInstancesCount(totalItems: number) {
 				JSON.stringify(filter) ===
 					JSON.stringify({
 						processDefinitionKey: {$eq: DEFINITION.processDefinitionKey},
-						$or: [{state: {$eq: 'ACTIVE'}}, {hasIncident: true}],
+						$or: [{state: {$in: ['ACTIVE', 'SUSPENDED']}}, {hasIncident: true}],
 					}) && page?.limit === 0,
 		),
 		successResponse: HttpResponse.json(createQueryProcessInstancesResponse({page: {totalItems}})),
@@ -95,8 +95,8 @@ describe('<ProcessOperations />', () => {
 		await expect.element(screen.getByText('Deleted', {exact: true})).not.toBeInTheDocument();
 	});
 
-	it('should disable deletion while the definition has running instances', async ({worker}) => {
-		worker.use(mockDrainingDefinitions(), mockRunningInstancesCount(3));
+	it('should disable deletion when an instance is active, suspended, or has an incident', async ({worker}) => {
+		worker.use(mockDrainingDefinitions(), mockRunningInstancesCount(1));
 
 		const screen = await renderOperations();
 

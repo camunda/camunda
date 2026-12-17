@@ -67,7 +67,7 @@ function mockRunningInstancesCount(totalItems: number) {
 				JSON.stringify(filter) ===
 					JSON.stringify({
 						processDefinitionKey: {$eq: DEFINITION.processDefinitionKey},
-						$or: [{state: {$eq: 'ACTIVE'}}, {hasIncident: true}],
+						$or: [{state: {$in: ['ACTIVE', 'SUSPENDED']}}, {hasIncident: true}],
 					}) && page?.limit === 0,
 		),
 		successResponse: HttpResponse.json(createQueryProcessInstancesResponse({page: {totalItems}})),
@@ -310,7 +310,7 @@ describe('<ProcessOperations /> (design system) definition suspension', () => {
 		expect(screen.router.state.location.pathname).toBe(`/operate-preview/batch-operations/${BATCH_OPERATION_KEY}`);
 	});
 
-	it('should allow Delete once the instance suspension batch leaves no running instances', async ({worker}) => {
+	it('should allow Delete once the instance suspension batch completes with a fresh zero count', async ({worker}) => {
 		vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
 		worker.use(
 			mockDefinitionVersions([DEFINITION]),
@@ -341,7 +341,12 @@ describe('<ProcessOperations /> (design system) definition suspension', () => {
 		await expect.element(screen.getByRole('button', {name: 'Go to operation details'})).toBeVisible();
 		await expect.element(unavailableDelete).toBeDisabled();
 
-		worker.use(mockRunningInstancesCount(0));
+		worker.use(
+			mockRunningInstancesCount(0),
+			mockGetBatchOperationEndpoint({
+				successResponse: HttpResponse.json(createBatchOperation({batchOperationKey: BATCH_OPERATION_KEY})),
+			}),
+		);
 		vi.setTimerTickMode('nextTimerAsync');
 
 		await expect.element(screen.getByRole('button', {name: DELETE_ACTION_NAME})).toBeEnabled();
