@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.spy;
 
@@ -384,6 +385,21 @@ final class S3BackupStoreListTest {
     assertThat(page).isEmpty();
     assertThat(requests).isEmpty();
     assertThat(readManifests).isEmpty();
+  }
+
+  @Test
+  void shouldFailListingWhenSubmittingTheFirstPageThrows() {
+    // given
+    final var failure = new IllegalStateException("Client closed");
+    doThrow(failure)
+        .when(client)
+        .listObjectsV2(ArgumentMatchers.<Consumer<ListObjectsV2Request.Builder>>any());
+
+    // when
+    final var statuses = store.list(EXACT_CHECKPOINT);
+
+    // then
+    assertThatThrownBy(() -> statuses.get(5, TimeUnit.SECONDS)).hasRootCause(failure);
   }
 
   @ParameterizedTest

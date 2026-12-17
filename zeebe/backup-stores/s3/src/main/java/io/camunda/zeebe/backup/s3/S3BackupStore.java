@@ -692,7 +692,8 @@ public final class S3BackupStore implements BackupStore {
   }
 
   private CompletableFuture<List<ObjectIdentifier>> listBackupObjects(final String prefix) {
-    final var aggregator = new AsyncAggregatingSubscriber<ObjectIdentifier>(SCAN_PARALLELISM);
+    final var aggregator =
+        new AsyncAggregatingSubscriber<ObjectIdentifier>(SCAN_PARALLELISM, executor);
     client
         .listObjectsV2Paginator(req -> req.bucket(config.bucketName()).prefix(prefix))
         .contents()
@@ -829,7 +830,7 @@ public final class S3BackupStore implements BackupStore {
       return CompletableFuture.completedFuture(Map.of());
     }
     final var checkpoints =
-        new AsyncAggregatingSubscriber<List<LegacyCheckpoint>>(SCAN_PARALLELISM);
+        new AsyncAggregatingSubscriber<List<LegacyCheckpoint>>(SCAN_PARALLELISM, executor);
     SdkPublisher.fromIterable(partitions)
         .map(prefix -> listLegacyCheckpoints(prefix, pattern))
         .subscribe(checkpoints);
@@ -930,7 +931,8 @@ public final class S3BackupStore implements BackupStore {
 
   private CompletableFuture<Collection<List<BackupIdentifier>>> listLegacyMembers(
       final BackupIdentifierWildcard wildcard, final List<String> prefixes, final Listing listing) {
-    final var members = new AsyncAggregatingSubscriber<List<BackupIdentifier>>(SCAN_PARALLELISM);
+    final var members =
+        new AsyncAggregatingSubscriber<List<BackupIdentifier>>(SCAN_PARALLELISM, executor);
     SdkPublisher.fromIterable(prefixes)
         .map(prefix -> listLegacyMembers(wildcard, prefix, listing))
         .subscribe(members);
@@ -951,7 +953,7 @@ public final class S3BackupStore implements BackupStore {
   }
 
   private CompletableFuture<List<BackupStatus>> readStatuses(final List<BackupIdentifier> ids) {
-    final var statuses = new AsyncAggregatingSubscriber<BackupStatus>(SCAN_PARALLELISM);
+    final var statuses = new AsyncAggregatingSubscriber<BackupStatus>(SCAN_PARALLELISM, executor);
     SdkPublisher.fromIterable(ids).map(this::readStatus).subscribe(statuses);
     return statuses.result().thenApply(List::copyOf);
   }
@@ -1203,12 +1205,16 @@ public final class S3BackupStore implements BackupStore {
       if (stopped != null) {
         return CompletableFuture.failedFuture(stopped);
       }
-      return client.listObjectsV2(
-          request -> {
-            request.bucket(config.bucketName()).prefix(prefix).maxKeys(LIST_PAGE_SIZE);
-            delimiter.ifPresent(request::delimiter);
-            continuationToken.ifPresent(request::continuationToken);
-          });
+      try {
+        return client.listObjectsV2(
+            request -> {
+              request.bucket(config.bucketName()).prefix(prefix).maxKeys(LIST_PAGE_SIZE);
+              delimiter.ifPresent(request::delimiter);
+              continuationToken.ifPresent(request::continuationToken);
+            });
+      } catch (final RuntimeException e) {
+        return CompletableFuture.failedFuture(e);
+      }
     }
 
     private CompletableFuture<Void> forEachCommonPrefix(

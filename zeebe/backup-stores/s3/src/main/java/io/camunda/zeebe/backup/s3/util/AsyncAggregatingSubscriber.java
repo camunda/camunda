@@ -12,6 +12,7 @@ import static java.util.Objects.requireNonNull;
 import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Subscriber;
@@ -36,16 +37,22 @@ public class AsyncAggregatingSubscriber<T> implements Subscriber<CompletableFutu
   private final AtomicLong pending = new AtomicLong(1);
   private @Nullable Subscription subscription;
   private final long parallelism;
+  private final Executor executor;
 
-  public AsyncAggregatingSubscriber(final long parallelism) {
+  public AsyncAggregatingSubscriber(final long parallelism, final Executor executor) {
     this.parallelism = parallelism;
+    this.executor = executor;
   }
 
   @Override
   public void onSubscribe(final Subscription subscription) {
     LOG.trace("Subscription started");
     this.subscription = subscription;
-    subscription.request(parallelism);
+    try {
+      subscription.request(parallelism);
+    } catch (final RuntimeException e) {
+      fail(subscription, e);
+    }
   }
 
   @Override
@@ -53,20 +60,32 @@ public class AsyncAggregatingSubscriber<T> implements Subscriber<CompletableFutu
     LOG.trace("Received next future: {}", future);
     final var upstream = requireNonNull(subscription, "Subscription not set");
     pending.incrementAndGet();
-    future.whenCompleteAsync(
-        (T result, @Nullable Throwable throwable) -> {
-          if (throwable == null) {
-            LOG.trace("Completed: {}", result);
-            results.add(result);
-            completeOne();
-            if (!resultsFuture.isDone()) {
-              upstream.request(1);
-            }
-          } else if (resultsFuture.completeExceptionally(throwable)) {
-            LOG.trace("Future failed.", throwable);
-            upstream.cancel();
-          }
-        });
+    future
+        .whenCompleteAsync(
+            (T result, @Nullable Throwable throwable) -> {
+              if (throwable == null) {
+                LOG.trace("Completed: {}", result);
+                results.add(result);
+                completeOne();
+                if (!resultsFuture.isDone()) {
+                  upstream.request(1);
+                }
+              }
+            },
+            executor)
+        // Observe the callback stage too: scheduling or requesting more demand can throw.
+        .exceptionally(
+            failure -> {
+              fail(upstream, failure);
+              return null;
+            });
+  }
+
+  private void fail(final Subscription upstream, final Throwable failure) {
+    if (resultsFuture.completeExceptionally(failure)) {
+      LOG.trace("Future failed.", failure);
+      upstream.cancel();
+    }
   }
 
   @Override
