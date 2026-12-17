@@ -157,6 +157,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private volatile MemberId leader;
   private volatile long term;
   private MemberId lastVotedFor;
+  private long lastVotedForIncarnation;
   private long commitIndex;
   private long firstCommitIndex;
   private volatile boolean started;
@@ -235,6 +236,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     // Load the current term and last vote from disk.
     term = meta.loadTerm();
     lastVotedFor = meta.loadVote();
+    lastVotedForIncarnation = meta.loadVoteIncarnation();
     // Construct the core log, reader, writer, and compactor.
     raftLog =
         storage.openLog(
@@ -1235,11 +1237,30 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    * @param candidate The candidate that was voted for.
    */
   public void setLastVotedFor(final MemberId candidate) {
+    setLastVotedFor(candidate, 0);
+  }
+
+  /**
+   * Returns true if this server voted in its term for the given incarnation of the candidate.
+   * Another incarnation of the same member is another candidate, which does not have the vote.
+   */
+  public boolean hasVotedFor(final MemberId candidate, final long incarnation) {
+    return candidate.equals(lastVotedFor) && lastVotedForIncarnation == incarnation;
+  }
+
+  /**
+   * Sets the state last voted for candidate, and which incarnation of it has the vote.
+   *
+   * @param candidate The candidate that was voted for.
+   * @param incarnation The incarnation of the candidate.
+   */
+  public void setLastVotedFor(final MemberId candidate, final long incarnation) {
     // If we've already voted for another candidate in this term then the last voted for candidate
     // cannot be overridden.
     checkState(!(lastVotedFor != null && candidate != null), "Already voted for another candidate");
     lastVotedFor = candidate;
-    meta.storeVote(lastVotedFor);
+    lastVotedForIncarnation = candidate != null ? incarnation : 0;
+    meta.storeVote(lastVotedFor, lastVotedForIncarnation);
 
     if (candidate != null) {
       LOGGER.debug("Voted for {}", candidate);
@@ -1400,8 +1421,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       this.term = term;
       leader = null;
       lastVotedFor = null;
+      lastVotedForIncarnation = 0;
       meta.storeTerm(this.term);
-      meta.storeVote(lastVotedFor);
+      meta.storeVote(null);
       LOGGER.debug("Set term {}", term);
     }
   }

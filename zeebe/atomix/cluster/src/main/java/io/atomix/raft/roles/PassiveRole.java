@@ -559,7 +559,7 @@ public class PassiveRole extends InactiveRole {
     // be granted based on log up-to-dateness alone (Raft dissertation, section 4.1).
     else if (raft.getLastVotedFor() == null) {
       if (isLogUpToDate(request.lastLogIndex(), request.lastLogTerm(), request)) {
-        raft.setLastVotedFor(request.candidate());
+        raft.setLastVotedFor(request.candidate(), request.incarnation());
         return VoteResponse.builder()
             .withStatus(RaftResponse.Status.OK)
             .withTerm(raft.getTerm())
@@ -573,8 +573,9 @@ public class PassiveRole extends InactiveRole {
             .build();
       }
     }
-    // If we already voted for the requesting server, respond successfully.
-    else if (raft.getLastVotedFor().equals(request.candidate())) {
+    // If we already voted for the requesting server, respond successfully. Another incarnation of
+    // the same member is another server: with the vote of this term, both could be elected.
+    else if (raft.hasVotedFor(request.candidate(), request.incarnation())) {
       log.debug("Accepted {}: already voted for {}", request, raft.getLastVotedFor());
       return VoteResponse.builder()
           .withStatus(RaftResponse.Status.OK)

@@ -94,7 +94,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
       // all bytes in the empty file are now 0
       lastFlushedIndex = MetaEncoder.lastFlushedIndexNullValue();
       commitIndex = MetaEncoder.commitIndexNullValue();
-      record = new MetaStoreRecord(0, lastFlushedIndex, commitIndex, "", incarnation);
+      record = new MetaStoreRecord(0, lastFlushedIndex, commitIndex, "", incarnation, 0);
     }
 
     // After a failed write, the page cache may hold data that never reached the disk, and a restart
@@ -164,10 +164,30 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
    * @param vote The server vote.
    */
   public synchronized void storeVote(final MemberId vote) {
-    log.trace("Store vote {}", vote);
+    storeVote(vote, 0);
+  }
+
+  /**
+   * Stores the last voted server and its incarnation. A vote is for one life of the member: another
+   * incarnation of it is another candidate.
+   *
+   * @param vote The server vote.
+   * @param incarnation The incarnation of the server that has the vote.
+   */
+  public synchronized void storeVote(final MemberId vote, final long incarnation) {
+    log.trace("Store vote {} of incarnation {}", vote, incarnation);
     final String id = vote == null ? null : vote.id();
-    serializer.writeVotedFor(id);
+    serializer.writeVotedFor(id, incarnation);
     writeToFile(serializer.metaByteBuffer(), metaFileChannel, false);
+  }
+
+  /**
+   * Loads the incarnation of the server that has the last vote. It is 0 without a vote and for a
+   * vote of a version that did not store it.
+   */
+  public synchronized long loadVoteIncarnation() {
+    readMetaFromFile();
+    return serializer.readVotedForIncarnation();
   }
 
   /**

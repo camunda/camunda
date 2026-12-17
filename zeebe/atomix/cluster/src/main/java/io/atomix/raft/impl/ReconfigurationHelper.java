@@ -81,6 +81,7 @@ public final class ReconfigurationHelper {
             // The reload from the log skips the committed entries that the stored one covers.
             raftContext.getCluster().reloadStoredConfiguration();
             raftContext.getCluster().reloadConfigurationFromLog();
+            raftContext.getCluster().completeStart();
           } catch (final Exception e) {
             LOGGER.warn("Failed to join cluster, could not reload configuration from log", e);
             result.completeExceptionally(e);

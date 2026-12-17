@@ -52,7 +52,8 @@ public final class CandidateRole extends ActiveRole {
     if (raft.getCluster().isSingleMemberCluster()) {
       log.info("Single member cluster. Transitioning directly to leader.");
       raft.setTerm(raft.getTerm() + 1);
-      raft.setLastVotedFor(raft.getCluster().getLocalMember().memberId());
+      raft.setLastVotedFor(
+          raft.getCluster().getLocalMember().memberId(), raft.getLocalIncarnation());
       raft.transition(RaftServer.Role.LEADER);
       return CompletableFuture.completedFuture(this);
     }
@@ -104,7 +105,7 @@ public final class CandidateRole extends ActiveRole {
     // When the election timer is reset, increment the current term and
     // restart the election.
     raft.setTerm(raft.getTerm() + 1);
-    raft.setLastVotedFor(raft.getCluster().getLocalMember().memberId());
+    raft.setLastVotedFor(raft.getCluster().getLocalMember().memberId(), raft.getLocalIncarnation());
 
     final AtomicBoolean complete = new AtomicBoolean();
     final var configuration = raft.getCluster().getConfiguration();

@@ -1076,6 +1076,22 @@ final class RaftClusterContextTest {
   }
 
   @Test
+  void shouldNotBeStartedWhenTheStoredConfigurationCannotBeLoaded() {
+    // given a meta store that fails to load the configuration
+    final var raft = raftWithStoredConfiguration(null);
+    final var metaStore = raft.getMetaStore();
+    when(metaStore.loadConfiguration()).thenThrow(new StorageException("read failed"));
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+
+    // when
+    final var bootstrap = context.bootstrap(List.of());
+
+    // then the server does not take requests without the configuration it starts with
+    assertThat(bootstrap).isCompletedExceptionally();
+    assertThat(context.isStarted()).isFalse();
+  }
+
+  @Test
   void shouldKeepTheIncarnationOfTheLocalMemberWhenAConfigurationReplacesIt() {
     // given a server that is the incarnation 0 of member 1
     final var time = Instant.now();

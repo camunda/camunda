@@ -212,9 +212,22 @@ public class MetaStoreSerializer {
     return metaDecoder.term();
   }
 
-  public void writeVotedFor(final String memberId) {
+  public void writeVotedFor(final String memberId, final long incarnation) {
     metaEncoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerEncoder);
-    metaEncoder.votedFor(memberId);
+    metaEncoder.votedForIncarnation(incarnation).votedFor(memberId);
+  }
+
+  public long readVotedForIncarnation() {
+    metaDecoder.wrapAndApplyHeader(metaBuffer, VERSION_LENGTH, headerDecoder);
+    return votedForIncarnation();
+  }
+
+  /** A vote of a version without incarnations is a vote for incarnation 0. */
+  private long votedForIncarnation() {
+    return zeroBefore(
+        metaDecoder.votedForIncarnation(),
+        metaDecoder.actingVersion(),
+        MetaDecoder.votedForIncarnationSinceVersion());
   }
 
   public String readVotedFor() {
@@ -254,7 +267,8 @@ public class MetaStoreSerializer {
         BooleanType.TRUE.equals(metaDecoder.hasIncarnation())
             ? OptionalLong.of(metaDecoder.incarnation())
             : OptionalLong.empty();
-    return new MetaStoreRecord(term, lastFlushedIndex, commitIndex, votedFor, incarnation);
+    return new MetaStoreRecord(
+        term, lastFlushedIndex, commitIndex, votedFor, incarnation, votedForIncarnation());
   }
 
   public void writeRecord(final MetaStoreRecord record) {
@@ -264,6 +278,7 @@ public class MetaStoreSerializer {
         .lastFlushedIndex(record.lastFlushedIndex())
         .commitIndex(record.commitIndex())
         .incarnation(record.incarnation().orElse(0))
+        .votedForIncarnation(record.votedForIncarnation())
         .hasIncarnation(record.incarnation().isPresent() ? BooleanType.TRUE : BooleanType.FALSE)
         .votedFor(record.votedFor());
   }

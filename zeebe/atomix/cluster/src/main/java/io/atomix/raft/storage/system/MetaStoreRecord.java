@@ -16,7 +16,12 @@ import java.util.OptionalLong;
  * raft-entry-schema.xml)
  */
 public record MetaStoreRecord(
-    long term, long lastFlushedIndex, long commitIndex, String votedFor, OptionalLong incarnation) {
+    long term,
+    long lastFlushedIndex,
+    long commitIndex,
+    String votedFor,
+    OptionalLong incarnation,
+    long votedForIncarnation) {
 
   public MetaStoreRecord {
     checkArgument(term >= 0, "term must be >= 0, but was: %s", term);

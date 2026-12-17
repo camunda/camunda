@@ -131,6 +131,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                 if (configuration == null) {
                   createInitialConfig(members);
                 }
+                completeStart();
                 raft.transition(localMember.getType());
                 bootstrapFuture.complete(null);
               } catch (final Exception e) {
@@ -166,7 +167,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
   /**
    * Returns true once the server is started: it has its incarnation and the configuration it starts
-   * with. It can be read from any thread.
+   * with, and takes requests. It can be read from any thread.
    */
   public boolean isStarted() {
     return started;
@@ -183,11 +184,11 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   /**
-   * Starts the server as the incarnation that its data has. A server without one, because it has no
-   * data or because a version that did not store the incarnation wrote it, becomes the given
-   * incarnation and stores it before it sends or answers anything, so that it is the same
-   * incarnation when it starts again. Must be called on the Raft thread, before anything else of
-   * the start.
+   * Begins the start of the server, as the incarnation that its data has. A server without one,
+   * because it has no data or because a version that did not store the incarnation wrote it,
+   * becomes the given incarnation and stores it before it sends or answers anything, so that it is
+   * the same incarnation when it starts again. Must be called on the Raft thread, before anything
+   * else of the start.
    *
    * @param incarnationWithoutData the incarnation of a server that has none yet
    */
@@ -197,6 +198,14 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
       raft.getMetaStore().storeIncarnation(incarnationWithoutData);
       localIncarnation = incarnationWithoutData;
     }
+  }
+
+  /**
+   * Lets the server take requests. Must be called on the Raft thread, once the server has the
+   * configuration it starts with: a start that failed to load it leaves the server closed.
+   */
+  public void completeStart() {
+    raft.checkThread();
     started = true;
   }
 

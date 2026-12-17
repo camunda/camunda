@@ -286,6 +286,33 @@ class MetaStoreTest {
       assertThat(metaStore.loadVote()).isEqualTo(MemberId.from("a-longer-member-id"));
     }
 
+    @ParameterizedTest
+    @ValueSource(longs = {0L, 7L, -1L})
+    void shouldLoadTheIncarnationOfTheVoteAfterRestart(final long incarnation) throws IOException {
+      // given
+      metaStore.storeVote(MemberId.from("2"), incarnation);
+
+      // when
+      metaStore.close();
+      metaStore = new MetaStore(storage, meterRegistry);
+
+      // then
+      assertThat(metaStore.loadVote()).isEqualTo(MemberId.from("2"));
+      assertThat(metaStore.loadVoteIncarnation()).isEqualTo(incarnation);
+    }
+
+    @Test
+    void shouldHaveIncarnationZeroForAVoteStoredWithoutOne() throws IOException {
+      // given
+      metaStore.storeVote(MemberId.from("2"), 7L);
+
+      // when
+      metaStore.storeVote(MemberId.from("3"));
+
+      // then
+      assertThat(metaStore.loadVoteIncarnation()).isZero();
+    }
+
     @Test
     void shouldKeepAPendingCommitIndexWhenTheIncarnationIsRead() throws IOException {
       // given a commit index that is not written yet: it is written with the next flushed index
@@ -346,6 +373,7 @@ class MetaStoreTest {
       assertThat(metaStore.loadLastFlushedIndex()).isEqualTo(10L);
       assertThat(metaStore.commitIndex()).isEqualTo(9L);
       assertThat(metaStore.loadVote()).isEqualTo(MemberId.from("2"));
+      assertThat(metaStore.loadVoteIncarnation()).isZero();
     }
 
     @Test
