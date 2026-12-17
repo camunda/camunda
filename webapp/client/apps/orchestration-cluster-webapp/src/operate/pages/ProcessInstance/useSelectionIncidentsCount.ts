@@ -19,7 +19,8 @@ function useSelectionIncidentsCount(processInstance: ProcessInstance) {
 	const {data} = useQuery({
 		...selectionIncidentsCountQuery({
 			processInstanceKey: processInstance.processInstanceKey,
-			...(isElementInstanceSelected ? {elementInstanceKey} : {elementId: selectedElementId ?? undefined}),
+			elementId: selectedElementId ?? undefined,
+			...(isElementInstanceSelected ? {elementInstanceKey} : {}),
 		}),
 		enabled: processInstance.hasIncident && (isElementInstanceSelected || !isFetchingElement),
 	});

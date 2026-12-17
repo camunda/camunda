@@ -22,10 +22,12 @@ import {
 import {afterEach, beforeEach, describe, expect, onTestFinished} from 'vitest';
 import {cleanup, render} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
+import {z} from 'zod';
 import {userEvent} from 'vitest/browser';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
+	mockGetElementInstanceEndpoint,
 	mockGetProcessInstanceWaitStateStatisticsEndpoint,
 	mockQueryElementInstancesEndpoint,
 	mockQueryElementInstanceIncidentsEndpoint,
@@ -197,6 +199,42 @@ describe('<ProcessInstanceWithVisibleTabs /> (design system)', () => {
 		await screen.getByRole('button', {name: 'Resolve incidents'}).click();
 
 		await expect.element(screen.getByRole('tab', {name: /^Incidents/})).not.toBeInTheDocument();
+	});
+
+	it('should count only the incidents of the selected call activity, not those of a called instance', async ({
+		worker,
+	}) => {
+		const callActivity = createElementInstance({
+			elementId: 'call',
+			elementInstanceKey: '2251799813685299',
+			type: 'CALL_ACTIVITY',
+			hasIncident: true,
+		});
+		worker.use(
+			noWaitStates,
+			mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(callActivity)}),
+			mockQueryElementInstanceIncidentsEndpoint({
+				schema: z.object({filter: z.object({state: z.literal('ACTIVE'), elementId: z.literal('call')}).strict()}),
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [],
+						page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+				failureResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [],
+						page: {totalItems: 2, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+		);
+		const screen = await renderShell({
+			hasIncident: true,
+			search: {elementId: 'call', elementInstanceKey: callActivity.elementInstanceKey},
+		});
+
+		await expect.element(screen.getByRole('tab', {name: 'Incidents 1'})).toBeVisible();
 	});
 
 	it('should hide the incidents and details tabs when there is no incident, no selection, and no process-level wait state', async ({
