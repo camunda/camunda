@@ -33,8 +33,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The driver keeps the token in its mutable {@link VaultConfig}, so each sign-in gets a new
  * client instead of changing the one other threads are reading through. The {@link HttpClient},
- * with its connection pool and TLS context, is shared by all of them; without it, the driver builds
- * one per request.
+ * with its connection pool and TLS context, is shared by all of them; without it, each sign-in
+ * would build its own.
  *
  * <p>The client is configured from the store's settings only:
  *
@@ -97,27 +97,28 @@ final class HashiCorpVaultClients implements AutoCloseable {
    * Builds a client over the shared {@link HttpClient}.
    *
    * @param token the token to send, or {@code null} for a client that can only sign in
-   * @throws SecretStoreUnavailableException if the driver refuses the configuration
+   * @throws SecretStoreUnavailableException if the driver refuses the configuration, such as an
+   *     empty mount or a KV version other than 1 or 2
    */
   Vault create(final @Nullable String token) {
-    final var vaultConfig =
-        new VaultConfig()
-            .environmentLoader(NO_ENVIRONMENT)
-            .address(address)
-            .prefixPath(config.mount())
-            .readTimeout(readTimeoutSeconds)
-            .retries(0, 0)
-            .httpClient(httpClient);
-    if (token != null) {
-      vaultConfig.token(token);
-    }
     try {
+      final var vaultConfig =
+          new VaultConfig()
+              .environmentLoader(NO_ENVIRONMENT)
+              .address(address)
+              .prefixPath(config.mount())
+              .readTimeout(readTimeoutSeconds)
+              .retries(0, 0)
+              .httpClient(httpClient);
+      if (token != null) {
+        vaultConfig.token(token);
+      }
       final var namespace = config.namespace();
       if (namespace != null) {
         vaultConfig.nameSpace(namespace);
       }
       return Vault.create(vaultConfig.build(), config.kvVersion());
-    } catch (final VaultException e) {
+    } catch (final VaultException | IllegalArgumentException e) {
       throw new SecretStoreUnavailableException("Cannot configure the HashiCorp Vault client", e);
     }
   }

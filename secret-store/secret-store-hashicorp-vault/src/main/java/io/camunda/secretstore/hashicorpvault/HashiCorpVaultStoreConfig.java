@@ -41,10 +41,10 @@ import org.jspecify.annotations.Nullable;
  * @param tokenEnv token sign-in: the environment variable holding the token
  * @param caBundlePath a PEM file with the CA certificates to trust for {@code address}, instead of
  *     the JVM's; {@code null} for the JVM's
- * @param callTimeout upper bound on connecting to Vault and on waiting for one answer. The
- *     background resolution calls this store from an IO-bound actor thread shared with every
- *     partition's exporter, so an unbounded call there stalls exporting broker-wide
- *     (camunda/camunda#62869)
+ * @param callTimeout upper bound on connecting to Vault and on waiting for each answer's headers;
+ *     reading an answer's body is not bounded. The background resolution calls this store from an
+ *     IO-bound actor thread shared with every partition's exporter, so an unbounded call there
+ *     stalls exporting broker-wide (camunda/camunda#62869)
  */
 public record HashiCorpVaultStoreConfig(
     String address,

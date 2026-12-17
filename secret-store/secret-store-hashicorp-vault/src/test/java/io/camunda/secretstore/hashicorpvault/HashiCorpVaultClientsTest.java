@@ -234,10 +234,10 @@ final class HashiCorpVaultClientsTest {
   void shouldAbortAnInFlightCallWhenClosed() throws Exception {
     // given: a call Vault never answers, well within its call timeout
     final ExecutorService caller = Executors.newSingleThreadExecutor();
-    try (final var vault = StubVault.http().hanging()) {
-      final var clients =
-          new HashiCorpVaultClients(
-              withCallTimeout(config(vault.address("http")), Duration.ofSeconds(30)));
+    try (final var vault = StubVault.http().hanging();
+        final var clients =
+            new HashiCorpVaultClients(
+                withCallTimeout(config(vault.address("http")), Duration.ofSeconds(30)))) {
       final var client = clients.create("store-token");
       final var read =
           CompletableFuture.runAsync(
@@ -260,6 +260,38 @@ final class HashiCorpVaultClientsTest {
       assertThat(read).failsWithin(Duration.ofSeconds(5));
     } finally {
       caller.shutdownNow();
+    }
+  }
+
+  @Test
+  void shouldReportAMountTheDriverRefusesAsUnavailable() {
+    for (final var mount : new String[] {"", "/"}) {
+      // given
+      try (final var clients =
+          new HashiCorpVaultClients(withMount(config("https://localhost:8200"), mount))) {
+
+        // when
+        assertThatThrownBy(() -> clients.create("store-token"), "mount '%s'", mount)
+            // then
+            .isInstanceOf(SecretStoreUnavailableException.class)
+            .hasCauseInstanceOf(IllegalArgumentException.class);
+      }
+    }
+  }
+
+  @Test
+  void shouldReportAKvVersionTheDriverRefusesAsUnavailable() {
+    for (final int kvVersion : new int[] {0, 3}) {
+      // given
+      try (final var clients =
+          new HashiCorpVaultClients(withKvVersion(config("https://localhost:8200"), kvVersion))) {
+
+        // when
+        assertThatThrownBy(() -> clients.create("store-token"), "kvVersion %s", kvVersion)
+            // then
+            .isInstanceOf(SecretStoreUnavailableException.class)
+            .hasCauseInstanceOf(IllegalArgumentException.class);
+      }
     }
   }
 
@@ -335,27 +367,33 @@ final class HashiCorpVaultClientsTest {
 
   private static HashiCorpVaultStoreConfig withNamespace(
       final HashiCorpVaultStoreConfig c, final String namespace) {
-    return copy(c, namespace, c.mount(), c.caBundlePath(), c.callTimeout());
+    return copy(c, namespace, c.kvVersion(), c.mount(), c.caBundlePath(), c.callTimeout());
   }
 
   private static HashiCorpVaultStoreConfig withMount(
       final HashiCorpVaultStoreConfig c, final String mount) {
-    return copy(c, c.namespace(), mount, c.caBundlePath(), c.callTimeout());
+    return copy(c, c.namespace(), c.kvVersion(), mount, c.caBundlePath(), c.callTimeout());
   }
 
   private static HashiCorpVaultStoreConfig withCaBundle(
       final HashiCorpVaultStoreConfig c, final Path caBundle) {
-    return copy(c, c.namespace(), c.mount(), caBundle.toString(), c.callTimeout());
+    return copy(c, c.namespace(), c.kvVersion(), c.mount(), caBundle.toString(), c.callTimeout());
   }
 
   private static HashiCorpVaultStoreConfig withCallTimeout(
       final HashiCorpVaultStoreConfig c, final Duration callTimeout) {
-    return copy(c, c.namespace(), c.mount(), c.caBundlePath(), callTimeout);
+    return copy(c, c.namespace(), c.kvVersion(), c.mount(), c.caBundlePath(), callTimeout);
+  }
+
+  private static HashiCorpVaultStoreConfig withKvVersion(
+      final HashiCorpVaultStoreConfig c, final int kvVersion) {
+    return copy(c, c.namespace(), kvVersion, c.mount(), c.caBundlePath(), c.callTimeout());
   }
 
   private static HashiCorpVaultStoreConfig copy(
       final HashiCorpVaultStoreConfig c,
       final @Nullable String namespace,
+      final int kvVersion,
       final String mount,
       final @Nullable String caBundlePath,
       final Duration callTimeout) {
@@ -363,7 +401,7 @@ final class HashiCorpVaultClientsTest {
         c.address(),
         c.allowInsecure(),
         namespace,
-        c.kvVersion(),
+        kvVersion,
         mount,
         c.pathPrefix(),
         c.containerPath(),

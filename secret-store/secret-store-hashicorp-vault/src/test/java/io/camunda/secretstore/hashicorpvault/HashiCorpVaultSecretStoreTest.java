@@ -83,11 +83,11 @@ final class HashiCorpVaultSecretStoreTest {
   @Test
   void shouldStopCallingVaultOnceClosed() throws Exception {
     // given
-    try (final var vault = StubVault.http()) {
-      final var clients =
-          new HashiCorpVaultClients(
-              HashiCorpVaultStoreConfig.of(vault.address("http"), AuthMethod.TOKEN));
-      final var store = new HashiCorpVaultSecretStore(new OneByOneSecretResolver(), clients);
+    try (final var vault = StubVault.http();
+        final var clients =
+            new HashiCorpVaultClients(
+                HashiCorpVaultStoreConfig.of(vault.address("http"), AuthMethod.TOKEN));
+        final var store = new HashiCorpVaultSecretStore(new OneByOneSecretResolver(), clients)) {
       final var client = clients.create("store-token");
 
       // when
