@@ -837,6 +837,32 @@ final class RaftClusterContextTest {
   }
 
   @Test
+  void shouldUseTermZeroForInitialConfigurationWithWrongStoredTerm() {
+    // given
+    final var raft =
+        raftWithStoredConfiguration(configuration(0, 5, active(1), active(2), active(3)));
+
+    // when
+    final var context = bootstrap(raft);
+
+    // then
+    assertThat(context.getConfigurationTerm()).isZero();
+  }
+
+  @Test
+  void shouldFallBackToStoredTermWhenConfigurationEntryIsMissing() {
+    // given
+    final var raft =
+        raftWithStoredConfiguration(configuration(2, 5, active(1), active(2), active(3)));
+
+    // when
+    final var context = bootstrap(raft);
+
+    // then
+    assertThat(context.getConfigurationTerm()).isEqualTo(5);
+  }
+
+  @Test
   void shouldRollBackToStoredConfigurationAndPruneMembersWhenConfigurationEntryIsTruncated() {
     // given -- a committed stored configuration and an uncommitted one that adds member 4
     final var stored = configuration(1, 1, active(1), active(2));
