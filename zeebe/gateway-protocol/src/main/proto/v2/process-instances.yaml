@@ -1404,7 +1404,8 @@ components:
         The job type is `io.camunda.zeebe:callActivityStub:<called process id>`, for example
         `io.camunda.zeebe:callActivityStub:child-a`.
 
-        This instruction is an alpha feature and may be subject to change in the future.
+        This instruction is an alpha feature and may be subject to change
+        in future releases.
 
         Requests that combine this instruction with `awaitCompletion` set to `true` are rejected.
       additionalProperties: false
