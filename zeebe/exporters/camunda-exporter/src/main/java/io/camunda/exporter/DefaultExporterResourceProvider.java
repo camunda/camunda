@@ -22,6 +22,7 @@ import io.camunda.exporter.handlers.AgentInstanceHandler;
 import io.camunda.exporter.handlers.AuthorizationCreatedUpdatedHandler;
 import io.camunda.exporter.handlers.AuthorizationDeletedHandler;
 import io.camunda.exporter.handlers.CaseHandler;
+import io.camunda.exporter.handlers.CaseStageDeletedHandler;
 import io.camunda.exporter.handlers.CaseStageHandler;
 import io.camunda.exporter.handlers.ClusterVariableCreatedUpdatedHandler;
 import io.camunda.exporter.handlers.ClusterVariableDeletedHandler;
@@ -366,6 +367,8 @@ public class DefaultExporterResourceProvider implements ExporterResourceProvider
                 indexDescriptors.get(AgentHistoryTemplate.class).getFullQualifiedName()),
             new CaseHandler(indexDescriptors.get(CaseTemplate.class).getFullQualifiedName()),
             new CaseStageHandler(indexDescriptors.get(CaseTemplate.class).getFullQualifiedName()),
+            new CaseStageDeletedHandler(
+                indexDescriptors.get(CaseTemplate.class).getFullQualifiedName()),
             new JobHandler(indexDescriptors.get(JobTemplate.class).getFullQualifiedName()),
             new MigratedVariableHandler(
                 indexDescriptors.get(VariableTemplate.class).getFullQualifiedName()),

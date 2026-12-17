@@ -11,6 +11,7 @@ import static io.camunda.exporter.utils.CamundaExporterSchemaUtils.createSchemas
 import static io.camunda.search.test.utils.SearchDBExtension.CUSTOM_PREFIX;
 import static io.camunda.search.test.utils.SearchDBExtension.TEST_INTEGRATION_OPENSEARCH_AWS_URL;
 import static io.camunda.zeebe.protocol.record.value.CaseStageState.ACTIVE;
+import static io.camunda.zeebe.protocol.record.value.CaseStageState.COMPLETED;
 import static io.camunda.zeebe.protocol.record.value.CaseStageState.NOT_STARTED;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -178,6 +179,93 @@ final class CaseExportIT {
     assertThat(intake.getName()).isEqualTo("Stage intake");
   }
 
+  @TestTemplate
+  void shouldOverwriteTheCaseAndStageWhenMigrated(
+      final ExporterConfiguration config, final SearchClientAdapter clientAdapter)
+      throws IOException {
+    // given
+    createSchemas(config);
+    exporter = createAndOpenExporter(config);
+    exporter.export(caseRecord(CaseIntent.CREATED, CaseLifecycleState.ACTIVE, 100L));
+    exporter.export(stageRecord(CaseStageIntent.CREATED, "intake", NOT_STARTED, 101L));
+    controller.runScheduledTasks(Duration.ofSeconds(1));
+
+    // when
+    exporter.export(
+        caseRecord(CaseIntent.MIGRATED, CaseLifecycleState.ACTIVE, 102L, "caseExportProcessV2"));
+    exporter.export(
+        stageRecord(
+            CaseStageIntent.MIGRATED,
+            "intake",
+            "Migrated intake",
+            COMPLETED,
+            103L,
+            "caseExportProcessV2"));
+    controller.runScheduledTasks(Duration.ofSeconds(1));
+    clientAdapter.refresh();
+
+    // then
+    final var document =
+        clientAdapter.get(String.valueOf(CASE_KEY), caseIndex(config), CaseEntity.class);
+    assertThat(document.getProcessDefinitionId()).isEqualTo("caseExportProcessV2");
+    final var intake = getStage(clientAdapter, config, "intake");
+    assertThat(intake.getName()).isEqualTo("Migrated intake");
+    assertThat(intake.getState()).isEqualTo(CaseStageState.COMPLETED);
+    assertThat(intake.getProcessDefinitionId()).isEqualTo("caseExportProcessV2");
+    assertThat(clientAdapter.searchAll(caseIndexPattern(config), Map.class))
+        .as("the migration overwrites the documents instead of adding new ones")
+        .hasSize(2);
+  }
+
+  @TestTemplate
+  void shouldDeleteTheStageDocumentWhenTheStageIsDeleted(
+      final ExporterConfiguration config, final SearchClientAdapter clientAdapter)
+      throws IOException {
+    // given
+    createSchemas(config);
+    exporter = createAndOpenExporter(config);
+    exporter.export(caseRecord(CaseIntent.CREATED, CaseLifecycleState.ACTIVE, 100L));
+    exporter.export(stageRecord(CaseStageIntent.CREATED, "intake", NOT_STARTED, 101L));
+    exporter.export(stageRecord(CaseStageIntent.CREATED, "review", NOT_STARTED, 102L));
+    controller.runScheduledTasks(Duration.ofSeconds(1));
+
+    // when
+    exporter.export(stageRecord(CaseStageIntent.DELETED, "review", NOT_STARTED, 103L));
+    controller.runScheduledTasks(Duration.ofSeconds(1));
+    clientAdapter.refresh();
+
+    // then
+    assertThat(clientAdapter.searchAll(caseIndexPattern(config), Map.class))
+        .as("the case and the stage that was not deleted")
+        .hasSize(2);
+    assertThat(getStage(clientAdapter, config, "review")).isNull();
+    assertThat(getStage(clientAdapter, config, "intake")).isNotNull();
+  }
+
+  @TestTemplate
+  void shouldDeleteAStageThatWasCreatedInTheSameBatch(
+      final ExporterConfiguration config, final SearchClientAdapter clientAdapter)
+      throws IOException {
+    // given a batch size that keeps all three records in one bulk request until the scheduled flush
+    config.getBulk().setSize(10);
+    createSchemas(config);
+    exporter = createAndOpenExporter(config);
+
+    // when
+    exporter.export(caseRecord(CaseIntent.CREATED, CaseLifecycleState.ACTIVE, 100L));
+    exporter.export(stageRecord(CaseStageIntent.CREATED, "review", NOT_STARTED, 101L));
+    exporter.export(stageRecord(CaseStageIntent.DELETED, "review", NOT_STARTED, 102L));
+    // the exporter flushes the pending bulk when it closes
+    exporter.close();
+    clientAdapter.refresh();
+
+    // then
+    assertThat(clientAdapter.searchAll(caseIndexPattern(config), Map.class))
+        .as("only the case document remains")
+        .hasSize(1);
+    assertThat(getStage(clientAdapter, config, "review")).isNull();
+  }
+
   private static CaseStageEntity getStage(
       final SearchClientAdapter clientAdapter,
       final ExporterConfiguration config,
@@ -193,6 +281,14 @@ final class CaseExportIT {
 
   private Record<CaseRecordValue> caseRecord(
       final CaseIntent intent, final CaseLifecycleState state, final long position) {
+    return caseRecord(intent, state, position, "caseExportProcess");
+  }
+
+  private Record<CaseRecordValue> caseRecord(
+      final CaseIntent intent,
+      final CaseLifecycleState state,
+      final long position,
+      final String bpmnProcessId) {
     return factory.generateRecord(
         ValueType.CASE,
         r ->
@@ -209,7 +305,7 @@ final class CaseExportIT {
                         .withCaseKey(CASE_KEY)
                         .withState(state)
                         .withProcessInstanceKey(PROCESS_INSTANCE_KEY)
-                        .withBpmnProcessId("caseExportProcess")
+                        .withBpmnProcessId(bpmnProcessId)
                         .withBusinessId("claim-42")
                         .withTitle("Claim of Jane")
                         .withStorageOrdinal(0)
@@ -221,6 +317,17 @@ final class CaseExportIT {
       final String elementId,
       final io.camunda.zeebe.protocol.record.value.CaseStageState state,
       final long position) {
+    return stageRecord(
+        intent, elementId, "Stage " + elementId, state, position, "caseExportProcess");
+  }
+
+  private Record<CaseStageRecordValue> stageRecord(
+      final CaseStageIntent intent,
+      final String elementId,
+      final String name,
+      final io.camunda.zeebe.protocol.record.value.CaseStageState state,
+      final long position,
+      final String bpmnProcessId) {
     return factory.generateRecord(
         ValueType.CASE_STAGE,
         r ->
@@ -235,13 +342,13 @@ final class CaseExportIT {
                         .from(factory.generateObject(CaseStageRecordValue.class))
                         .withCaseKey(CASE_KEY)
                         .withElementId(elementId)
-                        .withName("Stage " + elementId)
+                        .withName(name)
                         .withState(state)
                         .withStart(false)
                         .withAlternative(false)
                         .withNextStageIds(List.of())
                         .withProcessInstanceKey(PROCESS_INSTANCE_KEY)
-                        .withBpmnProcessId("caseExportProcess")
+                        .withBpmnProcessId(bpmnProcessId)
                         .withStorageOrdinal(0)
                         .build()));
   }

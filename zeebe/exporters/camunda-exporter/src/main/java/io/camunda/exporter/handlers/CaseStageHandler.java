@@ -34,7 +34,8 @@ public class CaseStageHandler
           CaseStageIntent.CREATED,
           CaseStageIntent.ACTIVATED,
           CaseStageIntent.COMPLETED,
-          CaseStageIntent.TERMINATED);
+          CaseStageIntent.TERMINATED,
+          CaseStageIntent.MIGRATED);
 
   private final String indexName;
 
