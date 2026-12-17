@@ -32,6 +32,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Archives each snapshot under its ID. The manifest is the commit marker: write it last, delete it
@@ -40,6 +42,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class SnapshotArchive {
 
+  private static final Logger LOG = LoggerFactory.getLogger(SnapshotArchive.class);
   private static final int LIST_PAGE_SIZE = 1_000;
 
   /**
@@ -178,12 +181,24 @@ public final class SnapshotArchive {
     while (true) {
       final List<StoredObject> page = objectStore.list(prefix, startAfter, LIST_PAGE_SIZE);
       for (final StoredObject object : page) {
-        // A manifest deleted between listing and reading is no longer a complete snapshot.
-        logId
-            .tryParseSnapshotManifestKey(object.key())
-            .flatMap(id -> getManifest(logId, id))
-            .ifPresent(
-                manifest -> action.accept(new ArchivedSnapshot(manifest, object.lastModified())));
+        final String key = object.key();
+        final var id = logId.tryParseSnapshotManifestKey(key);
+        if (id.isEmpty()) {
+          continue;
+        }
+        final var bytes = objectStore.get(key);
+        if (bytes.isEmpty()) {
+          // Deleted between listing and reading.
+          continue;
+        }
+        final SnapshotManifest manifest;
+        try {
+          manifest = parseManifest(key, id.get(), bytes.get());
+        } catch (final UncheckedIOException e) {
+          LOG.warn("Skipping invalid snapshot manifest at {}", key);
+          continue;
+        }
+        action.accept(new ArchivedSnapshot(manifest, object.lastModified()));
       }
       if (page.size() < LIST_PAGE_SIZE) {
         break;
