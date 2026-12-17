@@ -18,6 +18,7 @@ package io.atomix.raft.roles;
 
 import com.google.common.base.Throwables;
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
 import io.atomix.raft.RaftException;
@@ -627,6 +628,14 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   public CompletableFuture<Void> awaitReplication(final MemberId memberId, final long targetIndex) {
     raft.checkThread();
     return appender.awaitReplication(memberId, targetIndex);
+  }
+
+  /**
+   * Hands leadership over to the given member, or steps down if that does not work, see {@link
+   * LeadershipTransferRunner#handOffTo(MemberId)}.
+   */
+  public CompletableFuture<LeadershipTransferResult> handOffTo(final MemberId target) {
+    return leadershipTransferRunner.handOffTo(target);
   }
 
   /** Whether the partition is currently frozen for a coordinated leadership transfer. */

@@ -11,13 +11,13 @@ import static io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent.ACTI
 import static io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent.ELEMENT_ACTIVATING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import io.camunda.zeebe.protocol.Protocol;
+import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
+import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.stream.util.RecordToWrite;
 import io.camunda.zeebe.stream.util.Records;
 import io.camunda.zeebe.test.util.logging.RecordingAppender;
@@ -251,12 +251,12 @@ final class StreamProcessorUnknownRecordTest {
   @Test
   void shouldReportUnhealthyAndNotifyHookWhenLeaderProcessesCommandFromNewerVersion() {
     // given
-    final var onNewerRecord = mock(Runnable.class);
+    final var versions = new CopyOnWriteArrayList<VersionInfo>();
     final var streamProcessor =
         streamPlatform.buildStreamProcessor(
             streamPlatform.getLogStream(),
             true,
-            cfg -> cfg.onRecordFromNewerVersion(onNewerRecord));
+            cfg -> cfg.onRecordFromNewerVersion(versions::add));
     final var reports = captureReports(streamProcessor);
 
     // when
@@ -265,34 +265,36 @@ final class StreamProcessorUnknownRecordTest {
     // then
     Awaitility.await("processing fails").until(() -> !reports.isEmpty());
     assertThat(reports).allMatch(HealthReport::isUnhealthy);
-    verify(onNewerRecord, timeout(5_000).times(1)).run();
+    Awaitility.await("hook is notified").until(() -> !versions.isEmpty());
+    assertThat(versions).singleElement().satisfies(this::assertNewerThanCurrentVersion);
   }
 
   @Test
   void shouldNotifyHookWhenLeaderReplaysEventFromNewerVersion() {
     // given
-    final var onNewerRecord = mock(Runnable.class);
+    final var versions = new CopyOnWriteArrayList<VersionInfo>();
     streamPlatform.writeBatch(
         RecordToWrite.command().processInstance(ACTIVATE_ELEMENT, Records.processInstance(1)),
         RecordToWrite.event().fromNewerBrokerVersion().causedBy(0));
 
     // when
     streamPlatform.buildStreamProcessor(
-        streamPlatform.getLogStream(), false, cfg -> cfg.onRecordFromNewerVersion(onNewerRecord));
+        streamPlatform.getLogStream(), false, cfg -> cfg.onRecordFromNewerVersion(versions::add));
 
     // then
-    verify(onNewerRecord, timeout(5_000).times(1)).run();
+    Awaitility.await("hook is notified").until(() -> !versions.isEmpty());
+    assertThat(versions).singleElement().satisfies(this::assertNewerThanCurrentVersion);
   }
 
   @Test
   void shouldReportDeadWithoutNotifyingHookWhenLeaderMeetsUnknownRecordNotFromNewerVersion() {
     // given
-    final var onNewerRecord = mock(Runnable.class);
+    final var versions = new CopyOnWriteArrayList<VersionInfo>();
     final var streamProcessor =
         streamPlatform.buildStreamProcessor(
             streamPlatform.getLogStream(),
             true,
-            cfg -> cfg.onRecordFromNewerVersion(onNewerRecord));
+            cfg -> cfg.onRecordFromNewerVersion(versions::add));
     final var reports = captureReports(streamProcessor);
 
     // when
@@ -301,20 +303,20 @@ final class StreamProcessorUnknownRecordTest {
     // then
     Awaitility.await("processing fails").until(() -> !reports.isEmpty());
     assertThat(reports).allMatch(HealthReport::isDead);
-    verify(onNewerRecord, never()).run();
+    assertThat(versions).isEmpty();
   }
 
   @Test
   void shouldReportUnhealthyAndNotifyHookWhenFollowerReplaysEventFromNewerVersion() {
     // given
-    final var onNewerRecord = mock(Runnable.class);
+    final var versions = new CopyOnWriteArrayList<VersionInfo>();
     final var streamProcessor =
         streamPlatform.buildStreamProcessor(
             streamPlatform.getLogStream(),
             false,
             cfg ->
                 cfg.streamProcessorMode(StreamProcessorMode.REPLAY)
-                    .onRecordFromNewerVersion(onNewerRecord));
+                    .onRecordFromNewerVersion(versions::add));
     final var reports = captureReports(streamProcessor);
 
     // when
@@ -325,7 +327,13 @@ final class StreamProcessorUnknownRecordTest {
     // then
     Awaitility.await("replay fails").until(() -> !reports.isEmpty());
     assertThat(reports).allMatch(HealthReport::isUnhealthy);
-    verify(onNewerRecord, timeout(5_000).times(1)).run();
+    Awaitility.await("hook is notified").until(() -> !versions.isEmpty());
+    assertThat(versions).singleElement().satisfies(this::assertNewerThanCurrentVersion);
+  }
+
+  private void assertNewerThanCurrentVersion(final VersionInfo version) {
+    assertThat(version.getMajorVersion())
+        .isEqualTo(RecordMetadata.CURRENT_BROKER_VERSION.getMajorVersion() + 1);
   }
 
   private void assertOnlyRollingUpgradeWarning() {

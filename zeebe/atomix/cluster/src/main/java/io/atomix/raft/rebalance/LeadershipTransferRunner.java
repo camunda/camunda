@@ -15,14 +15,20 @@
  */
 package io.atomix.raft.rebalance;
 
+import io.atomix.cluster.MemberId;
+import io.atomix.raft.LeadershipTransferResult;
+import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.protocol.LeadershipTransferInitiateRequest;
 import io.atomix.raft.protocol.LeadershipTransferInitiateResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.roles.LeaderRole;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The single entry point for coordinated leadership transfers on the leader: decides whether to
@@ -33,12 +39,17 @@ import org.jspecify.annotations.Nullable;
  */
 @NullMarked
 public final class LeadershipTransferRunner {
+  private static final Logger LOG = LoggerFactory.getLogger(LeadershipTransferRunner.class);
+
   private final RaftContext raft;
   private final LeaderRole leader;
   private final LeadershipTransferAdmission admission;
   // Set as soon as a transfer is accepted, before the pause is entered; cleared when the attempt
   // finishes.
   private volatile @Nullable LeadershipTransferAttempt currentAttempt;
+  private final BooleanSupplier pausedForTransfer;
+  // Raft thread only
+  private @Nullable TimeoutNowPromotion currentHandOff;
 
   public LeadershipTransferRunner(
       final RaftContext raft,
@@ -48,6 +59,7 @@ public final class LeadershipTransferRunner {
       final BooleanSupplier configurationChanging) {
     this.raft = raft;
     this.leader = leader;
+    this.pausedForTransfer = pausedForTransfer;
     admission =
         new LeadershipTransferAdmission(
             raft,
@@ -58,7 +70,46 @@ public final class LeadershipTransferRunner {
 
   /** Whether a transfer is still running, i.e. the accepted attempt has not finished. */
   boolean isInProgress() {
-    return currentAttempt != null;
+    return currentAttempt != null || currentHandOff != null;
+  }
+
+  /**
+   * Gives up leadership in favor of {@code target} on behalf of the leader itself, rather than a
+   * coordinator: sends it TimeoutNow like a coordinated transfer, but neither freezes writes nor
+   * reports a result to anyone. The caller is leaving leadership for good, so this leader must not
+   * stay leader: it steps down if the promotion does not move leadership, or if a coordinated
+   * transfer is running that it must not interfere with.
+   *
+   * @return the outcome of the promotion; this node is no longer leader once it completes
+   */
+  public CompletableFuture<LeadershipTransferResult> handOffTo(final MemberId target) {
+    raft.checkThread();
+    if (isInProgress() || pausedForTransfer.getAsBoolean()) {
+      LOG.info("A leadership transfer is already running, stepping down without handing off");
+      stepDown();
+      return CompletableFuture.completedFuture(LeadershipTransferResult.TRANSFER_IN_PROGRESS);
+    }
+
+    final var promotion =
+        new TimeoutNowPromotion(
+            raft,
+            leader::isRunning,
+            target,
+            raft.getRebalanceConfiguration().maxTransferAttempts());
+    currentHandOff = promotion;
+    return promotion
+        .start()
+        .whenComplete(
+            (result, error) -> {
+              currentHandOff = null;
+              stepDown();
+            });
+  }
+
+  private void stepDown() {
+    if (leader.isRunning()) {
+      raft.transition(Role.FOLLOWER);
+    }
   }
 
   /**
@@ -95,6 +146,9 @@ public final class LeadershipTransferRunner {
     final var attempt = currentAttempt;
     if (attempt != null) {
       attempt.onLeaderStopped();
+    }
+    if (currentHandOff != null) {
+      currentHandOff.onLeaderStopped();
     }
   }
 
