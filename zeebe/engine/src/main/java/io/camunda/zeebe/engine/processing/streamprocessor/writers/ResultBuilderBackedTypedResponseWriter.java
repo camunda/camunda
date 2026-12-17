@@ -7,8 +7,8 @@
  */
 package io.camunda.zeebe.engine.processing.streamprocessor.writers;
 
-import io.camunda.zeebe.msgpack.UnpackedObject;
 import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
+import io.camunda.zeebe.util.buffer.BufferWriter;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -90,7 +90,7 @@ public class ResultBuilderBackedTypedResponseWriter extends AbstractResultBuilde
   public void writeAcceptedResponseOnCommand(
       final long eventKey,
       final Intent eventState,
-      final UnpackedObject eventValue,
+      final BufferWriter eventValue,
       final TypedRecord<?> command) {
     writeAcceptedResponse(
         eventKey,
@@ -105,7 +105,7 @@ public class ResultBuilderBackedTypedResponseWriter extends AbstractResultBuilde
   public void writeAcceptedResponse(
       final long eventKey,
       final Intent eventState,
-      final UnpackedObject eventValue,
+      final BufferWriter eventValue,
       final ValueType valueType,
       final long requestId,
       final int requestStreamId) {
