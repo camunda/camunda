@@ -11,11 +11,14 @@ import io.camunda.zeebe.msgpack.UnpackedObject;
 import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.ObjectProperty;
+import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
+import org.agrona.concurrent.UnsafeBuffer;
 
 /**
  * A command that the distributing partition writes once a command distribution reached the point
@@ -36,6 +39,7 @@ public final class CommandDistributionHook extends UnpackedObject {
   private final ObjectProperty<UnifiedRecordValue> commandValueProperty =
       new ObjectProperty<>(COMMAND_VALUE_KEY, new UnifiedRecordValue(10));
   private final MsgPackWriter commandValueWriter = new MsgPackWriter();
+  private final MsgPackReader commandValueReader = new MsgPackReader();
 
   public CommandDistributionHook() {
     super(4);
@@ -60,7 +64,7 @@ public final class CommandDistributionHook extends UnpackedObject {
   /**
    * @return the command value as a concrete instance of the record value of its value type
    */
-  public UnifiedRecordValue getCommandValue() {
+  public MsgpackRecordValue getCommandValue() {
     return CommandDistributionRecord.toConcreteCommandValue(
         getValueType(), commandValueProperty.getValue(), commandValueWriter);
   }
@@ -72,10 +76,16 @@ public final class CommandDistributionHook extends UnpackedObject {
 
   /** Sets the command that the hook triggers, its value type follows from the value. */
   public CommandDistributionHook setCommand(
-      final Intent intent, final UnifiedRecordValue commandValue) {
+      final Intent intent, final MsgpackRecordValue commandValue) {
     valueTypeProperty.setValue(commandValue.valueType());
     intentProperty.setValue(intent.value());
-    commandValueProperty.getValue().copyFrom(commandValue);
+    final var valueBuffer = new UnsafeBuffer(0, 0);
+    final int encodedLength = commandValue.getLength();
+    valueBuffer.wrap(new byte[encodedLength]);
+    commandValue.write(valueBuffer, 0);
+    commandValueProperty
+        .getValue()
+        .read(commandValueReader.wrap(valueBuffer, 0, encodedLength));
     return this;
   }
 
