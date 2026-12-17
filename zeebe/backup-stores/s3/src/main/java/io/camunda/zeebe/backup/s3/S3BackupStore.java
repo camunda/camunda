@@ -956,73 +956,6 @@ public final class S3BackupStore implements BackupStore {
     return statuses.result().thenApply(List::copyOf);
   }
 
-  /** One lookup shares a stop signal across layouts, partitions and continuation pages. */
-  private final class Listing {
-    private volatile @Nullable Throwable failure;
-
-    private synchronized void stopOnFailure(
-        final @Nullable Object ignored, final @Nullable Throwable error) {
-      if (error != null && failure == null) {
-        failure = error;
-      }
-    }
-
-    private CompletableFuture<ListObjectsV2Response> requestPage(
-        final String prefix,
-        final Optional<String> delimiter,
-        final Optional<String> continuationToken) {
-      // Admit on the volatile read: SDK submission can block and must not delay stopOnFailure.
-      final var stopped = failure;
-      if (stopped != null) {
-        return CompletableFuture.failedFuture(stopped);
-      }
-      return client.listObjectsV2(
-          request -> {
-            request.bucket(config.bucketName()).prefix(prefix).maxKeys(LIST_PAGE_SIZE);
-            delimiter.ifPresent(request::delimiter);
-            continuationToken.ifPresent(request::continuationToken);
-          });
-    }
-
-    private CompletableFuture<Void> forEachCommonPrefix(
-        final String prefix, final Consumer<String> onPrefix) {
-      return forEachPage(
-          prefix,
-          Optional.of("/"),
-          page -> page.commonPrefixes().stream().map(CommonPrefix::prefix).forEach(onPrefix));
-    }
-
-    /** Requests the pages of a listing one after another and hands each page to the consumer. */
-    private CompletableFuture<Void> forEachPage(
-        final String prefix,
-        final Optional<String> delimiter,
-        final Consumer<ListObjectsV2Response> onPage) {
-      return forEachPage(prefix, delimiter, Optional.empty(), onPage)
-          .whenComplete(this::stopOnFailure);
-    }
-
-    private CompletableFuture<Void> forEachPage(
-        final String prefix,
-        final Optional<String> delimiter,
-        final Optional<String> continuationToken,
-        final Consumer<ListObjectsV2Response> onPage) {
-      return requestPage(prefix, delimiter, continuationToken)
-          .thenCompose(
-              response -> {
-                final var stopped = failure;
-                if (stopped != null) {
-                  return CompletableFuture.failedFuture(stopped);
-                }
-                onPage.accept(response);
-                final var next = Optional.ofNullable(response.nextContinuationToken());
-                if (next.isEmpty()) {
-                  return CompletableFuture.<Void>completedFuture(null);
-                }
-                return forEachPage(prefix, delimiter, next, onPage);
-              });
-    }
-  }
-
   private static Optional<Long> tryParseLegacyId(final String parent, final String commonPrefix) {
     if (!commonPrefix.startsWith(parent)
         || !commonPrefix.endsWith("/")
@@ -1248,6 +1181,73 @@ public final class S3BackupStore implements BackupStore {
                         AwsBasicCredentials.create(
                             credentials.accessKey(), credentials.secretKey()))));
     return builder.build();
+  }
+
+  /** One lookup shares a stop signal across layouts, partitions and continuation pages. */
+  private final class Listing {
+    private volatile @Nullable Throwable failure;
+
+    private synchronized void stopOnFailure(
+        final @Nullable Object ignored, final @Nullable Throwable error) {
+      if (error != null && failure == null) {
+        failure = error;
+      }
+    }
+
+    private CompletableFuture<ListObjectsV2Response> requestPage(
+        final String prefix,
+        final Optional<String> delimiter,
+        final Optional<String> continuationToken) {
+      // Admit on the volatile read: SDK submission can block and must not delay stopOnFailure.
+      final var stopped = failure;
+      if (stopped != null) {
+        return CompletableFuture.failedFuture(stopped);
+      }
+      return client.listObjectsV2(
+          request -> {
+            request.bucket(config.bucketName()).prefix(prefix).maxKeys(LIST_PAGE_SIZE);
+            delimiter.ifPresent(request::delimiter);
+            continuationToken.ifPresent(request::continuationToken);
+          });
+    }
+
+    private CompletableFuture<Void> forEachCommonPrefix(
+        final String prefix, final Consumer<String> onPrefix) {
+      return forEachPage(
+          prefix,
+          Optional.of("/"),
+          page -> page.commonPrefixes().stream().map(CommonPrefix::prefix).forEach(onPrefix));
+    }
+
+    /** Requests the pages of a listing one after another and hands each page to the consumer. */
+    private CompletableFuture<Void> forEachPage(
+        final String prefix,
+        final Optional<String> delimiter,
+        final Consumer<ListObjectsV2Response> onPage) {
+      return forEachPage(prefix, delimiter, Optional.empty(), onPage)
+          .whenComplete(this::stopOnFailure);
+    }
+
+    private CompletableFuture<Void> forEachPage(
+        final String prefix,
+        final Optional<String> delimiter,
+        final Optional<String> continuationToken,
+        final Consumer<ListObjectsV2Response> onPage) {
+      return requestPage(prefix, delimiter, continuationToken)
+          .thenCompose(
+              response -> {
+                final var stopped = failure;
+                if (stopped != null) {
+                  return CompletableFuture.failedFuture(stopped);
+                }
+                onPage.accept(response);
+                final var next = Optional.ofNullable(response.nextContinuationToken());
+                if (next.isEmpty()) {
+                  return CompletableFuture.<Void>completedFuture(null);
+                }
+                return forEachPage(prefix, delimiter, next, onPage);
+              });
+    }
   }
 
   private record LegacyCheckpoint(long id, String prefix) {}
