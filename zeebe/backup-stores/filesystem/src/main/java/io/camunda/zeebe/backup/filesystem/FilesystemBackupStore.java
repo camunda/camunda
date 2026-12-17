@@ -439,7 +439,9 @@ public final class FilesystemBackupStore implements BackupStore {
               leak""",
                 e);
           }
-        });
+        },
+        runnable ->
+            Thread.ofPlatform().daemon().name("zeebe-backup-filesystem-close").start(runnable));
   }
 
   @Override
