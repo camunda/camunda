@@ -24,8 +24,8 @@ import io.camunda.zeebe.db.impl.rocksdb.DbNullKey;
 import io.camunda.zeebe.protocol.ColumnFamilyScope;
 import io.camunda.zeebe.protocol.EnumValue;
 import io.camunda.zeebe.protocol.ScopedColumnFamily;
+import java.nio.ByteBuffer;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -359,32 +359,24 @@ class TransactionalColumnFamily<
 
   @Override
   public boolean isEmpty() {
-    final AtomicBoolean isEmpty = new AtomicBoolean(true);
-    ensureInOpenTransaction(
-        transaction ->
-            forEachInPrefix(
-                new DbNullKey(),
-                (key, value) -> {
-                  isEmpty.set(false);
-                  return false;
-                }));
-
-    return isEmpty.get();
+    try (final var timer = metrics.measureIterateLatency()) {
+      return countInOpenTransaction(new DbNullKey(), true) == 0;
+    }
   }
 
   @Override
   public long count() {
-    return countInOpenTransaction(new DbNullKey());
+    return countInOpenTransaction(new DbNullKey(), false);
   }
 
   @Override
   public long countEqualPrefix(final DbKey prefix) {
-    return countInOpenTransaction(prefix);
+    return countInOpenTransaction(prefix, false);
   }
 
-  private long countInOpenTransaction(final DbKey prefix) {
+  private long countInOpenTransaction(final DbKey prefix, final boolean stopAtFirst) {
     final var count = new MutableLong(0);
-    ensureInOpenTransaction(transaction -> count.set(countEachInPrefix(prefix)));
+    ensureInOpenTransaction(transaction -> count.set(countEachInPrefix(prefix, stopAtFirst)));
     return count.get();
   }
 
@@ -557,11 +549,10 @@ class TransactionalColumnFamily<
    * using {@link #forEachInPrefix}.
    *
    * @param prefix of all keys that are iterated over.
-   * @return count of the number of entries in the column family with the given prefix starting from
-   *     the given startAt.
+   * @param stopAtFirst whether to stop after finding the first matching key
    */
-  private long countEachInPrefix(final DbKey prefix) {
-    final var seekTarget = requireNonNull(prefix);
+  private long countEachInPrefix(final DbKey prefix, final boolean stopAtFirst) {
+    requireNonNull(prefix);
 
     final var count = new MutableLong(0);
 
@@ -580,15 +571,20 @@ class TransactionalColumnFamily<
           try (final RocksIterator iterator =
               newIterator(context, transactionDb.getPrefixReadOptions())) {
 
-            for (iterator.seek(columnFamilyContext.keyWithColumnFamily(seekTarget));
+            // No visitor can retain or overwrite the key buffer here. Keep the seek prefix
+            // separate and bound both JNI calls by its length, not the buffers' capacities.
+            final byte[] keyBytes = columnFamilyContext.keyScratch(prefixLength);
+            for (iterator.seek(ByteBuffer.wrap(prefixKey, 0, prefixLength));
                 iterator.isValid();
                 iterator.next()) {
-              final byte[] keyBytes = iterator.key();
-              if (!startsWith(prefixKey, 0, prefixLength, keyBytes, 0, keyBytes.length)) {
+              final int keyLength = iterator.key(keyBytes, 0, prefixLength);
+              if (!startsWith(prefixKey, 0, prefixLength, keyBytes, 0, keyLength)) {
                 break;
               }
-
               count.increment();
+              if (stopAtFirst) {
+                break;
+              }
             }
           }
         });
