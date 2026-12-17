@@ -16,7 +16,8 @@ const outDir = 'dist';
 
 const backend = 'http://localhost:8090';
 // The CSRF cookie is left out on purpose: it is reissued on a 401, which would unmark the session.
-const sessionCookies = ['X-Optimize-Authorization_0', 'X-Optimize-Refresh-Token'];
+// The last one is the session of the CSL login stack; the others belong to the legacy one.
+const sessionCookies = ['X-Optimize-Authorization_0', 'X-Optimize-Refresh-Token', 'camunda-session'];
 // Per client, so a 401 in one browser (e.g. an expired session) does not affect the others.
 const rejectedSessions = new Set<string>();
 
@@ -110,7 +111,13 @@ export default defineConfig(({mode}) => ({
         target: backend,
         bypass: (req) => {
           const path = req.url;
-          if (path?.includes('/sso-callback') || path?.includes('/logout')) {
+          // The CSL login stack sets its session cookie before the login, so its login redirect
+          // must reach the backend even though the request already carries a session.
+          if (
+            path?.includes('/sso-callback') ||
+            path?.includes('/logout') ||
+            path?.startsWith('/oauth2/')
+          ) {
             return;
           }
 
