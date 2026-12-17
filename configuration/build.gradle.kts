@@ -63,7 +63,6 @@ tasks.named<JavaCompile>("compileJava") { options.isIncremental = false }
 dependencies {
   implementation(libs.org.jspecify.jspecify)
   api(libs.org.springframework.boot.spring.boot)
-  annotationProcessor(libs.org.springframework.boot.spring.boot.configuration.processor)
   api(libs.org.springframework.spring.beans)
   api(libs.org.springframework.spring.context)
   implementation(project(":zeebe-gateway"))
