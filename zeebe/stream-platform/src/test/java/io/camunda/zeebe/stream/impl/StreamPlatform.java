@@ -401,9 +401,23 @@ public final class StreamPlatform {
     }
   }
 
-  private record ProcessorContext(
-      StreamProcessor streamProcessor, ZeebeDb zeebeDb, Path runtimePath, Path snapshotPath)
-      implements AutoCloseable {
+  private static final class ProcessorContext implements AutoCloseable {
+    private final StreamProcessor streamProcessor;
+    private final ZeebeDb zeebeDb;
+    private final Path runtimePath;
+    private final Path snapshotPath;
+    private boolean closed;
+
+    private ProcessorContext(
+        final StreamProcessor streamProcessor,
+        final ZeebeDb zeebeDb,
+        final Path runtimePath,
+        final Path snapshotPath) {
+      this.streamProcessor = streamProcessor;
+      this.zeebeDb = zeebeDb;
+      this.runtimePath = runtimePath;
+      this.snapshotPath = snapshotPath;
+    }
 
     public void snapshot() {
       zeebeDb.createSnapshot(snapshotPath.toFile());
@@ -420,7 +434,7 @@ public final class StreamPlatform {
 
     @Override
     public void close() throws Exception {
-      if (streamProcessor.isClosed()) {
+      if (closed) {
         return;
       }
 
@@ -430,6 +444,7 @@ public final class StreamPlatform {
       if (runtimePath.toFile().exists()) {
         FileUtil.deleteFolder(runtimePath);
       }
+      closed = true;
     }
   }
 }
