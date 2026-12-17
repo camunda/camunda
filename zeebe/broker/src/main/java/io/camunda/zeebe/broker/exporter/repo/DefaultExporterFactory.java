@@ -44,7 +44,8 @@ class DefaultExporterFactory implements ExporterFactory {
 
   @Override
   public Optional<Set<String>> credentialArguments() {
-    return Optional.ofNullable(exporterClass.getAnnotation(CredentialArguments.class))
+    return Optional.ofNullable(exporterClass)
+        .map(type -> type.getAnnotation(CredentialArguments.class))
         .map(declared -> Set.copyOf(List.of(declared.value())));
   }
 

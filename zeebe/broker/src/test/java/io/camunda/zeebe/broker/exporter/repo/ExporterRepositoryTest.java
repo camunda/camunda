@@ -272,6 +272,15 @@ final class ExporterRepositoryTest {
   }
 
   @Test
+  void shouldHaveNoDeclaredCredentialsWithoutAnExporterClass() {
+    // given
+    final var descriptor = new ExporterDescriptor("unassigned");
+
+    // when / then
+    assertThat(descriptor.credentialArguments()).isEmpty();
+  }
+
+  @Test
   void shouldGiveTheCredentialArgumentsTheExporterDeclares() throws ExporterLoadException {
     // when
     final var descriptor =
