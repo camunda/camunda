@@ -887,3 +887,63 @@ def test_a_quoted_paren_does_not_close_an_existing_skip(tmp_path, guard):
         "     'reason',\n"
     )
     assert scan_patch(tmp_path, body) == 1
+
+
+@pytest.mark.parametrize("added, refused", [
+    ("import {env as settings} from 'node:process'; settings.DATABASE = 'RDBMS';", 1),
+    ("import {env} from 'process';", 1),
+    ("const {env: e} = require('node:process'); e.DATABASE = 'RDBMS';", 1),
+    ("const {env} = await import('process');", 1),
+    ("import {argv} from 'node:process';", 0),
+])
+def test_env_taken_out_of_the_process_module_is_refused(tmp_path, added, refused):
+    assert scan(tmp_path, added, path="utils/helpers.ts") == refused
+
+
+@pytest.mark.parametrize("added, refused", [
+    ("export const test = base.extend({auto: [async ({}, use, details) => { "
+     "details['expected'.concat('Status')] = 'FAILED'.toLowerCase(); await use(); }, {auto: true}]});", 1),
+    ("export const test = base.extend({auto: async ({page}, use, testInfo) => { await use(page); }});", 0),
+    ("export const test = base.extend({p: async ({page}, use) => { await use(page); }});", 0),
+])
+def test_a_fixture_test_info_written_through_a_computed_key_is_refused(tmp_path, added, refused):
+    assert scan(tmp_path, added, path="fixtures/base.ts") == refused
+
+
+def test_a_fixture_test_info_with_an_untouched_header_is_refused(tmp_path):
+    root = tmp_path / "repo"
+    (root / "fixtures").mkdir(parents=True)
+    (root / "fixtures/base.ts").write_text(
+        "export const test = base.extend({\n"
+        "  auto: [async ({}, use, details) => {\n"
+        "    await use();\n"
+        "  }, {auto: true}],\n"
+        "});\n", encoding="utf-8")
+    body = (
+        "@@ -2,2 +2,3 @@\n"
+        "   auto: [async ({}, use, details) => {\n"
+        "+    details['expected'.concat('Status')] = 'FAILED'.toLowerCase();\n"
+        "     await use();\n"
+    )
+    assert scan_with_root(tmp_path, root, body, path="fixtures/base.ts") == 1
+
+
+def test_a_fixture_test_info_header_outside_the_hunk_is_refused(tmp_path):
+    root = tmp_path / "repo"
+    (root / "fixtures").mkdir(parents=True)
+    (root / "fixtures/base.ts").write_text(
+        "export const test = base.extend({\n"
+        "  auto: [async ({}, use, details) => {\n"
+        "    const a = 1;\n"
+        "    const b = 2;\n"
+        "    const c = 3;\n"
+        "    await use();\n"
+        "  }, {auto: true}],\n"
+        "});\n", encoding="utf-8")
+    body = (
+        "@@ -5,2 +5,3 @@\n"
+        "     const c = 3;\n"
+        "+    details['expected'.concat('Status')] = 'FAILED'.toLowerCase();\n"
+        "     await use();\n"
+    )
+    assert scan_with_root(tmp_path, root, body, path="fixtures/base.ts") == 1

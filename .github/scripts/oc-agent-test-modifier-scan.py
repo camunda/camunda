@@ -54,6 +54,11 @@ CHECKS = [
                 r"|(?:[=:?]|\breturn)\s*process\s*(?:[;,)\]}\n]|$)"
                 r"|(?:[=(,:?]|\breturn)\s*process\s*\??\.\s*env\s*(?:[;,)\]}\n]|$)"),
      "the change writes the process environment or hands it out"),
+    # env taken out of the process module by import or require, under any name,
+    # is the same object as process.env and can be written unseen.
+    (re.compile(r"\{[^{}]*(?<![\w$.])env\b[^{}]*\}\s*(?:from|=)\s*(?:await\s+)?"
+                r"(?:(?:require|import)\s*\(\s*)?['\"`](?:node:)?process['\"`]"),
+     "the change takes env out of the process module"),
     # Object.assign(details, {expectedStatus: 'failed'}) sets it without a member
     # write, also through an alias; the suite only ever copies into a new object.
     (re.compile(r"\bObject\s*\.\s*assign\b(?!\s*\(\s*\{\s*\}\s*,)"
@@ -233,10 +238,12 @@ def spells_modifier(text):
     return any(word in MODIFIER_NAMES or word == "expectedStatus" for word in spelled)
 
 
-# A fixture callback's second parameter is its TestInfo, whatever it is named:
-# test('t', async ({page}, details) => ...). A computed write through it can
-# set expectedStatus, so the name is treated like testInfo.
-INFO_PARAM = re.compile(r"\(\s*\{[^{}]*\}\s*(?::[^,()]*)?,\s*([A-Za-z_$][\w$]*)\s*(?::[^()]*)?\)\s*(?:=>|\{)")
+# A test callback's second parameter is its TestInfo, whatever it is named:
+# test('t', async ({page}, details) => ...); a fixture's is its third, after use:
+# async ({}, use, details) => .... A computed write through it can set
+# expectedStatus, so the name is treated like testInfo.
+INFO_PARAM = re.compile(r"\(\s*\{[^{}]*\}\s*(?::[^,()]*)?,\s*(?:[A-Za-z_$][\w$]*\s*(?::[^,()]*)?,\s*)?"
+                        r"([A-Za-z_$][\w$]*)\s*(?::[^()]*)?\)\s*(?:=>|\{)")
 # A test status written through a computed key, on whatever object.
 STATUS_WRITE = re.compile(r"\]\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?)?=(?!=)\s*(['\"`])"
                           r"(?:passed|failed|timedOut|skipped|interrupted)\1")
