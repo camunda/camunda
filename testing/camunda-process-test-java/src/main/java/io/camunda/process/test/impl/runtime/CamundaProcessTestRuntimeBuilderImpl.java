@@ -100,6 +100,9 @@ public class CamundaProcessTestRuntimeBuilderImpl implements CamundaProcessTestR
   private Duration remoteRuntimeConnectionTimeout =
       CamundaProcessTestRuntimeDefaults.REMOTE_RUNTIME_CONNECTION_TIMEOUT;
 
+  private String remotePhysicalTenantId =
+      CamundaProcessTestRuntimeDefaults.REMOTE_PHYSICAL_TENANT_ID;
+
   private boolean isMultiTenancyEnabled = CamundaProcessTestRuntimeDefaults.MULTI_TENANCY_ENABLED;
 
   private CamundaClientBuilderFactory camundaClientBuilderFactory =
@@ -285,6 +288,12 @@ public class CamundaProcessTestRuntimeBuilderImpl implements CamundaProcessTestR
     return this;
   }
 
+  public CamundaProcessTestRuntimeBuilderImpl withRemotePhysicalTenantId(
+      final String remotePhysicalTenantId) {
+    this.remotePhysicalTenantId = remotePhysicalTenantId;
+    return this;
+  }
+
   public CamundaProcessTestRuntimeBuilderImpl withMultiTenancyEnabled(final boolean enabled) {
     isMultiTenancyEnabled = enabled;
     return this;
@@ -457,6 +466,10 @@ public class CamundaProcessTestRuntimeBuilderImpl implements CamundaProcessTestR
 
   public Duration getRemoteRuntimeConnectionTimeout() {
     return remoteRuntimeConnectionTimeout;
+  }
+
+  public String getRemotePhysicalTenantId() {
+    return remotePhysicalTenantId;
   }
 
   public CamundaClientBuilderFactory getConfiguredCamundaClientBuilderFactory() {

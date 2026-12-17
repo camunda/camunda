@@ -81,6 +81,7 @@ public class CamundaSpringProcessTestRuntimeBuilder {
         .withRemoteConnectorsRestApiAddress(
             runtimeConfiguration.getRemote().getConnectorsRestApiAddress())
         .withRemoteRuntimeConnectionTimeout(
-            runtimeConfiguration.getRemote().getRuntimeConnectionTimeout());
+            runtimeConfiguration.getRemote().getRuntimeConnectionTimeout())
+        .withRemotePhysicalTenantId(runtimeConfiguration.getRemote().getPhysicalTenantId());
   }
 }

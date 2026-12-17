@@ -265,6 +265,10 @@ public final class ContainerRuntimePropertiesUtil {
     return remoteRuntimeProperties.getRuntimeConnectionTimeout();
   }
 
+  public String getRemotePhysicalTenantId() {
+    return remoteRuntimeProperties.getPhysicalTenantId();
+  }
+
   public CamundaProcessTestRuntimeMode getRuntimeMode() {
     return runtimeMode;
   }

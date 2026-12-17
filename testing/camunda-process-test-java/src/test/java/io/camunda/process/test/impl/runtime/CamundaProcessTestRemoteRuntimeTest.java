@@ -25,6 +25,7 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.CamundaClientBuilder;
+import io.camunda.client.CamundaClientConfiguration;
 import io.camunda.client.api.command.ClientException;
 import io.camunda.client.api.response.BrokerInfo;
 import io.camunda.client.api.response.PartitionBrokerHealth;
@@ -37,8 +38,11 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -138,6 +142,254 @@ public class CamundaProcessTestRemoteRuntimeTest {
     // then
     assertThat(camundaRuntime.getCamundaRestApiAddress()).isEqualTo(camundaRestApiAddress);
     assertThat(camundaRuntime.getCamundaGrpcApiAddress()).isEqualTo(camundaGrpcApiAddress);
+  }
+
+  @Test
+  void shouldNotUsePhysicalTenantByDefault() {
+    // given/when
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .build();
+
+    // then
+    assertThat(camundaRuntime.getPhysicalTenantId()).isEmpty();
+    assertThat(getClientPhysicalTenantId(camundaRuntime)).isNull();
+  }
+
+  @Test
+  void shouldSetPhysicalTenantOnClient() {
+    // given/when
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withRemotePhysicalTenantId("moonmission")
+            .build();
+
+    // then
+    assertThat(camundaRuntime.getPhysicalTenantId()).contains("moonmission");
+    assertThat(getClientPhysicalTenantId(camundaRuntime)).isEqualTo("moonmission");
+  }
+
+  @Test
+  void shouldSetPhysicalTenantOnClientWithClientOverrides() {
+    // given
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withCamundaClientBuilderOverrides(
+                builder -> builder.defaultRequestTimeout(Duration.ofSeconds(5)))
+            .withRemotePhysicalTenantId("moonmission")
+            .build();
+
+    // when
+    final CamundaClientConfiguration configuration = getClientConfiguration(camundaRuntime);
+
+    // then
+    assertThat(configuration.getPhysicalTenantId()).contains("moonmission");
+    assertThat(configuration.getDefaultRequestTimeout()).isEqualTo(Duration.ofSeconds(5));
+  }
+
+  @Test
+  void shouldAcceptSamePhysicalTenantOnClient() {
+    // given
+    final CamundaClientBuilderFactory clientBuilderFactory =
+        () -> CamundaClient.newClientBuilder().physicalTenantId("moonmission");
+
+    // when
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withCamundaClientBuilderFactory(clientBuilderFactory)
+            .withRemotePhysicalTenantId("moonmission")
+            .build();
+
+    // then
+    assertThat(camundaRuntime.getPhysicalTenantId()).contains("moonmission");
+    assertThat(getClientPhysicalTenantId(camundaRuntime)).isEqualTo("moonmission");
+  }
+
+  @Test
+  void shouldFailIfPhysicalTenantDiffersFromClient() {
+    // given
+    final CamundaClientBuilderFactory clientBuilderFactory =
+        () -> CamundaClient.newClientBuilder().physicalTenantId("clienttenant");
+
+    final CamundaProcessTestRuntimeBuilderImpl builder =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withCamundaClientBuilderFactory(clientBuilderFactory)
+            .withRemotePhysicalTenantId("remotetenant");
+
+    // when/then
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("remotetenant")
+        .hasMessageContaining("clienttenant");
+  }
+
+  @Test
+  void shouldBuildOneClientToReadTheClientConfiguration() {
+    // given
+    final AtomicInteger builtClients = new AtomicInteger();
+    final CamundaClientBuilderFactory clientBuilderFactory =
+        () -> {
+          builtClients.incrementAndGet();
+          return CamundaClient.newClientBuilder();
+        };
+
+    final CamundaProcessTestRuntimeBuilderImpl builder =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withCamundaClientBuilderFactory(clientBuilderFactory)
+            .withRemotePhysicalTenantId("remotetenant");
+
+    // when
+    builder.build();
+
+    // then the client is built once for the physical tenant check and the addresses
+    assertThat(builtClients).hasValue(1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", " "})
+  void shouldFailIfClientPhysicalTenantIsBlank(final String clientPhysicalTenantId) {
+    // given a blank physical tenant of the client, e.g. from an empty environment variable. The
+    // client applies it again when it is built, so it would not use the physical tenant of the
+    // runtime.
+    final CamundaClientBuilderFactory clientBuilderFactory =
+        () -> CamundaClient.newClientBuilder().physicalTenantId(clientPhysicalTenantId);
+
+    final CamundaProcessTestRuntimeBuilderImpl builder =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withCamundaClientBuilderFactory(clientBuilderFactory)
+            .withRemotePhysicalTenantId("remotetenant");
+
+    // when/then
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("'remotetenant'")
+        .hasMessageContaining("'" + clientPhysicalTenantId + "'");
+  }
+
+  @Test
+  void shouldKeepClientPhysicalTenantIfRemotePhysicalTenantIsNotSet() {
+    // given
+    final CamundaClientBuilderFactory clientBuilderFactory =
+        () -> CamundaClient.newClientBuilder().physicalTenantId("clienttenant");
+
+    // when
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withCamundaClientBuilderFactory(clientBuilderFactory)
+            .build();
+
+    // then the purge is not scoped to the physical tenant of the client
+    assertThat(camundaRuntime.getPhysicalTenantId()).isEmpty();
+    assertThat(getClientPhysicalTenantId(camundaRuntime)).isEqualTo("clienttenant");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", " ", "  "})
+  void shouldRejectBlankPhysicalTenantId(final String physicalTenantId) {
+    // given a blank ID, which must not be mistaken for an unset one. That would purge the whole
+    // cluster instead of the physical tenant.
+    final CamundaProcessTestRuntimeBuilderImpl builder =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withRemotePhysicalTenantId(physicalTenantId);
+
+    // when/then
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Invalid physical tenant ID")
+        .hasMessageContaining("[a-z0-9]+");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"default", "cpt", "moonmission2", "0123", "a", "tenantid"})
+  void shouldAcceptValidPhysicalTenantId(final String physicalTenantId) {
+    // given/when
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withRemotePhysicalTenantId(physicalTenantId)
+            .build();
+
+    // then
+    assertThat(camundaRuntime.getPhysicalTenantId()).contains(physicalTenantId);
+  }
+
+  @Test
+  void shouldAcceptPhysicalTenantIdWithMaxLength() {
+    // given
+    final String physicalTenantId = tenantId(64);
+
+    // when
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withRemotePhysicalTenantId(physicalTenantId)
+            .build();
+
+    // then
+    assertThat(camundaRuntime.getPhysicalTenantId()).contains(physicalTenantId);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"moon-mission-test", "Cpt", "cpt_1", "cpt.1", "cpt/1", "tenant id", "ä"})
+  void shouldRejectInvalidPhysicalTenantId(final String physicalTenantId) {
+    // given
+    final CamundaProcessTestRuntimeBuilderImpl builder =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withRemotePhysicalTenantId(physicalTenantId);
+
+    // when/then
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("'" + physicalTenantId + "'")
+        .hasMessageContaining("[a-z0-9]+")
+        .hasMessageContaining("64");
+  }
+
+  @Test
+  void shouldRejectPhysicalTenantIdLongerThanMaxLength() {
+    // given
+    final CamundaProcessTestRuntimeBuilderImpl builder =
+        CamundaProcessTestContainerRuntime.newBuilder()
+            .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE)
+            .withRemotePhysicalTenantId(tenantId(65));
+
+    // when/then
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("at most 64 characters");
+  }
+
+  private static String tenantId(final int length) {
+    final char[] chars = new char[length];
+    Arrays.fill(chars, 'a');
+    return new String(chars);
+  }
+
+  private static String getClientPhysicalTenantId(final CamundaProcessTestRuntime runtime) {
+    return getClientPhysicalTenantId(runtime.getCamundaClientBuilderFactory());
+  }
+
+  private static String getClientPhysicalTenantId(final CamundaClientBuilderFactory factory) {
+    try (final CamundaClient client = factory.get().build()) {
+      return client.getConfiguration().getPhysicalTenantId();
+    }
+  }
+
+  private static CamundaClientConfiguration getClientConfiguration(
+      final CamundaProcessTestRuntime runtime) {
+    try (final CamundaClient client = runtime.getCamundaClientBuilderFactory().get().build()) {
+      return client.getConfiguration();
+    }
   }
 
   @Test

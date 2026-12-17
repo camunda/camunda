@@ -111,7 +111,8 @@ public class CamundaProcessTestLifecycleImpl implements CamundaProcessTestLifecy
     runtime.start();
 
     managementClient =
-        CamundaManagementClient.createClient(runtime.getCamundaMonitoringApiAddress());
+        CamundaManagementClient.createClient(
+            runtime.getCamundaMonitoringApiAddress(), runtime.getPhysicalTenantId().orElse(null));
     clockClient = new CamundaClockClientImpl(runtime.getCamundaClientBuilderFactory());
 
     context =

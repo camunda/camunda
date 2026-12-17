@@ -20,6 +20,7 @@ import io.camunda.process.test.api.CamundaClientBuilderFactory;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
 import java.net.URI;
 import java.time.Duration;
+import java.util.Optional;
 
 /**
  * The Camunda runtime that process tests run against, for example, a managed runtime in Docker
@@ -68,6 +69,19 @@ public interface CamundaProcessTestRuntime extends AutoCloseable {
    * @return the Connectors REST API address
    */
   URI getConnectorsRestApiAddress();
+
+  /**
+   * Returns the physical tenant that the tests run on. A dedicated physical tenant isolates the
+   * test runs from the other data of the runtime.
+   *
+   * <p>Only a remote runtime can run on a dedicated physical tenant. Other runtimes start their own
+   * cluster and return an empty value.
+   *
+   * @return the ID of the physical tenant, or empty if the runtime has no dedicated physical tenant
+   */
+  default Optional<String> getPhysicalTenantId() {
+    return Optional.empty();
+  }
 
   /**
    * Returns the factory that creates the builder of a client for the runtime.
