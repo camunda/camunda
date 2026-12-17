@@ -321,7 +321,7 @@ public final class ElasticsearchArchiverRepository extends ElasticsearchReposito
                             partitionId,
                             config.getProcessInstanceRetentionMode())));
 
-    return client.count(countRequest).thenApplyAsync(res -> Math.toIntExact(res.count()));
+    return client.count(countRequest).thenApplyAsync(res -> Math.toIntExact(res.count()), executor);
   }
 
   @VisibleForTesting

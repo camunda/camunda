@@ -334,7 +334,9 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
                             config.getProcessInstanceRetentionMode())));
 
     try {
-      return client.count(countRequest).thenApplyAsync(res -> Math.toIntExact(res.count()));
+      return client
+          .count(countRequest)
+          .thenApplyAsync(res -> Math.toIntExact(res.count()), executor);
     } catch (final IOException e) {
       return CompletableFuture.failedFuture(e);
     }

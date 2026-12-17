@@ -33,7 +33,7 @@ public class ProcessInstanceToBeArchivedCountJob implements BackgroundTask {
   public CompletionStage<Integer> execute() {
     return repository
         .getCountOfProcessInstancesAwaitingArchival()
-        .whenCompleteAsync(
+        .whenComplete(
             (res, err) -> {
               if (err == null) {
                 metrics.setProcessInstancesAwaitingArchival(res);

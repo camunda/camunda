@@ -90,7 +90,8 @@ public class ElasticsearchAuditLogArchiverRepository extends ElasticsearchReposi
                         final var auditLogIds = auditLogHits.stream().map(Hit::id).toList();
                         return CompletableFuture.completedFuture(
                             new AuditLogCleanupBatch(finishDate, cleanupEntityIds, auditLogIds));
-                      });
+                      },
+                      executor);
             },
             executor);
   }

@@ -101,7 +101,8 @@ public class OpensearchAuditLogArchiverRepository extends OpensearchRepository
                                         return CompletableFuture.completedFuture(
                                             new AuditLogCleanupBatch(
                                                 finishDate, cleanupEntityIds, auditLogIds));
-                                      }));
+                                      },
+                                      executor));
                     },
                     executor));
   }
