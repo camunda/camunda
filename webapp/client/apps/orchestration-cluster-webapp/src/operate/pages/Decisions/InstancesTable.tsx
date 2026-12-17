@@ -47,7 +47,11 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 		filter,
 	} = useDecisionInstancesSearch(search);
 
-	const selection = useInstancesSelection(totalCount);
+	const selection = useInstancesSelection(
+		totalCount,
+		hasMoreTotalItems,
+		decisionInstances.map(({decisionEvaluationInstanceKey}) => decisionEvaluationInstanceKey),
+	);
 
 	const searchKey = useMemo(() => JSON.stringify(search), [search]);
 	useEffect(() => {
@@ -168,7 +172,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 			{filter !== undefined && (
 				<Toolbar
 					selectedCount={selection.selectedCount}
-					isCountTruncated={hasMoreTotalItems && (selection.isAllSelected || selection.excludedIds.length > 0)}
+					isCountTruncated={selection.isCountTruncated}
 					includedIds={selection.includedIds}
 					excludedIds={selection.excludedIds}
 					filter={filter}

@@ -17,60 +17,68 @@ type SelectionState = {
 
 const DEFAULT_STATE: SelectionState = {selectedIds: [], mode: 'INCLUDE'};
 
-/**
- * Tri-state row-selection: select individual rows (INCLUDE), select all and then exclude a
- * few (EXCLUDE), or select every row matching the current filter, including rows not yet
- * loaded (ALL). Ported from the legacy `InstancesSelection` MobX store — the tri-state
- * algorithm is generic application logic, not MobX-specific, so it is preserved 1:1 as a hook.
- */
-function useInstancesSelection(totalCount: number) {
+function useInstancesSelection(totalCount: number, hasMoreTotalItems: boolean, loadedRowIds: string[]) {
 	const [state, setState] = useState<SelectionState>(DEFAULT_STATE);
 	const {selectedIds, mode} = state;
+	const loadedIds = new Set(loadedRowIds);
+	const hasLoadedAllInstances = !hasMoreTotalItems && totalCount > 0 && loadedIds.size === totalCount;
+
+	const getSelectionSummary = ({mode, selectedIds}: SelectionState) => {
+		if (mode === 'INCLUDE') {
+			return {selectedCount: selectedIds.length, isEmpty: selectedIds.length === 0};
+		}
+		if (mode === 'ALL') {
+			return {selectedCount: totalCount, isEmpty: false};
+		}
+
+		const loadedExcludedCount = selectedIds.filter((id) => loadedIds.has(id)).length;
+		const loadedSelectedCount = loadedIds.size - loadedExcludedCount;
+		return {
+			selectedCount: Math.max(totalCount - selectedIds.length, loadedSelectedCount),
+			isEmpty: hasLoadedAllInstances && loadedSelectedCount === 0,
+		};
+	};
 
 	const reset = useCallback(() => setState(DEFAULT_STATE), []);
 
-	const selectAll = useCallback(() => {
-		setState((current) =>
-			current.mode === 'INCLUDE' && current.selectedIds.length === 0
-				? {selectedIds: [], mode: 'ALL'}
-				: {selectedIds: [], mode: 'INCLUDE'},
-		);
-	}, []);
+	const selectAll = () => {
+		setState((current) => (getSelectionSummary(current).isEmpty ? {selectedIds: [], mode: 'ALL'} : DEFAULT_STATE));
+	};
 
-	// Normalizing to ALL happens inline here (rather than in a reactive effect keyed on
-	// selectedIds/mode) once every row ends up individually checked or excluded down to zero.
-	const select = useCallback(
-		(id: string) => {
-			setState((current) => {
-				let mode = current.mode;
-				let selectedIds = current.selectedIds;
+	const select = (id: string) => {
+		setState((current) => {
+			let mode = current.mode;
+			let selectedIds = current.selectedIds;
 
-				if (mode === 'ALL') {
-					mode = 'EXCLUDE';
+			if (mode === 'ALL') {
+				mode = 'EXCLUDE';
+			}
+
+			if (selectedIds.includes(id)) {
+				selectedIds = selectedIds.filter((selectedId) => selectedId !== id);
+				if (mode === 'EXCLUDE' && selectedIds.length === 0) {
+					return {selectedIds: [], mode: 'ALL'};
 				}
-
-				if (selectedIds.includes(id)) {
-					selectedIds = selectedIds.filter((selectedId) => selectedId !== id);
-					if (mode === 'EXCLUDE' && selectedIds.length === 0) {
-						return {selectedIds: [], mode: 'ALL'};
-					}
-				} else {
-					selectedIds = [...selectedIds, id];
-					if (mode === 'INCLUDE' && selectedIds.length === totalCount && totalCount !== 0) {
-						return {selectedIds: [], mode: 'ALL'};
-					}
+			} else {
+				selectedIds = [...selectedIds, id];
+				if (
+					mode === 'INCLUDE' &&
+					hasLoadedAllInstances &&
+					selectedIds.length === totalCount &&
+					selectedIds.every((selectedId) => loadedIds.has(selectedId))
+				) {
+					return {selectedIds: [], mode: 'ALL'};
 				}
+			}
 
-				return {selectedIds, mode};
-			});
-		},
-		[totalCount],
-	);
+			return {selectedIds, mode};
+		});
+	};
 
-	const isAllSelected = mode === 'ALL';
-	const selectedCount =
-		mode === 'INCLUDE' ? selectedIds.length : mode === 'EXCLUDE' ? totalCount - selectedIds.length : totalCount;
-	const isIndeterminate = !isAllSelected && selectedCount > 0;
+	const {selectedCount, isEmpty} = getSelectionSummary(state);
+	const isCountTruncated = hasMoreTotalItems && mode !== 'INCLUDE';
+	const isAllSelected = mode === 'ALL' || (mode === 'EXCLUDE' && hasLoadedAllInstances && selectedCount === totalCount);
+	const isIndeterminate = !isAllSelected && !isEmpty;
 
 	const isRowSelected = useCallback(
 		(id: string) => {
@@ -90,7 +98,9 @@ function useInstancesSelection(totalCount: number) {
 	const excludedIds = mode === 'EXCLUDE' ? selectedIds : [];
 
 	return {
+		mode,
 		selectedCount,
+		isCountTruncated,
 		isAllSelected,
 		isIndeterminate,
 		isRowSelected,

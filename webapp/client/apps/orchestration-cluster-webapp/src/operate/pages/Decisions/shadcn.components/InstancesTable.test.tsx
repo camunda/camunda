@@ -10,6 +10,8 @@ import {useState} from 'react';
 import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {HttpResponse} from 'msw';
+import type {QueryDecisionInstancesResponseBody} from '@camunda/camunda-api-zod-schemas/8.11';
+import {z} from 'zod';
 import {Toaster, toast} from '@camunda/design-system';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
@@ -49,9 +51,12 @@ function renderInstancesTable({search = BASE_SEARCH}: {search?: DecisionsSearch}
 	);
 }
 
-function mockInstances(items: ReturnType<typeof createDecisionInstance>[]) {
+function mockInstances(
+	items: ReturnType<typeof createDecisionInstance>[],
+	page?: Partial<QueryDecisionInstancesResponseBody['page']>,
+) {
 	return mockQueryDecisionInstancesEndpoint({
-		successResponse: HttpResponse.json(createQueryDecisionInstancesResponse({items})),
+		successResponse: HttpResponse.json(createQueryDecisionInstancesResponse({items, page})),
 	});
 }
 
@@ -199,6 +204,105 @@ describe('<InstancesTable /> (shadcn)', () => {
 			const screen = await renderInstancesTable();
 
 			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeVisible();
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}));
+
+			await expect.element(screen.getByText('2 items selected')).toBeVisible();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
+		});
+
+		it('should keep truncated toolbar and confirmation text after excluding rows from a capped select-all', async ({
+			worker,
+		}) => {
+			worker.use(
+				mockInstances(
+					[
+						createDecisionInstance({decisionEvaluationInstanceKey: '1'}),
+						createDecisionInstance({decisionEvaluationInstanceKey: '2'}),
+					],
+					{totalItems: 2, hasMoreTotalItems: true},
+				),
+			);
+
+			const screen = await renderInstancesTable();
+
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeVisible();
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}));
+			await expect.element(screen.getByText('2+ items selected')).toBeVisible();
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+
+			await expect.element(screen.getByText('1+ items selected')).toBeVisible();
+			await userEvent.click(screen.getByRole('button', {name: 'Delete'}));
+			await expect
+				.element(screen.getByRole('alertdialog'))
+				.toMatchTextContent('1+ instances selected for delete operation.');
+		});
+
+		it('should keep an individual capped selection exact and scoped to selected keys', async ({worker}) => {
+			worker.use(
+				mockInstances(
+					[
+						createDecisionInstance({decisionEvaluationInstanceKey: '1002'}),
+						createDecisionInstance({decisionEvaluationInstanceKey: '1003'}),
+					],
+					{totalItems: 2, hasMoreTotalItems: true},
+				),
+				mockCreateDecisionInstancesDeletionBatchOperationEndpoint({
+					schema: z.object({
+						filter: z.object({
+							decisionEvaluationInstanceKey: z.strictObject({
+								$in: z.tuple([z.literal('1002'), z.literal('1003')]),
+							}),
+						}),
+					}),
+					successResponse: HttpResponse.json({
+						batchOperationKey: 'batch-op-1',
+						batchOperationType: 'DELETE_DECISION_INSTANCE',
+					}),
+					failureResponse: new HttpResponse(null, {status: 400}),
+				}),
+			);
+
+			const screen = await renderInstancesTable();
+
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1003'})).toBeVisible();
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1002'}));
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1003'}));
+
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).toBePartiallyChecked();
+			await expect.element(screen.getByText('2 items selected')).toBeVisible();
+			await userEvent.click(screen.getByRole('button', {name: 'Delete'}));
+			await expect
+				.element(screen.getByRole('alertdialog'))
+				.toMatchTextContent('2 instances selected for delete operation.');
+			await userEvent.click(screen.getByRole('alertdialog').getByRole('button', {name: 'Delete'}));
+			await expect
+				.element(screen.getByText('The batch operation "Delete Decision Instance" has been started'))
+				.toBeVisible();
+		});
+
+		it('should select all again with one click after every row was deselected', async ({worker}) => {
+			worker.use(
+				mockInstances([
+					createDecisionInstance({decisionEvaluationInstanceKey: '1'}),
+					createDecisionInstance({decisionEvaluationInstanceKey: '2'}),
+				]),
+			);
+
+			const screen = await renderInstancesTable();
+
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeVisible();
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}));
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
+
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 2'}));
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).not.toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).not.toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).not.toBeChecked();
+
 			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}));
 
 			await expect.element(screen.getByText('2 items selected')).toBeVisible();

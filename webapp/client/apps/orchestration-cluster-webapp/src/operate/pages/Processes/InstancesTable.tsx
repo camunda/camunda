@@ -485,7 +485,7 @@ const InstancesTable: React.FC<Props> = ({
 					selectAllLabel={t('operate.processes.toolbar.selectAll')}
 					selectRowLabel={(key) => t('operate.processes.toolbar.selectRow', {key})}
 					checkIsAllSelected={() => selection.isAllSelected}
-					checkIsIndeterminate={() => !selection.isAllSelected && selection.selectedCount > 0}
+					checkIsIndeterminate={() => selection.isIndeterminate}
 					checkIsRowSelected={selection.isSelected}
 					onSelectAll={() => {
 						if (canSelect && totalCount > 0) {
