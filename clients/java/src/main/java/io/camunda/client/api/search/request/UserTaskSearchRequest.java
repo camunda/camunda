@@ -33,6 +33,12 @@ public interface UserTaskSearchRequest
    * command, an empty list returns no variables. The request is rejected with a 400 if it names
    * more than 10 variables or if the page limit is greater than 100.
    *
+   * <p>Keep the values of the named variables small. The cost of a request grows with the size of
+   * its page: user tasks × variables × characters per value. Naming short, known variables (ids,
+   * statuses, amounts) keeps the search fast and does not affect other requests served by the
+   * cluster; long values make each request heavier, and many of them at the same time slow down
+   * every other search.
+   *
    * @param includeVariables the names of the variables to return
    * @return the builder for this search request
    */
