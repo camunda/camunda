@@ -51,6 +51,8 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
@@ -96,17 +98,22 @@ final class IncidentUpdateTaskTest {
     verify(incidentNotifier, times(0)).notifyAsync(any());
   }
 
-  @Test
-  void shouldReleaseIncidentWorkerWhenShutdownDiscardsItsContinuation() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldReleaseIncidentWorkerWhenShutdownDiscardsItsContinuation(final boolean forceShutdown)
+      throws Exception {
     // given
     final var executor = new ScheduledThreadPoolExecutor(1);
+    executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
     final var pending = new CompletableFuture<PendingIncidentUpdateBatch>();
     final var submitted = new CompletableFuture<Void>();
     when(repository.getPendingIncidentsBatch(anyLong(), anyInt()))
         .thenAnswer(
             invocation -> {
-              executor.execute(
-                  () -> pending.complete(new PendingIncidentUpdateBatch(-1, Map.of())));
+              executor.schedule(
+                  () -> pending.complete(new PendingIncidentUpdateBatch(-1, Map.of())),
+                  1,
+                  TimeUnit.DAYS);
               submitted.complete(null);
               return pending;
             });
@@ -118,10 +125,15 @@ final class IncidentUpdateTaskTest {
       submitted.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
 
       // when
-      executor.shutdownNow();
+      if (forceShutdown) {
+        executor.shutdownNow();
+      } else {
+        executor.shutdown();
+      }
 
       // then
-      assertThat(executor.awaitTermination(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+      assertThat(executor.awaitTermination(1, TimeUnit.SECONDS)).isTrue();
+      assertThat(pending).isNotDone();
     } finally {
       pending.cancel(false);
       executor.shutdownNow();

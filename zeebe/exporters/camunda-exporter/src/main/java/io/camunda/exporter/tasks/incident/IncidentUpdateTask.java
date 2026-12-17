@@ -31,11 +31,14 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -44,6 +47,8 @@ import org.agrona.LangUtil;
 import org.slf4j.Logger;
 
 public final class IncidentUpdateTask implements BackgroundTask {
+  private static final long SHUTDOWN_CHECK_INTERVAL_MS = 100;
+
   private final ExporterMetadata metadata;
   private final IncidentUpdateRepository repository;
   private final boolean ignoreMissingData;
@@ -226,16 +231,23 @@ public final class IncidentUpdateTask implements BackgroundTask {
             executor);
   }
 
-  // Shutdown can discard a continuation on this same executor. Its stage may never complete,
-  // so the worker must be able to leave the wait when shutdownNow interrupts it.
-  private static <T> T await(final CompletionStage<T> stage) {
-    try {
-      return stage.toCompletableFuture().get();
-    } catch (final InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new CompletionException(e);
-    } catch (final ExecutionException e) {
-      throw new CompletionException(e.getCause());
+  // Shutdown can discard a continuation on this executor without completing its stage.
+  // Check for shutdown periodically, but don't time out work waiting for CPU budget.
+  private <T> T await(final CompletionStage<T> stage) {
+    final var future = stage.toCompletableFuture();
+    while (true) {
+      try {
+        return future.get(SHUTDOWN_CHECK_INTERVAL_MS, TimeUnit.MILLISECONDS);
+      } catch (final TimeoutException e) {
+        if (executor.isShutdown()) {
+          throw new CancellationException("Incident update executor is shutting down");
+        }
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new CompletionException(e);
+      } catch (final ExecutionException e) {
+        throw new CompletionException(e.getCause());
+      }
     }
   }
 
