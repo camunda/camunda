@@ -4,6 +4,7 @@ plugins {
   id("buildlogic.sbe-conventions")
   id("buildlogic.test-jar-conventions")
   id("buildlogic.mutation-testing-conventions")
+  id("buildlogic.container-test-conventions")
 }
 
 sbe {
@@ -94,6 +95,7 @@ dependencies {
   testImplementation(project(":zeebe-exporter-test"))
   testImplementation(projectArtifact(":zeebe-db", ArtifactKind.TESTS))
   testImplementation(libs.junit.junit)
+  testImplementation(libs.org.testcontainers.testcontainers)
   testImplementation(libs.net.bytebuddy.byte.buddy)
   testImplementation(libs.org.awaitility.awaitility)
   testImplementation(libs.org.junit.vintage.junit.vintage.engine)
@@ -109,5 +111,24 @@ dependencies {
   testImplementation(libs.org.openjdk.jmh.jmh.generator.annprocess)
   testAnnotationProcessor(libs.org.openjdk.jmh.jmh.generator.annprocess)
 }
+
+val containerCpuTestImage = "localhost/camunda-container-cpu-test:current"
+
+val buildContainerCpuTestImage =
+  tasks.register<Exec>("buildContainerCpuTestImage") {
+    group = "verification"
+    description = "Builds the tiny test image used by ContainerCpuCapacityDockerIT."
+    workingDir = projectDir
+    inputs.files(
+      "src/main/java/io/camunda/zeebe/broker/partitioning/ContainerCpuCapacity.java",
+      "src/test/java/io/camunda/zeebe/broker/partitioning/ContainerCpuCapacityProbe.java",
+      "src/test/resources/container-cpu/Dockerfile",
+      "src/test/resources/container-cpu/build-image.sh",
+    )
+    outputs.upToDateWhen { false }
+    commandLine("bash", "src/test/resources/container-cpu/build-image.sh", containerCpuTestImage)
+  }
+
+tasks.named("dockerIt") { dependsOn(buildContainerCpuTestImage) }
 
 description = "Zeebe Broker"

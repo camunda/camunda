@@ -484,6 +484,12 @@
     </dependency>
 
     <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
       <groupId>org.apache.commons</groupId>
       <artifactId>commons-lang3</artifactId>
     </dependency>
@@ -627,6 +633,21 @@
               <arguments>
                 <argument>${project.build.resources[0].directory}/broker-protocol.xml</argument>
                 <argument>${project.build.resources[0].directory}/transfer-snapshot-schema.xml</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>build-container-cpu-test-image</id>
+            <phase>pre-integration-test</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <executable>bash</executable>
+              <workingDirectory>${project.basedir}</workingDirectory>
+              <arguments>
+                <argument>${project.basedir}/src/test/resources/container-cpu/build-image.sh</argument>
+                <argument>localhost/camunda-container-cpu-test:current</argument>
               </arguments>
             </configuration>
           </execution>
