@@ -174,12 +174,16 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
   @Override
   public void read(final MsgPackReader r, final Sample target) {
     final int size = r.readMapHeader();
+    int hint = 0;
     for (int i = 0; i < size; i++) {
       final int entryStart = r.getOffset();
       final int keyLength = r.readStringLength();
       final int keyOffset = r.getOffset();
       r.skipBytes(keyLength);
-      final int property = Decoding.indexOf(KEYS, r.getBuffer(), keyOffset, keyLength, i);
+      final int property = Decoding.indexOf(KEYS, r.getBuffer(), keyOffset, keyLength, hint);
+      if (property >= 0) {
+        hint = property + 1 == KEYS.length ? 0 : property + 1;
+      }
       try {
         switch (property) {
           case 0 -> target.key = r.readInteger();

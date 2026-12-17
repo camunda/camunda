@@ -121,9 +121,10 @@ public final class Decoding {
       final int offset,
       final int length,
       final int hint) {
+    final var view = new UnsafeBuffer(buffer, offset, length);
     for (int k = 0; k < names.length; k++) {
       final int index = (hint + k) % names.length;
-      if (BufferUtil.contentsEqual(names[index], buffer, offset, length)) {
+      if (BufferUtil.equals(view, names[index])) {
         return index;
       }
     }
