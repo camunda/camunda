@@ -24,7 +24,7 @@ import io.camunda.zeebe.db.impl.rocksdb.DbNullKey;
 import io.camunda.zeebe.protocol.ColumnFamilyScope;
 import io.camunda.zeebe.protocol.EnumValue;
 import io.camunda.zeebe.protocol.ScopedColumnFamily;
-import java.util.Arrays;
+import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -571,11 +571,13 @@ class TransactionalColumnFamily<
           try (final RocksIterator iterator =
               newIterator(context, transactionDb.getPrefixReadOptions())) {
 
-            // Seek consumes the key synchronously. Reuse its array to read only the prefix
-            // of each subsequent key, without materializing keys or values for a visitor.
-            final byte[] keyBytes = Arrays.copyOf(prefixKey, prefixLength);
-            for (iterator.seek(keyBytes); iterator.isValid(); iterator.next()) {
-              final int keyLength = iterator.key(keyBytes);
+            // No visitor can retain or overwrite the key buffer here. Keep the seek prefix
+            // separate and bound both JNI calls by its length, not the buffers' capacities.
+            final byte[] keyBytes = columnFamilyContext.keyScratch(prefixLength);
+            for (iterator.seek(ByteBuffer.wrap(prefixKey, 0, prefixLength));
+                iterator.isValid();
+                iterator.next()) {
+              final int keyLength = iterator.key(keyBytes, 0, prefixLength);
               if (!startsWith(prefixKey, 0, prefixLength, keyBytes, 0, keyLength)) {
                 break;
               }
