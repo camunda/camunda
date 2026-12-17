@@ -10,6 +10,7 @@ package io.atomix.raft.cluster.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -1088,6 +1089,50 @@ final class RaftClusterContextTest {
 
     // then the server does not take requests without the configuration it starts with
     assertThat(bootstrap).isCompletedExceptionally();
+    assertThat(context.isStarted()).isFalse();
+  }
+
+  @Test
+  void shouldNotBeStartedWhenTheRoleOfTheBootstrapCannotBeStarted() {
+    // given a server whose role fails to start in the transition that ends the bootstrap, which
+    // comes after the two that the initial configuration triggers
+    final var raft = raftWithStoredConfiguration(null);
+    doNothing()
+        .doNothing()
+        .doThrow(new IllegalStateException("failed to initialize Raft state"))
+        .when(raft)
+        .transition(any(Type.class));
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+
+    // when
+    final var bootstrap = context.bootstrap(List.of());
+
+    // then
+    assertThat(bootstrap)
+        .failsWithin(Duration.ofSeconds(1))
+        .withThrowableThat()
+        .withMessageContaining("failed to initialize Raft state");
+    assertThat(context.isStarted()).isFalse();
+  }
+
+  @Test
+  void shouldNotBeStartedWhenTheRoleOfTheJoinCannotBeStarted() {
+    // given a server whose role fails to start
+    final var raft = raftWithStoredConfiguration(null);
+    doThrow(new IllegalStateException("failed to initialize Raft state"))
+        .when(raft)
+        .transition(any(Type.class));
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    when(raft.getCluster()).thenReturn(context);
+
+    // when
+    final var join = context.join(Type.ACTIVE, List.of(new MemberId("2")));
+
+    // then
+    assertThat(join)
+        .failsWithin(Duration.ofSeconds(1))
+        .withThrowableThat()
+        .withMessageContaining("failed to initialize Raft state");
     assertThat(context.isStarted()).isFalse();
   }
 

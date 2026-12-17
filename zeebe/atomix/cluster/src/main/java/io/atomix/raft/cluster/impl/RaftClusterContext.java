@@ -131,8 +131,8 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                 if (configuration == null) {
                   createInitialConfig(members);
                 }
-                completeStart();
                 raft.transition(localMember.getType());
+                completeStart();
                 bootstrapFuture.complete(null);
               } catch (final Exception e) {
                 bootstrapFuture.completeExceptionally(e);
