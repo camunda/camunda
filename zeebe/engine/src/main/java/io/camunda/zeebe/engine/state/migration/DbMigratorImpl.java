@@ -73,10 +73,10 @@ public class DbMigratorImpl implements DbMigrator {
   private static final Logger LOGGER =
       LoggerFactory.getLogger(DbMigratorImpl.class.getPackageName());
   private static final String NEXT_MINOR_STATE_ACCEPTED_MESSAGE =
-      "Partition state was last migrated by {}, which is newer than this broker ({}). This is"
-          + " expected during a rolling upgrade or a rollback. This broker can run on it because"
-          + " the cluster has not yet switched to the behavior of {}. Once it has, versions older"
-          + " than {} can no longer open this state.";
+      "{} has already run on this partition's state, and it is newer than this broker ({})."
+          + " This is expected during a rolling upgrade or a rollback. This broker can run on it"
+          + " because the cluster has not yet switched to the behavior of {}. Once it has,"
+          + " versions older than {} can no longer open this state.";
   // Be mindful of https://github.com/camunda/camunda/issues/7248. In particular, that issue
   // should be solved first, before adding any migration that can take a long time
   private final MutableMigrationTaskContext migrationTaskContext;
