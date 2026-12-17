@@ -47,6 +47,7 @@ import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ProcessInstanceCreati
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.TerminateProcessInstanceInstruction;
 import io.grpc.stub.StreamObserver;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -132,10 +133,22 @@ public final class CreateProcessInstanceCommandImpl
   @Override
   public CreateProcessInstanceCommandStep3 stubCallActivities(
       final String... processDefinitionIds) {
+    final List<ProcessInstanceCreationRuntimeInstruction> instructions =
+        httpRequestObject.getRuntimeInstructions();
+    if (instructions != null) {
+      for (final ProcessInstanceCreationRuntimeInstruction instruction : instructions) {
+        if (instruction instanceof ProcessInstanceCreationStubCallActivitiesInstruction) {
+          ((ProcessInstanceCreationStubCallActivitiesInstruction) instruction)
+              .getProcessDefinitionIds()
+              .addAll(Arrays.asList(processDefinitionIds));
+          return this;
+        }
+      }
+    }
     httpRequestObject.addRuntimeInstructionsItem(
         new ProcessInstanceCreationStubCallActivitiesInstruction()
             .type(STUB_CALL_ACTIVITIES.name())
-            .processDefinitionIds(Arrays.asList(processDefinitionIds)));
+            .processDefinitionIds(new ArrayList<>(Arrays.asList(processDefinitionIds))));
     return this;
   }
 

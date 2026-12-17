@@ -375,6 +375,35 @@ public class CreateProcessInstanceRestTest extends ClientRestTest {
   }
 
   @Test
+  public void shouldCombineRepeatedStubCallActivitiesIntoOneInstruction() {
+    // given
+    gatewayService.onCreateProcessInstanceRequest(DUMMY_RESPONSE);
+
+    // when
+    client
+        .newCreateInstanceCommand()
+        .processDefinitionKey(123)
+        .stubCallActivities("child-a")
+        .terminateAfterElement("element")
+        .stubCallActivities("child-b", "child-c")
+        .send()
+        .join();
+
+    // then
+    final ProcessInstanceCreationInstruction request =
+        gatewayService.getLastRequest(ProcessInstanceCreationInstruction.class);
+
+    assertThat(request.getRuntimeInstructions())
+        .filteredOn(ProcessInstanceCreationStubCallActivitiesInstruction.class::isInstance)
+        .singleElement()
+        .isInstanceOfSatisfying(
+            ProcessInstanceCreationStubCallActivitiesInstruction.class,
+            instruction ->
+                assertThat(instruction.getProcessDefinitionIds())
+                    .containsExactly("child-a", "child-b", "child-c"));
+  }
+
+  @Test
   public void shouldAddStubCallActivitiesAndTerminateInstructions() {
     // given
     gatewayService.onCreateProcessInstanceRequest(DUMMY_RESPONSE);

@@ -184,7 +184,8 @@ public interface CreateProcessInstanceCommandStep1
     /**
      * Adds a runtime instruction that stubs every call activity that calls one of the given
      * processes, instead of starting the child process instance. The instruction applies to the
-     * whole process instance tree, including call activities in child instances.
+     * whole process instance tree, including call activities in child instances. This method can be
+     * called more than once; the ids are combined into one instruction.
      *
      * <p>This instruction is only supported over REST. Sending the command over gRPC fails with an
      * {@link IllegalStateException}; use {@link #useRest()} or enable {@code preferRestOverGrpc}.
