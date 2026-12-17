@@ -185,7 +185,7 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
    */
   private CompletableFuture<Void> archiveDescendantProcessInstances(
       final ProcessInstanceArchiveBatch batch) {
-    final var maybeFilter = batch.createListViewDescendantProcessInstanceFilterForBatch();
+    final var maybeFilter = batch.createListViewSubProcessInstanceFilterForBatch();
     return maybeFilter
         .map(
             filter -> {

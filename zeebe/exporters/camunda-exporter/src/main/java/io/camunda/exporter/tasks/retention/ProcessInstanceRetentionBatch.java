@@ -61,14 +61,13 @@ public interface ProcessInstanceRetentionBatch {
   }
 
   /**
-   * Creates a filter that target the descendant process instances of the batch's root process
-   * instances, but not the root process instances themselves.
+   * Creates a filter that target the descendant process/sub-process instances of the batch's root
+   * process instances, but not the root process instances themselves.
    *
-   * <p>This is useful for deleting or archiving the descendant process instances before the root
-   * process instances to help avoid orphaned descendant process instances.
+   * <p>This is useful for deleting or archiving the descendant process/sub-process instances before
+   * the root process instances to help avoid orphaned descendant process/sub-process instances.
    */
-  default Optional<FilterByKeysQuery<String>>
-      createListViewDescendantProcessInstanceFilterForBatch() {
+  default Optional<FilterByKeysQuery<String>> createListViewSubProcessInstanceFilterForBatch() {
     // no actually root process instances in this batch, so no filter to create
     if (rootProcessInstanceKeys().isEmpty()) {
       return Optional.empty();

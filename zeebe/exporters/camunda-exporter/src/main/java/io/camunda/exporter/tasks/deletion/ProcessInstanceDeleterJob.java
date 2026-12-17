@@ -31,7 +31,7 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
   private final TargetIndexLocator targetIndexLocator;
   private final DeletionRepository deletionRepository;
   private final TemplateDeletes processInstanceDeletes;
-  private final TemplateDeletes descendentProcessInstanceDeletes;
+  private final TemplateDeletes subProcessInstanceDeletes;
   private final List<TemplateDeletes> dependantDeletes;
   private final CamundaExporterMetrics metrics;
   private final Logger logger;
@@ -49,10 +49,10 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
     this.deletionRepository = deletionRepository;
     processInstanceDeletes =
         new TemplateDeletes(listViewTemplate, PROCESS_INSTANCE_FILTER, Map.of());
-    descendentProcessInstanceDeletes =
+    subProcessInstanceDeletes =
         new TemplateDeletes(
             listViewTemplate,
-            ProcessInstanceRetentionBatch::createListViewDescendantProcessInstanceFilterForBatch);
+            ProcessInstanceRetentionBatch::createListViewSubProcessInstanceFilterForBatch);
     dependantDeletes = new ArrayList<>(processInstanceDependants.size() + 1);
     for (final var dependant : processInstanceDependants) {
       dependantDeletes.add(new TemplateDeletes(dependant));
@@ -85,7 +85,7 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
             // instances are deleted last, otherwise if we have a partial failure during we could
             // end up with dangling descendant process instances that cannot be deleted as we no
             // longer see the root process instance in the index.
-            ignore -> delete(descendentProcessInstanceDeletes, batch),
+            ignore -> delete(subProcessInstanceDeletes, batch),
             executor)
         .thenComposeAsync(
             // only delete the process instances after all dependants have been deleted, to avoid
