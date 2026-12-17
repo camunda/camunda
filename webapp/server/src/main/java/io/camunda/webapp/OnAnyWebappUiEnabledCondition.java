@@ -9,6 +9,7 @@ package io.camunda.webapp;
 
 import io.camunda.spring.utils.ConditionalOnWebappUiEnabled.OnWebappUiEnabledCondition;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.context.annotation.ConditionContext;
@@ -23,7 +24,23 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
  */
 public class OnAnyWebappUiEnabledCondition extends OnWebappUiEnabledCondition {
 
-  private static final List<String> WEBAPPS = List.of("tasklist", "operate");
+  private static final String ADMIN = "admin";
+
+  private static final List<String> WEBAPPS = List.of("tasklist", "operate", ADMIN);
+
+  /**
+   * Webapp name to the names whose enabled and ui-enabled properties must all hold. Admin's UI
+   * needs both the {@code identity} and {@code admin} switches, as in {@code
+   * WebappsHelper#isIdentityUiEnabled}.
+   */
+  private static final Map<String, List<String>> WEBAPP_PROPERTY_NAMES =
+      Map.of(
+          "tasklist",
+          List.of("tasklist"),
+          "operate",
+          List.of("operate"),
+          ADMIN,
+          List.of("identity", ADMIN));
 
   public static Set<String> enabledWebapps(final Environment environment) {
     final var condition = new OnAnyWebappUiEnabledCondition();
@@ -31,7 +48,8 @@ public class OnAnyWebappUiEnabledCondition extends OnWebappUiEnabledCondition {
         .filter(
             webapp ->
                 environment.acceptsProfiles(Profiles.of(webapp))
-                    && condition.getRequiredProperties(webapp).stream()
+                    && WEBAPP_PROPERTY_NAMES.get(webapp).stream()
+                        .flatMap(name -> condition.getRequiredProperties(name).stream())
                         .allMatch(
                             property -> environment.getProperty(property, Boolean.class, true)))
         .collect(Collectors.toUnmodifiableSet());
