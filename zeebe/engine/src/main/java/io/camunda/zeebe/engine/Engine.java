@@ -140,7 +140,8 @@ public class Engine implements EngineProcessor {
     suspensionBehavior = new SuspensionBehavior(processingState);
     final var suspensionMetrics = typedProcessorContext.getSuspensionMetrics();
 
-    ((EventAppliers) eventApplier).registerEventAppliers(processingState);
+    ((EventAppliers) eventApplier)
+        .registerEventAppliers(processingState, typedProcessorContext.getCapabilityGate());
     final TypedRecordProcessors typedRecordProcessors =
         typedRecordProcessorFactory.createProcessors(typedProcessorContext);
     bufferingBehavior =

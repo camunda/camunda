@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.engine.state.appliers;
 
+import io.camunda.zeebe.clusterbehavior.CapabilityCatalog;
+import io.camunda.zeebe.engine.processing.streamprocessor.EngineCapabilityGate;
 import io.camunda.zeebe.engine.state.EventApplier;
 import io.camunda.zeebe.engine.state.EventApplier.NoSuchEventApplier.NoApplierForIntent;
 import io.camunda.zeebe.engine.state.EventApplier.NoSuchEventApplier.NoApplierForVersion;
@@ -111,6 +113,26 @@ public final class EventAppliers implements EventApplier {
       (key, value) -> {};
 
   private final Map<Intent, Map<Integer, TypedEventApplier>> mapping = new HashMap<>();
+
+  /** The capability that an applier version needs, if any. Ungated versions have no entry. */
+  private final Map<Intent, Map<Integer, CapabilityCatalog>> capabilities = new HashMap<>();
+
+  /**
+   * Answers which capabilities are enabled. Every capability is enabled until a gate is given,
+   * which is the case for appliers that are only used to replay or in tests.
+   */
+  private EngineCapabilityGate capabilityGate = EngineCapabilityGate.noop();
+
+  /**
+   * Registers the appliers and gives the gate that tells which applier versions can be written. The
+   * gate is given here, not at construction, because the engine creates the appliers before the
+   * context that carries the gate.
+   */
+  public EventAppliers registerEventAppliers(
+      final MutableProcessingState state, final EngineCapabilityGate capabilityGate) {
+    this.capabilityGate = capabilityGate;
+    return registerEventAppliers(state);
+  }
 
   public EventAppliers registerEventAppliers(final MutableProcessingState state) {
     registerProcessInstanceEventAppliers(state);
@@ -1270,6 +1292,24 @@ public final class EventAppliers implements EventApplier {
 
   private <I extends Intent> void register(final I intent, final TypedEventApplier<I, ?> applier) {
     register(intent, RecordMetadata.DEFAULT_RECORD_VERSION, applier);
+  }
+
+  /**
+   * Registers the applier version for an intent and the capability that it needs. The capability is
+   * declared here, where the version is registered, and never in the applier class, so that adding
+   * or retiring a gate does not edit a released applier.
+   *
+   * <p>Replay is not gated: {@link #applyState} applies the version of the record whether or not
+   * the capability is enabled.
+   */
+  <I extends Intent> void register(
+      final I intent,
+      final int version,
+      final TypedEventApplier<I, ?> applier,
+      final CapabilityCatalog capability) {
+    Objects.requireNonNull(capability, "Capability must not be null");
+    register(intent, version, applier);
+    capabilities.computeIfAbsent(intent, unused -> new HashMap<>()).put(version, capability);
   }
 
   <I extends Intent> void register(
