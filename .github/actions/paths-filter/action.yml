@@ -309,6 +309,13 @@ runs:
     with:
       base: ${{ github.event.merge_group.base_ref || '' }}
       ref: ${{ github.event.merge_group.head_ref || github.ref }}
+      # This is a step-wide setting, not a per-filter one. With the default
+      # 'some' quantifier each pattern is an independent OR, so a negated
+      # pattern ('!foo') matches everything else instead of excluding it.
+      # 'some-with-excludes' requires a positive match and rejects any file
+      # matched by a negated pattern (exclusions are absolute). Every filter
+      # step in this action that uses a '!pattern' must set this quantifier.
+      predicate-quantifier: 'some-with-excludes'
       filters: |
         actionlint-related-change:
           - '.github/actions/**'
@@ -347,6 +354,9 @@ runs:
           - '**/src/it/**'
           # extra source root registered via build-helper-maven-plugin in the configuration module
           - 'configuration/src/build/**'
+          # Gradle build-logic sources are covered by gradle-change and
+          # gradle-build-logic-tests, not Java code changes.
+          - '!gradle/**'
 
         maven-change:
           - 'bom/**'
@@ -398,6 +408,8 @@ runs:
           - 'webapps-backup/**'
           - 'webapps-common/**'
           - 'webapps-schema/**'
+          # Gradle build definitions are covered by gradle-change.
+          - '!**/*.gradle.kts'
 
         frontend-change:
           - 'identity/client/**'
@@ -448,11 +460,11 @@ runs:
           - '.github/actionlint*'
           - '.github/conftest-*.rego'
 
-  # dorny/paths-filter negation patterns are broken (dorny/paths-filter#200,
-  # micromatch/picomatch#154): each pattern is an independent OR'd matcher, so
-  # !pattern matches everything NOT matching it instead of excluding.
-  # Work around by piping the actual file list through check.sh, which applies
-  # glob exclusions from .github/scripts/ci-relevance/excluded-paths.txt.
+  # This step keeps the default 'some' quantifier and applies the exclusions
+  # from .github/scripts/ci-relevance/excluded-paths.txt to the listed files
+  # through check.sh. The quantifier only controls inline '!pattern' rules (see
+  # dorny/paths-filter#200, micromatch/picomatch#154); it cannot read an
+  # external patterns file, so setting it here would not replace check.sh.
   - id: ci-github-actions
     shell: bash
     env:
