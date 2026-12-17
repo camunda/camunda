@@ -47,6 +47,7 @@ import org.agrona.CloseHelper;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -63,6 +64,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * which writes {@code MessageCorrelation:CORRELATING}) and signal broadcasts then travel in both
  * directions between the old and the new version.
  */
+@Tag("container")
 final class MixedVersionCrossPartitionTest {
 
   private static final int PARTITION_COUNT = 3;
