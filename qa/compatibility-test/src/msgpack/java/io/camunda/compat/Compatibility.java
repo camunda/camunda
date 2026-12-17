@@ -7,6 +7,7 @@
  */
 package io.camunda.compat;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -42,7 +43,16 @@ import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.msgpack.jackson.dataformat.MessagePackMapper;
 
+/**
+ * Compiled twice, once per classpath. Both generators start from the same inputs.json, never from
+ * each other's output. Only verification reads the peer's cases.json.
+ */
 final class Compatibility {
+  static final String INPUT_FILE = "inputs.json";
+
+  /** One entry per fully qualified class name. Jackson stores each MessagePack buffer as Base64. */
+  record Inputs(byte[] defaults, byte[] full, byte[] unknown, byte[] dirty) {}
+
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final List<String> CASES = List.of("defaults", "full", "reset", "unknown");
 
@@ -50,45 +60,88 @@ final class Compatibility {
 
   public static void main(final String[] args) throws Exception {
     final Path root = Path.of(args[0]);
-    final boolean verify = args[1].equals("verify");
+    final String mode = args[1];
     final String side = args[2];
     final boolean old = side.equals("old");
-    final Path output = Files.createDirectories(root.resolve(side)).resolve("cases.json");
-    final var inputs = JSON.readTree(root.resolve("inputs.json").toFile());
-    if (!old && !verify) checkScope(inputs);
-    final var generated = JSON.createObjectNode();
-    final var failures = new ArrayList<String>();
-    final var other = root.resolve(old ? "new" : "old").resolve("cases.json");
-    final var expected = verify ? JSON.readTree(other.toFile()) : null;
-    final var own = verify ? JSON.readTree(output.toFile()) : null;
-    if (!verify) Files.deleteIfExists(output);
+    final Path local = root.resolve(side).resolve("cases.json");
+    final Map<String, Inputs> inputs =
+        JSON.readValue(root.resolve(INPUT_FILE).toFile(), new TypeReference<>() {});
 
-    for (final var entry : inputs.properties()) {
+    switch (mode) {
+      case "generate" -> generate(inputs, local, old);
+      case "verify" -> {
+        final Path peer = root.resolve(old ? "new" : "old").resolve("cases.json");
+        verify(inputs, local, peer, old);
+      }
+      default -> throw new IllegalArgumentException("Unknown mode: " + mode);
+    }
+    System.out.println(mode + " " + side + ": " + inputs.size() * CASES.size() + " cases");
+  }
+
+  private static void generate(
+      final Map<String, Inputs> inputs, final Path output, final boolean old) throws Exception {
+    Files.createDirectories(output.getParent());
+    Files.deleteIfExists(output);
+    if (!old) checkScope(inputs.keySet());
+
+    final var cases = JSON.createObjectNode();
+    forEachCase(
+        inputs,
+        (id, value, seeds, scenario) -> {
+          populate(value, seeds, scenario);
+          final var result = snapshot(value, old);
+          final String defaultId = value.getClass().getName() + "#defaults";
+          if (scenario.equals("reset")) {
+            check("reset", cases.required(defaultId), result);
+          }
+          if (scenario.equals("full")
+              && result
+                  .required("semantic")
+                  .equals(cases.required(defaultId).required("semantic"))) {
+            throw new AssertionError("Full fixture exposes no non-default value");
+          }
+          cases.set(id, result);
+        });
+    JSON.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), cases);
+  }
+
+  private static void verify(
+      final Map<String, Inputs> inputs, final Path local, final Path peer, final boolean old)
+      throws Exception {
+    final var ownCases = JSON.readTree(local.toFile());
+    final var peerCases = JSON.readTree(peer.toFile());
+    final int count = inputs.size() * CASES.size();
+    if (peerCases.size() != count || ownCases.size() != count) {
+      throw new AssertionError("Expected exactly " + count + " cases per side");
+    }
+
+    // Iterate the fixture manifest, not the intersection of the two outputs. A case missing
+    // from both sides must also fail.
+    forEachCase(
+        inputs,
+        (id, value, seeds, scenario) -> {
+          final var expected = peerCases.required(id);
+          wrap(value, seeds.dirty());
+          wrap(value, expected.required("bytes").binaryValue());
+          check("cross-decode", expected, snapshot(value, old));
+          check("independent encoding", expected, ownCases.required(id));
+        });
+  }
+
+  @FunctionalInterface
+  private interface CaseAction {
+    void run(String id, Object value, Inputs seeds, String scenario) throws Exception;
+  }
+
+  private static void forEachCase(final Map<String, Inputs> inputs, final CaseAction action)
+      throws Exception {
+    final var failures = new ArrayList<String>();
+    for (final var entry : inputs.entrySet()) {
       final var type = Class.forName(entry.getKey());
-      final var seeds = entry.getValue();
       for (final var scenario : CASES) {
         final String id = type.getName() + "#" + scenario;
         try {
-          final Object value = create(type);
-          if (verify) {
-            wrap(value, seeds.required("dirty").binaryValue());
-            final var peer = expected.required(id);
-            wrap(value, peer.required("bytes").binaryValue());
-            check("cross-decode", peer, snapshot(value, old));
-            check("independent encoding", peer, own.required(id));
-          } else {
-            populate(value, seeds, scenario);
-            final var result = snapshot(value, old);
-            if (scenario.equals("reset"))
-              check("reset", generated.required(type.getName() + "#defaults"), result);
-            if (scenario.equals("full")
-                && result
-                    .get("semantic")
-                    .equals(generated.required(type.getName() + "#defaults").get("semantic"))) {
-              throw new AssertionError("Full fixture exposes no non-default value");
-            }
-            generated.set(id, result);
-          }
+          action.run(id, create(type), entry.getValue(), scenario);
         } catch (final Exception | AssertionError ex) {
           Throwable cause = ex;
           while (cause.getCause() != null) cause = cause.getCause();
@@ -97,16 +150,9 @@ final class Compatibility {
       }
     }
     failures.forEach(System.err::println);
-    if (!failures.isEmpty())
-      throw new AssertionError(failures.size() + " failures in " + args[1] + " " + side);
-    final int count = inputs.size() * CASES.size();
-    if (verify) {
-      if (expected.size() != count || own.size() != count)
-        throw new AssertionError("Expected exactly " + count + " cases per side");
-    } else {
-      JSON.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), generated);
+    if (!failures.isEmpty()) {
+      throw new AssertionError(failures.size() + " failed cases");
     }
-    System.out.println(args[1] + " " + side + ": " + count + " cases");
   }
 
   static Set<String> classNames() throws Exception {
@@ -129,7 +175,7 @@ final class Compatibility {
     return names;
   }
 
-  private static void checkScope(final JsonNode inputs) throws Exception {
+  private static void checkScope(final Set<String> inputs) throws Exception {
     int count = 0;
     for (final var name : classNames()) {
       if (!name.endsWith("Codec")) continue;
@@ -137,7 +183,7 @@ final class Compatibility {
       if (Arrays.stream(codec.getInterfaces())
           .noneMatch(i -> i.getSimpleName().equals("MsgpackCodec"))) continue;
       final var type = name.substring(0, name.length() - "Codec".length());
-      if (!inputs.has(type)) throw new AssertionError("No old fixture for " + type);
+      if (!inputs.contains(type)) throw new AssertionError("No old fixture for " + type);
       count++;
     }
     System.out.println("Generated codecs in scope: " + count + " of " + inputs.size());
@@ -149,17 +195,26 @@ final class Compatibility {
     return ctor.newInstance();
   }
 
-  private static void populate(final Object value, final JsonNode seeds, final String scenario)
+  private static void populate(final Object value, final Inputs seeds, final String scenario)
       throws Exception {
-    if (scenario.equals("reset")) {
-      wrap(value, seeds.required("dirty").binaryValue());
-      reset(value);
-    }
-    final var input =
-        seeds.required(scenario.equals("reset") ? "defaults" : scenario).binaryValue();
+    final byte[] input =
+        switch (scenario) {
+          case "defaults" -> seeds.defaults();
+          case "full" -> seeds.full();
+          case "unknown" -> seeds.unknown();
+          case "reset" -> {
+            // Reset is a sequence, not a fourth input: a reused instance must look like a fresh
+            // one.
+            wrap(value, seeds.dirty());
+            reset(value);
+            yield seeds.defaults();
+          }
+          default -> throw new IllegalArgumentException("Unknown scenario: " + scenario);
+        };
     // For writable defaults, observe reset itself rather than resetting again inside wrap.
     if (input.length != 1 || input[0] != (byte) 0x80) wrap(value, input);
     if (scenario.equals("full")) {
+      // Exercise selected setters after decoding, including string and integer width boundaries.
       if (value instanceof MessageRecord message) {
         message.setName("λ".repeat(160)).setDeadline(Long.MAX_VALUE).setTimeToLive(128);
       } else if (value instanceof JobActivationPropertiesImpl job) {
@@ -201,6 +256,7 @@ final class Compatibility {
     if (value instanceof BufferReader reader) {
       reader.wrap(buffer, 0, bytes.length);
     } else {
+      // Some nested types only expose the streaming API, which does not reset on read.
       reset(value);
       value
           .getClass()
