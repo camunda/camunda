@@ -186,6 +186,42 @@ final class RaftIncarnationResponseTest {
   }
 
   @Test
+  void shouldTakeTheGreaterTermOfAVoteOfAVoterThatTheNewConfigurationKeeps() {
+    // given a candidate whose vote request to a member is in flight when a forced configuration
+    // adds a fourth voter, and the member, which stays the same voter, is at a greater term
+    final var election = startElection();
+    forceConfigure(election.candidate(), election.term(), withAFourthVoter(election.candidate()));
+    context(election.voter()).setTerm(election.term() + 10);
+
+    // when it rejects the vote with its term
+    deliverVoteResponse(election);
+
+    // then the candidate takes the term and gives up the election
+    assertThat(context(election.candidate()).getTerm()).isEqualTo(election.term() + 10);
+    assertThat(context(election.candidate()).getRole()).isEqualTo(Role.FOLLOWER);
+  }
+
+  @Test
+  void shouldTakeTheGreaterTermOfAPollOfAVoterThatTheNewConfigurationKeeps() {
+    // given a follower whose poll request to a member is in flight when a forced configuration
+    // adds a fourth voter, and the member, which stays the same voter, is at a greater term
+    final var follower = MEMBERS.get(2);
+    final var voter = MEMBERS.get(1);
+    MEMBERS.forEach(member -> context(member).setTerm(1));
+    raft.tickElectionTimeout(follower);
+    raft.runUntilDone(follower);
+    forceConfigure(follower, 1, withAFourthVoter(follower));
+    context(voter).setTerm(11);
+
+    // when it answers the poll with its term
+    deliver(voter);
+    deliver(follower);
+
+    // then the follower takes the term, so that it no longer follows a leader of term 1
+    assertThat(context(follower).getTerm()).isEqualTo(11);
+  }
+
+  @Test
   void shouldNotBecomeACandidateWithThePollOfAMemberThatIsBeingRemoved() {
     // given a follower whose poll request to a member is in flight when it appends a
     // configuration that removes the member, which is not committed yet
@@ -561,6 +597,12 @@ final class RaftIncarnationResponseTest {
                         new DefaultRaftMember(m.memberId(), type, Instant.now(), m.incarnation())
                     : m)
         .toList();
+  }
+
+  private List<RaftMember> withAFourthVoter(final MemberId member) {
+    final var voters = new ArrayList<>(context(member).getCluster().getMembers());
+    voters.add(new DefaultRaftMember(MemberId.from("3"), RaftMember.Type.ACTIVE, Instant.now()));
+    return voters;
   }
 
   private void setIncarnation(final MemberId member, final long incarnation) {

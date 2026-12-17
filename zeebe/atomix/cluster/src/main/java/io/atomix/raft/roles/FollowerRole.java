@@ -181,13 +181,17 @@ public final class FollowerRole extends ActiveRole {
       raft.getProtocol()
           .poll(member.memberId(), request)
           .whenCompleteAsync(
-              (response, error) ->
-                  handlePollResponse(
-                      complete,
-                      quorum,
-                      member,
-                      response,
-                      raft.responseError(member.memberId(), configuration, response, error)),
+              (response, sendError) -> {
+                final var error =
+                    raft.responseError(member.memberId(), configuration, response, sendError);
+                if (isRunning()
+                    && raft.isTermOfUnchangedVoter(
+                        error, member.memberId(), configuration, response)
+                    && response.term() > raft.getTerm()) {
+                  raft.setTerm(response.term());
+                }
+                handlePollResponse(complete, quorum, member, response, error);
+              },
               raft.getThreadContext());
     }
   }

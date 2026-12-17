@@ -500,8 +500,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    * the response also counts as a failed request if the configuration changed since the request was
    * sent. The quorum counts the voters of the configuration the request was sent with, and the
    * member may since have been removed, demoted, or replaced by another incarnation, or other
-   * voters may have been added: its answer can change neither the votes nor the term. Must be
-   * called on the Raft thread.
+   * voters may have been added: its answer cannot change the votes. Its term still counts if {@link
+   * #isTermOfUnchangedVoter}. Must be called on the Raft thread.
    *
    * @param sentWith the configuration that this server had when the request was sent
    */
@@ -517,6 +517,37 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       return new StaleRequestException(from, sentWith);
     }
     return responseError(from, response, null);
+  }
+
+  /**
+   * Whether the term of a vote or poll response still counts although {@link
+   * #responseError(MemberId, Configuration, AbstractRaftResponse, Throwable)} gave the error: the
+   * configuration changed, but the member is the same voter, of the same incarnation, in both
+   * configurations, and it answered as that incarnation. Without this, a server would keep
+   * following a leader of a lower term than the one a voter told it about. Must be called on the
+   * Raft thread.
+   */
+  public boolean isTermOfUnchangedVoter(
+      final Throwable error,
+      final MemberId from,
+      final Configuration sentWith,
+      final AbstractRaftResponse response) {
+    if (!(error instanceof StaleRequestException) || response == null) {
+      return false;
+    }
+    final var before = voter(sentWith, from);
+    final var now = voter(cluster.getConfiguration(), from);
+    return before != null
+        && now != null
+        && before.incarnation() == now.incarnation()
+        && now.incarnation() == response.incarnation();
+  }
+
+  private static RaftMember voter(final Configuration configuration, final MemberId id) {
+    return configuration.allMembers().stream()
+        .filter(m -> m.memberId().equals(id) && m.getType() == RaftMember.Type.ACTIVE)
+        .findAny()
+        .orElse(null);
   }
 
   public int getMaxAppendBatchSize() {

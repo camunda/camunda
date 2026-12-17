@@ -225,7 +225,13 @@ public final class CandidateRole extends ActiveRole {
       final VoteRequest request,
       final VoteResponse response,
       final Throwable error) {
-    if (error != null) {
+    if (raft.isTermOfUnchangedVoter(error, member.memberId(), configuration, response)
+        && response.term() > raft.getTerm()) {
+      log.debug("Received greater term from {}", member);
+      raft.setTerm(response.term());
+      complete.set(true);
+      raft.transition(RaftServer.Role.FOLLOWER);
+    } else if (error != null) {
       onVoteResponseError(complete, quorum, configuration, member, request, error);
     } else {
       if (response.term() > raft.getTerm()) {
