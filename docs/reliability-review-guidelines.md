@@ -31,8 +31,9 @@ or ships defaults, including the communication between brokers and gateways. The
 
 Every rule has the same parts, in the same order: the rule itself, **Look for**, **Failure
 scenario**, **Does not apply when** and **Sources**. When two rules fit the same code, the "Does
-not apply when" of one says which wins, and the problem is reported once, under that rule. The
-steps of a review are in the `reliability-review` skill.
+not apply when" of one says which wins, and the problem is reported once, under that rule. If
+neither says, the lower-numbered rule wins. The steps of a review are in the `reliability-review`
+skill.
 
 ## 3. Failure scenarios
 

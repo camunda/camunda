@@ -76,7 +76,8 @@ camunda/camunda#73688.
 5. **Draft every finding first.** Then, for each one:
    - check the rule's "Does not apply when";
    - merge it with any other draft about the same lines and the same failure, and report the merged
-     one under a single rule: the one that the others' "Does not apply when" hands it to;
+     one under a single rule: the one that the others' "Does not apply when" hands it to, or, if
+     none does, the lowest-numbered;
    - count the steps the code does not show and let Confidence below decide: none is a finding,
      exactly one is a question naming that step, two or more is a drop;
    - drop it if the change neither introduces the problem nor makes it worse.
