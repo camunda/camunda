@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
@@ -200,6 +201,21 @@ class OptimizePrivateKeyJwtIntegrationTest {
   }
 
   private void stubTokenEndpoint(final String nonce, final long expiresInSeconds) throws Exception {
+    stubFor(
+        post(urlEqualTo(TOKEN_PATH))
+            .withRequestBody(containing("grant_type="))
+            .willReturn(tokenResponse(nonce, expiresInSeconds)));
+    // A short-lived refreshed token could expire before the test reads the session, and then a
+    // second refresh would follow. Thus only the login token is short-lived.
+    stubFor(
+        post(urlEqualTo(TOKEN_PATH))
+            .atPriority(1)
+            .withRequestBody(containing("grant_type=refresh_token"))
+            .willReturn(tokenResponse(nonce, 3600)));
+  }
+
+  private static ResponseDefinitionBuilder tokenResponse(
+      final String nonce, final long expiresInSeconds) throws Exception {
     final String body =
         new ObjectMapper()
             .writeValueAsString(
@@ -209,10 +225,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
                     "expires_in", expiresInSeconds,
                     "refresh_token", "refresh-token-1",
                     "id_token", idToken(nonce)));
-    stubFor(
-        post(urlEqualTo(TOKEN_PATH))
-            .withRequestBody(containing("grant_type="))
-            .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(body)));
+    return aResponse().withHeader("Content-Type", "application/json").withBody(body);
   }
 
   private static String idToken(final String nonce) throws Exception {
