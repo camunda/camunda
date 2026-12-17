@@ -97,7 +97,7 @@ test.describe('redirect after login', () => {
 	});
 });
 
-test('should show an error for wrong credentials', async ({network, loginPage}) => {
+test('should submit prefilled credentials without changing focus', async ({network, page, loginPage}) => {
 	network.use(
 		mockCurrentUserEndpoint({
 			successResponse: new HttpResponse(null, {status: 401}),
@@ -108,8 +108,15 @@ test('should show an error for wrong credentials', async ({network, loginPage}) 
 	);
 
 	await loginPage.goto();
-	await loginPage.fillCredentials('demo', 'wrong-password');
-	await loginPage.passwordInput.press('Enter');
+
+	await expect(loginPage.usernameInput).toBeFocused();
+	await expect(loginPage.errorMessage).toHaveCount(0);
+
+	await loginPage.simulateAutofill('demo', 'wrong-password');
+	await expect(loginPage.usernameInput).toHaveValue('demo');
+	await expect(loginPage.passwordInput).toHaveValue('wrong-password');
+	await expect(loginPage.usernameInput).toBeFocused();
+	await page.keyboard.press('Enter');
 
 	await expect(loginPage.errorMessage).toContainText(/username and password do not match/i);
 });

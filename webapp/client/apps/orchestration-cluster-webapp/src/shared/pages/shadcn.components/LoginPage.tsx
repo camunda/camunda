@@ -49,6 +49,7 @@ const LoginPageForm: React.FC<{
 			error={submitError}
 			usernameInputProps={{
 				...username.input,
+				autoFocus: true,
 				label: t('loginUsernameFieldLabel'),
 				placeholder: t('loginUsernameFieldPlaceholder'),
 				// aria-required only: an actual `required` attribute would trigger native
