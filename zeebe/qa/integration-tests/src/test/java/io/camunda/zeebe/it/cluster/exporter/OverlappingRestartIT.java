@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AutoClose;
@@ -57,6 +58,7 @@ final class OverlappingRestartIT {
     BatchExporter.ALPHA_REPLAYED.clear();
     BatchExporter.BETA_REPLAYED.clear();
     BatchExporter.BETA_ORIGINAL.clear();
+    BatchExporter.invalidReplay = null;
     BatchExporter.retrying = false;
     BatchExporter.available = false;
     cluster.start().awaitCompleteTopology();
@@ -104,6 +106,27 @@ final class OverlappingRestartIT {
   }
 
   @Test
+  void shouldRejectAnInvalidReplayPositionWhileAnotherExporterIsCatchingUp() {
+    // given
+    final var expected = List.copyOf(BatchExporter.ALPHA_ORIGINAL).subList(1, 10);
+    restart("alpha");
+    Awaitility.await().atMost(Duration.ofSeconds(30)).until(() -> BatchExporter.retrying);
+
+    // when
+    final var accepted = new CompletableFuture<Boolean>();
+    BatchExporter.invalidReplay = accepted;
+    restart("beta");
+
+    // then
+    assertThat(accepted).succeedsWithin(Duration.ofSeconds(30)).isEqualTo(false);
+    BatchExporter.available = true;
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> BatchExporter.ALPHA_REPLAYED.contains(expected.getLast()));
+    assertThat(BatchExporter.ALPHA_REPLAYED).startsWith(expected.toArray(Long[]::new));
+  }
+
+  @Test
   void shouldNotRedeliverBufferedRecordsToAnExporterThatDidNotRestart() {
     // given
     final var lastBuffered = BatchExporter.BETA_ORIGINAL.get(9);
@@ -138,6 +161,7 @@ final class OverlappingRestartIT {
     static final List<Long> ALPHA_REPLAYED = new CopyOnWriteArrayList<>();
     static final List<Long> BETA_ORIGINAL = new CopyOnWriteArrayList<>();
     static final List<Long> BETA_REPLAYED = new CopyOnWriteArrayList<>();
+    static volatile CompletableFuture<Boolean> invalidReplay;
     static volatile boolean retrying;
     static volatile boolean available;
     private boolean alpha;
@@ -154,6 +178,9 @@ final class OverlappingRestartIT {
     @Override
     public void open(final Controller controller) {
       this.controller = controller;
+      if (!alpha && replacement && invalidReplay != null) {
+        invalidReplay.complete(controller.requestReplay(Long.MAX_VALUE));
+      }
     }
 
     @Override

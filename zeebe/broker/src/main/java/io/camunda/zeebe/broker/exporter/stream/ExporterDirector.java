@@ -801,7 +801,10 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     if (allExportersOpened
         && logStreamReader.hasNext()
         && logStreamReader.peekNext().getPosition() <= lastExportedPosition) {
-      return true;
+      // A failed seek also moves the reader, so check the target without disturbing the replay.
+      try (final var probe = logStream.newLogStreamReader()) {
+        return probe.seek(lastExportedPosition);
+      }
     }
     LOG.info("Replay requested: seeking log reader to position {}", lastExportedPosition);
 
