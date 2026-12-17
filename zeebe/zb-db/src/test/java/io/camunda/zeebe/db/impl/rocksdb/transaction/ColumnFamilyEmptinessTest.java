@@ -95,13 +95,11 @@ final class ColumnFamilyEmptinessTest {
     final var iterator = mock(RocksIterator.class);
     when(db.newIterator(eq(handle), any(ReadOptions.class))).thenReturn(iterator);
     final var hints = new ColumnFamilyEmptiness();
-    final var prefix =
-        ByteBuffer.allocate(Long.BYTES).order(ZB_DB_BYTE_ORDER).putLong(TIMERS.getValue()).array();
     when(iterator.isValid())
         .thenAnswer(
             ignored -> {
               // A writer invalidates the hint after the iterator has taken its snapshot.
-              hints.beforePut(prefix, prefix.length);
+              hints.beforePut(TIMERS.getValue());
               return false;
             });
 
