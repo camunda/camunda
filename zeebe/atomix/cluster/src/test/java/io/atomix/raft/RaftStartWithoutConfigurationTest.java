@@ -348,7 +348,7 @@ final class RaftStartWithoutConfigurationTest {
                       member(ID_1, Type.ACTIVE, 5),
                       member(ID_2, Type.ACTIVE, 0),
                       member(SENDER, Type.ACTIVE, 0)))));
-      log.flush();
+      log.flushSync(log.getLastIndex());
     }
 
     // when it restarts, again without a stored configuration

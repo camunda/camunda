@@ -45,6 +45,7 @@ import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogReader;
 import io.atomix.raft.storage.system.Configuration;
+import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.zeebe.journal.CheckedJournalException;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalException;
@@ -59,6 +60,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AutoClose;
@@ -83,6 +85,7 @@ final class PassiveRoleTest {
 
     log = mock(RaftLog.class);
     when(log.flushesDirectly()).thenReturn(true);
+    when(log.flush(anyLong())).thenReturn(CompletableFuture.completedFuture(null));
     when(ctx.getLog()).thenReturn(log);
 
     final PersistedSnapshot snapshot = mock(PersistedSnapshot.class);
@@ -156,7 +159,7 @@ final class PassiveRoleTest {
         role.handleAppend(ProtocolVersionHandler.transform(request)).join();
 
     // then
-    verify(log, times(1)).flush();
+    verify(log, times(1)).flush(2L);
     assertThat(response.lastLogIndex()).isEqualTo(2);
   }
 
@@ -186,7 +189,7 @@ final class PassiveRoleTest {
         role.handleAppend(ProtocolVersionHandler.transform(request)).join();
 
     // then
-    verify(log, times(1)).flush();
+    verify(log, times(1)).flush(1L);
     assertThat(response.lastLogIndex()).isOne();
   }
 
@@ -212,7 +215,7 @@ final class PassiveRoleTest {
         role.handleAppend(ProtocolVersionHandler.transform(request)).join();
 
     // then
-    verify(log, never()).flush();
+    verify(log, never()).flush(anyLong());
     assertThat(response.lastLogIndex()).isZero();
   }
 
@@ -244,7 +247,7 @@ final class PassiveRoleTest {
     role.handleAppend(ProtocolVersionHandler.transform(request)).join();
 
     // then
-    verify(log, times(1)).flush();
+    verify(log, times(1)).flush(2L);
   }
 
   @Test
@@ -275,6 +278,135 @@ final class PassiveRoleTest {
         role.handleAppend(ProtocolVersionHandler.transform(request)).toCompletableFuture().join();
     // then
     assertThat(result.succeeded()).isFalse();
+  }
+
+  @Test
+  void shouldAcknowledgeAndCommitOnlyAfterTheFlushCompletes() {
+    // given
+    final var flush = pendingFlush();
+
+    // when
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(appendRequest()));
+
+    // then
+    assertThat(response).isNotDone();
+    verify(ctx, never()).setCommitIndex(anyLong());
+    when(log.getLastFlushedIndex()).thenReturn(1L);
+    flush.complete(null);
+    runFlushCallback();
+    assertThat(response.resultNow().succeeded()).isTrue();
+    verify(ctx).setCommitIndex(1);
+  }
+
+  @Test
+  void shouldRejectAnAppendWhenTheFlushFails() {
+    // given
+    final var flush = pendingFlush();
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(appendRequest()));
+
+    // when
+    flush.completeExceptionally(new FlushException(new IOException("failed to sync")));
+    runFlushCallback();
+
+    // then
+    assertThat(response.resultNow().succeeded()).isFalse();
+    verify(ctx, never()).setCommitIndex(anyLong());
+  }
+
+  @Test
+  void shouldRejectAnAppendIfThePrefixWasTruncatedBeforeTheCallback() {
+    // given - disk completed but the response is queued
+    final var flush = pendingFlush();
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(appendRequest()));
+    flush.complete(null);
+
+    // when
+    when(log.getLastFlushedIndex()).thenReturn(0L);
+    runFlushCallback();
+
+    // then
+    assertThat(response.resultNow().succeeded()).isFalse();
+    verify(ctx, never()).setCommitIndex(anyLong());
+  }
+
+  @Test
+  void shouldRejectAnAppendIfSnapshotInstallationResetTheLogBeforeTheCallback() {
+    // given - the flush completed, but the Raft thread has not handled it yet
+    final var flush = pendingFlush();
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(appendRequest()));
+    flush.complete(null);
+
+    // when - a snapshot reset the log but failed to persist
+    when(log.getFirstIndex()).thenReturn(11L);
+    when(log.getLastFlushedIndex()).thenReturn(10L);
+    runFlushCallback();
+
+    // then
+    assertThat(response.resultNow().succeeded()).isFalse();
+    verify(ctx, never()).setCommitIndex(anyLong());
+  }
+
+  @Test
+  void shouldIgnoreAQueuedCallbackAfterDeactivation() {
+    final var flush = pendingFlush();
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(appendRequest()));
+    verify(ctx).trackPendingAppend(response);
+    flush.complete(null);
+    when(log.getLastFlushedIndex()).thenReturn(1L);
+
+    // when - deactivation cancels the response
+    response.cancel(false);
+    runFlushCallback();
+
+    // then
+    verify(ctx, never()).setCommitIndex(anyLong());
+  }
+
+  @Test
+  void shouldNotAcknowledgeAnOldAppendAfterTheIndexWasReusedInANewTerm() {
+    // given
+    final var flush = pendingFlush();
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(appendRequest()));
+    flush.complete(null);
+
+    // when - a different record at the same index is already durable
+    when(ctx.getTerm()).thenReturn(2L);
+    when(log.getLastFlushedIndex()).thenReturn(1L);
+    runFlushCallback();
+
+    // then
+    assertThat(response.resultNow().succeeded()).isFalse();
+    assertThat(response.resultNow().term()).isEqualTo(2L);
+    verify(ctx, never()).setCommitIndex(anyLong());
+  }
+
+  @Test
+  void shouldFlushBeforeAcknowledgingAHeartbeatAfterAnUnflushedAppend() {
+    // given
+    givenLastEntry(2, 1);
+    when(log.getLastFlushedIndex()).thenReturn(1L);
+
+    // when
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(heartbeat())).join();
+
+    // then
+    verify(log).flush(2L);
+    assertThat(response.succeeded()).isTrue();
+    assertThat(response.lastLogIndex()).isEqualTo(2);
+  }
+
+  @Test
+  void shouldNotFlushForAHeartbeatOfDurableRecords() {
+    // given
+    givenLastEntry(2, 1);
+    when(log.getLastFlushedIndex()).thenReturn(2L);
+
+    // when
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(heartbeat())).join();
+
+    // then
+    verify(log, never()).flush(anyLong());
+    assertThat(response.succeeded()).isTrue();
   }
 
   @Test
@@ -460,7 +592,7 @@ final class PassiveRoleTest {
     // then - the append is not processed any further
     assertThat(response.succeeded()).isFalse();
     verify(log, never()).append(any(ReplicatableJournalRecord.class));
-    verify(log, never()).flush();
+    verify(log, never()).flush(anyLong());
   }
 
   /** A snapshot at index 9 of term 4, and a log with the entries 10 to 12 of term 5. */
@@ -694,6 +826,50 @@ final class PassiveRoleTest {
     // understates the leader's log and cannot be used to detect data loss. The local log end never
     // trips the check, which is the point: an ex-leader demoted to PASSIVE tripped it spuriously.
     verify(ctx).setFirstCommitIndex(2, 120);
+  }
+
+  private static VersionedAppendRequest appendRequest() {
+    return VersionedAppendRequest.builder()
+        .withTerm(1)
+        .withLeader(MemberId.anonymous())
+        .withPrevLogTerm(0)
+        .withPrevLogIndex(0)
+        .withEntries(List.of(new ReplicatableJournalRecord(1, 1, 1, new byte[1])))
+        .withCommitIndex(1)
+        .build();
+  }
+
+  private static VersionedAppendRequest heartbeat() {
+    return VersionedAppendRequest.builder()
+        .withTerm(1)
+        .withLeader(MemberId.anonymous())
+        .withPrevLogTerm(1)
+        .withPrevLogIndex(2)
+        .withEntries(List.of())
+        .withCommitIndex(2)
+        .build();
+  }
+
+  private CompletableFuture<Void> pendingFlush() {
+    final var flush = new CompletableFuture<Void>();
+    when(log.flush(anyLong())).thenReturn(flush);
+    when(log.append(any(ReplicatableJournalRecord.class)))
+        .thenReturn(mock(IndexedRaftLogEntry.class));
+    when(ctx.getThreadContext()).thenReturn(mock(ThreadContext.class));
+    return flush;
+  }
+
+  private void runFlushCallback() {
+    final var callback = ArgumentCaptor.forClass(Runnable.class);
+    verify(ctx.getThreadContext()).execute(callback.capture());
+    callback.getValue().run();
+  }
+
+  private void givenLastEntry(final long index, final long term) {
+    final var lastEntry = mock(IndexedRaftLogEntry.class);
+    when(lastEntry.index()).thenReturn(index);
+    when(lastEntry.term()).thenReturn(term);
+    when(log.getLastEntry()).thenReturn(lastEntry);
   }
 
   private void setPendingSnapshot(final ReceivedSnapshot snapshot) throws Exception {
