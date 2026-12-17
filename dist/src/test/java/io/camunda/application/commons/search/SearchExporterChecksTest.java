@@ -20,6 +20,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
@@ -38,6 +40,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 
 class SearchExporterChecksTest {
 
@@ -127,7 +130,7 @@ class SearchExporterChecksTest {
   @Test
   void shouldReadTheSchemaVersionWithTheNewPasswordOfACamundaExporterOnOpensearch() {
     // given
-    final var exporter = camundaExporterOnOpensearch();
+    final var exporter = camundaExporterOnOpensearch(false);
 
     // when
     final var check = check(exporter);
@@ -171,16 +174,43 @@ class SearchExporterChecksTest {
   }
 
   @Test
-  void shouldNotCheckAnOpensearchExporterThatAuthenticatesWithAws() {
+  void shouldCheckTheNewPasswordWhenTheOpensearchExporterFallsBackToBasic() throws Exception {
     // given
     final var exporter = recordExporter(OPENSEARCH_EXPORTER);
     exporter.getArgs().put("aws", Map.of("enabled", true));
+    final var check =
+        SearchExporterChecks.of(exporter, SearchExporterChecksTest::unavailableAwsCredentials)
+            .orElseThrow();
 
     // when
-    final var check = SearchExporterChecks.of(exporter);
+    check.check(withPassword(exporter, "authentication", "new"));
 
     // then
-    assertThat(check).isEmpty();
+    server.verify(
+        getRequestedFor(urlPathEqualTo("/")).withHeader("Authorization", equalTo(basic("new"))));
+  }
+
+  @Test
+  void shouldCheckTheNewPasswordWhenTheCamundaExporterFallsBackToBasic() throws Exception {
+    // given
+    final var exporter = camundaExporterOnOpensearch(true);
+    final var check =
+        SearchExporterChecks.of(exporter, SearchExporterChecksTest::unavailableAwsCredentials)
+            .orElseThrow();
+
+    // when
+    check.check(withPassword(exporter, "connect", "new"));
+
+    // then
+    server.verify(
+        getRequestedFor(urlPathMatching("/.*/_doc/schema-version"))
+            .withHeader("Authorization", equalTo(basic("new"))));
+  }
+
+  private static DefaultCredentialsProvider unavailableAwsCredentials() {
+    final var provider = mock(DefaultCredentialsProvider.class);
+    when(provider.resolveCredentials()).thenThrow(new IllegalStateException("AWS unavailable"));
+    return provider;
   }
 
   @Test
@@ -211,10 +241,11 @@ class SearchExporterChecksTest {
     return BrokerBasedPropertiesOverride.convert(camunda).getExporters().get("camundaexporter");
   }
 
-  private static ExporterCfg camundaExporterOnOpensearch() {
+  private static ExporterCfg camundaExporterOnOpensearch(final boolean awsEnabled) {
     final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.opensearch);
     final var opensearch = camunda.getData().getSecondaryStorage().getOpensearch();
+    opensearch.setAwsEnabled(awsEnabled);
     opensearch.setUrl(server.baseUrl());
     opensearch.setUsername("user");
     opensearch.setPassword("old");

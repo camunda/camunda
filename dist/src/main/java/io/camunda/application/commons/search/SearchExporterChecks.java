@@ -22,7 +22,9 @@ import java.io.Closeable;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 
 /**
  * Validates new Elasticsearch or OpenSearch credentials using the same client configuration as the
@@ -39,27 +41,26 @@ public final class SearchExporterChecks {
 
   private SearchExporterChecks() {}
 
-  /** Skips unsupported exporters and clients that use the node's AWS credentials. */
   public static Optional<Check> of(final ExporterCfg exporter) {
-    final Map<String, ?> args = exporter.getArgs() == null ? Map.of() : exporter.getArgs();
+    return of(exporter, () -> DefaultCredentialsProvider.builder().build());
+  }
+
+  static Optional<Check> of(
+      final ExporterCfg exporter, final Supplier<DefaultCredentialsProvider> credentials) {
+    // The connector can fall back to basic authentication even when AWS is enabled.
+    // Only changes to referenced usernames and passwords trigger a check.
     return switch (exporter.getClassName()) {
-      case CAMUNDA_EXPORTER ->
-          config(io.camunda.exporter.config.ExporterConfiguration.class, args)
-                  .getConnect()
-                  .isAwsEnabled()
-              ? Optional.empty()
-              : Optional.of(SearchExporterChecks::checkCamundaExporter);
+      case CAMUNDA_EXPORTER -> Optional.of(args -> checkCamundaExporter(args, credentials));
       case ELASTICSEARCH_EXPORTER -> Optional.of(SearchExporterChecks::checkElasticsearchExporter);
-      case OPENSEARCH_EXPORTER ->
-          config(OpensearchExporterConfiguration.class, args).aws.isEnabled()
-              ? Optional.empty()
-              : Optional.of(SearchExporterChecks::checkOpensearchExporter);
+      case OPENSEARCH_EXPORTER -> Optional.of(args -> checkOpensearchExporter(args, credentials));
       case null, default -> Optional.empty();
     };
   }
 
   /** The Camunda exporter needs to read the schema version, but not cluster health. */
-  private static void checkCamundaExporter(final Map<String, ?> args) throws Exception {
+  private static void checkCamundaExporter(
+      final Map<String, ?> args, final Supplier<DefaultCredentialsProvider> credentials)
+      throws Exception {
     final var connect =
         config(io.camunda.exporter.config.ExporterConfiguration.class, args).getConnect();
     final var elasticsearch = connect.getTypeEnum().isElasticSearch();
@@ -67,6 +68,7 @@ public final class SearchExporterChecks {
         SearchConnectionCheck.readingSchemaVersion(elasticsearch, connect.getIndexPrefix(), false);
     final var objectMapper = new JacksonConfiguration(connect).createObjectMapper();
     try (final var plugins = new PluginRepository();
+        final var provider = connect.isAwsEnabled() ? credentials.get() : null;
         final Closeable transport =
             elasticsearch
                 ? new ElasticsearchConnector(connect, objectMapper, plugins)
@@ -74,6 +76,8 @@ public final class SearchExporterChecks {
                     ._transport()
                 : OpensearchConnector.builder()
                     .configuration(connect)
+                    .credentialsProvider(provider)
+                    .awsTransportCredentials(provider)
                     .objectMapper(objectMapper)
                     .pluginRepository(plugins)
                     .build()
@@ -95,11 +99,19 @@ public final class SearchExporterChecks {
     }
   }
 
-  private static void checkOpensearchExporter(final Map<String, ?> args) throws Exception {
+  private static void checkOpensearchExporter(
+      final Map<String, ?> args, final Supplier<DefaultCredentialsProvider> credentials)
+      throws Exception {
     final var config = config(OpensearchExporterConfiguration.class, args);
     try (final var plugins = new PluginRepository();
+        final var provider = config.aws.isEnabled() ? credentials.get() : null;
         final var transport =
-            new OpensearchClientFactory(config, plugins).createClient()._transport()) {
+            (provider == null
+                    ? new OpensearchClientFactory(config, plugins)
+                    : new OpensearchClientFactory(
+                        config, config.getObjectMapper(), provider, plugins))
+                .createClient()
+                ._transport()) {
       SearchConnectionCheck.authenticating().check(transport);
     }
   }
