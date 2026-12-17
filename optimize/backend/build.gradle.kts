@@ -143,6 +143,7 @@ dependencies {
   implementation(libs.jakarta.servlet.jakarta.servlet.api.optimize)
   implementation(libs.com.nimbusds.nimbus.jose.jwt)
   runtimeOnly(libs.org.jetbrains.annotations)
+  testImplementation(libs.com.tngtech.archunit.archunit)
   testImplementation(libs.io.github.netmikey.logunit.logunit.log4j2)
   testImplementation(project(":camunda-client-java"))
   testImplementation(libs.jakarta.ws.rs.jakarta.ws.rs.api)

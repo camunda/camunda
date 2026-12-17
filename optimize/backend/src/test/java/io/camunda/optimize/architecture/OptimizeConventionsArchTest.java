@@ -16,10 +16,13 @@ import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING;
 import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
 
+import com.tngtech.archunit.ArchConfiguration;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.stereotype.Component;
@@ -49,6 +52,7 @@ class OptimizeConventionsArchTest {
 
   @BeforeAll
   static void importClasses() {
+    ArchConfiguration.get().setProperty("freeze.store.default.path", violationStore().toString());
     classes =
         new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
@@ -171,6 +175,23 @@ class OptimizeConventionsArchTest {
   @Test
   void shouldThrowSpecificExceptions() {
     check(NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS);
+  }
+
+  /**
+   * The store lives in the source tree so that it is versioned. Maven runs tests from {@code
+   * target/} and Gradle from the module directory, so it is looked up from the working directory
+   * upwards.
+   */
+  private static Path violationStore() {
+    final Path store = Path.of("src", "test", "resources", "archunit-store");
+    Path dir = Path.of("").toAbsolutePath();
+    while (dir != null) {
+      if (Files.isDirectory(dir.resolve(store))) {
+        return dir.resolve(store);
+      }
+      dir = dir.getParent();
+    }
+    throw new IllegalStateException("No " + store + " above " + Path.of("").toAbsolutePath());
   }
 
   private static void check(final ArchRule rule) {
