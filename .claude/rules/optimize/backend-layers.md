@@ -12,8 +12,14 @@ services.
   `*Service` classes and never touch the database.
 - `*Service` classes (under `service/`) hold the business logic. One endpoint may use several
   services.
-- Only `*Reader` / `*Writer` implementations (under `service/db/`) talk to Elasticsearch or
-  OpenSearch. Services depend on the interface, never on an `*ES`/`*OS` class.
+- Database access goes through `*Reader` / `*Writer` interfaces (under `service/db/`) by
+  convention. The import pipelines follow it strictly. Some areas have their own database-facing
+  classes instead: the `*Repository` classes in `service/db/repository/`, report evaluation
+  (`service/db/{es,os}/report/`), the Zeebe record fetchers
+  (`service/importing/zeebe/fetcher/{es,os}/`) and `StatusCheckingService{ES,OS}`. Use what the
+  area you are in already uses, and don't add database client calls to a `*RestService` or a plain
+  `*Service`.
+- Services depend on the database-agnostic interface, never on an `*ES`/`*OS` class.
 - Request payloads are `*RequestDto` and responses are `*ResponseDto`/`*Response`. Follow the
   naming already used in the package you are in.
 - `...Id` and `...Key` fields follow C7 naming (see `optimize/AGENTS.md`). Don't rename them.

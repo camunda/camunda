@@ -9,9 +9,15 @@ paths:
 # Optimize importer ↔ exporter filter coupling
 
 `OptimizeModeFilter` (`zeebe/exporter-filter/src/main/java/io/camunda/zeebe/exporter/filter/`)
-decides which Zeebe records the ES/OS exporter writes when Optimize mode is on. The Optimize Zeebe
-importer can only import what that filter lets through. Records it filters out never reach the
-indices, and nothing fails. Optimize just has no data.
+limits which Zeebe records the ES/OS exporter writes to its own indices when the exporter setting
+`index.optimizeModeEnabled` is on (the default). That is an exporter setting: it does not depend on
+whether Optimize is deployed or running. The Optimize Zeebe importer only imports what the exporter
+has written, so records the filter drops never reach Optimize, and nothing fails. Optimize just has
+no data.
+
+Optimize is not the only reader of the exported indices. Operate and Tasklist before 8.8 and Zeebe
+Analytics (SaaS) read them too. Don't decide what gets exported from Optimize's needs alone:
+consider those consumers where they are relevant.
 
 - If the importer starts reading a new value type or intent, add it to `OptimizeModeFilter` and
   `OptimizeModeFilterTest` in the same PR.

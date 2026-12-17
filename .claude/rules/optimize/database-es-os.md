@@ -17,6 +17,6 @@ startup with `@Conditional(ElasticSearchCondition.class)` or `@Conditional(OpenS
   the same PR. If something has no equivalent on the other database, say so in the PR.
 - New queries or mappings must be covered by integration tests that run against both databases
   (see `backend-testing.md`).
-- Changing an index mapping or an index's `VERSION` also needs an upgrade step (see
-  `schema-and-upgrade.md`).
+- Keep mapping changes additive. A change that is not additive, or one that bumps an index's
+  `VERSION`, also needs an upgrade step (see `schema-and-upgrade.md`).
 
