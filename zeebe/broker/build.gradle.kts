@@ -114,6 +114,7 @@ dependencies {
 }
 
 tasks.named<Test>("dockerIt") {
+  systemProperty("camunda.docker.test.enabled", "true")
   outputs.upToDateWhen { false }
   outputs.doNotCacheIf("Depends on the local container runtime and cgroup support") { true }
 }
