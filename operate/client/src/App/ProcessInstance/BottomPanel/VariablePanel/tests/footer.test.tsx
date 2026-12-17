@@ -187,6 +187,56 @@ describe('Footer', () => {
     expect(screen.getByRole('button', {name: /add variable/i})).toBeDisabled();
   });
 
+  it('should enable add variable button when a running flow node is selected after the root node', async () => {
+    processInstanceDetailsStore.setProcessInstance(instanceMock);
+    const mockSearchVariablesPayload = {
+      items: [],
+      page: {
+        totalItems: 0,
+      },
+    };
+    mockSearchVariables().withSuccess(mockSearchVariablesPayload);
+    mockSearchVariables().withSuccess(mockSearchVariablesPayload);
+    mockSearchVariables().withSuccess(mockSearchVariablesPayload);
+    mockSearchVariables().withSuccess(mockSearchVariablesPayload);
+    mockSearchJobs().withSuccess({items: [], page: {totalItems: 0}});
+    const mockFetchFlowNodeMetadataPayload = {
+      ...singleInstanceMetadata,
+      instanceMetadata: {
+        ...singleInstanceMetadata.instanceMetadata!,
+        endDate: null,
+      },
+    };
+    mockFetchFlowNodeMetadata().withSuccess(mockFetchFlowNodeMetadataPayload);
+    mockFetchFlowNodeMetadata().withSuccess(mockFetchFlowNodeMetadataPayload);
+
+    render(<VariablePanel setListenerTabVisibility={vi.fn()} />, {
+      wrapper: getWrapper(),
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', {name: /add variable/i})).toBeEnabled(),
+    );
+
+    act(() =>
+      flowNodeSelectionStore.setSelection({
+        flowNodeId: 'start',
+        flowNodeInstanceId: '2',
+        isMultiInstance: false,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        flowNodeMetaDataStore.state.metaData?.instanceMetadata?.endDate,
+      ).toEqual(null),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', {name: /add variable/i})).toBeEnabled(),
+    );
+  });
+
   it('should disable add variable button when loading', async () => {
     processInstanceDetailsStore.setProcessInstance(instanceMock);
 
