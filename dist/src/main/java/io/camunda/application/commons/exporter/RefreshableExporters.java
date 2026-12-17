@@ -11,6 +11,7 @@ import io.camunda.application.commons.secrets.RefreshableClients;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.SecretReferenceProperties;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
+import io.camunda.exporter.CamundaExporter;
 import io.camunda.secretstore.refresh.ClientRefreshException;
 import io.camunda.secretstore.refresh.RefreshableClient;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
@@ -113,6 +114,7 @@ public final class RefreshableExporters implements AutoCloseable {
     final var database = secondaryStorage.getDocumentBasedDatabase();
     final var configuredFromSecondaryStorage =
         BrokerBasedPropertiesOverride.CAMUNDA_EXPORTER_NAME.equals(exporterId)
+            && CamundaExporter.class.getName().equals(exporter.getClassName())
             && secondaryStorage.getAutoconfigureCamundaExporter()
             && database != null;
     SecretReferenceProperties.exporterArguments(exporter.getClassName())

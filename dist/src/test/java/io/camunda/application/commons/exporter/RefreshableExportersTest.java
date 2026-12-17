@@ -153,6 +153,24 @@ class RefreshableExportersTest {
   }
 
   @Test
+  void shouldNotInheritSecondaryStorageCredentialsForAnotherClassWithTheCamundaExporterId() {
+    // given
+    final var camunda = secondaryStorage();
+    camunda
+        .getData()
+        .getExporters()
+        .put(
+            "camundaexporter",
+            exporter(ELASTICSEARCH_EXPORTER, Map.of("url", "http://other:9200")));
+
+    // when
+    register(camunda);
+
+    // then
+    assertThat(clients.forPhysicalTenant(TENANT)).isEmpty();
+  }
+
+  @Test
   void shouldTakeTheCamundaExportersOwnPasswordOverThatOfTheSecondaryStorage() {
     // given
     final var camunda = secondaryStorage();
