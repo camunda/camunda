@@ -291,7 +291,7 @@ final class RaftReadLeaderConfigurationTest {
         .atMost(Duration.ofSeconds(10))
         .until(() -> onRaftThread(follower, () -> follower.getContext().getLeader() == null));
     final var reader = createServer(ID9, true, ID1, ID2, ID3);
-    reader.startWithoutConfiguration(0L).orTimeout(30, TimeUnit.SECONDS).join();
+    startWithoutConfiguration(reader, 0L);
 
     // when the server reads the configuration of the leader through the follower
     final var read = reader.readLeaderConfiguration(idOf(follower));
@@ -317,7 +317,7 @@ final class RaftReadLeaderConfigurationTest {
     final var reader = createServer(ID9, true, ID1, ID2, ID3);
     final var called = new AtomicInteger();
     reader.addFencedListener(called::incrementAndGet);
-    reader.startWithoutConfiguration(5L).orTimeout(30, TimeUnit.SECONDS).join();
+    startWithoutConfiguration(reader, 5L);
 
     // when member 9 of that incarnation reads the configuration of the leader
     final var read = reader.readLeaderConfiguration(idOf(leader));
@@ -390,7 +390,7 @@ final class RaftReadLeaderConfigurationTest {
                 .filter(server -> server != replaced)
                 .map(RaftReadLeaderConfigurationTest::idOf)
                 .toArray(MemberId[]::new));
-    replacement.startWithoutConfiguration(1L).orTimeout(30, TimeUnit.SECONDS).join();
+    startWithoutConfiguration(replacement, 1L);
     Awaitility.await("the new incarnation is passive and knows the leader")
         .atMost(Duration.ofSeconds(20))
         .until(
@@ -547,6 +547,12 @@ final class RaftReadLeaderConfigurationTest {
             .build();
     servers.add(server);
     return server;
+  }
+
+  /** Starts the server as the given incarnation, in place of the one it would generate. */
+  private static void startWithoutConfiguration(final RaftServer server, final long incarnation) {
+    server.getContext().getCluster().setLocalIncarnation(incarnation);
+    server.startWithoutConfiguration().orTimeout(30, TimeUnit.SECONDS).join();
   }
 
   private static CompletableFuture<Long> appendEntry(final RaftServer leader) {
