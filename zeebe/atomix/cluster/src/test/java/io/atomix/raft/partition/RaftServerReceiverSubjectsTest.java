@@ -85,10 +85,14 @@ public class RaftServerReceiverSubjectsTest {
     final var config = createConfig(receiveOnLegacySubject);
 
     // when
-    createRaftPartitionServer(group, config, tempDir);
+    final var server = createRaftPartitionServer(group, config, tempDir);
 
     // then
-    expectedHandlersByGroup.forEach(this::assertSubjectsRegistered);
+    try {
+      expectedHandlersByGroup.forEach(this::assertSubjectsRegistered);
+    } finally {
+      server.stop().join();
+    }
   }
 
   @ParameterizedTest
