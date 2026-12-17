@@ -956,13 +956,14 @@ public final class S3BackupStore implements BackupStore {
       }
     }
 
-    // Serialize admission with failure, not the asynchronous requests themselves.
-    private synchronized CompletableFuture<ListObjectsV2Response> requestPage(
+    private CompletableFuture<ListObjectsV2Response> requestPage(
         final String prefix,
         final Optional<String> delimiter,
         final Optional<String> continuationToken) {
-      if (failure != null) {
-        return CompletableFuture.failedFuture(failure);
+      // Admit on the volatile read: SDK submission can block and must not delay stopOnFailure.
+      final var stopped = failure;
+      if (stopped != null) {
+        return CompletableFuture.failedFuture(stopped);
       }
       return client.listObjectsV2(
           request -> {

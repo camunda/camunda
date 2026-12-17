@@ -10,6 +10,7 @@ package io.camunda.zeebe.backup.s3;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.spy;
@@ -37,6 +38,7 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
@@ -398,6 +400,43 @@ final class S3BackupStoreListTest {
     // then
     assertThatThrownBy(() -> statuses.get(5, TimeUnit.SECONDS)).hasRootCause(failure);
     assertThat(readManifests).isEmpty();
+  }
+
+  @Test
+  void shouldPropagateLegacyFailureWhileSubmittingCurrentContinuation() throws Exception {
+    // given
+    final var wildcard =
+        new BackupIdentifierWildcardImpl(
+            Optional.empty(), Optional.empty(), CheckpointPattern.of(700));
+    final var current = new CompletableFuture<Void>();
+    final var legacy = new CompletableFuture<Void>();
+    listingGates = Map.of("manifests/", current, "", legacy);
+    final var statuses = store.list(wildcard);
+    final var submitting = new CompletableFuture<Void>();
+    final var release = new CompletableFuture<Void>();
+    doAnswer(
+            invocation -> {
+              submitting.complete(null);
+              release.join();
+              return CompletableFuture.completedFuture(objects(List.of(), null));
+            })
+        .when(client)
+        .listObjectsV2(ArgumentMatchers.<Consumer<ListObjectsV2Request.Builder>>any());
+
+    try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      try {
+        // when
+        executor.submit(() -> current.complete(null));
+        submitting.get(5, TimeUnit.SECONDS);
+        final var failure = new RuntimeException("Cannot list legacy backups");
+        executor.submit(() -> legacy.completeExceptionally(failure));
+
+        // then
+        assertThatThrownBy(() -> statuses.get(5, TimeUnit.SECONDS)).hasRootCause(failure);
+      } finally {
+        release.complete(null);
+      }
+    }
   }
 
   @Test
