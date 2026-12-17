@@ -659,7 +659,7 @@ public final class DbProcessState implements MutableProcessState {
   @Override
   public DeployedProcess getLatestActiveProcessVersionByProcessId(
       final DirectBuffer processIdBuffer, final String tenantId) {
-    DeployedProcess process = getLatestProcessVersionByProcessId(processIdBuffer, tenantId);
+    final DeployedProcess process = getLatestProcessVersionByProcessId(processIdBuffer, tenantId);
     if (process == null) {
       return null;
     }
@@ -667,19 +667,8 @@ public final class DbProcessState implements MutableProcessState {
       return process;
     }
 
-    final int latestVersion = process.getVersion();
-    final var knownVersions = getKnownProcessVersions(bufferAsString(processIdBuffer), tenantId);
-    for (int i = knownVersions.size() - 1; i >= 0; i--) {
-      final int version = knownVersions.get(i).intValue();
-      if (version >= latestVersion) {
-        continue;
-      }
-      process = getProcessByProcessIdAndVersion(processIdBuffer, version, tenantId);
-      if (process != null && canStartInstances(process)) {
-        return process;
-      }
-    }
-    return null;
+    return findLatestActiveProcessVersionBefore(processIdBuffer, process.getVersion(), tenantId)
+        .orElse(null);
   }
 
   /**
