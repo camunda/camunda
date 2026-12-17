@@ -16,6 +16,8 @@ import java.util.concurrent.ThreadFactory;
 /** Runs background work on dedicated threads charged to the same budget as the tenant's actors. */
 public final class CpuBudgetScheduledThreadPoolExecutor extends ScheduledThreadPoolExecutor {
 
+  private static final long CANCELLATION_CHECK_INTERVAL_MS = 100;
+
   private final ThreadGroup threadGroup;
   private final CpuBudgetGate gate;
 
@@ -74,8 +76,10 @@ public final class CpuBudgetScheduledThreadPoolExecutor extends ScheduledThreadP
       return;
     }
     try {
-      // These tasks have already left the delay queue, so shutdown cannot cancel them there.
-      if (!gate.awaitOpen(() -> discardDeferredTask(future))) {
+      // Before run() starts, cancelling the future cannot interrupt the worker waiting here.
+      if (!gate.awaitOpen(
+          () -> future.isCancelled() || discardDeferredTask(future),
+          CANCELLATION_CHECK_INTERVAL_MS)) {
         future.cancel(false);
       }
     } catch (final InterruptedException e) {

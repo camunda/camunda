@@ -209,6 +209,41 @@ final class CpuBudgetScheduledThreadPoolExecutorTest {
   }
 
   @Test
+  void shouldTerminateAfterCancellingBudgetDeferredTaskWithDefaultPolicies() throws Exception {
+    // given
+    gate.setExhausted(true);
+    final var task = executor.submit(() -> 42);
+    awaitBudgetWait();
+
+    // when
+    task.cancel(true);
+    executor.shutdown();
+
+    // then
+    assertThat(executor.awaitTermination(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    assertThat(gate.isExhausted()).isTrue();
+  }
+
+  @Test
+  void shouldReleaseWorkerWhenDeferredTaskIsCancelledAfterShutdown() throws Exception {
+    // given - the worker starts waiting after the shutdown notification
+    gate.setExhausted(true);
+    final Future<?> task;
+    synchronized (gate) {
+      task = executor.submit(() -> {});
+      executor.shutdown();
+    }
+    awaitBudgetWait();
+
+    // when
+    task.cancel(false);
+
+    // then
+    assertThat(executor.awaitTermination(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    assertThat(gate.isExhausted()).isTrue();
+  }
+
+  @Test
   void shouldCancelWaitingTaskOnImmediateShutdown() throws Exception {
     gate.setExhausted(true);
     final var task = executor.submit(() -> 42);
@@ -245,7 +280,7 @@ final class CpuBudgetScheduledThreadPoolExecutorTest {
         .until(
             () ->
                 worker.get() != null
-                    && worker.get().getState() == Thread.State.WAITING
+                    && worker.get().getState() == Thread.State.TIMED_WAITING
                     && Arrays.stream(worker.get().getStackTrace())
                         .anyMatch(
                             frame ->

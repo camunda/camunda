@@ -38,10 +38,11 @@ public final class CpuBudgetGate {
 
   /** Waits for budget refill or retirement. Intended only for dedicated background workers. */
   public void awaitOpen() throws InterruptedException {
-    awaitOpen(() -> false);
+    awaitOpen(() -> false, 0);
   }
 
-  boolean awaitOpen(final BooleanSupplier cancelled) throws InterruptedException {
+  boolean awaitOpen(final BooleanSupplier cancelled, final long cancellationCheckIntervalMs)
+      throws InterruptedException {
     if (!isExhausted()) {
       return true;
     }
@@ -50,7 +51,7 @@ public final class CpuBudgetGate {
         if (cancelled.getAsBoolean()) {
           return false;
         }
-        wait();
+        wait(cancellationCheckIntervalMs);
       }
       return !cancelled.getAsBoolean();
     }
