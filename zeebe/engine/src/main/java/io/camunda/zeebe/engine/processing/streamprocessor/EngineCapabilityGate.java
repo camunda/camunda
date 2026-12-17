@@ -33,4 +33,26 @@ public interface EngineCapabilityGate {
 
   /** Whether the capability is enabled on this partition, as of its position in the log. */
   boolean isCapabilityEnabled(CapabilityCatalog capability);
+
+  /**
+   * A gate that enables every capability, including the ones that are added to the catalog later,
+   * and does not read any state. It is for components that are built without an engine, and for
+   * tests that do not care about capabilities.
+   */
+  static EngineCapabilityGate noop() {
+    return NoopEngineCapabilityGate.INSTANCE;
+  }
+
+  /** Enables every capability. A class and not a lambda, so that the interface can grow. */
+  final class NoopEngineCapabilityGate implements EngineCapabilityGate {
+
+    private static final NoopEngineCapabilityGate INSTANCE = new NoopEngineCapabilityGate();
+
+    private NoopEngineCapabilityGate() {}
+
+    @Override
+    public boolean isCapabilityEnabled(final CapabilityCatalog capability) {
+      return true;
+    }
+  }
 }

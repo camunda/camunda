@@ -19,6 +19,8 @@ import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.util.SemanticVersion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @ExtendWith(ProcessingStateExtension.class)
 final class EngineCapabilityGateTest {
@@ -55,6 +57,21 @@ final class EngineCapabilityGateTest {
     assertThat(gate.isCapabilityEnabled(mockCapability(70))).isTrue();
     assertThat(gate.isCapabilityEnabled(mockCapability(1))).isFalse();
     assertThat(gate.isCapabilityEnabled(mockCapability(71))).isFalse();
+  }
+
+  @ParameterizedTest(allowZeroInvocations = true)
+  @EnumSource(CapabilityCatalog.class)
+  void shouldEnableEveryCapabilityOfTheCatalogWithNoop(final CapabilityCatalog capability) {
+    assertThat(EngineCapabilityGate.noop().isCapabilityEnabled(capability)).isTrue();
+  }
+
+  @Test
+  void shouldEnableACapabilityThatIsNotInTheCatalogYetWithNoop() {
+    // given a capability that a later version adds to the catalog
+    final var capability = mockCapability(1_000);
+
+    // then
+    assertThat(EngineCapabilityGate.noop().isCapabilityEnabled(capability)).isTrue();
   }
 
   /** The catalog has no entry to use yet: a stub with the given ordinal stands in for one. */
