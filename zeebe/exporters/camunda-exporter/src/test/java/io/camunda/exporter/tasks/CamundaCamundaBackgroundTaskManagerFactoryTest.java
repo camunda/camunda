@@ -8,7 +8,12 @@
 package io.camunda.exporter.tasks;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.exporter.ExporterMetadata;
@@ -33,11 +38,15 @@ import io.camunda.zeebe.exporter.common.cache.ExporterEntityCacheImpl;
 import io.camunda.zeebe.exporter.common.tasks.BackgroundTask;
 import io.camunda.zeebe.exporter.common.tasks.ReschedulingTask;
 import io.camunda.zeebe.exporter.common.tasks.RunnableTask;
+import io.camunda.zeebe.exporter.test.ExporterTestContext;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 
 class CamundaCamundaBackgroundTaskManagerFactoryTest {
@@ -45,6 +54,7 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
   private static final int PARTITION_ID = 1;
   private static final String EXPORTER_ID = "test-exporter";
 
+  private final ExporterTestContext context = spy(new ExporterTestContext());
   private CamundaBackgroundTaskManagerFactory factory;
   private final ExporterConfiguration config = new ExporterConfiguration();
 
@@ -62,7 +72,8 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
             new ObjectMapper(),
             mock(ExporterEntityCacheImpl.class),
             InstantSource.system(),
-            new TargetIndexLocator());
+            new TargetIndexLocator(),
+            context);
   }
 
   @Test
@@ -219,6 +230,26 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
         .as("Should schedule ApplyRolloverPeriodJob when retention is enabled")
         .hasSize(13)
         .anyMatch(task -> isTaskOfType(task, ApplyRolloverPeriodJob.class));
+  }
+
+  @Test
+  void shouldSubmitTasksToContextExecutor() {
+    config.getHistory().setProcessInstanceEnabled(false);
+    config.getHistory().getRetention().setEnabled(false);
+    final var executor = mock(ScheduledThreadPoolExecutor.class);
+    final var threads = ArgumentCaptor.forClass(ThreadFactory.class);
+    doReturn(executor).when(context).createScheduledExecutor(eq(0), threads.capture(), isNull());
+
+    final var taskManager = factory.build();
+    try {
+      taskManager.start();
+      assertThat(threads.getValue().newThread(() -> {}).getName())
+          .isEqualTo("CamundaExporter-p1-tasks-0");
+      verify(executor).setCorePoolSize(10);
+      getTasksFromManager(taskManager).forEach(task -> verify(executor).submit(task));
+    } finally {
+      taskManager.close();
+    }
   }
 
   private List<RunnableTask> getTasksFromManager(final CamundaBackgroundTaskManager taskManager) {

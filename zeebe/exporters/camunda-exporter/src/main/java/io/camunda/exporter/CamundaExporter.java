@@ -300,7 +300,8 @@ public class CamundaExporter implements Exporter {
                 clientAdapter.objectMapper(),
                 provider.getProcessCache(),
                 context.clock(),
-                indexLocator)
+                indexLocator,
+                context)
             .build();
   }
 

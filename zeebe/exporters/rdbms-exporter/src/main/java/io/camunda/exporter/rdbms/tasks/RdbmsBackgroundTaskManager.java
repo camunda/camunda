@@ -7,10 +7,11 @@
  */
 package io.camunda.exporter.rdbms.tasks;
 
-import static io.camunda.zeebe.exporter.common.tasks.BackgroundTaskManager.buildExecutor;
+import static io.camunda.zeebe.exporter.common.tasks.BackgroundTaskManager.buildThreadFactory;
 
 import io.camunda.db.rdbms.write.service.HistoryCleanupService;
 import io.camunda.db.rdbms.write.service.HistoryDeletionService;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.exporter.common.tasks.BackgroundTaskManager;
 import io.camunda.zeebe.exporter.common.tasks.RunnableTask;
 import io.camunda.zeebe.exporter.common.tasks.SelfSchedulingTask;
@@ -18,6 +19,7 @@ import io.camunda.zeebe.util.CloseableSilently;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import org.slf4j.Logger;
 
@@ -37,6 +39,7 @@ public final class RdbmsBackgroundTaskManager implements CloseableSilently {
   private final HistoryDeletionService historyDeletionService;
   private final Logger logger;
   private final Duration closeTimeout;
+  private final ScheduledExecutorFactory scheduledExecutorFactory;
 
   private BackgroundTaskManager delegate;
 
@@ -44,8 +47,15 @@ public final class RdbmsBackgroundTaskManager implements CloseableSilently {
       final int partitionId,
       final HistoryCleanupService historyCleanupService,
       final HistoryDeletionService historyDeletionService,
-      final Logger logger) {
-    this(partitionId, historyCleanupService, historyDeletionService, logger, DEFAULT_CLOSE_TIMEOUT);
+      final Logger logger,
+      final ScheduledExecutorFactory scheduledExecutorFactory) {
+    this(
+        partitionId,
+        historyCleanupService,
+        historyDeletionService,
+        logger,
+        DEFAULT_CLOSE_TIMEOUT,
+        scheduledExecutorFactory);
   }
 
   RdbmsBackgroundTaskManager(
@@ -53,12 +63,15 @@ public final class RdbmsBackgroundTaskManager implements CloseableSilently {
       final HistoryCleanupService historyCleanupService,
       final HistoryDeletionService historyDeletionService,
       final Logger logger,
-      final Duration closeTimeout) {
+      final Duration closeTimeout,
+      final ScheduledExecutorFactory scheduledExecutorFactory) {
     this.partitionId = partitionId;
     this.historyCleanupService = historyCleanupService;
     this.historyDeletionService = historyDeletionService;
     this.logger = logger;
     this.closeTimeout = closeTimeout;
+    this.scheduledExecutorFactory =
+        Objects.requireNonNull(scheduledExecutorFactory, "must specify an executor factory");
   }
 
   /**
@@ -67,7 +80,10 @@ public final class RdbmsBackgroundTaskManager implements CloseableSilently {
    */
   public void start() {
     if (delegate == null) {
-      final var executor = buildExecutor("RdbmsExporter", partitionId, logger);
+      final var executor =
+          BackgroundTaskManager.configureExecutor(
+              scheduledExecutorFactory.create(
+                  0, buildThreadFactory("RdbmsExporter", partitionId, logger), null));
       final var tasks = buildTasks(executor);
       delegate = new BackgroundTaskManager(partitionId, logger, executor, tasks, closeTimeout);
     }

@@ -7,19 +7,26 @@
  */
 package io.camunda.exporter.rdbms.tasks;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.camunda.db.rdbms.write.service.HistoryCleanupService;
 import io.camunda.db.rdbms.write.service.HistoryDeletionService;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import java.time.Duration;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 
@@ -49,6 +56,31 @@ final class RdbmsBackgroundTaskManagerTest {
     when(historyDeletionService.getCurrentDelayBetweenRuns()).thenReturn(Duration.ofDays(1));
   }
 
+  @Test
+  void shouldRunCleanupOnProvidedExecutorFactory() {
+    final var executorFactory = mock(ScheduledExecutorFactory.class);
+    final var executor = new ScheduledThreadPoolExecutor(0);
+    final var threads = ArgumentCaptor.forClass(ThreadFactory.class);
+    when(executorFactory.create(eq(0), threads.capture(), isNull())).thenReturn(executor);
+    try (final var manager =
+        new RdbmsBackgroundTaskManager(
+            PARTITION_ID,
+            historyCleanupService,
+            historyDeletionService,
+            LoggerFactory.getLogger(RdbmsBackgroundTaskManagerTest.class),
+            executorFactory)) {
+      manager.start();
+      assertThat(threads.getValue().newThread(() -> {}).getName())
+          .isEqualTo("RdbmsExporter-p1-tasks-0");
+      Awaitility.await()
+          .untilAsserted(
+              () -> assertThat(executor.getCompletedTaskCount()).isGreaterThanOrEqualTo(4));
+      Mockito.verify(historyCleanupService).cleanupHistory(anyInt(), any());
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
   @Nested
   final class StartTest {
 
@@ -61,7 +93,8 @@ final class RdbmsBackgroundTaskManagerTest {
               historyCleanupService,
               historyDeletionService,
               LoggerFactory.getLogger(RdbmsBackgroundTaskManagerTest.class),
-              CLOSE_TIMEOUT);
+              CLOSE_TIMEOUT,
+              ScheduledExecutorFactory.UNGATED);
       manager.start();
 
       // when
@@ -80,7 +113,8 @@ final class RdbmsBackgroundTaskManagerTest {
               historyCleanupService,
               historyDeletionService,
               LoggerFactory.getLogger(RdbmsBackgroundTaskManagerTest.class),
-              CLOSE_TIMEOUT);
+              CLOSE_TIMEOUT,
+              ScheduledExecutorFactory.UNGATED);
 
       // when
       manager.start();
@@ -106,7 +140,8 @@ final class RdbmsBackgroundTaskManagerTest {
               historyCleanupService,
               historyDeletionService,
               LoggerFactory.getLogger(RdbmsBackgroundTaskManagerTest.class),
-              CLOSE_TIMEOUT);
+              CLOSE_TIMEOUT,
+              ScheduledExecutorFactory.UNGATED);
       manager.start();
 
       // Wait for at least one service call to confirm tasks are running
@@ -129,7 +164,8 @@ final class RdbmsBackgroundTaskManagerTest {
               historyCleanupService,
               historyDeletionService,
               LoggerFactory.getLogger(RdbmsBackgroundTaskManagerTest.class),
-              CLOSE_TIMEOUT);
+              CLOSE_TIMEOUT,
+              ScheduledExecutorFactory.UNGATED);
       manager.start();
 
       // when + then
@@ -145,7 +181,8 @@ final class RdbmsBackgroundTaskManagerTest {
               historyCleanupService,
               historyDeletionService,
               LoggerFactory.getLogger(RdbmsBackgroundTaskManagerTest.class),
-              CLOSE_TIMEOUT);
+              CLOSE_TIMEOUT,
+              ScheduledExecutorFactory.UNGATED);
       manager.start();
       manager.close();
 
@@ -177,7 +214,8 @@ final class RdbmsBackgroundTaskManagerTest {
               historyCleanupService,
               historyDeletionService,
               LoggerFactory.getLogger(RdbmsBackgroundTaskManagerTest.class),
-              CLOSE_TIMEOUT);
+              CLOSE_TIMEOUT,
+              ScheduledExecutorFactory.UNGATED);
 
       // when
       manager.start();
@@ -206,7 +244,8 @@ final class RdbmsBackgroundTaskManagerTest {
               historyCleanupService,
               historyDeletionService,
               LoggerFactory.getLogger(RdbmsBackgroundTaskManagerTest.class),
-              CLOSE_TIMEOUT);
+              CLOSE_TIMEOUT,
+              ScheduledExecutorFactory.UNGATED);
 
       // when
       manager.start();

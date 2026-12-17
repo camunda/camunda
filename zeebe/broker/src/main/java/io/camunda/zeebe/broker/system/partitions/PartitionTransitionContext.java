@@ -41,6 +41,7 @@ import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.engine.api.EngineDependencies;
 import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.state.QueryService;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
@@ -101,6 +102,10 @@ public interface PartitionTransitionContext extends PartitionContext {
   void setConcurrencyControl(ConcurrencyControl concurrencyControl);
 
   void setExporterDirector(ExporterDirector exporterDirector);
+
+  default ScheduledExecutorFactory getScheduledExecutorFactory() {
+    return ScheduledExecutorFactory.UNGATED;
+  }
 
   PartitionMessagingService getMessagingService();
 
