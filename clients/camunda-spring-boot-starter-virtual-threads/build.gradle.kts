@@ -1,7 +1,10 @@
 import buildlogic.OptionalDependenciesPomAction
 import buildlogic.micrometerOptionalDependencies
 
-plugins { id("buildlogic.client-conventions") }
+plugins {
+  id("buildlogic.client-conventions")
+  id("buildlogic.spring-configuration-metadata-conventions")
+}
 
 publishing {
   publications.named<MavenPublication>("maven") {
@@ -12,6 +15,9 @@ publishing {
 }
 
 dependencies {
+  // Merges META-INF/additional-spring-configuration-metadata.json into the published
+  // META-INF/spring-configuration-metadata.json, like the annotationProcessorPaths entry in the pom.
+  annotationProcessor(libs.org.springframework.boot.spring.boot.configuration.processor)
   implementation(libs.org.springframework.boot.spring.boot.autoconfigure)
   implementation(libs.org.springframework.spring.context)
   implementation(libs.org.springframework.spring.beans)
