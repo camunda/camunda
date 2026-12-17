@@ -149,14 +149,25 @@ public final class PrepareExecutor {
     return blockers;
   }
 
-  /** Finishing an interrupted swap clones the copy, which a closed or red copy cannot be. */
+  /**
+   * A copy whose swap started is cloned next, so it must be neither closed nor red. Any other copy
+   * still gets work done on it first (reindex, count, settings), which a closed copy rejects, while
+   * a red one may recover during the wait for green.
+   */
   private List<String> unusableCopyBlockers(final List<TmpCopy> copies) throws IOException {
     final var blockers = new ArrayList<String>();
     for (final var copy : copies) {
-      if (needsClone(copy) && inspector.isClosedOrUnreadable(copy.tmpName())) {
+      final var name = copy.tmpName();
+      if (needsClone(copy)) {
+        if (inspector.isClosedOrUnreadable(name)) {
+          blockers.add(
+              ReasonCode.UNRECOVERABLE_SWAP.with(
+                  name + " is closed or unreadable, so it cannot be cloned"));
+        }
+      } else if (inspector.isClosed(name)) {
         blockers.add(
             ReasonCode.UNRECOVERABLE_SWAP.with(
-                copy.tmpName() + " is closed or unreadable, so it cannot be cloned"));
+                name + " is closed, so its copy cannot be continued"));
       }
     }
     return blockers;

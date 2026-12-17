@@ -384,16 +384,22 @@ public final class ClusterInspector {
   }
 
   public boolean isClosedOrUnreadable(final String index) throws IOException {
-    return retrier
-        .call(
-            "list " + index,
-            () ->
-                client
-                    .cat()
-                    .indices(r -> r.index(index).expandWildcards(ExpandWildcard.All))
-                    .indices())
-        .stream()
+    return catIndices(index).stream()
         .anyMatch(r -> "close".equals(r.status()) || "red".equals(r.health()));
+  }
+
+  public boolean isClosed(final String index) throws IOException {
+    return catIndices(index).stream().anyMatch(r -> "close".equals(r.status()));
+  }
+
+  private List<IndicesRecord> catIndices(final String index) throws IOException {
+    return retrier.call(
+        "list " + index,
+        () ->
+            client
+                .cat()
+                .indices(r -> r.index(index).expandWildcards(ExpandWildcard.All))
+                .indices());
   }
 
   /** The highest sequence number of every primary shard of an index, by shard number. */

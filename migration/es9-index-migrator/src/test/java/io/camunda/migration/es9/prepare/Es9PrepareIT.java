@@ -248,8 +248,8 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   }
 
   @Test
-  void shouldNotBlockOnAClosedCopyWhoseSwapNeverStarted() throws Exception {
-    // given: migrate does not clone a copy before its swap started, so closed does not matter
+  void shouldBlockAClosedCopyWhoseSwapNeverStarted() throws Exception {
+    // given: migrate continues such a copy in place, which a closed copy does not allow
     restore(COPIED_OC);
     createCopy(false, 0);
     http("POST", elasticsearchUrl() + "/" + COPY_OF_COPIED_OC + "/_close", "");
@@ -258,7 +258,10 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     final var result = prepare();
 
     // then
-    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(blockedReason(result))
+        .contains(
+            ReasonCode.UNRECOVERABLE_SWAP.with(
+                COPY_OF_COPIED_OC + " is closed, so its copy cannot be continued"));
   }
 
   @Test
