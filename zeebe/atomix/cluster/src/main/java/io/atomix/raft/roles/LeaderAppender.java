@@ -814,6 +814,29 @@ final class LeaderAppender {
       handleAppendResponseError(member, sizedRequest, response);
     }
     recordHeartbeat(member, timestamp);
+    stepDownIfQuorumUnreachable();
+  }
+
+  /**
+   * A member can answer without counting for a quorum: a new incarnation of a member counts for the
+   * new members of a joint configuration but not for the old ones. Its answers never fail, so the
+   * check in failAttempt never runs, and a joint configuration that can never commit would keep the
+   * leader wedged.
+   */
+  private void stepDownIfQuorumUnreachable() {
+    if (!open) {
+      return;
+    }
+    final long quorumResponseTime =
+        System.currentTimeMillis() - Math.max(computeResponseTime(), leaderTime);
+    if (quorumResponseTime > maxQuorumResponseTimeout) {
+      LOGGER.warn(
+          "No quorum answered for {} > {}, stepping down",
+          quorumResponseTime,
+          maxQuorumResponseTimeout);
+      raft.setLeader(null);
+      raft.transition(RaftServer.Role.FOLLOWER);
+    }
   }
 
   private void handleAppendResponseOk(

@@ -754,6 +754,41 @@ final class RaftClusterContextTest {
   }
 
   @Test
+  void shouldConfigureTheNewIncarnationWhateverThePreviousOneHad() {
+    // given a member with incarnation 0 that was configured in this term, and reported a
+    // configuration with a higher index than the next one, as one that a deposed leader appended
+    final var time = Instant.now();
+    final var members =
+        List.<RaftMember>of(
+            new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time),
+            new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time),
+            new DefaultRaftMember(new MemberId("3"), Type.ACTIVE, time));
+    final var raft =
+        raftWithStoredConfiguration(new Configuration(1, 1, time.toEpochMilli(), members));
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    context.bootstrap(List.of()).join();
+    final var member2 = context.getMemberContext(new MemberId("2"));
+    member2.setConfigTerm(1);
+    member2.setConfigIndex(9);
+
+    // when the configuration has the member as another incarnation
+    final var replacement =
+        new Configuration(
+            2,
+            1,
+            time.toEpochMilli(),
+            List.of(
+                members.get(0),
+                new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time, 1),
+                members.get(2)));
+    context.configure(replacement);
+
+    // then the leader does not take the new life as configured, so it sends it the configuration
+    assertThat(member2.getConfigIndex()).isLessThan(replacement.index());
+    assertThat(member2.getConfigTerm()).isLessThan(1);
+  }
+
+  @Test
   void shouldNotCountTheNewIncarnationForTheOldMemberInTheQuorum() {
     // given a joint configuration in which member 2 is replaced, and the new incarnation of
     // member 2 matches the log up to index 9, member 3 does not match anything
@@ -969,6 +1004,26 @@ final class RaftClusterContextTest {
   }
 
   @Test
+  void shouldNotReplicateToAMemberThatTheStoredConfigurationRemovedAfterAnOlderOneWasReceived() {
+    // given a server that stored a committed configuration without member 3
+    final var stored = configuration(2, 1, active(1), active(2));
+    final var raft = raftWithStoredConfiguration(stored);
+    when(raft.getCommitIndex()).thenReturn(2L);
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+
+    // when, before it starts, it receives an older configuration that still has member 3
+    context.configure(configuration(1, 1, active(1), active(2), active(3)));
+    context.bootstrap(List.of()).join();
+
+    // then it starts with the stored configuration, and does not replicate to member 3
+    assertThat(context.getConfiguration().index()).isEqualTo(2);
+    assertThat(context.getMemberContext(new MemberId("3"))).isNull();
+    assertThat(context.getReplicationTargets())
+        .extracting(target -> target.getMember().memberId())
+        .containsExactly(new MemberId("2"));
+  }
+
+  @Test
   void shouldTakeTheIncarnationOfTheConfigurationReceivedBeforeAJoinThatChangesNothing() {
     // given a server that received, before it joins, the committed configuration that already
     // has it as incarnation 7
@@ -1000,6 +1055,48 @@ final class RaftClusterContextTest {
     context.join(Type.ACTIVE, List.of(peer)).join();
 
     // then the server is the incarnation of that configuration
+    assertThat(context.getLocalIncarnation()).isEqualTo(7);
+  }
+
+  @Test
+  void shouldTakeTheIncarnationOfTheStoredConfigurationOverAnOlderOneReceivedBeforeAJoin() {
+    // given a joiner that restarts with a stored committed configuration at index 2, in which it is
+    // incarnation 7. Its log does not offer the entry: the reload from the log skips committed
+    // entries, which the stub of the log reader cannot do, so the stub has none.
+    final var time = Instant.now();
+    final var local = new MemberId("1");
+    final var peer = new MemberId("2");
+    final var storedMembers =
+        List.<RaftMember>of(
+            new DefaultRaftMember(local, Type.ACTIVE, time, 7),
+            new DefaultRaftMember(peer, Type.ACTIVE, time));
+    final var stored = new Configuration(2, 1, time.toEpochMilli(), storedMembers);
+    final var raft = raftWithStoredConfiguration(stored);
+    final var context = new RaftClusterContext(local, raft);
+    when(raft.getCluster()).thenReturn(context);
+    when(raft.getCommitIndex()).thenReturn(2L);
+    when(raft.getConfigurationChangeTimeout()).thenReturn(Duration.ofSeconds(5));
+    final var protocol = mock(RaftServerProtocol.class);
+    when(raft.getProtocol()).thenReturn(protocol);
+    when(protocol.join(any(), any()))
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                JoinResponse.builder().withStatus(RaftResponse.Status.OK).withIndex(2).build()));
+    // and that received, before it joins, an older configuration in which it is incarnation 0
+    context.configure(
+        new Configuration(
+            1,
+            1,
+            time.toEpochMilli(),
+            List.of(
+                new DefaultRaftMember(local, Type.ACTIVE, time),
+                new DefaultRaftMember(peer, Type.ACTIVE, time))));
+
+    // when the leader accepts the join without a new configuration
+    context.join(Type.ACTIVE, List.of(peer)).join();
+
+    // then it starts with the stored configuration and its incarnation
+    assertThat(context.getConfiguration().index()).isEqualTo(2);
     assertThat(context.getLocalIncarnation()).isEqualTo(7);
   }
 

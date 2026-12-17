@@ -11,14 +11,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.system.Configuration;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
@@ -66,6 +70,51 @@ final class RaftIncarnationTest {
     setIncarnation(cluster.newIncarnation(), 1);
 
     // then it reaches no quorum of the voters of the configuration and steps down
+    Awaitility.await("the leader steps down")
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> leader.getRole() != Role.LEADER);
+  }
+
+  @Test
+  void shouldStepDownWhenAJointConfigurationReplacesTheOldQuorum() {
+    // given a leader whose joint configuration replaces both other voters by their incarnation 1,
+    // which both followers are, so that no quorum of the old voters can ever answer
+    final var cluster = startCluster(config -> {});
+    final var leader = cluster.leader();
+    setIncarnation(cluster.newIncarnation(), 1);
+    setIncarnation(cluster.other(), 1);
+    final var leaderId = leader.getContext().getCluster().getLocalMember().memberId();
+
+    // when
+    onRaftThread(
+        leader,
+        () -> {
+          final var raftCluster = leader.getContext().getCluster();
+          final var current = raftCluster.getConfiguration();
+          final var replaced =
+              current.newMembers().stream()
+                  .map(
+                      member ->
+                          member.memberId().equals(leaderId)
+                              ? member
+                              : (RaftMember)
+                                  new DefaultRaftMember(
+                                      member.memberId(),
+                                      member.getType(),
+                                      member.getLastUpdated(),
+                                      1))
+                  .toList();
+          raftCluster.configure(
+              new Configuration(
+                  current.index() + 1,
+                  current.term(),
+                  Instant.now().toEpochMilli(),
+                  replaced,
+                  current.newMembers()));
+        });
+
+    // then the joint configuration can never commit, and the leader steps down as it does when
+    // the old voters do not answer at all, although the new incarnations answer every request
     Awaitility.await("the leader steps down")
         .atMost(Duration.ofSeconds(30))
         .until(() -> leader.getRole() != Role.LEADER);
