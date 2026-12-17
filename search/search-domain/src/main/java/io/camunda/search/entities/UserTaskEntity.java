@@ -56,65 +56,6 @@ public record UserTaskEntity(
     List<VariableEntity> variables)
     implements TenantOwnedEntity {
 
-  public UserTaskEntity(
-      final Long userTaskKey,
-      final String elementId,
-      final @Nullable String name,
-      final String processDefinitionId,
-      final @Nullable String processName,
-      final OffsetDateTime creationDate,
-      final @Nullable OffsetDateTime completionDate,
-      final @Nullable String assignee,
-      final UserTaskState state,
-      final @Nullable Long formKey,
-      final Long processDefinitionKey,
-      final Long processInstanceKey,
-      final @Nullable Long rootProcessInstanceKey,
-      final @Nullable String businessId,
-      final Long elementInstanceKey,
-      final String tenantId,
-      final @Nullable OffsetDateTime dueDate,
-      final @Nullable OffsetDateTime followUpDate,
-      final List<String> candidateGroups,
-      final List<String> candidateUsers,
-      final @Nullable String externalFormReference,
-      final @Nullable Integer processDefinitionVersion,
-      final Map<String, String> customHeaders,
-      final @Nullable Integer priority,
-      final Set<String> tags,
-      final boolean isSuspended,
-      final @Nullable String displayName) {
-    this(
-        userTaskKey,
-        elementId,
-        name,
-        processDefinitionId,
-        processName,
-        creationDate,
-        completionDate,
-        assignee,
-        state,
-        formKey,
-        processDefinitionKey,
-        processInstanceKey,
-        rootProcessInstanceKey,
-        businessId,
-        elementInstanceKey,
-        tenantId,
-        dueDate,
-        followUpDate,
-        candidateGroups,
-        candidateUsers,
-        externalFormReference,
-        processDefinitionVersion,
-        customHeaders,
-        priority,
-        tags,
-        isSuspended,
-        displayName,
-        new ArrayList<>());
-  }
-
   public UserTaskEntity {
     Objects.requireNonNull(userTaskKey, "userTaskKey");
     Objects.requireNonNull(elementId, "elementId");

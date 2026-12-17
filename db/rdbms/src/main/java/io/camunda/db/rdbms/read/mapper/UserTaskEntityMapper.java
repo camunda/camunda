@@ -48,7 +48,8 @@ public class UserTaskEntityMapper {
         dbModel.priority(),
         dbModel.tags(),
         dbModel.isSuspended(),
-        dbModel.displayName());
+        dbModel.displayName(),
+        new ArrayList<>());
   }
 
   private static List<String> sortedList(final List<String> list) {
