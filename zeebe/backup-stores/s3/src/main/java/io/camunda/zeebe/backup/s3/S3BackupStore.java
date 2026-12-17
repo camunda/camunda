@@ -485,6 +485,10 @@ public final class S3BackupStore implements BackupStore {
         .addKeyValue("options", options)
         .setMessage("Listing backups")
         .log();
+    if (wildcard.checkpointPattern() instanceof CheckpointPattern.Exact exact
+        && options.selectCheckpointIds(List.of(exact.checkpointId())).isEmpty()) {
+      return CompletableFuture.completedFuture(List.of());
+    }
     return listManifestKeys(wildcard)
         .thenCompose(
             keys -> {
@@ -747,6 +751,8 @@ public final class S3BackupStore implements BackupStore {
   private CompletableFuture<ManifestKeys> listManifestKeys(
       final BackupIdentifierWildcard wildcard) {
     final var identifiers = new HashMap<Long, List<BackupIdentifier>>();
+    final Consumer<BackupIdentifier> addIdentifier =
+        id -> identifiers.computeIfAbsent(id.checkpointId(), ignored -> new ArrayList<>()).add(id);
     final var manifestPathPattern = manifestPathPattern(basePath, wildcard);
     final var current =
         forEachPage(
@@ -758,15 +764,28 @@ public final class S3BackupStore implements BackupStore {
                     .map(key -> parseIdentifier(manifestPathPattern, key))
                     .flatMap(Optional::stream)
                     .filter(wildcard::matches)
-                    .forEach(
-                        id ->
-                            identifiers
-                                .computeIfAbsent(id.checkpointId(), ignored -> new ArrayList<>())
-                                .add(id)));
-    final var legacy =
-        listLegacyPartitions(wildcard)
-            .thenCompose(
-                partitions -> listLegacyCheckpoints(partitions, wildcard.checkpointPattern()));
+                    .forEach(addIdentifier));
+    final var partitions = listLegacyPartitions(wildcard);
+    final var pattern = wildcard.checkpointPattern();
+    if (pattern instanceof CheckpointPattern.Exact exact) {
+      // The checkpoint is already selected: list its members alongside the current manifests.
+      final var legacy =
+          partitions.thenCompose(
+              paths ->
+                  listLegacyMembers(
+                      wildcard,
+                      paths.stream().map(path -> path + exact.checkpointId() + "/").toList()));
+      final var combined =
+          current.thenCombine(
+              legacy,
+              (ignored, members) -> {
+                members.forEach(ids -> ids.forEach(addIdentifier));
+                return new ManifestKeys(identifiers, Map.of());
+              });
+      // thenCombine alone waits for both listings even when the first one fails.
+      return CompletableFuture.anyOf(current, legacy).thenCompose(ignored -> combined);
+    }
+    final var legacy = partitions.thenCompose(paths -> listLegacyCheckpoints(paths, pattern));
     return current.thenCombine(
         legacy, (ignored, prefixes) -> new ManifestKeys(identifiers, prefixes));
   }
@@ -792,11 +811,6 @@ public final class S3BackupStore implements BackupStore {
       final List<String> partitions, final CheckpointPattern pattern) {
     if (partitions.isEmpty()) {
       return CompletableFuture.completedFuture(Map.of());
-    }
-    if (pattern instanceof CheckpointPattern.Exact exact) {
-      final var prefixes =
-          partitions.stream().map(prefix -> prefix + exact.checkpointId() + "/").toList();
-      return CompletableFuture.completedFuture(Map.of(exact.checkpointId(), prefixes));
     }
     final var checkpoints =
         new AsyncAggregatingSubscriber<List<LegacyCheckpoint>>(SCAN_PARALLELISM);
@@ -883,13 +897,7 @@ public final class S3BackupStore implements BackupStore {
             .filter(Objects::nonNull)
             .flatMap(List::stream)
             .toList();
-    final var legacyMembers =
-        new AsyncAggregatingSubscriber<List<BackupIdentifier>>(SCAN_PARALLELISM);
-    SdkPublisher.fromIterable(selectedLegacy)
-        .map(prefix -> listLegacyMembers(wildcard, prefix))
-        .subscribe(legacyMembers);
-    return legacyMembers
-        .result()
+    return listLegacyMembers(wildcard, selectedLegacy)
         .thenApply(
             members -> {
               final var current =
@@ -901,6 +909,15 @@ public final class S3BackupStore implements BackupStore {
                   .distinct()
                   .toList();
             });
+  }
+
+  private CompletableFuture<Collection<List<BackupIdentifier>>> listLegacyMembers(
+      final BackupIdentifierWildcard wildcard, final List<String> prefixes) {
+    final var members = new AsyncAggregatingSubscriber<List<BackupIdentifier>>(SCAN_PARALLELISM);
+    SdkPublisher.fromIterable(prefixes)
+        .map(prefix -> listLegacyMembers(wildcard, prefix))
+        .subscribe(members);
+    return members.result();
   }
 
   private CompletableFuture<List<BackupIdentifier>> listLegacyMembers(
@@ -1190,9 +1207,8 @@ public final class S3BackupStore implements BackupStore {
   private record LegacyCheckpoint(long id, String prefix) {}
 
   /**
-   * Manifest keys matching a wildcard: complete identifiers from the current layout, and legacy
-   * prefixes grouped by checkpoint id across partitions. Only selected prefixes need member
-   * listings.
+   * Manifest keys matching a wildcard: resolved identifiers and any legacy prefixes that still need
+   * member listings, grouped by checkpoint id across partitions.
    */
   private record ManifestKeys(
       Map<Long, List<BackupIdentifier>> identifiersByCheckpointId,

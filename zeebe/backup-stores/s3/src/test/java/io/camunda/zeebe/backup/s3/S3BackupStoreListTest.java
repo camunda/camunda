@@ -10,10 +10,9 @@ package io.camunda.zeebe.backup.s3;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.BrokerMemberId;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
@@ -38,13 +37,16 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -66,6 +68,9 @@ final class S3BackupStoreListTest {
 
   private static final int CURRENT_FIRST_PAGE = 17;
 
+  private static final BackupIdentifierWildcardImpl EXACT_CHECKPOINT =
+      new BackupIdentifierWildcardImpl(Optional.empty(), Optional.of(1), CheckpointPattern.of(700));
+
   @Mock private S3AsyncClient client;
 
   private final List<ListObjectsV2Request> requests = new CopyOnWriteArrayList<>();
@@ -74,6 +79,7 @@ final class S3BackupStoreListTest {
   private final List<String> foreignCurrentKeys = new ArrayList<>();
   private final Map<Long, List<Integer>> legacyMembers =
       new TreeMap<>(Map.of(500L, List.of(0), 700L, List.of(0, 2)));
+  private Map<String, CompletableFuture<Void>> listingGates = Map.of();
   private S3BackupStore store;
 
   @BeforeEach
@@ -81,7 +87,8 @@ final class S3BackupStoreListTest {
     final var config = new S3BackupConfig.Builder().withBucketName("test-bucket").build();
     store = spy(new S3BackupStore(config, client));
 
-    when(client.listObjectsV2(ArgumentMatchers.<Consumer<ListObjectsV2Request.Builder>>any()))
+    lenient()
+        .when(client.listObjectsV2(ArgumentMatchers.<Consumer<ListObjectsV2Request.Builder>>any()))
         .thenAnswer(
             invocation -> {
               final Consumer<ListObjectsV2Request.Builder> configurer = invocation.getArgument(0);
@@ -89,10 +96,13 @@ final class S3BackupStoreListTest {
               configurer.accept(builder);
               final var request = builder.build();
               requests.add(request);
-              return CompletableFuture.completedFuture(respondTo(request));
+              return listingGates
+                  .getOrDefault(request.prefix(), CompletableFuture.completedFuture(null))
+                  .thenApply(ignored -> respondTo(request));
             });
 
-    doAnswer(
+    lenient()
+        .doAnswer(
             invocation -> {
               final BackupIdentifier id = invocation.getArgument(0);
               readManifests.add(id);
@@ -356,6 +366,62 @@ final class S3BackupStoreListTest {
     assertThatThrownBy(page::join).hasRootCause(failure);
   }
 
+  @ParameterizedTest
+  @CsvSource({"ASCENDING,700", "ASCENDING,701", "DESCENDING,699", "DESCENDING,700"})
+  void shouldSkipListingsWhenCursorExcludesExactCheckpoint(final Order order, final long cursor) {
+    // when
+    final var page =
+        store
+            .list(
+                EXACT_CHECKPOINT,
+                new ListOptions(order, OptionalLong.of(cursor), OptionalInt.empty()))
+            .join();
+
+    // then
+    assertThat(page).isEmpty();
+    assertThat(requests).isEmpty();
+    assertThat(readManifests).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"manifests/1/700/", "1/700/"})
+  void shouldPropagateExactListingFailureWithoutWaitingForOtherLayout(final String failingPrefix) {
+    // given
+    listingGates =
+        Map.of("manifests/1/700/", new CompletableFuture<>(), "1/700/", new CompletableFuture<>());
+    final var failure = new RuntimeException("Cannot list backups");
+
+    // when
+    final var statuses = store.list(EXACT_CHECKPOINT);
+    listingGates.get(failingPrefix).completeExceptionally(failure);
+
+    // then
+    assertThatThrownBy(() -> statuses.get(5, TimeUnit.SECONDS)).hasRootCause(failure);
+    assertThat(readManifests).isEmpty();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"ASCENDING,699", "DESCENDING,701"})
+  void shouldListBothLayoutsConcurrentlyForAnExactCheckpoint(final Order order, final long cursor) {
+    // given
+    final var releaseListings = new CompletableFuture<Void>();
+    listingGates = Map.of("manifests/1/700/", releaseListings, "1/700/", releaseListings);
+
+    // when
+    final var statuses =
+        store.list(
+            EXACT_CHECKPOINT, new ListOptions(order, OptionalLong.of(cursor), OptionalInt.empty()));
+
+    // then: both requests have started before either response is available
+    assertThat(requests)
+        .extracting(ListObjectsV2Request::prefix)
+        .containsExactlyInAnyOrder("manifests/1/700/", "1/700/");
+    releaseListings.complete(null);
+    assertThat(statuses.join())
+        .extracting(BackupStatus::id)
+        .containsExactlyInAnyOrder(id(0, 700), id(1, 700), id(2, 700));
+  }
+
   @Test
   void shouldSkipStreamingPagesWhenLookingUpACheckpointAcrossPartitions() {
     // given
@@ -409,6 +475,9 @@ final class S3BackupStoreListTest {
     final var prefix = request.prefix();
     final var delimited = "/".equals(request.delimiter());
     final var token = request.continuationToken();
+    if (prefix.equals("manifests/1/700/") && !delimited) {
+      return objects(List.of("manifests/1/700/1/manifest.json"), null);
+    }
     if (prefix.equals("manifests/1/") && !delimited) {
       if (token == null) {
         return objects(
