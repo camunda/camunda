@@ -25,7 +25,6 @@ import io.camunda.zeebe.log.format.RawLogRecord;
 import io.camunda.zeebe.log.format.RawLogRecordCursor;
 import io.camunda.zeebe.log.format.framing.DataFrameDescriptor;
 import io.camunda.zeebe.log.format.framing.LogEntryDescriptor;
-import io.camunda.zeebe.msgpack.spec.MsgpackReaderException;
 import io.camunda.zeebe.protocol.impl.encoding.AgentInfo;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
@@ -814,10 +813,10 @@ final class LogRecordReaderTest {
                     PARTITION_ID,
                     RawLogRecord.readFrom(singleRecord(newerBrokerMeta, truncatedFinalValue))))
         .isInstanceOf(MalformedLogEntryException.class)
-        .rootCause()
-        .isInstanceOf(MsgpackReaderException.class)
-        .hasMessageContaining(
-            "but the input has only %d bytes".formatted(truncatedFinalValue.length));
+        .hasMessage(
+            "Failed to decode MsgPack record value of %d bytes at position 1",
+            truncatedFinalValue.length)
+        .hasNoCause();
 
     // 6. Unknown enum from a newer broker with trailing garbage bytes fails as malformed
     final var trailingBytesVal = new byte[piVal.length + 1];
