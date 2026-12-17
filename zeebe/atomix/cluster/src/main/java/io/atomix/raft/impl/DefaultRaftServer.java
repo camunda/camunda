@@ -115,6 +115,9 @@ public class DefaultRaftServer implements RaftServer {
 
   @Override
   public CompletableFuture<RaftConfigurationView> configuration() {
+    if (stopped) {
+      return CompletableFuture.failedFuture(new IllegalStateException("The server is shut down"));
+    }
     final var future = new CompletableFuture<RaftConfigurationView>();
     context
         .getThreadContext()
@@ -131,6 +134,9 @@ public class DefaultRaftServer implements RaftServer {
 
   @Override
   public CompletableFuture<List<MemberReplicationState>> replicationState() {
+    if (stopped) {
+      return CompletableFuture.failedFuture(new IllegalStateException("The server is shut down"));
+    }
     final var future = new CompletableFuture<List<MemberReplicationState>>();
     context
         .getThreadContext()

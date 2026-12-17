@@ -7,8 +7,12 @@
  */
 package io.atomix.raft.cluster;
 
+import io.atomix.cluster.MemberId;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * A snapshot of a Raft configuration, for a reader that is not on the Raft thread. It does not
@@ -44,8 +48,36 @@ public record RaftConfigurationView(
     fenced = List.copyOf(fenced);
   }
 
+  // RaftMember is equal by id only, so a replacement or a demotion would not make views differ.
+  @Override
+  public boolean equals(final Object other) {
+    return other instanceof final RaftConfigurationView that
+        && index == that.index
+        && term == that.term
+        && committed == that.committed
+        && forced == that.forced
+        && membershipVersion == that.membershipVersion
+        && keys(members).equals(keys(that.members))
+        && keys(oldMembers).equals(keys(that.oldMembers))
+        && fenced.equals(that.fenced);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hash(
+        index, term, committed, forced, membershipVersion, keys(members), keys(oldMembers), fenced);
+  }
+
+  private static Set<MemberKey> keys(final Collection<RaftMember> members) {
+    return members.stream()
+        .map(member -> new MemberKey(member.memberId(), member.getType(), member.incarnation()))
+        .collect(Collectors.toSet());
+  }
+
   /** Returns true while a joint change is in progress: there are old and new members. */
   public boolean joint() {
     return !oldMembers.isEmpty();
   }
+
+  private record MemberKey(MemberId id, RaftMember.Type type, long incarnation) {}
 }
