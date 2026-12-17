@@ -14,10 +14,9 @@ import io.camunda.zeebe.util.CloseableSilently;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Configurable flush strategy for the {@link io.atomix.raft.storage.log.RaftLog}. You can use its
- * implementations to improve performance at the cost of safety.
- *
- * <p>The default strategy is {@link DirectFlusher}, which is the safest but slowest option.
+ * Configurable flush strategy for the {@link RaftLog}. Both {@link DirectFlusher} (the Atomix
+ * default) and {@link CoalescedFlusher} (the broker default) wait for durability. The latter runs
+ * on a separate thread and can cover multiple pending requests with one flush.
  *
  * <p>The {@link NoopFlusher} is the fastest but most dangerous option, as it will defer flushing to
  * the operating system. It's then possible to run into data corruption or data loss issues. Please
@@ -43,6 +42,16 @@ public interface RaftLogFlusher extends CloseableSilently {
    *     or fails if the flush failed
    */
   CompletableFuture<Void> flush(final Journal journal, final long index);
+
+  /**
+   * Signals that all records after the given index are about to be deleted from the log.
+   * Implementations which complete flush results asynchronously must fail the pending ones, as the
+   * records they wait for may never be flushed. Called on the thread which appends to and truncates
+   * the log.
+   *
+   * @param newLastIndex the last index which is still in the log
+   */
+  default void onLogTruncation(final long newLastIndex) {}
 
   /**
    * If this returns true, then any calls to {@link #flush(Journal, long)} are synchronous and
