@@ -121,6 +121,7 @@ services:
       - "ES_JAVA_OPTS=-Xms1024m -Xmx2048m"
       - path.repo=/usr/local/els-snapshots
       - action.destructive_requires_name=false
+      - cluster.max_shards_per_node=${MAX_SHARDS_PER_NODE:-1000}
     ulimits:
       memlock:
         soft: -1
@@ -176,6 +177,7 @@ services:
         # Disabling the security to make sure we can access without tls in our tests
         # https://opensearch.org/docs/latest/security/configuration/disable-enable-security/
       - knn.algo_param.index_thread_qty=4
+      - cluster.max_shards_per_node=${MAX_SHARDS_PER_NODE:-1000}
     ulimits:
       memlock:
         soft: -1

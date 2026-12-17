@@ -122,6 +122,15 @@ on:
           instead of the job's timeout-minutes cancelling it. Leave 0 to use the pom's
           default. Override only for callers whose worst-case fork runtime has been measured
           against a different timeout-minutes.
+      max-shards-per-node:
+        required: false
+        type: string
+        default: "1000"
+        description: >-
+          Value of the Elasticsearch/OpenSearch cluster.max_shards_per_node setting for the
+          shared database container (set as env variable MAX_SHARDS_PER_NODE for
+          db/docker-compose.yml). The default of 1000 matches the database default. Raise it for
+          suites that create many indices per run, e.g. archiverless tests.
     outputs:
       flakyTests:
         description: "Flaky tests detected during database integration tests"
@@ -151,6 +160,7 @@ jobs:
       ZEEBE_TEST_DOCKER_IMAGE: localhost:5000/camunda/zeebe:current-test
       CAMUNDA_TEST_DOCKER_IMAGE: localhost:5000/camunda/camunda:current-test
       IMAGE_VERSION: ${{inputs.database-image-version}}
+      MAX_SHARDS_PER_NODE: ${{ inputs.max-shards-per-node }}
     outputs:
       flakyTests: ${{ steps.analyze-test-run.outputs.flakyTests }}
     steps:

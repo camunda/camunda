@@ -88,6 +88,8 @@ jobs:
       it-database-type: "${{ matrix.it-database-type }}"
       use-shared-distball: ${{ github.event.pull_request.head.repo.fork != true }}
       notify-slack-on-failure: false
+      # archiverless creates default + ordinal indices per test class, which exceeds the default 1000 shards
+      max-shards-per-node: "1500"
 
   identity-tests:
     needs: [ generate-db-versions, build-distball ]
@@ -120,3 +122,5 @@ jobs:
       it-database-type: "${{ matrix.it-database-type }}"
       use-shared-distball: ${{ github.event.pull_request.head.repo.fork != true }}
       notify-slack-on-failure: false
+      # archiverless creates default + ordinal indices per test class, which exceeds the default 1000 shards
+      max-shards-per-node: "1500"
