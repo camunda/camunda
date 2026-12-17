@@ -13,8 +13,8 @@ import io.camunda.security.api.model.config.client.OutboundBasicConfiguration;
 import io.camunda.security.api.model.config.client.OutboundOidcConfiguration;
 import io.camunda.security.api.model.config.initialization.ConfiguredUser;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
+import io.camunda.zeebe.exporter.support.ExporterConfigMergeSupport;
 import java.lang.reflect.Field;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -114,7 +114,7 @@ public final class SecretReferenceProperties {
    * Matches the broker's binding of built-in exporter keys, not exporter IDs or custom map keys.
    */
   public static String normalizeExporterArgument(final String path) {
-    return path.replace("-", "").toLowerCase(Locale.ROOT);
+    return ExporterConfigMergeSupport.normalizeKey(path);
   }
 
   private static boolean listed(final Map<Class<?>, Set<String>> fields, final Field field) {

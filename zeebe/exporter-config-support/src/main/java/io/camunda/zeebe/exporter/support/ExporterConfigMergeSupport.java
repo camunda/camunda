@@ -250,8 +250,11 @@ public final class ExporterConfigMergeSupport {
     return result;
   }
 
-  /** Strips hyphens and lowercases a key so all naming styles map to the same canonical form. */
-  private static String normalizeKey(final String name) {
+  /**
+   * Returns the canonical spelling of an exporter configuration property. Don't normalize exporter
+   * ids or user-defined map keys.
+   */
+  public static String normalizeKey(final String name) {
     return name.replace("-", "").toLowerCase(Locale.ROOT);
   }
 }
