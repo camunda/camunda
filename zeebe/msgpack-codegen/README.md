@@ -72,11 +72,9 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   default with items would be shared). It is stored as a msgpack array of maps, like an `ArrayProperty`.
   `Item` needs a public constructor without parameters. Like `ArrayProperty`, the generated reader
   clears and reuses the list but creates a new item for each element.
-- The class must be top-level, its superclasses must not declare stored fields, and keys must be
-  unique; compilation fails otherwise. Prefer extending `MsgpackBufferValue` directly or
-  implementing `Recyclable` without a custom superclass. Gradle can skip recompiling a consumer
-  after a private field or its `@Ignore` changes in another module. To revalidate such a change,
-  run the consumer's `compileJava` with `--rerun-tasks --no-build-cache`.
+- The class must be top-level and keys must be unique. Implement `Recyclable` without a
+  superclass or extend `MsgpackBufferValue` directly. Other interfaces are allowed, but the
+  processor rejects any other superclass, even if it declares no fields.
 - Fields are read and written directly, so they must not be `private`. Holders, nested objects,
   lists and `UnsafeBuffer` fields must be `final`: the codec updates them in place. Other fields
   must not be `final`: the codec replaces them on read.

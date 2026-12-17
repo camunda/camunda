@@ -88,10 +88,35 @@ final class MsgpackPojoProcessorRejectionTest {
         fields("private Sample() {} long key;", "no-arg constructor"),
         fields("Sample(final int x) {} long key;", "no-arg constructor"),
         classes(
-            "field of a superclass",
-            superclassField("long inherited;"),
-            "inherited",
-            "would not be stored"),
+            "empty intermediate superclass",
+            withSuperclass(""),
+            "sample.Base",
+            "extend MsgpackBufferValue directly"),
+        classes(
+            "private field in superclass",
+            withSuperclass("private long inherited;"),
+            "sample.Base",
+            "extend MsgpackBufferValue directly"),
+        classes(
+            "ignored field in superclass",
+            withSuperclass("@Ignore long inherited;"),
+            "sample.Base",
+            "extend MsgpackBufferValue directly"),
+        classes(
+            "JDK superclass",
+            List.of(
+                source(
+                    "Sample",
+                    """
+                    @MsgpackPojo(unknownProperties = false)
+                    public final class Sample extends java.io.ByteArrayOutputStream
+                        implements io.camunda.zeebe.msgpack.Recyclable {
+                      long key;
+                      public void reset() { key = 0; }
+                    }
+                    """)),
+            "java.io.ByteArrayOutputStream",
+            "extend MsgpackBufferValue directly"),
         classes(
             "no unknown properties field",
             List.of(source("Sample", pojoClass("Sample", "long key;"))),
@@ -316,9 +341,24 @@ final class MsgpackPojoProcessorRejectionTest {
   }
 
   @Test
-  void shouldAcceptAnIgnoredFieldOfASuperclass() {
+  void shouldAcceptInterfacesOnAPlainPojo() {
+    // given
+    final var sample =
+        source(
+            "Sample",
+            """
+            interface Keyed { long key(); }
+
+            @MsgpackPojo(unknownProperties = false)
+            public final class Sample implements io.camunda.zeebe.msgpack.Recyclable, Keyed {
+              long key;
+              public long key() { return key; }
+              public void reset() { key = 0; }
+            }
+            """);
+
     // when
-    final var result = compile(superclassField("@Ignore long inherited;").toArray(Source[]::new));
+    final var result = compile(sample);
 
     // then
     assertThat(result.errors()).isEmpty();
@@ -358,8 +398,7 @@ final class MsgpackPojoProcessorRejectionTest {
     return Arguments.of(description, sources, List.of(fragments));
   }
 
-  /** A sample class whose superclass declares the field. */
-  private static List<Source> superclassField(final String field) {
+  private static List<Source> withSuperclass(final String field) {
     return List.of(
         source(
             "Base",

@@ -64,8 +64,8 @@ final class ModelBuilder {
   Model build(final TypeElement type) {
     requireTopLevel(type);
     requireInstantiable(type);
+    requireSupportedSuperclass(type);
     requireRecyclable(type);
-    requireNoInheritedFields(type);
     requireNoCycle(type);
     return buildModel(type);
   }
@@ -96,23 +96,12 @@ final class ModelBuilder {
     }
   }
 
-  /** Only the fields of the annotated class are stored, so a superclass must not declare any. */
-  private static void requireNoInheritedFields(final TypeElement type) {
-    TypeMirror current = type.getSuperclass();
-    while (current.getKind() == TypeKind.DECLARED) {
-      final var superclass = (TypeElement) ((DeclaredType) current).asElement();
-      final var name = superclass.getQualifiedName().toString();
-      if (name.equals(BUFFER_VALUE) || name.startsWith("java.")) {
-        break;
-      }
-      for (final Element field : superclass.getEnclosedElements()) {
-        if (isStored(field)) {
-          throw new IllegalArgumentException(
-              "Field %s of superclass %s would not be stored: declare it in the @MsgpackPojo class or annotate it with @Ignore"
-                  .formatted(field.getSimpleName(), name));
-        }
-      }
-      current = superclass.getSuperclass();
+  private void requireSupportedSuperclass(final TypeElement type) {
+    final var superclass = type.getSuperclass();
+    if (!isType(superclass, "java.lang.Object") && !isType(superclass, BUFFER_VALUE)) {
+      throw new IllegalArgumentException(
+          "@MsgpackPojo class cannot extend %s: remove the superclass or extend MsgpackBufferValue directly"
+              .formatted(superclass));
     }
   }
 

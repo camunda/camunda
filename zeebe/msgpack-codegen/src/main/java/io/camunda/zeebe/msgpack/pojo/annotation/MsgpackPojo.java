@@ -18,8 +18,8 @@ import java.lang.annotation.Target;
 
 /**
  * Marks a plain, top-level data class for which a stateless {@code <Name>Codec} and {@code
- * <Name>Ops} are generated in the same package. Its superclasses must not declare stored fields:
- * only the fields of the annotated class are stored.
+ * <Name>Ops} are generated in the same package. The class may implement interfaces, but its direct
+ * superclass must be {@code Object} or {@link io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue}.
  *
  * <p>Retained in the class file, so a {@code @MsgpackPojo} of another module can be nested.
  *
