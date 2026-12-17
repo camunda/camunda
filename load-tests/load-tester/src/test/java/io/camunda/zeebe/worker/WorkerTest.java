@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.worker;
 
+import static io.camunda.zeebe.metrics.WorkerMetricsDoc.JOB_COMPLETIONS;
+import static io.camunda.zeebe.metrics.WorkerMetricsDoc.MESSAGE_PUBLICATIONS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -24,8 +26,10 @@ import io.camunda.client.api.command.PublishMessageCommandStep1;
 import io.camunda.client.api.command.PublishMessageCommandStep1.PublishMessageCommandStep2;
 import io.camunda.client.api.command.PublishMessageCommandStep1.PublishMessageCommandStep3;
 import io.camunda.client.api.response.ActivatedJob;
+import io.camunda.client.api.response.CompleteJobResponse;
 import io.camunda.client.api.response.PublishMessageResponse;
 import io.camunda.client.api.worker.JobClient;
+import io.camunda.client.impl.http.HttpCamundaFuture;
 import io.camunda.client.spring.properties.CamundaClientJobWorkerProperties;
 import io.camunda.client.spring.properties.CamundaClientProperties;
 import io.camunda.client.spring.properties.PropertyBasedJobWorkerValueCustomizer;
@@ -35,7 +39,6 @@ import io.camunda.zeebe.metrics.ConnectionMonitor;
 import io.camunda.zeebe.metrics.WorkerMetricsDoc;
 import io.camunda.zeebe.util.PayloadReader;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
@@ -123,6 +126,9 @@ class WorkerTest {
         .isGreaterThanOrEqualTo(COMPLETION_DELAY.toMillis());
     verify(jobClient).newCompleteCommand(job.getKey());
     verify(completeStep).send();
+    assertThat(registry.get(WorkerMetricsDoc.JOB_COMPLETIONS_PENDING.getName()).gauge().value())
+        .isZero();
+    assertThat(count(JOB_COMPLETIONS, "outcome", "success")).isEqualTo(1);
   }
 
   @Test
@@ -136,8 +142,8 @@ class WorkerTest {
     worker.handleJob(mock(JobClient.class), mockJob());
 
     // then
-    assertThat(publications("failure", "http_503")).isEqualTo(1.0);
-    assertThat(publications("success", null)).isZero();
+    assertThat(count(MESSAGE_PUBLICATIONS, "outcome", "failure", "error", "http_503")).isEqualTo(1);
+    assertThat(count(MESSAGE_PUBLICATIONS, "outcome", "success")).isZero();
   }
 
   @Test
@@ -153,7 +159,38 @@ class WorkerTest {
     worker.handleJob(jobClient, mockJob());
 
     // then
-    assertThat(publications("success", null)).isEqualTo(1.0);
+    assertThat(count(MESSAGE_PUBLICATIONS, "outcome", "success")).isEqualTo(1);
+  }
+
+  @Test
+  void shouldRecordJobResultsWithoutWaitingForEarlierCompletions() {
+    // given
+    final var properties = new WorkerProperties();
+    properties.setCompletionDelay(Duration.ZERO);
+    final var worker = newWorker(mock(CamundaClient.class), properties);
+    final var jobClient = mock(JobClient.class);
+    final var first = new HttpCamundaFuture<CompleteJobResponse>();
+    final var second = new HttpCamundaFuture<CompleteJobResponse>();
+    final var third = new HttpCamundaFuture<CompleteJobResponse>();
+    when(mockCompleteJob(jobClient).send()).thenReturn(first).thenReturn(second).thenReturn(third);
+    final var pending = registry.get(WorkerMetricsDoc.JOB_COMPLETIONS_PENDING.getName()).gauge();
+
+    // when
+    worker.handleJob(jobClient, mockJob());
+    worker.handleJob(jobClient, mockJob());
+    worker.handleJob(jobClient, mockJob());
+    assertThat(pending.value()).isEqualTo(3);
+    second.complete(null);
+    third.completeExceptionally(new ClientHttpException(503, "Service Unavailable"));
+
+    // then
+    assertThat(pending.value()).isEqualTo(1);
+    assertThat(count(JOB_COMPLETIONS, "outcome", "success")).isEqualTo(1);
+    assertThat(count(JOB_COMPLETIONS, "outcome", "failure", "error", "http_503")).isEqualTo(1);
+
+    first.complete(null);
+    assertThat(pending.value()).isZero();
+    assertThat(count(JOB_COMPLETIONS, "outcome", "success")).isEqualTo(2);
   }
 
   @Test
@@ -222,14 +259,8 @@ class WorkerTest {
     return new PropertyBasedJobWorkerValueCustomizer(clientProperties);
   }
 
-  private double publications(final String outcome, final String error) {
-    final var counter =
-        registry
-            .find(WorkerMetricsDoc.MESSAGE_PUBLICATIONS.getName())
-            .tag("outcome", outcome)
-            .tags(error == null ? Tags.empty() : Tags.of("error", error))
-            .counter();
-    return counter == null ? 0.0 : counter.count();
+  private double count(final WorkerMetricsDoc metric, final String... tags) {
+    return registry.get(metric.getName()).tag("job_type", JOB_TYPE).tags(tags).counter().count();
   }
 
   @SuppressWarnings("unchecked")
@@ -266,13 +297,13 @@ class WorkerTest {
         .thenReturn(mock(PublishMessageResponse.class));
   }
 
-  @SuppressWarnings("unchecked")
   private static CompleteJobCommandStep1 mockCompleteJob(final JobClient jobClient) {
     final var completeStep = mock(CompleteJobCommandStep1.class);
-    final CamundaFuture<Object> future = mock(CamundaFuture.class);
+    final var future = new HttpCamundaFuture<CompleteJobResponse>();
+    future.complete(null);
     when(jobClient.newCompleteCommand(anyLong())).thenReturn(completeStep);
     when(completeStep.variables(anyString())).thenReturn(completeStep);
-    when(completeStep.send()).thenReturn((CamundaFuture) future);
+    when(completeStep.send()).thenReturn(future);
     return completeStep;
   }
 }
