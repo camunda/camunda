@@ -176,17 +176,42 @@ final class BackupRestoreRoundTripPropertyTest {
     }
   }
 
-  /**
-   * Pins a state the property only generates when a snapshot and compaction follow a backup that is
-   * deleted afterwards: a snapshot past the latest backup, which the compaction cap of continuous
-   * backups prevents (seed -6622629924197784659 found it before the generator followed the cap).
-   * Backup 1 is the last entry of a segment, and the snapshot of backup 2 is in the next segment,
-   * so the log of backup 2 starts one position after backup 1. The checkpoint appliers count this
-   * as gap free and the restore point resolver restores both together, so the restore must continue
-   * backup 1 with the log of backup 2 although it lacks backup 1's checkpoint record.
-   */
   @Example
-  void shouldRestoreABackupWhoseLogStartsRightAfterThePreviousBackup() throws Exception {
+  void shouldStartANewLegacyRangeWhenCompactionDropsARecordlessEntryAfterTheCheckpoint()
+      throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given - backup 2 allows compaction past backup 1 and the configuration entry after it
+      List.of(
+              append(3, 1, 1),
+              backup(),
+              append(0, 3, 1),
+              backup(),
+              snapshot(0),
+              compact(),
+              new DeleteBackup(1))
+          .forEach(partition::apply);
+      final var first = partition.checkpoint(1);
+      assertThat(partition.journal.getFirstIndex()).isEqualTo(first.index() + 2);
+
+      // when
+      partition.apply(backup());
+
+      // then - positions are adjacent but the Raft indexes are not
+      final var last = partition.checkpoint(3);
+      assertThat(last.firstLogPosition()).isEqualTo(first.position() + 1);
+      final var chain = new RestoreChain(partition.backups(), last);
+      assertThat(partition.connects(Layout.LEGACY, chain.partitionRestore())).isFalse();
+      assertThat(partition.restorableChains(Layout.LEGACY)).doesNotContain(chain);
+      assertThatThrownBy(() -> partition.restore(Layout.LEGACY, chain.partitionRestore()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("Expected the log after checkpoint position");
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  /** Older ranges may join adjacent positions. Restore still checks the actual Raft indexes. */
+  @Example
+  void shouldRestoreAnOlderRangeWhoseLogStartsRightAfterThePreviousBackup() throws Exception {
     try (final var partition = new BackedUpPartition()) {
       // given
       List.of(append(3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3), backup(), append(1))
@@ -196,7 +221,7 @@ final class BackupRestoreRoundTripPropertyTest {
       final var backups = partition.backups();
       assertThat(backups.get(1).firstLogPosition()).isEqualTo(backups.get(0).position() + 1);
       final var restore = new RestoreChain(backups, backups.get(1));
-      assertThat(partition.restorableChains(Layout.LEGACY)).contains(restore);
+      assertThat(partition.restorableChains(Layout.LEGACY)).doesNotContain(restore);
       final var metadata =
           new BackupMetadata(
               BackupMetadata.VERSION,
@@ -521,9 +546,9 @@ final class BackupRestoreRoundTripPropertyTest {
       new History(
               6,
               List.of(
-                  append(2),
+                  append(1),
                   backup(),
-                  append(2, 0, 0, 0),
+                  append(1),
                   backup(),
                   marker(),
                   append(1),
@@ -536,6 +561,9 @@ final class BackupRestoreRoundTripPropertyTest {
       final var streamingBackup = backups.getLast();
       assertThat(partition.descriptor(Layout.STREAMING, streamingBackup).historyId()).isPresent();
       assertThat(partition.uploadedLogContinues(legacyBackup)).isFalse();
+      assertThat(
+              partition.descriptor(Layout.LEGACY, streamingBackup).firstLogPosition().orElseThrow())
+          .isLessThanOrEqualTo(legacyBackup.position());
       final var marker = partition.checkpoint(3);
 
       // when
@@ -1341,7 +1369,7 @@ final class BackupRestoreRoundTripPropertyTest {
 
     /**
      * Every chain of backups that restores a checkpoint, by the rules of the backup metadata: a
-     * backup continues the previous one if its log starts at most one position after it, or, for a
+     * backup continues the previous one if its log includes the previous checkpoint, or, for a
      * backup referring to the uploaded log, if that log continues the previous one; and a restore
      * point lies after the second to last backup, or is the only backup itself.
      */
@@ -1404,7 +1432,7 @@ final class BackupRestoreRoundTripPropertyTest {
       if (layout == Layout.STREAMING && descriptor(layout, next).historyId().isPresent()) {
         return uploadedLogContinues(previous);
       }
-      return next.firstLogPosition() <= previous.position() + 1;
+      return next.firstLogPosition() <= previous.position();
     }
 
     /** Stores each layout's backup metadata, as the backup metadata syncer does. */

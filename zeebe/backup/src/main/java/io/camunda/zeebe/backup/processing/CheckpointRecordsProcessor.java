@@ -206,7 +206,8 @@ public final class CheckpointRecordsProcessor
             metadataMirror,
             backupManager,
             metrics,
-            checkpointBackupConfirmedApplier);
+            checkpointBackupConfirmedApplier,
+            formatGate);
 
     checkpointDeleteBackupProcessor =
         new CheckpointDeleteBackupProcessor(

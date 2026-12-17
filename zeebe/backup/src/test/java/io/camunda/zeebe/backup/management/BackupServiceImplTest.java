@@ -530,6 +530,17 @@ class BackupServiceImplTest {
     backupService.takeBackup(inProgressBackup, concurrencyControl).join();
 
     // then
+    verify(logStreamWriter)
+        .tryWrite(
+            eq(WriteContext.internal()),
+            assertArg(
+                (final LogAppendEntry entry) -> {
+                  assertThat(entry.recordMetadata().getIntent())
+                      .isEqualTo(CheckpointIntent.CONFIRM_BACKUP);
+                  final var command = (CheckpointRecord) entry.recordValue();
+                  assertThat(command.getFirstLogPosition()).isEqualTo(-1);
+                  assertThat(command.getContiguousWithBackupPosition()).isEqualTo(-1);
+                }));
     verify(backupStore, never()).save(any());
   }
 
@@ -623,7 +634,7 @@ class BackupServiceImplTest {
   @ValueSource(booleans = {true, false})
   void confirmsSuccessfulBackup(final boolean supportsTimestamp) {
     // given
-    when(formatGate.supportsCheckpointTimestamp()).thenReturn(supportsTimestamp);
+    when(formatGate.allReplicasSupport811Records()).thenReturn(supportsTimestamp);
     final var inProgressBackup = new ControllableInProgressBackup();
     mockSaveBackup();
 

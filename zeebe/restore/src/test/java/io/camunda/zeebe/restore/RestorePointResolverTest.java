@@ -887,9 +887,23 @@ final class RestorePointResolverTest {
   }
 
   @Test
-  void shouldNotThrowWhenBackupsAreContiguous() {
-    // given – two backup checkpoints where cp2.firstLogPosition (101) == cp1.checkpointPosition
-    // (100) + 1
+  void shouldNotJoinSeparateRangesEvenWhenLogPositionsAreAdjacent() {
+    // given - backup 2 was deleted after compaction removed a recordless entry after backup 1
+    final var first = entry(1, 74, day(1), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var last = entry(3, 100, day(3), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(75));
+    final var meta =
+        metadata(1, List.of(first, last), List.of(new RangeEntry(1, 1), new RangeEntry(3, 3)));
+
+    // when
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, Map.of());
+
+    // then
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(3L);
+  }
+
+  @Test
+  void shouldAcceptAdjacentPositionsWithinAnOlderRecordedRange() {
+    // given - v1 confirmations could join adjacent positions without overlap
     final var t1 = Instant.parse("2025-01-01T00:00:00Z");
     final var t2 = Instant.parse("2025-01-02T00:00:00Z");
 

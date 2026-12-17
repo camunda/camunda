@@ -112,7 +112,7 @@ public final class CheckpointCreateProcessor {
             .setCheckpointType(checkpointType)
             .setSnapshotId(checkpointRecord.getSnapshotId());
     // CREATED can be appended after the next checkpoint's CREATE command.
-    if (formatGate.supportsCheckpointTimestamp()) {
+    if (formatGate.allReplicasSupport811Records()) {
       followupRecord.setCheckpointTimestamp(checkpointTimestamp);
     }
     // A restore only trusts a marker taken with the partitions it restores; while scaling, the
