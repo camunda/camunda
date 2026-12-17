@@ -81,8 +81,8 @@ public enum WorkerMetricsDoc implements ExtendedMeterDocumentation {
   /**
    * Total number of answered job completion requests by their {@code outcome}: {@code success} or
    * {@code failure}. Failures also carry the {@code error} type, e.g. {@code http_503} or {@code
-   * grpc_unavailable}; successes have no {@code error} tag. Counted when the answer arrives, so
-   * requests without an answer, or dropped because the response queue is full, are not included.
+   * grpc_unavailable}; successes have no {@code error} tag. Each request is counted when its future
+   * completes, regardless of submission order.
    */
   JOB_COMPLETIONS {
     @Override
@@ -106,37 +106,7 @@ public enum WorkerMetricsDoc implements ExtendedMeterDocumentation {
     }
   },
 
-  /**
-   * Total number of job completions whose result is no longer tracked because the response queue
-   * was full. Their outcome is missing from {@code worker.job.completions}, so a growing value
-   * means that counter understates the real number of completions.
-   */
-  JOB_COMPLETION_TRACKING_DROPPED {
-    @Override
-    public KeyName[] getKeyNames() {
-      return JOB_TYPE_KEY_NAMES;
-    }
-
-    @Override
-    public String getDescription() {
-      return "Total number of job completions dropped from result tracking because the queue was full.";
-    }
-
-    @Override
-    public String getName() {
-      return "worker.job.completion.tracking.dropped";
-    }
-
-    @Override
-    public Type getType() {
-      return Type.COUNTER;
-    }
-  },
-
-  /**
-   * Number of job completion requests queued and not yet awaited. Close to the queue capacity means
-   * the worker cannot keep up with checking the answers.
-   */
+  /** Number of job completion requests whose futures have not yet completed. */
   JOB_COMPLETIONS_PENDING {
     @Override
     public KeyName[] getKeyNames() {
@@ -145,7 +115,7 @@ public enum WorkerMetricsDoc implements ExtendedMeterDocumentation {
 
     @Override
     public String getDescription() {
-      return "Number of job completion requests queued and not yet awaited.";
+      return "Number of job completion requests awaiting a result.";
     }
 
     @Override
