@@ -1,0 +1,14 @@
+#
+#Thu Dec 17 14:48:57 CET 2026
+fields\ that\ are\ declared\ in\ classes\ that\ are\ meta-annotated\ with\ @Component\ and\ are\ not\ static\ should\ be\ final,\ because\ a\ bean\ is\ shared\ between\ threads\:\ collaborators\ come\ in\ by\ constructor=fa3c0e52-6083-4359-af05-d01c7a140476
+fields\ that\ are\ not\ final\ should\ be\ private,\ because\ state\ changes\ go\ through\ a\ method\ of\ the\ class\ that\ owns\ the\ state=78f66394-7932-44d9-a131-d2cd364480d8
+no\ classes\ should\ access\ standard\ streams=0082917c-c144-4f0c-8247-537ebc283914
+no\ classes\ should\ throw\ generic\ exceptions=dfa81006-4f37-4251-b451-adcd0413b9b7
+no\ classes\ should\ use\ field\ injection,\ because\ field\ injection\ is\ considered\ harmful;\ use\ constructor\ injection\ or\ setter\ injection\ instead;\ see\ https\://stackoverflow.com/q/39890849\ for\ detailed\ explanations=c2a032d6-8684-454c-ae86-18b74b8c3c52
+no\ classes\ should\ use\ java.util.logging=07ab342a-ecca-4110-b4e2-16874dc72f04
+no\ classes\ that\ reside\ in\ a\ package\ 'io.camunda.optimize.rest..'\ should\ depend\ on\ classes\ that\ reside\ in\ any\ package\ ['io.camunda.optimize.service.db.es..',\ 'io.camunda.optimize.service.db.os..',\ 'co.elastic.clients..',\ 'org.elasticsearch..',\ 'org.opensearch..'],\ because\ a\ RestService\ validates\ input\ and\ calls\ services,\ it\ never\ queries=e9827f17-8aed-4588-be38-d6cb342c364f
+no\ classes\ that\ reside\ in\ a\ package\ 'io.camunda.optimize.service..'\ should\ depend\ on\ classes\ that\ reside\ in\ a\ package\ 'io.camunda.optimize.rest..',\ because\ dependencies\ point\ from\ the\ endpoints\ to\ the\ services,\ not\ back=0ae349a8-bd1c-4490-970c-d2f08c3b908d
+no\ classes\ that\ reside\ in\ a\ package\ 'io.camunda.optimize.service.db.es..'\ should\ depend\ on\ classes\ that\ reside\ in\ a\ package\ 'io.camunda.optimize.service.db.os..',\ because\ only\ one\ of\ the\ two\ databases\ is\ on\ at\ runtime=5e738a43-0279-49a8-8c47-28839c02c64e
+no\ classes\ that\ reside\ in\ a\ package\ 'io.camunda.optimize.service.db.os..'\ should\ depend\ on\ classes\ that\ reside\ in\ a\ package\ 'io.camunda.optimize.service.db.es..',\ because\ only\ one\ of\ the\ two\ databases\ is\ on\ at\ runtime=d86e2e8b-da2a-454e-95cb-20f7e44b2200
+no\ classes\ that\ reside\ outside\ of\ package\ 'io.camunda.optimize.service.db..'\ should\ depend\ on\ classes\ that\ reside\ in\ any\ package\ ['io.camunda.optimize.service.db.es..',\ 'io.camunda.optimize.service.db.os..'],\ because\ services\ depend\ on\ the\ database-agnostic\ interface,\ never\ on\ *ES\ or\ *OS=d4c81936-a11b-44e2-813f-01a6c737695e
+no\ methods\ that\ are\ declared\ in\ classes\ that\ reside\ in\ a\ package\ 'io.camunda.optimize.dto..'\ and\ have\ name\ matching\ 'set[A-Z].*'\ should\ be\ public,\ because\ a\ new\ DTO\ is\ a\ record\ or\ has\ final\ fields=8ba200b3-ab36-486a-9b97-9bb0af4cd31b
