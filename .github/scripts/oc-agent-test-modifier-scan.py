@@ -145,6 +145,10 @@ CHECKS = [
                 r"(?:" + NAMES + r")\s*\.\s*info\s*\(\s*\)\s*(?:\)\s*)*"
                 r"(?:(?:as|satisfies)\b|[,;:)\]}]|$)", re.M),
      "the change returns a test's info or binds it to a name"),
+    # test.info itself, not called, can be stored or passed and called later
+    # where this scan cannot see what is done with the TestInfo it returns.
+    (re.compile(r"\b(?:" + NAMES + r")\s*(?:\?\.|!\.|\.)\s*info\b(?!\s*(?:\?\.\s*)?\()"),
+     "the change takes test.info without calling it"),
     # A destructuring pattern, in an assignment or a parameter list, that takes
     # a modifier by name or by a computed key from whatever it is given.
     # A type annotation may follow the pattern, as in ({skip}: TestInfo) =>.

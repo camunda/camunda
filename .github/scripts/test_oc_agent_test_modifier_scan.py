@@ -763,6 +763,11 @@ def test_a_helper_returning_test_info_and_a_computed_write_through_it_are_refuse
     ("const o = {i: test.info()};", 1),
     ("await captureScreenshot(page, test.info());", 0),
     ("if (test.info().retry > 0) { log(); }", 0),
+    ("const access = {read: test.info}; access.read().expectedStatus = 'failed';", 1),
+    ("run(test.info);", 1),
+    ("const g = test?.info;", 1),
+    ("const f = test.info?.();", 1),
+    ("test.info()?.annotations.push({type: 'x'});", 0),
 ])
 def test_test_info_returned_or_stored_is_refused(tmp_path, added, refused):
     assert scan(tmp_path, added) == refused
