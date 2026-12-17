@@ -69,6 +69,9 @@ function scenarioTests(root, state, config) {
     if (mine.length === 0) problems.push(`no test is tagged @Tag("${s}")`);
     else if (mine.every((t) => t.disabled)) problems.push(`every test of ${s} is @Disabled`);
   }
+  for (const t of tests.filter((x) => x.renamed)) {
+    problems.push(`${key(t)} sets @DisplayName or a custom name = "...": the test report then carries that name and the result cannot be matched to the method. Remove it from scenario tests.`);
+  }
   return { tests, problems };
 }
 

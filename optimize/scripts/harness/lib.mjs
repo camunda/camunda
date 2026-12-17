@@ -275,7 +275,9 @@ export function scenarioTestsInSource(source) {
     const annotations = m[1];
     if (!/@(Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b/.test(annotations)) continue;
     const tags = [...new Set([...classTags, ...[...annotations.matchAll(tagRe)].map((x) => x[1])])];
-    if (tags.length > 0) out.push({ method: m[2], tags, disabled: /@Disabled\b/.test(annotations) });
+    // The build reports a test under its display name when it has one, so it could not be matched by method.
+    const renamed = /@DisplayName\b|@(ParameterizedTest|RepeatedTest)\([^)]*\bname\s*=/.test(annotations);
+    if (tags.length > 0) out.push({ method: m[2], tags, disabled: /@Disabled\b/.test(annotations), renamed });
   }
   return out;
 }

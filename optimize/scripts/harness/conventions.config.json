@@ -29,7 +29,7 @@
       "severity": "error",
       "files": "^optimize/(?!client/).*\\.java$",
       "pattern": "\\.equals\\(\"\"\\)|\"\"\\.equals\\(",
-      "message": "comparison with \"\": use StringUtils.isEmpty, which also covers null"
+      "message": "comparison with \"\": use value.isEmpty() when value cannot be null, or StringUtils.isEmpty(value) when null must count as empty. \"\".equals(value) is false for null, so StringUtils.isEmpty is not a drop-in replacement"
     },
     {
       "id": "print-stack-trace",

@@ -146,9 +146,9 @@ class FooTest {
 }`;
   it('should map tagged test methods to scenarios', () => {
     assert.deepEqual(scenarioTestsInSource(SRC), [
-      { method: 'shouldRefuse', tags: ['scenario-7-1'], disabled: false },
-      { method: 'shouldAccept', tags: ['scenario-7-2', 'scenario-7-1'], disabled: false },
-      { method: 'shouldBeDisabled', tags: ['scenario-7-2'], disabled: true },
+      { method: 'shouldRefuse', tags: ['scenario-7-1'], disabled: false, renamed: false },
+      { method: 'shouldAccept', tags: ['scenario-7-2', 'scenario-7-1'], disabled: false, renamed: false },
+      { method: 'shouldBeDisabled', tags: ['scenario-7-2'], disabled: true, renamed: false },
     ]);
   });
   it('should apply a class-level tag to every test', () => {
@@ -359,5 +359,10 @@ describe('review findings on the gates', () => {
     assert.deepEqual(guardViolations({ 'A.java': 'h1' }, { 'A.java': 'h1' }), []);
     assert.deepEqual(guardViolations({ 'A.java': 'h1' }, { 'A.java': 'h2', 'B.java': 'h3' }), ['A.java', 'B.java']);
     assert.deepEqual(guardViolations({ 'A.java': 'h1' }, {}), []);
+  });
+
+  it('flags scenario tests the report would list under another name', () => {
+    const r = scenarioTestsInSource('class T {\n @Test @DisplayName("x") @Tag("scenario-7-1")\n void a() {}\n @ParameterizedTest(name = "{0}") @Tag("scenario-7-1")\n void b(String s) {}\n @ParameterizedTest @Tag("scenario-7-1")\n void c(String s) {}\n}');
+    assert.deepEqual(r.map((t) => [t.method, t.renamed]), [['a', true], ['b', true], ['c', false]]);
   });
 });
