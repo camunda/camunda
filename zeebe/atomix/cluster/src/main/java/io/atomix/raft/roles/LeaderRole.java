@@ -75,6 +75,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Future;
 
 /** Leader state. */
 public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
@@ -120,8 +121,6 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     takeLeadership();
 
     // Append an initial no-op entry to the log, so that the leader can commit its log prefix.
-    // Note this does not append a configuration entry: the current configuration keeps the term of
-    // whichever entry introduced it, across any number of elections.
     appendInitialEntries();
     commitInitialEntriesFuture = commitInitialEntries();
     // A forced or joint configuration is left by appending an entry anyway. Appending the first
@@ -1107,6 +1106,13 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     if (!isRunning()) {
       appendListener.onWriteError(
           new NoLeader("LeaderRole is closed and cannot be used as appender"));
+      return;
+    }
+
+    // getAppender() can expose the role before the leadership notification. Do not allow a
+    // write to occupy the slot reserved for the system partition's first configuration.
+    if (raft.isSystemPartition() && commitInitialEntriesFuture.state() != Future.State.SUCCESS) {
+      appendListener.onWriteError(new NoLeader("The system partition leader is not ready"));
       return;
     }
 
