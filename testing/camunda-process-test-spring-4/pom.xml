@@ -38,6 +38,23 @@
     <version.junit>6.0.3</version.junit>
   </properties>
 
+  <!-- spring-boot-jackson (Spring Boot 4) pulls a vulnerable tools.jackson 3.1.x; the pins in
+  camunda-spring-boot-4-starter apply to that module only, so repeat them here (CVE-2026-142546). -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>tools.jackson.core</groupId>
+        <artifactId>jackson-databind</artifactId>
+        <version>3.1.10</version>
+      </dependency>
+      <dependency>
+        <groupId>tools.jackson.core</groupId>
+        <artifactId>jackson-core</artifactId>
+        <version>3.1.10</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
 
     <!-- Base module - will be shaded -->
