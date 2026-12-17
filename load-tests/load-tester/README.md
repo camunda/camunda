@@ -25,12 +25,12 @@ variables (e.g. `CAMUNDA_CLIENT_GRPC_ADDRESS`, `LOAD_TESTER_STARTER_RATE`) or Sp
 
 ## Effective configuration in the log
 
-At startup, before it waits for the cluster, each application logs one line with its effective
-configuration (`Starter config: ...` or `Worker config: ...`). It includes the settings of every
-named client (REST or gRPC, addresses, HTTP connection pool size, job worker threads, capacity,
-polling and streaming), so the values can be compared across load test runs. The line shows up at
-the default `LOG_LEVEL`, and it never contains credentials: only an allowlist of fields is read, and
-addresses are printed without user info and query.
+At startup, before any bean is created and so before the application waits for the cluster, one
+line `Effective config: ...` lists every property under `camunda.client`, `camunda.clients` and
+`load-tester` with the value the application resolves, so runs can be compared. Properties that
+are not set anywhere, such as the defaults of the Camunda client, do not appear. The line shows up
+at the default `LOG_LEVEL`. Values of properties whose name contains `password`, `secret`, `token`,
+`credential`, `private-key` or `api-key` are masked, and user info is removed from addresses.
 
 ## Camunda clients
 

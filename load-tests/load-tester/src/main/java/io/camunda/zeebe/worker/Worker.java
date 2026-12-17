@@ -14,8 +14,6 @@ import io.camunda.client.annotation.value.JobWorkerValue;
 import io.camunda.client.annotation.value.SourceAware.GeneratedFromMethodInfo;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
-import io.camunda.client.spring.properties.MultiCamundaClientProperties;
-import io.camunda.zeebe.config.ConfigSummary;
 import io.camunda.zeebe.config.LoadTesterProperties;
 import io.camunda.zeebe.config.WorkerProperties;
 import io.camunda.zeebe.metrics.ConnectionMonitor;
@@ -48,7 +46,6 @@ public class Worker {
   private static final int REQUEST_FUTURES_CAPACITY = 10_000;
 
   private final CamundaClient client;
-  private final MultiCamundaClientProperties clients;
   private final WorkerProperties workerCfg;
   private final String variables;
   private final BlockingQueue<Future<?>> requestFutures =
@@ -59,14 +56,12 @@ public class Worker {
 
   public Worker(
       final CamundaClient client,
-      final MultiCamundaClientProperties clients,
       final LoadTesterProperties properties,
       final PayloadReader payloadReader,
       final ConnectionMonitor connectionMonitor,
       final MeterRegistry registry,
       final List<JobWorkerValueCustomizer> jobWorkerValueCustomizers) {
     this.client = client;
-    this.clients = clients;
     final var jobType = resolveJobType(jobWorkerValueCustomizers);
     workerCfg = properties.getWorker();
     variables = payloadReader.readPayload(workerCfg.getPayloadPath());
@@ -98,23 +93,17 @@ public class Worker {
   }
 
   @PostConstruct
-  void logConfigAndAwaitTopology() {
+  void awaitTopologyAndLogConfig() {
     responseChecker.start();
-    // Before the wait, which lasts forever when the cluster cannot be reached or authenticated
-    // against: that is when the configured addresses and settings are needed most.
-    ConfigSummary.logSafely(this::describeConfig);
     connectionMonitor.awaitAndPrintTopology();
-  }
-
-  String describeConfig() {
-    return ConfigSummary.of("Worker config")
-        .add("completionDelay", workerCfg.getCompletionDelay())
-        .add("sendMessage", workerCfg.isSendMessage())
-        .add("messageName", workerCfg.getMessageName())
-        .add("correlationKeyVariable", workerCfg.getCorrelationKeyVariableName())
-        .add("payloadPath", workerCfg.getPayloadPath())
-        .clients(clients)
-        .toString();
+    LOGGER.info(
+        "Worker config: completionDelay={}, sendMessage={}, messageName={}, "
+            + "correlationKeyVariable={}, payloadPath={}",
+        workerCfg.getCompletionDelay(),
+        workerCfg.isSendMessage(),
+        workerCfg.getMessageName(),
+        workerCfg.getCorrelationKeyVariableName(),
+        workerCfg.getPayloadPath());
   }
 
   @PreDestroy

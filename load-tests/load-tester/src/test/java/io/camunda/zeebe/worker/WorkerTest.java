@@ -10,10 +10,8 @@ package io.camunda.zeebe.worker;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -30,7 +28,6 @@ import io.camunda.client.api.response.PublishMessageResponse;
 import io.camunda.client.api.worker.JobClient;
 import io.camunda.client.spring.properties.CamundaClientJobWorkerProperties;
 import io.camunda.client.spring.properties.CamundaClientProperties;
-import io.camunda.client.spring.properties.MultiCamundaClientProperties;
 import io.camunda.client.spring.properties.PropertyBasedJobWorkerValueCustomizer;
 import io.camunda.zeebe.config.LoadTesterProperties;
 import io.camunda.zeebe.config.WorkerProperties;
@@ -50,7 +47,6 @@ import org.junit.jupiter.api.Test;
 class WorkerTest {
 
   private static final String JOB_TYPE = "test-task";
-  private static final String SECRET = "s3cr3t-sentinel";
 
   private static final String CORRELATION_KEY_VAR = "correlationKey-var";
   private static final String CORRELATION_KEY_VALUE = "abc";
@@ -180,61 +176,6 @@ class WorkerTest {
     assertThat(gauge.value()).isEqualTo(1.0);
   }
 
-  @Test
-  void shouldDescribeWorkerAndClientSettingsWithoutSecrets() {
-    // given
-    final var clientProperties = new CamundaClientProperties();
-    clientProperties.setMaxHttpConnections(100);
-    clientProperties.setExecutionThreads(10);
-    clientProperties.getAuth().setClientSecret(SECRET);
-    clientProperties.getAuth().setPassword(SECRET);
-    final var clients =
-        new MultiCamundaClientProperties(Map.of("default", clientProperties), "default");
-    final var worker =
-        newWorker(
-            mock(CamundaClient.class),
-            sendMessageProperties(),
-            clients,
-            mock(ConnectionMonitor.class));
-
-    // when
-    final var line = worker.describeConfig();
-
-    // then — the fields of the existing line come first, unchanged, followed by the client
-    assertThat(line)
-        .startsWith(
-            "Worker config: completionDelay=PT0.25S, sendMessage=true, "
-                + "messageName=messageName, correlationKeyVariable=correlationKey-var, "
-                + "payloadPath=bpmn/big_payload.json, clients=[default{")
-        .contains("maxHttpConnections=100", "executionThreads=10")
-        .doesNotContain(SECRET);
-  }
-
-  @Test
-  void shouldLogTheConfigurationBeforeWaitingForTheCluster() {
-    // given
-    final var connectionMonitor = mock(ConnectionMonitor.class);
-    final var clients =
-        new MultiCamundaClientProperties(
-            Map.of("default", new CamundaClientProperties()), "default");
-    final var worker =
-        spy(
-            newWorker(
-                mock(CamundaClient.class), new WorkerProperties(), clients, connectionMonitor));
-
-    try {
-      // when
-      worker.logConfigAndAwaitTopology();
-
-      // then — the wait lasts forever when the cluster cannot be reached
-      final var inOrder = inOrder(worker, connectionMonitor);
-      inOrder.verify(worker).describeConfig();
-      inOrder.verify(connectionMonitor).awaitAndPrintTopology();
-    } finally {
-      worker.shutdown();
-    }
-  }
-
   private static long timeHandleJob(
       final Worker worker, final JobClient jobClient, final ActivatedJob job) {
     final long start = System.currentTimeMillis();
@@ -259,26 +200,13 @@ class WorkerTest {
   }
 
   private Worker newWorker(final CamundaClient client, final WorkerProperties workerProps) {
-    return newWorker(
-        client,
-        workerProps,
-        new MultiCamundaClientProperties(
-            Map.of("default", new CamundaClientProperties()), "default"),
-        mock(ConnectionMonitor.class));
-  }
-
-  private Worker newWorker(
-      final CamundaClient client,
-      final WorkerProperties workerProps,
-      final MultiCamundaClientProperties clients,
-      final ConnectionMonitor connectionMonitor) {
     final var properties = new LoadTesterProperties();
     properties.setWorker(workerProps);
     final var payloadReader = mock(PayloadReader.class);
     when(payloadReader.readPayload(anyString())).thenReturn("{}");
+    final var connectionMonitor = mock(ConnectionMonitor.class);
     return new Worker(
         client,
-        clients,
         properties,
         payloadReader,
         connectionMonitor,
