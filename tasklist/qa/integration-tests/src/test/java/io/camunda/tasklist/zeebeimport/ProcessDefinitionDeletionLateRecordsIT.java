@@ -108,7 +108,7 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
   }
 
   @Test
-  void shouldRestoreTaskMigratedToLiveDefinitionAfterCleanup() throws Exception {
+  void shouldRestoreJobWorkerTaskMigratedToLiveDefinitionAfterCleanup() throws Exception {
     // given migrating the last instance drained the source definition, and its cleanup removed
     // the task before the migration was imported
     final long targetDefinitionKey = KEYS.incrementAndGet();
@@ -120,6 +120,28 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
 
     // when
     importRecords(jobRecord("MIGRATED", targetDefinitionKey));
+    databaseTestExtension.refreshTasklistIndices();
+
+    // then
+    assertThat(runtimeTasks())
+        .singleElement()
+        .extracting(TaskEntity::getProcessDefinitionId)
+        .isEqualTo(String.valueOf(targetDefinitionKey));
+  }
+
+  @Test
+  void shouldRestoreZeebeUserTaskMigratedToLiveDefinitionAfterCleanup() throws Exception {
+    // given migrating the last instance drained the source definition, and its cleanup removed
+    // the task before the migration was imported
+    final long targetDefinitionKey = KEYS.incrementAndGet();
+    importRecords(userTaskRecord("CREATED"));
+    databaseTestExtension.refreshTasklistIndices();
+    importRecords(processRecord("FULLY_DELETED"));
+    databaseTestExtension.refreshTasklistIndices();
+    assertThat(runtimeTasks()).describedAs("task removed by the cleanup").isEmpty();
+
+    // when
+    importRecords(userTaskRecord("MIGRATED", targetDefinitionKey));
     databaseTestExtension.refreshTasklistIndices();
 
     // then
@@ -221,6 +243,10 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
   }
 
   private Record<?> userTaskRecord(final String intent) throws Exception {
+    return userTaskRecord(intent, processDefinitionKey);
+  }
+
+  private Record<?> userTaskRecord(final String intent, final long definitionKey) throws Exception {
     return record(
         "USER_TASK",
         intent,
@@ -243,7 +269,7 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
           "changedAttributes": [],
           "tenantId": "<default>"
         }"""
-            .formatted(taskKey, taskKey + 1, processDefinitionKey));
+            .formatted(taskKey, taskKey + 1, definitionKey));
   }
 
   private Record<?> processRecord(final String intent) throws Exception {
