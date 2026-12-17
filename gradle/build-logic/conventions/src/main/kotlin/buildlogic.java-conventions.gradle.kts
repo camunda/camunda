@@ -1,5 +1,7 @@
 import buildlogic.ARTIFACT_KIND
 import buildlogic.junitPlatformOptions
+import buildlogic.IntegrationTestNameSpec
+import buildlogic.VerifyIntegrationTestOptIn
 import buildlogic.skipWhen
 import buildlogic.spotbugsEngineVersion
 import buildlogic.requiredVersion
@@ -220,8 +222,6 @@ val testMaxForks = providers.gradleProperty("test.max.forks").orNull?.toInt() ?:
 val testRetryMaxRetries =
   providers.gradleProperty("test.max.retries").map { it.toInt() }.getOrElse(0)
 
-val itPatterns = listOf("**/IT*.class", "**/*IT.class", "**/*ITCase.class")
-
 tasks.withType<Test>().configureEach {
   skipWhen(quickly)
   maxParallelForks = testMaxForks
@@ -285,8 +285,7 @@ tasks.withType<Test>().configureEach {
 }
 
 tasks.named<Test>("test") {
-  description = "Runs unit tests (Maven surefire equivalent); excludes IT* patterns"
-  exclude(itPatterns)
+  description = "Runs unit tests (Maven surefire equivalent)"
 
   if (includeRandomTests) {
     systemProperty("processCount", "10")
@@ -295,17 +294,16 @@ tasks.named<Test>("test") {
   }
 }
 
-val it =
-  tasks.register<Test>("it") {
+// Maven splits IT-named classes into Failsafe in every module, but `it` is opt-in in Gradle. Fail
+// testClasses when a module has IT-named test sources without the convention so the first IT added
+// to a module cannot silently run in `test` or never run at all. Reads the test source set, so
+// extra srcDirs (src/it/java) and shared source directories are covered too.
+val verifyIntegrationTestOptIn =
+  tasks.register<VerifyIntegrationTestOptIn>("verifyIntegrationTestOptIn") {
     group = "verification"
-    description = "Runs integration tests (Maven failsafe equivalent); includes IT* patterns"
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    shouldRunAfter(tasks.named("test"))
-    include(itPatterns)
-    providers.gradleProperty("it.exclude.tests").orNull?.split(",")?.forEach {
-      filter.excludeTestsMatching(it.trim())
-    }
+    description =
+      "Fails when IT-named test sources exist without buildlogic.integration-test-conventions"
+    itSources.from(sourceSets["test"].java.filter(IntegrationTestNameSpec()))
   }
 
-tasks.named("check") { dependsOn(it) }
+tasks.named("testClasses") { dependsOn(verifyIntegrationTestOptIn) }

@@ -2,7 +2,10 @@ import buildlogic.ArtifactKind
 import buildlogic.filterMavenResources
 import buildlogic.projectArtifact
 
-plugins { id("buildlogic.server-conventions") }
+plugins {
+  id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
+}
 
 dependencies {
   implementation(project(":camunda-secret-store-api"))
