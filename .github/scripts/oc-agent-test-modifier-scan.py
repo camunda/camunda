@@ -1059,6 +1059,12 @@ def scan(patch_text):
     if removed_retries(patch_text):
         print("the change removes a Playwright retries setting")
         sys.exit(1)
+    # A configure({...}) block can open more lines above an added key than the
+    # hunk shows, so a file the hunks do not show calling it is read whole.
+    for path in retries_files - configure_files:
+        m = re.match(r"diff --git a/\S+ b/(\S+)", path or "")
+        if CONFIGURE.search(normalise(strip_comments(read_target(m.group(1) if m else None)))):
+            configure_files.add(path)
     if configure_files & retries_files:
         print("the change sets Playwright retries")
         sys.exit(1)

@@ -709,3 +709,19 @@ def test_removing_the_guard_around_an_existing_skip_is_refused(tmp_path, body, r
     (root / "tests").mkdir(parents=True)
     (root / "tests" / "a.spec.ts").write_text(GUARDED_SKIP, encoding="utf-8")
     assert scan_with_root(tmp_path, root, body) == refused
+
+
+CONFIGURE_SOURCE = ("import {test} from '@playwright/test';\n"
+                    "test.describe.configure({\n"
+                    + "".join(f"  k{i}: {i},\n" for i in range(8))
+                    + "  mode: 'serial',\n  timeout: 60000,\n});\n")
+OPTIONS_SOURCE = CONFIGURE_SOURCE.replace("test.describe.configure({", "const options = {").replace("});", "};")
+
+
+@pytest.mark.parametrize("source, refused", [(CONFIGURE_SOURCE, 1), (OPTIONS_SOURCE, 0)])
+def test_retries_added_far_below_an_unchanged_configure_is_refused(tmp_path, source, refused):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(source, encoding="utf-8")
+    body = "@@ -11,2 +11,3 @@\n   mode: 'serial',\n   timeout: 60000,\n+  retries: 3,\n"
+    assert scan_with_root(tmp_path, root, body) == refused
