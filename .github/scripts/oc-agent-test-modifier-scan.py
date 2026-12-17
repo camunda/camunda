@@ -749,6 +749,24 @@ def track_modifier_call(state, line, unchanged):
             return None, False
     return text, from_context
 
+_CALL_STATES = {}
+
+
+def call_state_before(diff_line, start):
+    """track_modifier_call() state after the target file's lines before line
+    `start`, all of them unchanged by the hunk that starts there."""
+    m = re.match(r"diff --git a/(\S+) b/\S+", diff_line or "")
+    if not m:
+        return None, False
+    states = _CALL_STATES.get(m.group(1))
+    if states is None:
+        states, state = [(None, False)], (None, False)
+        for text in read_target(m.group(1)).split("\n"):
+            state = track_modifier_call(state, text, True)
+            states.append(state)
+        _CALL_STATES[m.group(1)] = states
+    return states[min(max(start - 1, 0), len(states) - 1)]
+
 CONFIGURE = re.compile(r"\bconfigure\s*\(")
 # A key named retries: bare, quoted, or a literal computed key, which
 # normalise() has already turned into ".retries" after "{" or ",".
@@ -834,7 +852,10 @@ def added_runs(patch):
             old_call = new_call = closed
         elif line.startswith("@@ "):
             in_hunk, prev_context = True, ""
-            old_call = new_call = closed
+            # A hunk can start inside a modifier call whose opening line it
+            # does not show, so the call's state is read from the file.
+            m = re.match(r"@@ -(\d+)", line)
+            old_call = new_call = call_state_before(path, int(m.group(1)) if m else 1)
             if cur:
                 runs.append((path, cur))
                 cur = []

@@ -798,3 +798,29 @@ def test_rebinding_job_above_an_out_of_hunk_job_fail_is_refused(tmp_path, last, 
     body = ("@@ -2,3 +2,4 @@\n test('t', async ({page}, details) => {\n   let job: any = null;\n"
             "+  job = await Promise.resolve(details as any);\n   step0();\n")
     assert scan_with_root(tmp_path, root, body) == refused
+
+
+SKIP_ABOVE_HUNK = (
+    "test('a', async () => {\n"
+    "  test.skip(\n"
+    "    false,\n"
+    "    'reason',\n"
+    "  );\n"
+    "  const x = 1;\n"
+    "});\n")
+
+
+def test_condition_edit_in_a_skip_opened_above_the_hunk_is_refused(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(SKIP_ABOVE_HUNK, encoding="utf-8")
+    body = "@@ -3,1 +3,1 @@\n-    false,\n+    true,\n"
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+def test_edit_below_a_closed_skip_above_the_hunk_passes(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(SKIP_ABOVE_HUNK, encoding="utf-8")
+    body = "@@ -6,1 +6,1 @@\n-  const x = 1;\n+  const x = 2;\n"
+    assert scan_with_root(tmp_path, root, body) == 0
