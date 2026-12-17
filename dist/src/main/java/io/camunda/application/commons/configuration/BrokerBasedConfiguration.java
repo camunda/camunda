@@ -15,8 +15,10 @@ import io.camunda.application.commons.broker.client.BrokerClientConfiguration.Br
 import io.camunda.application.commons.condition.ConditionalOnAnyHttpGatewayEnabled;
 import io.camunda.application.commons.configuration.WorkingDirectoryConfiguration.WorkingDirectory;
 import io.camunda.application.commons.job.HttpJobHandlerConfiguration.ActivateJobHandlerConfiguration;
+import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.configuration.system.CpuAllocation.CpuAllocationMode;
 import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.clustering.ClusterConfigFactory;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
@@ -123,6 +125,15 @@ public class BrokerBasedConfiguration {
         properties.getGateway().isEnable()
             ? properties.getGateway().getThreads().getManagementThreads()
             : 0;
+    final var cpuAllocationFixed =
+        physicalTenantResolver
+                .forPhysicalTenant(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+                .getSystem()
+                .getCpuAllocation()
+                .getMode()
+            == CpuAllocationMode.FIXED;
+    final var tenantGatewayActorPoolEnabled =
+        gatewayCpuThreads > 0 && threadCfg.isPhysicalTenantActorPoolEnabled() && cpuAllocationFixed;
     return new SchedulerConfiguration(
         threadCounts.cpu(),
         threadCounts.io(),
@@ -130,7 +141,8 @@ public class BrokerBasedConfiguration {
         metricsEnabled,
         identity.prefix(),
         identity.nodeId(),
-        threadCfg.isPhysicalTenantActorPoolEnabled());
+        threadCfg.isPhysicalTenantActorPoolEnabled(),
+        tenantGatewayActorPoolEnabled);
   }
 
   /**

@@ -19,6 +19,7 @@ import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.broker.client.api.dto.BrokerRequest;
 import io.camunda.zeebe.broker.client.api.dto.BrokerResponse;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
+import io.camunda.zeebe.scheduler.TenantActorRegistry;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.transport.impl.AtomixClientTransportAdapter;
 import io.opentelemetry.api.OpenTelemetry;
@@ -26,9 +27,11 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,8 +40,9 @@ public final class BrokerClientImpl implements BrokerClient {
 
   private final BrokerTopologyManager topologyManager;
   private final BrokerRequestManager requestManager;
+  private final TenantActorRegistry<BrokerRequestManager> tenantRequestManagers;
 
-  private boolean isClosed;
+  private volatile boolean isClosed;
   // Keyed by (topic, subscriber), not topic alone: topic-only would collapse distinct callers
   // (e.g. gRPC and REST gateways) onto one subscription, dropping every subscriber but the first.
   private final Map<TopicSubscriber, Subscription> jobAvailableSubscriptions =
@@ -72,9 +76,28 @@ public final class BrokerClientImpl implements BrokerClient {
       final BrokerTopologyManager topologyManager,
       final BrokerClientRequestMetrics metrics,
       final OpenTelemetry openTelemetry) {
+    this(
+        requestTimeout,
+        messagingService,
+        eventService,
+        schedulingService,
+        ignored -> Optional.empty(),
+        topologyManager,
+        metrics,
+        openTelemetry);
+  }
+
+  public BrokerClientImpl(
+      final Duration requestTimeout,
+      final MessagingService messagingService,
+      final ClusterEventService eventService,
+      final ActorSchedulingService schedulingService,
+      final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider,
+      final BrokerTopologyManager topologyManager,
+      final BrokerClientRequestMetrics metrics,
+      final OpenTelemetry openTelemetry) {
     this.eventService = eventService;
     this.schedulingService = schedulingService;
-
     this.topologyManager = topologyManager;
     atomixTransportAdapter = new AtomixClientTransportAdapter(messagingService);
     requestManager =
@@ -85,6 +108,18 @@ public final class BrokerClientImpl implements BrokerClient {
             requestTimeout,
             metrics,
             openTelemetry);
+    tenantRequestManagers =
+        TenantActorRegistry.forActors(
+            tenantSchedulingServiceProvider,
+            physicalTenantId ->
+                new BrokerRequestManager(
+                    atomixTransportAdapter,
+                    topologyManager,
+                    new RoundRobinDispatchStrategy(),
+                    requestTimeout,
+                    metrics,
+                    openTelemetry,
+                    physicalTenantId));
   }
 
   @Override
@@ -103,6 +138,8 @@ public final class BrokerClientImpl implements BrokerClient {
     isClosed = true;
     LOG.debug("Closing gateway broker client ...");
 
+    doAndLogException(tenantRequestManagers::close);
+
     doAndLogException(requestManager::close);
     LOG.debug("request manager closed");
 
@@ -116,25 +153,25 @@ public final class BrokerClientImpl implements BrokerClient {
 
   @Override
   public <T> CompletableFuture<BrokerResponse<T>> sendRequest(final BrokerRequest<T> request) {
-    return requestManager.sendRequest(request);
+    return requestManagerFor(request).sendRequest(request);
   }
 
   @Override
   public <T> CompletableFuture<BrokerResponse<T>> sendRequest(
       final BrokerRequest<T> request, final Duration requestTimeout) {
-    return requestManager.sendRequest(request, requestTimeout);
+    return requestManagerFor(request).sendRequest(request, requestTimeout);
   }
 
   @Override
   public <T> CompletableFuture<BrokerResponse<T>> sendRequestWithRetry(
       final BrokerRequest<T> request) {
-    return requestManager.sendRequestWithRetry(request);
+    return requestManagerFor(request).sendRequestWithRetry(request);
   }
 
   @Override
   public <T> CompletableFuture<BrokerResponse<T>> sendRequestWithRetry(
       final BrokerRequest<T> request, final Duration requestTimeout) {
-    return requestManager.sendRequestWithRetry(request, requestTimeout);
+    return requestManagerFor(request).sendRequestWithRetry(request, requestTimeout);
   }
 
   @Override
@@ -142,7 +179,7 @@ public final class BrokerClientImpl implements BrokerClient {
       final BrokerRequest<T> request,
       final BrokerResponseConsumer<T> responseConsumer,
       final Consumer<Throwable> throwableConsumer) {
-    requestManager
+    requestManagerFor(request)
         .sendRequestWithRetry(request)
         .whenComplete(
             (response, error) -> {
@@ -175,6 +212,14 @@ public final class BrokerClientImpl implements BrokerClient {
                       return CompletableFuture.completedFuture(unit());
                     })
                 .join());
+  }
+
+  private BrokerRequestManager requestManagerFor(final BrokerRequest<?> request) {
+    if (isClosed || !request.hasPartitionGroup()) {
+      return requestManager;
+    }
+    final var tenantManager = tenantRequestManagers.getOrCreate(request.getPartitionGroup());
+    return tenantManager != null ? tenantManager : requestManager;
   }
 
   private void doAndLogException(final Runnable r) {

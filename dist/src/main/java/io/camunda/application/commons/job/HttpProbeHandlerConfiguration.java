@@ -31,7 +31,7 @@ public class HttpProbeHandlerConfiguration {
 
   private static final String ACTOR_NAME = "ActivateProbesHandlerRest";
 
-  @Bean
+  @Bean(destroyMethod = "close")
   public LongPollingActivateProbesHandler activateProbesHandler(
       final ActivateJobHandlerConfiguration config,
       final BrokerClient brokerClient,
@@ -42,7 +42,8 @@ public class HttpProbeHandlerConfiguration {
             config.maxMessageSize().toBytes(),
             config.longPolling(),
             GatewayErrorMapper.RESOURCE_EXHAUSTED_EXCEPTION_PROVIDER,
-            GatewayErrorMapper.REQUEST_CANCELED_EXCEPTION_PROVIDER);
+            GatewayErrorMapper.REQUEST_CANCELED_EXCEPTION_PROVIDER,
+            scheduler::tenantScheduler);
     // held polls are failed on a cluster purge, so workers poll again, as for jobs
     brokerClient
         .getTopologyManager()

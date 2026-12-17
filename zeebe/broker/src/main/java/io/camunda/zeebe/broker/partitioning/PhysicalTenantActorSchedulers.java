@@ -15,6 +15,7 @@ import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.util.CloseableSilently;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -52,6 +53,9 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
 
   @GuardedBy("this")
   private @Nullable PoolListener poolListener;
+
+  @GuardedBy("this")
+  private final List<PoolListener> additionalPoolListeners = new ArrayList<>();
 
   private PhysicalTenantActorSchedulers(
       final @Nullable ActorScheduler sharedScheduler,
@@ -112,6 +116,29 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
     }
   }
 
+  /**
+   * Registers an additional pool listener and notifies it of existing pools. Shared schedulers have
+   * no pool events. Notifications run outside the lifecycle lock and may arrive out of order;
+   * listeners should read the current pool with {@link #threadGroupOf(String)}.
+   */
+  public void addPoolListener(final PoolListener listener) {
+    Objects.requireNonNull(listener, "listener");
+    final List<String> existingTenants;
+    synchronized (this) {
+      if (sharedScheduler != null) {
+        return;
+      }
+      additionalPoolListeners.add(listener);
+      existingTenants = List.copyOf(dedicatedSchedulers.keySet());
+    }
+    existingTenants.forEach(id -> notifyPoolChanged(listener, id));
+  }
+
+  /** Removes a listener added via {@link #addPoolListener(PoolListener)}. */
+  public synchronized void removePoolListener(final PoolListener listener) {
+    additionalPoolListeners.remove(listener);
+  }
+
   /** Returns the service to submit the partition actors of the given tenant to. */
   public ActorSchedulingService schedulingService(final String physicalTenantId) {
     if (sharedScheduler != null) {
@@ -141,16 +168,16 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
    */
   public CompletableFuture<Void> release(final String physicalTenantId) {
     final TenantScheduler pool;
-    final @Nullable PoolListener listener;
+    final List<PoolListener> listeners;
     synchronized (this) {
       pool = dedicatedSchedulers.remove(physicalTenantId);
-      listener = poolListener;
+      listeners = snapshotListeners();
     }
     if (pool == null) {
       return CompletableFuture.completedFuture(null);
     }
 
-    notifyPoolChanged(listener, physicalTenantId);
+    notifyPoolChanged(listeners, physicalTenantId);
 
     // stop() fails synchronously when the scheduler is not running, which thenCompose captures
     return CompletableFuture.<Void>completedFuture(null)
@@ -182,7 +209,7 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
     }
 
     final TenantScheduler pool;
-    final @Nullable PoolListener listener;
+    final List<PoolListener> listeners;
     synchronized (this) {
       ensureOpen();
       final var started = dedicatedSchedulers.get(physicalTenantId);
@@ -192,15 +219,35 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
       pool = Objects.requireNonNull(schedulerFactory).apply(physicalTenantId);
       pool.scheduler().start();
       dedicatedSchedulers.put(physicalTenantId, pool);
-      listener = poolListener;
+      listeners = snapshotListeners();
     }
-    notifyPoolChanged(listener, physicalTenantId);
+    notifyPoolChanged(listeners, physicalTenantId);
     return pool.scheduler();
+  }
+
+  @GuardedBy("this")
+  private List<PoolListener> snapshotListeners() {
+    if (poolListener == null && additionalPoolListeners.isEmpty()) {
+      return List.of();
+    }
+    final var snapshot = new ArrayList<PoolListener>(additionalPoolListeners.size() + 1);
+    if (poolListener != null) {
+      snapshot.add(poolListener);
+    }
+    snapshot.addAll(additionalPoolListeners);
+    return snapshot;
   }
 
   private void ensureOpen() {
     if (closed) {
       throw new IllegalStateException("The dedicated tenant schedulers are closing or closed");
+    }
+  }
+
+  private static void notifyPoolChanged(
+      final List<PoolListener> listeners, final String physicalTenantId) {
+    for (final var listener : listeners) {
+      notifyPoolChanged(listener, physicalTenantId);
     }
   }
 

@@ -57,7 +57,9 @@ public final class ActorSchedulerConfiguration {
   }
 
   @Bean(destroyMethod = "close")
-  public GatewayActorScheduler gatewayActorScheduler(final ActorScheduler scheduler) {
+  public GatewayActorScheduler gatewayActorScheduler(
+      final ActorScheduler scheduler,
+      final PhysicalTenantActorSchedulers physicalTenantActorSchedulers) {
     final var gatewayCpuThreads = schedulerConfiguration.gatewayCpuThreads();
     if (gatewayCpuThreads <= 0) {
       return GatewayActorScheduler.shared(scheduler);
@@ -70,7 +72,25 @@ public final class ActorSchedulerConfiguration {
             .setActorThreadFactory(new DefaultActorThreadFactory(GATEWAY_THREAD_NAME_PREFIX))
             .build();
     gatewayScheduler.start();
-    return GatewayActorScheduler.dedicated(gatewayScheduler);
+    if (!schedulerConfiguration.tenantGatewayActorPoolEnabled()) {
+      return GatewayActorScheduler.dedicated(gatewayScheduler);
+    }
+
+    return GatewayActorScheduler.dedicatedWithTenantPools(
+        gatewayScheduler,
+        physicalTenantActorSchedulers,
+        (physicalTenantId, tenantGroup) -> {
+          final var gatewayGroup = new ThreadGroup(tenantGroup, "gateway-" + physicalTenantId);
+          return newScheduler("Gateway")
+              .setSchedulerName(
+                  String.format("Gateway-%s-%s", schedulerConfiguration.nodeId(), physicalTenantId))
+              .setCpuBoundActorThreadCount(1)
+              .setIoBoundActorThreadCount(0)
+              .setActorThreadFactory(
+                  new DefaultActorThreadFactory(
+                      GATEWAY_THREAD_NAME_PREFIX + physicalTenantId + "-", gatewayGroup))
+              .build();
+        });
   }
 
   /**
@@ -146,6 +166,10 @@ public final class ActorSchedulerConfiguration {
    *     configuration.
    * @param tenantActorPoolEnabled whether each physical tenant gets a scheduler of its own, see
    *     {@link PhysicalTenantActorSchedulers}
+   * @param tenantGatewayActorPoolEnabled whether each active physical tenant also gets a dedicated
+   *     gateway scheduler in a subgroup of its {@link ThreadGroup} for CPU accounting (enabled only
+   *     when {@code camunda.system.cpu-allocation.mode} is {@code fixed} and the embedded gateway
+   *     is active)
    */
   public record SchedulerConfiguration(
       int cpuThreads,
@@ -154,5 +178,26 @@ public final class ActorSchedulerConfiguration {
       boolean metricsEnabled,
       String schedulerPrefix,
       String nodeId,
-      boolean tenantActorPoolEnabled) {}
+      boolean tenantActorPoolEnabled,
+      boolean tenantGatewayActorPoolEnabled) {
+
+    public SchedulerConfiguration(
+        final int cpuThreads,
+        final int ioThreads,
+        final int gatewayCpuThreads,
+        final boolean metricsEnabled,
+        final String schedulerPrefix,
+        final String nodeId,
+        final boolean tenantActorPoolEnabled) {
+      this(
+          cpuThreads,
+          ioThreads,
+          gatewayCpuThreads,
+          metricsEnabled,
+          schedulerPrefix,
+          nodeId,
+          tenantActorPoolEnabled,
+          false);
+    }
+  }
 }

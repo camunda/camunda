@@ -18,6 +18,7 @@ import io.camunda.zeebe.gateway.impl.configuration.LongPollingCfg;
 import io.camunda.zeebe.gateway.impl.job.ActivateJobsHandler;
 import io.camunda.zeebe.gateway.impl.job.LongPollingActivateJobsHandler;
 import io.camunda.zeebe.gateway.impl.job.RoundRobinActivateJobsHandler;
+import io.camunda.zeebe.gateway.impl.job.TenantAwareActivateJobsHandler;
 import io.camunda.zeebe.gateway.metrics.LongPollingMetricsDoc;
 import io.camunda.zeebe.gateway.metrics.LongPollingMetricsFactory;
 import io.camunda.zeebe.gateway.rest.controller.JobActivationRequestResponseObserver;
@@ -26,6 +27,7 @@ import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.concurrent.CompletableFuture;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -37,6 +39,7 @@ public class HttpJobHandlerConfiguration {
 
   private final ActivateJobHandlerConfiguration config;
   private final BrokerClient brokerClient;
+  private final GatewayActorScheduler gatewayActorScheduler;
   private final ActorScheduler scheduler;
   private final MeterRegistry meterRegistry;
 
@@ -48,6 +51,7 @@ public class HttpJobHandlerConfiguration {
       final MeterRegistry meterRegistry) {
     this.config = config;
     this.brokerClient = brokerClient;
+    gatewayActorScheduler = scheduler;
     this.scheduler = scheduler.scheduler();
     this.meterRegistry = meterRegistry;
   }
@@ -57,9 +61,30 @@ public class HttpJobHandlerConfiguration {
     return JobActivationRequestResponseObserver::new;
   }
 
-  @Bean
-  public ActivateJobsHandler<JobActivationResult> activateJobsHandler() {
-    final var handler = buildActivateJobsHandler(brokerClient);
+  @Bean(destroyMethod = "close")
+  public TenantAwareActivateJobsHandler<JobActivationResult> activateJobsHandler() {
+    final var metricsFactory =
+        new LongPollingMetricsFactory(meterRegistry, LongPollingMetricsDoc.GatewayProtocol.REST);
+    final var handler =
+        new TenantAwareActivateJobsHandler<>(
+            buildActivateJobsHandler(brokerClient, metricsFactory, null),
+            physicalTenantId ->
+                buildActivateJobsHandler(brokerClient, metricsFactory, physicalTenantId),
+            config.actorName(),
+            gatewayActorScheduler::tenantScheduler);
+    if (config.longPolling().isEnabled()) {
+      // Register for purge notifications so pending long-poll requests are cancelled on cluster
+      // purge
+      brokerClient
+          .getTopologyManager()
+          .addTopologyListener(
+              new BrokerTopologyListener() {
+                @Override
+                public void clusterIncarnationChanged() {
+                  handler.onClusterIncarnationChanged();
+                }
+              });
+    }
     final var future = new CompletableFuture<ActivateJobsHandler<JobActivationResult>>();
     final var actor =
         Actor.newActor()
@@ -71,9 +96,11 @@ public class HttpJobHandlerConfiguration {
   }
 
   private ActivateJobsHandler<JobActivationResult> buildActivateJobsHandler(
-      final BrokerClient brokerClient) {
+      final BrokerClient brokerClient,
+      final LongPollingMetricsFactory metricsFactory,
+      final @Nullable String scopedPhysicalTenantId) {
     if (config.longPolling().isEnabled()) {
-      return buildLongPollingHandler(brokerClient);
+      return buildLongPollingHandler(brokerClient, metricsFactory, scopedPhysicalTenantId);
     } else {
       return new RoundRobinActivateJobsHandler<>(
           brokerClient,
@@ -84,35 +111,23 @@ public class HttpJobHandlerConfiguration {
   }
 
   private LongPollingActivateJobsHandler<JobActivationResult> buildLongPollingHandler(
-      final BrokerClient brokerClient) {
-    final var handler =
-        LongPollingActivateJobsHandler.<JobActivationResult>newBuilder()
-            .setBrokerClient(brokerClient)
-            .setMaxMessageSize(config.maxMessageSize().toBytes())
-            .setLongPollingTimeout(config.longPolling().getTimeout())
-            .setProbeTimeoutMillis(config.longPolling().getProbeTimeout())
-            .setMinEmptyResponses(config.longPolling().getMinEmptyResponses())
-            .setNotificationBatchWindow(config.longPolling().getNotificationBatchWindow())
-            .setActivationResultMapper(ResponseMapper::toActivateJobsResponse)
-            .setResourceExhaustedExceptionProvider(
-                GatewayErrorMapper.RESOURCE_EXHAUSTED_EXCEPTION_PROVIDER)
-            .setRequestCanceledExceptionProvider(
-                GatewayErrorMapper.REQUEST_CANCELED_EXCEPTION_PROVIDER)
-            .setMetricsFactory(
-                new LongPollingMetricsFactory(
-                    meterRegistry, LongPollingMetricsDoc.GatewayProtocol.REST))
-            .build();
-    // Register for purge notifications so pending long-poll requests are cancelled on cluster purge
-    brokerClient
-        .getTopologyManager()
-        .addTopologyListener(
-            new BrokerTopologyListener() {
-              @Override
-              public void clusterIncarnationChanged() {
-                handler.onClusterIncarnationChanged();
-              }
-            });
-    return handler;
+      final BrokerClient brokerClient,
+      final LongPollingMetricsFactory metricsFactory,
+      final @Nullable String scopedPhysicalTenantId) {
+    return LongPollingActivateJobsHandler.<JobActivationResult>newBuilder()
+        .setBrokerClient(brokerClient)
+        .setMaxMessageSize(config.maxMessageSize().toBytes())
+        .setLongPollingTimeout(config.longPolling().getTimeout())
+        .setProbeTimeoutMillis(config.longPolling().getProbeTimeout())
+        .setMinEmptyResponses(config.longPolling().getMinEmptyResponses())
+        .setNotificationBatchWindow(config.longPolling().getNotificationBatchWindow())
+        .setActivationResultMapper(ResponseMapper::toActivateJobsResponse)
+        .setResourceExhaustedExceptionProvider(
+            GatewayErrorMapper.RESOURCE_EXHAUSTED_EXCEPTION_PROVIDER)
+        .setRequestCanceledExceptionProvider(GatewayErrorMapper.REQUEST_CANCELED_EXCEPTION_PROVIDER)
+        .setMetricsFactory(metricsFactory)
+        .setScopedPhysicalTenantId(scopedPhysicalTenantId)
+        .build();
   }
 
   public record ActivateJobHandlerConfiguration(

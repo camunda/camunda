@@ -442,6 +442,25 @@ final class PhysicalTenantActorSchedulersTest {
     verifyNoInteractions(listener);
   }
 
+  @Test
+  void shouldNotifyAdditionalPoolListenersAlongsidePrimaryListener() throws Exception {
+    final var sut = dedicatedSchedulers();
+    final List<String> primaryEvents = new ArrayList<>();
+    final List<String> additionalEvents = new ArrayList<>();
+    sut.setPoolListener(primaryEvents::add);
+    final PoolListener additional = additionalEvents::add;
+
+    threadNameOf(sut.schedulingService("tenanta"), SchedulingHints.cpuBound());
+    sut.addPoolListener(additional);
+    threadNameOf(sut.schedulingService("tenantb"), SchedulingHints.cpuBound());
+    assertThat(sut.release("tenanta")).succeedsWithin(Duration.ofSeconds(1));
+    sut.removePoolListener(additional);
+    assertThat(sut.release("tenantb")).succeedsWithin(Duration.ofSeconds(1));
+
+    assertThat(primaryEvents).containsExactly("tenanta", "tenantb", "tenanta", "tenantb");
+    assertThat(additionalEvents).containsExactly("tenanta", "tenantb", "tenanta");
+  }
+
   private PhysicalTenantActorSchedulers dedicatedSchedulers() {
     return PhysicalTenantActorSchedulers.dedicated(
         tenantId -> {

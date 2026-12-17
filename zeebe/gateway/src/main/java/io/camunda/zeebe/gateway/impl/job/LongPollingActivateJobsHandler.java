@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
@@ -36,12 +37,14 @@ import org.slf4j.Logger;
  */
 public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHandler<T> {
 
-  private static final String JOBS_AVAILABLE_TOPIC = "jobsAvailable";
+  static final String JOBS_AVAILABLE_TOPIC = "jobsAvailable";
   private static final Logger LOG = Loggers.LONG_POLLING;
   private static final String ERROR_MSG_ACTIVATED_EXHAUSTED =
       "Expected to activate jobs of type '%s', but no jobs available and at least one broker returned 'RESOURCE_EXHAUSTED'. Please try again later.";
   private static final String PURGE_ERROR_MSG =
       "Cluster was purged; pending job activation requests have been cancelled. Please retry.";
+  private static final String RETIRED_ERROR_MSG =
+      "Job activation handler retired; pending job activation requests have been cancelled. Please retry.";
 
   private final RoundRobinActivateJobsHandler<T> activateJobsHandler;
   private final BrokerClient brokerClient;
@@ -54,11 +57,12 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   private final long notificationBatchWindowMillis;
 
   private final LongPollingMetricsFactory metricsFactory;
-  private final Map<String, LongPollingMetrics> metricsByPhysicalTenant = new ConcurrentHashMap<>();
 
-  private ActorControl actor;
+  private volatile ActorControl actor;
 
   private final Function<String, Exception> resourceExhaustedExceptionProvider;
+  private final @Nullable String scopedPhysicalTenantId;
+  private volatile @Nullable Consumer<String> notificationRegistrar;
 
   private LongPollingActivateJobsHandler(
       final BrokerClient brokerClient,
@@ -70,7 +74,8 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
       final Function<JobActivationResponse, JobActivationResult<T>> activationResultMapper,
       final Function<String, Exception> resourceExhaustedExceptionProvider,
       final Function<String, Throwable> requestCanceledExceptionProvider,
-      final LongPollingMetricsFactory metricsFactory) {
+      final LongPollingMetricsFactory metricsFactory,
+      final @Nullable String scopedPhysicalTenantId) {
     this.brokerClient = brokerClient;
     activateJobsHandler =
         new RoundRobinActivateJobsHandler<>(
@@ -81,6 +86,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
     this.failedAttemptThreshold = failedAttemptThreshold;
     notificationBatchWindowMillis = notificationBatchWindow.toMillis();
     this.metricsFactory = metricsFactory;
+    this.scopedPhysicalTenantId = scopedPhysicalTenantId;
   }
 
   @Override
@@ -93,18 +99,33 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   void onActorStarted() {
     actor.run(
         () -> {
-          subscribeIfNeeded(DEFAULT_PHYSICAL_TENANT_ID);
+          subscribeIfNeeded(
+              scopedPhysicalTenantId != null ? scopedPhysicalTenantId : DEFAULT_PHYSICAL_TENANT_ID);
           actor.runAtFixedRate(Duration.ofMillis(probeTimeoutMillis), this::probe);
         });
   }
 
+  void setNotificationRegistrar(final Consumer<String> notificationRegistrar) {
+    this.notificationRegistrar = notificationRegistrar;
+  }
+
+  BrokerClient brokerClient() {
+    return brokerClient;
+  }
+
   /**
    * Safe to call on every request: {@link BrokerClient#subscribeJobAvailableNotification} dedups by
-   * (topic, subscriber), using {@code this} as the subscriber. The default tenant also listens on
-   * the legacy, prefix-less topic for rolling-upgrade compat with 8.9 brokers; remove alongside the
-   * legacy topic in 8.11.
+   * (topic, subscriber). When wrapped in {@link TenantAwareActivateJobsHandler}, registration
+   * delegates to the stable wrapper subscriber so tenant handler recreation does not accumulate
+   * subscriptions. The default tenant also listens on the legacy, prefix-less topic for
+   * rolling-upgrade compat with 8.9 brokers; remove alongside the legacy topic in 8.11.
    */
   private void subscribeIfNeeded(final String physicalTenantId) {
+    final var registrar = notificationRegistrar;
+    if (registrar != null) {
+      registrar.accept(physicalTenantId);
+      return;
+    }
     brokerClient.subscribeJobAvailableNotification(
         topic(physicalTenantId),
         this,
@@ -118,14 +139,13 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   }
 
   /** The physicalTenantId-scoped topic name, used for every physical tenant, including default. */
-  private static String topic(final String physicalTenantId) {
+  static String topic(final String physicalTenantId) {
     return physicalTenantId + "-" + JOBS_AVAILABLE_TOPIC;
   }
 
   /** Returns the {@link LongPollingMetrics} tagged for the given physical tenant. */
   private LongPollingMetrics metricsFor(final String physicalTenantId) {
-    return metricsByPhysicalTenant.computeIfAbsent(
-        physicalTenantId, metricsFactory::forPhysicalTenant);
+    return metricsFactory.forPhysicalTenant(physicalTenantId);
   }
 
   /**
@@ -137,14 +157,27 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
     if (actor == null) {
       return;
     }
-    actor.run(this::failAllOpenRequests);
+    actor.run(
+        () -> {
+          LOG.info(
+              "Cluster purge detected, cancelling all pending job activation requests across {} job types",
+              jobTypeState.size());
+          failAllOpenRequests(PURGE_ERROR_MSG);
+        });
   }
 
-  private void failAllOpenRequests() {
-    final var error = new RuntimeException(PURGE_ERROR_MSG);
-    LOG.info(
-        "Cluster purge detected, cancelling all pending job activation requests across {} job types",
+  void onActorClosing() {
+    if (jobTypeState.isEmpty()) {
+      return;
+    }
+    LOG.debug(
+        "Closing job activation handler, cancelling all pending job activation requests across {} job types",
         jobTypeState.size());
+    failAllOpenRequests(RETIRED_ERROR_MSG);
+  }
+
+  private void failAllOpenRequests(final String errorMessage) {
+    final var error = new RuntimeException(errorMessage);
     jobTypeState.forEach((type, state) -> state.failAllRequests(error));
     jobTypeState.clear();
   }
@@ -215,22 +248,30 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
     // We are not allowed to change the responseObserver after we completed this call
     // this means we can't do it async in the following actor call.
     setCancelHandler.accept(() -> onRequestCancel(key, longPollingRequest));
-    actor.run(
-        () -> {
-          if (!longPollingRequest.isOpen()) {
-            return;
-          }
+    actor
+        .call(
+            () -> {
+              if (!longPollingRequest.isOpen()) {
+                return;
+              }
 
-          subscribeIfNeeded(physicalTenantId);
-          final InFlightLongPollingActivateJobsRequestsState<T> state =
-              jobTypeState.computeIfAbsent(
-                  key,
-                  k ->
-                      new InFlightLongPollingActivateJobsRequestsState<>(
-                          jobType, metricsFor(physicalTenantId)));
+              subscribeIfNeeded(physicalTenantId);
+              final InFlightLongPollingActivateJobsRequestsState<T> state =
+                  jobTypeState.computeIfAbsent(
+                      key,
+                      k ->
+                          new InFlightLongPollingActivateJobsRequestsState<>(
+                              jobType, metricsFor(physicalTenantId)));
 
-          tryToActivateJobsOnAllPartitions(state, longPollingRequest);
-        });
+              tryToActivateJobsOnAllPartitions(state, longPollingRequest);
+            })
+        .onComplete(
+            (ignored, error) -> {
+              if (error != null) {
+                longPollingRequest.onError(new RuntimeException(RETIRED_ERROR_MSG, error));
+              }
+            },
+            Runnable::run);
   }
 
   private void onRequestCancel(
@@ -371,16 +412,24 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
         });
   }
 
-  private void onJobAvailableNotification(final String physicalTenantId, final String jobType) {
+  void onJobAvailableNotification(final String physicalTenantId, final String jobType) {
     LOG.trace(
         "Received jobs available notification for type {} of physical tenant {}.",
         jobType,
         physicalTenantId);
 
+    final var actorControl = actor;
     final var key = new JobTypeKey(physicalTenantId, jobType);
-    // skip the actor hop for job types without long polling state
-    if (jobTypeState.containsKey(key)) {
-      actor.run(() -> onNotification(key));
+    // skip the actor hop for job types without long polling state or when actor is not running
+    if (actorControl != null && !actorControl.isClosed() && jobTypeState.containsKey(key)) {
+      try {
+        actorControl.run(() -> onNotification(key));
+      } catch (final RuntimeException e) {
+        LOG.trace(
+            "Ignoring jobs available notification for closed handler of physical tenant {}",
+            physicalTenantId,
+            e);
+      }
     }
   }
 
@@ -521,6 +570,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
     private Function<String, Exception> resourceExhaustedExceptionProvider;
     private Function<String, Throwable> requestCanceledExceptionProvider;
     private LongPollingMetricsFactory metricsFactory;
+    private @Nullable String scopedPhysicalTenantId;
 
     public Builder<T> setBrokerClient(final BrokerClient brokerClient) {
       this.brokerClient = brokerClient;
@@ -575,6 +625,11 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
       return this;
     }
 
+    public Builder<T> setScopedPhysicalTenantId(final @Nullable String scopedPhysicalTenantId) {
+      this.scopedPhysicalTenantId = scopedPhysicalTenantId;
+      return this;
+    }
+
     public LongPollingActivateJobsHandler<T> build() {
       Objects.requireNonNull(brokerClient, "brokerClient");
       return new LongPollingActivateJobsHandler<>(
@@ -587,7 +642,8 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
           activationResultMapper,
           resourceExhaustedExceptionProvider,
           requestCanceledExceptionProvider,
-          metricsFactory);
+          metricsFactory,
+          scopedPhysicalTenantId);
     }
   }
 }

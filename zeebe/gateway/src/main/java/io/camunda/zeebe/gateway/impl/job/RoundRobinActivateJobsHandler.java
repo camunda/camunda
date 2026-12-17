@@ -26,6 +26,7 @@ import io.camunda.zeebe.protocol.record.ErrorCode;
 import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.util.Either;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -54,6 +55,8 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
       ACTIVATE_JOB_NOT_SENT_MSG + ", failed with: %s";
   private static final String MAX_MESSAGE_SIZE_EXCEEDED_MSG =
       "the response is bigger than the maximum allowed message size %d";
+  private static final String RETIRED_ERROR_MSG =
+      "Job activation handler retired; pending job activation requests have been cancelled. Please retry.";
 
   // Bounded because job types are user input, so their domain is unbounded and tracking every
   // type seen over the gateway's lifetime would leak memory.
@@ -62,8 +65,11 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
   private final BrokerTopologyManager topologyManager;
   private final long maxMessageSize;
   private final Function<JobActivationResponse, JobActivationResult<T>> activationResultMapper;
+  private final Map<InflightActivateJobsRequest<T>, ResponseObserverDelegate> activeRequests =
+      new LinkedHashMap<>();
 
-  private ActorControl actor;
+  private volatile ActorControl actor;
+  private boolean closing;
   private final Function<String, Throwable> requestCanceledExceptionProvider;
   private final Supplier<RequestDispatchStrategy> strategyFactory;
 
@@ -121,6 +127,17 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
     this.actor = actor;
   }
 
+  void onActorClosing() {
+    closing = true;
+    if (activeRequests.isEmpty()) {
+      return;
+    }
+    final var error = new RuntimeException(RETIRED_ERROR_MSG);
+    final var pending = List.copyOf(activeRequests.values());
+    activeRequests.clear();
+    pending.forEach(delegate -> delegate.onError(error));
+  }
+
   @Override
   public void activateJobs(
       final BrokerActivateJobsRequest request,
@@ -135,11 +152,35 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
               request,
               responseObserver,
               requestTimeout);
-      activateJobs(
-          topology.getPartitionsCount(),
-          inflightRequest,
-          responseObserver::onError,
-          (remainingAmount, resourceExhaustedWasPresent) -> responseObserver.onCompleted());
+      setCancelHandler.accept(() -> onRequestCancel(inflightRequest));
+      final var actorControl = actor;
+      if (actorControl == null) {
+        inflightRequest.onError(new RuntimeException(RETIRED_ERROR_MSG));
+        return;
+      }
+      actorControl
+          .call(
+              () -> {
+                if (closing) {
+                  inflightRequest.onError(new RuntimeException(RETIRED_ERROR_MSG));
+                  return;
+                }
+                if (!inflightRequest.isOpen()) {
+                  return;
+                }
+                startActivateJobsOnActor(
+                    topology.getPartitionsCount(),
+                    inflightRequest,
+                    inflightRequest::onError,
+                    (remainingAmount, resourceExhaustedWasPresent) -> inflightRequest.complete());
+              })
+          .onComplete(
+              (ignored, error) -> {
+                if (error != null) {
+                  inflightRequest.onError(new RuntimeException(RETIRED_ERROR_MSG, error));
+                }
+              },
+              Runnable::run);
     }
   }
 
@@ -148,6 +189,25 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
       final InflightActivateJobsRequest<T> request,
       final Consumer<Throwable> onError,
       final BiConsumer<Integer, Boolean> onCompleted) {
+    actor.run(() -> startActivateJobsOnActor(partitionsCount, request, onError, onCompleted));
+  }
+
+  private void onRequestCancel(final InflightActivateJobsRequest<T> request) {
+    final var actorControl = actor;
+    if (actorControl != null && !actorControl.isClosed()) {
+      actorControl.run(() -> activeRequests.remove(request));
+    }
+  }
+
+  private void startActivateJobsOnActor(
+      final int partitionsCount,
+      final InflightActivateJobsRequest<T> request,
+      final Consumer<Throwable> onError,
+      final BiConsumer<Integer, Boolean> onCompleted) {
+    if (closing) {
+      onError.accept(new RuntimeException(RETIRED_ERROR_MSG));
+      return;
+    }
     final var jobType = request.getType();
     final var maxJobsToActivate = request.getMaxJobsToActivate();
     final var partitionIterator =
@@ -156,43 +216,53 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
 
     final var requestState =
         new InflightActivateJobsRequestState(partitionIterator, maxJobsToActivate);
-    final var delegate = new ResponseObserverDelegate(onError, onCompleted);
+    final var delegate =
+        new ResponseObserverDelegate(
+            error -> {
+              activeRequests.remove(request);
+              onError.accept(error);
+            },
+            (remainingAmount, resourceExhaustedWasPresent) -> {
+              activeRequests.remove(request);
+              onCompleted.accept(remainingAmount, resourceExhaustedWasPresent);
+            });
+    activeRequests.put(request, delegate);
 
-    activateJobs(request, requestState, delegate);
+    activateJobsOnActor(request, requestState, delegate);
   }
 
-  private void activateJobs(
+  private void activateJobsOnActor(
       final InflightActivateJobsRequest<T> request,
       final InflightActivateJobsRequestState requestState,
       final ResponseObserverDelegate delegate) {
-    actor.run(
-        () -> {
-          if (!request.isOpen()) {
-            delegate.onCompleted(
-                requestState.getRemainingAmount(), requestState.wasResourceExhaustedPresent());
-            return;
-          }
+    if (closing || delegate.isTerminated()) {
+      return;
+    }
+    if (!request.isOpen()) {
+      delegate.onCompleted(
+          requestState.getRemainingAmount(), requestState.wasResourceExhaustedPresent());
+      return;
+    }
 
-          if (requestState.shouldActivateJobs()) {
-            final var brokerRequest = request.getRequest();
-            final var partitionId = requestState.getNextPartition();
-            final var remainingAmount = requestState.getRemainingAmount();
+    if (requestState.shouldActivateJobs()) {
+      final var brokerRequest = request.getRequest();
+      final var partitionId = requestState.getNextPartition();
+      final var remainingAmount = requestState.getRemainingAmount();
 
-            // partitions to check and jobs to activate left
-            brokerRequest.setPartitionId(partitionId);
-            brokerRequest.setMaxJobsToActivate(remainingAmount);
+      // partitions to check and jobs to activate left
+      brokerRequest.setPartitionId(partitionId);
+      brokerRequest.setMaxJobsToActivate(remainingAmount);
 
-            brokerClient
-                .sendRequest(brokerRequest)
-                .whenCompleteAsync(handleBrokerResponse(request, requestState, delegate), actor);
+      brokerClient
+          .sendRequest(brokerRequest)
+          .whenCompleteAsync(handleBrokerResponse(request, requestState, delegate), actor);
 
-          } else {
-            // enough jobs activated or no more partitions left to check
-            final var remainingAmount = requestState.getRemainingAmount();
-            final var resourceExhaustedWasPresent = requestState.wasResourceExhaustedPresent();
-            delegate.onCompleted(remainingAmount, resourceExhaustedWasPresent);
-          }
-        });
+    } else {
+      // enough jobs activated or no more partitions left to check
+      final var remainingAmount = requestState.getRemainingAmount();
+      final var resourceExhaustedWasPresent = requestState.wasResourceExhaustedPresent();
+      delegate.onCompleted(remainingAmount, resourceExhaustedWasPresent);
+    }
   }
 
   private BiConsumer<BrokerResponse<JobBatchRecord>, Throwable> handleBrokerResponse(
@@ -217,6 +287,9 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
       final BrokerResponse<JobBatchRecord> brokerResponse) {
     actor.run(
         () -> {
+          if (closing || delegate.isTerminated()) {
+            return;
+          }
           final var response = brokerResponse.getResponse();
           final JobActivationResult<T> jobActivationResult =
               activationResultMapper.apply(
@@ -262,7 +335,7 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
 
           requestState.setRemainingAmount(remainingJobsToActivate);
           requestState.setPollPrevPartition(shouldPollCurrentPartitionAgain);
-          activateJobs(request, requestState, delegate);
+          activateJobsOnActor(request, requestState, delegate);
         });
   }
 
@@ -327,6 +400,9 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
       final Throwable error) {
     actor.run(
         () -> {
+          if (closing || delegate.isTerminated()) {
+            return;
+          }
           final var wasResourceExhausted = wasResourceExhausted(error);
           if (isRejection(error)) {
             delegate.onError(error);
@@ -337,7 +413,7 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
 
           state.setResourceExhaustedWasPresent(wasResourceExhausted);
           state.setPollPrevPartition(false);
-          activateJobs(request, state, delegate);
+          activateJobsOnActor(request, state, delegate);
         });
   }
 
@@ -387,15 +463,37 @@ public final class RoundRobinActivateJobsHandler<T> implements ActivateJobsHandl
         partitionGroup);
   }
 
-  private record ResponseObserverDelegate(
-      Consumer<Throwable> onErrorDelegate, BiConsumer<Integer, Boolean> onCompletedDelegate) {
+  private static final class ResponseObserverDelegate {
 
-    public void onError(final Throwable t) {
+    private final Consumer<Throwable> onErrorDelegate;
+    private final BiConsumer<Integer, Boolean> onCompletedDelegate;
+    private boolean terminated;
+
+    private ResponseObserverDelegate(
+        final Consumer<Throwable> onErrorDelegate,
+        final BiConsumer<Integer, Boolean> onCompletedDelegate) {
+      this.onErrorDelegate = onErrorDelegate;
+      this.onCompletedDelegate = onCompletedDelegate;
+    }
+
+    void onError(final Throwable t) {
+      if (terminated) {
+        return;
+      }
+      terminated = true;
       onErrorDelegate.accept(t);
     }
 
-    public void onCompleted(final int remainingAmount, final boolean resourceExhaustedWasPresent) {
+    void onCompleted(final int remainingAmount, final boolean resourceExhaustedWasPresent) {
+      if (terminated) {
+        return;
+      }
+      terminated = true;
       onCompletedDelegate.accept(remainingAmount, resourceExhaustedWasPresent);
+    }
+
+    boolean isTerminated() {
+      return terminated;
     }
   }
 }

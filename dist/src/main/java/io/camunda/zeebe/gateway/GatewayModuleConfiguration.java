@@ -98,7 +98,7 @@ public class GatewayModuleConfiguration {
             configuration.config(),
             physicalTenantResolver,
             brokerClient,
-            actorScheduler.scheduler(),
+            actorScheduler,
             jobStreamClient.streamer(),
             passwordEncoder,
             meterRegistry,

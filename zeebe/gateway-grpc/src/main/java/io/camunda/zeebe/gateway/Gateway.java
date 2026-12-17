@@ -26,6 +26,7 @@ import io.camunda.zeebe.gateway.impl.configuration.ThreadsCfg;
 import io.camunda.zeebe.gateway.impl.job.ActivateJobsHandler;
 import io.camunda.zeebe.gateway.impl.job.LongPollingActivateJobsHandler;
 import io.camunda.zeebe.gateway.impl.job.RoundRobinActivateJobsHandler;
+import io.camunda.zeebe.gateway.impl.job.TenantAwareActivateJobsHandler;
 import io.camunda.zeebe.gateway.impl.stream.StreamJobsHandler;
 import io.camunda.zeebe.gateway.interceptors.impl.AuthenticationHandler;
 import io.camunda.zeebe.gateway.interceptors.impl.AuthenticationInterceptor;
@@ -73,6 +74,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
@@ -100,12 +102,15 @@ public final class Gateway implements CloseableSilently {
   private final GatewayCfg gatewayCfg;
   private final Map<String, EngineSecurityConfig> securityConfigurationsByPhysicalTenant;
   private final ActorSchedulingService actorSchedulingService;
+  private final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider;
   private final GatewayHealthManager healthManager;
   private final ClientStreamer<JobActivationProperties> jobStreamer;
   private final Duration shutdownTimeout;
 
   private Server server;
   private ExecutorService grpcExecutor;
+  private TenantAwareActivateJobsHandler<ActivateJobsResponse> activateJobsHandler;
+  private StreamJobsHandler streamJobsHandler;
   private final BrokerClient brokerClient;
   private final Function<AuthenticationConfiguration, JwtDecoder> jwtDecoderFactory;
   private final Function<AuthenticationConfiguration, OidcClaimsProvider> oidcClaimsProviderFactory;
@@ -131,6 +136,40 @@ public final class Gateway implements CloseableSilently {
       final VariableNameLimits variableNameLimits,
       final PhysicalTenantIds physicalTenantIds,
       final ObservationRegistry observationRegistry) {
+    this(
+        shutdownDuration,
+        gatewayCfg,
+        securityConfigurationsByPhysicalTenant,
+        brokerClient,
+        actorSchedulingService,
+        ignored -> Optional.empty(),
+        jobStreamer,
+        jwtDecoderFactory,
+        oidcClaimsProviderFactory,
+        userServicesForTenant,
+        passwordEncoder,
+        meterRegistry,
+        variableNameLimits,
+        physicalTenantIds,
+        observationRegistry);
+  }
+
+  public Gateway(
+      final Duration shutdownDuration,
+      final GatewayCfg gatewayCfg,
+      final Map<String, EngineSecurityConfig> securityConfigurationsByPhysicalTenant,
+      final BrokerClient brokerClient,
+      final ActorSchedulingService actorSchedulingService,
+      final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider,
+      final ClientStreamer<JobActivationProperties> jobStreamer,
+      final Function<AuthenticationConfiguration, JwtDecoder> jwtDecoderFactory,
+      final Function<AuthenticationConfiguration, OidcClaimsProvider> oidcClaimsProviderFactory,
+      final Function<String, UserServices> userServicesForTenant,
+      final PasswordEncoder passwordEncoder,
+      final MeterRegistry meterRegistry,
+      final VariableNameLimits variableNameLimits,
+      final PhysicalTenantIds physicalTenantIds,
+      final ObservationRegistry observationRegistry) {
     shutdownTimeout = shutdownDuration;
     this.gatewayCfg = gatewayCfg;
     this.securityConfigurationsByPhysicalTenant =
@@ -140,6 +179,7 @@ public final class Gateway implements CloseableSilently {
         "No security configuration registered for the default physical tenant");
     this.brokerClient = brokerClient;
     this.actorSchedulingService = actorSchedulingService;
+    this.tenantSchedulingServiceProvider = Objects.requireNonNull(tenantSchedulingServiceProvider);
     this.jobStreamer = jobStreamer;
     this.jwtDecoderFactory = Objects.requireNonNull(jwtDecoderFactory);
     this.oidcClaimsProviderFactory = Objects.requireNonNull(oidcClaimsProviderFactory);
@@ -191,7 +231,8 @@ public final class Gateway implements CloseableSilently {
   }
 
   private CompletionStage<StreamJobsHandler> startClientStreamAdapter() {
-    final var adapter = new StreamJobsHandler(jobStreamer);
+    final var adapter = new StreamJobsHandler(jobStreamer, tenantSchedulingServiceProvider);
+    streamJobsHandler = adapter;
     final var future = new CompletableFuture<StreamJobsHandler>();
 
     actorSchedulingService
@@ -372,6 +413,21 @@ public final class Gateway implements CloseableSilently {
       }
     }
 
+    if (activateJobsHandler != null) {
+      activateJobsHandler.close();
+      activateJobsHandler = null;
+    }
+
+    if (streamJobsHandler != null) {
+      try {
+        streamJobsHandler.close();
+      } catch (final Exception e) {
+        LOG.warn("Failed to close stream jobs handler", e);
+      } finally {
+        streamJobsHandler = null;
+      }
+    }
+
     if (grpcExecutor != null) {
       grpcExecutor.shutdownNow();
       try {
@@ -387,7 +443,16 @@ public final class Gateway implements CloseableSilently {
 
   private CompletableFuture<ActivateJobsHandler<ActivateJobsResponse>>
       createAndStartActivateJobsHandler(final BrokerClient brokerClient) {
-    final var handler = buildActivateJobsHandler(brokerClient);
+    final var metricsFactory =
+        new LongPollingMetricsFactory(meterRegistry, LongPollingMetricsDoc.GatewayProtocol.GRPC);
+    final var handler =
+        new TenantAwareActivateJobsHandler<>(
+            buildActivateJobsHandler(brokerClient, metricsFactory, null),
+            physicalTenantId ->
+                buildActivateJobsHandler(brokerClient, metricsFactory, physicalTenantId),
+            "ActivateJobsHandler",
+            tenantSchedulingServiceProvider);
+    activateJobsHandler = handler;
     return submitActorToActivateJobs(handler);
   }
 
@@ -404,9 +469,11 @@ public final class Gateway implements CloseableSilently {
   }
 
   private ActivateJobsHandler<ActivateJobsResponse> buildActivateJobsHandler(
-      final BrokerClient brokerClient) {
+      final BrokerClient brokerClient,
+      final LongPollingMetricsFactory metricsFactory,
+      final String scopedPhysicalTenantId) {
     if (gatewayCfg.getLongPolling().isEnabled()) {
-      return buildLongPollingHandler(brokerClient);
+      return buildLongPollingHandler(brokerClient, metricsFactory, scopedPhysicalTenantId);
     } else {
       return new RoundRobinActivateJobsHandler<>(
           brokerClient,
@@ -417,7 +484,9 @@ public final class Gateway implements CloseableSilently {
   }
 
   private LongPollingActivateJobsHandler<ActivateJobsResponse> buildLongPollingHandler(
-      final BrokerClient brokerClient) {
+      final BrokerClient brokerClient,
+      final LongPollingMetricsFactory metricsFactory,
+      final String scopedPhysicalTenantId) {
     return LongPollingActivateJobsHandler.<ActivateJobsResponse>newBuilder()
         .setBrokerClient(brokerClient)
         .setMaxMessageSize(gatewayCfg.getNetwork().getMaxMessageSize().toBytes())
@@ -428,9 +497,8 @@ public final class Gateway implements CloseableSilently {
         .setActivationResultMapper(ResponseMapper::toActivateJobsResponse)
         .setResourceExhaustedExceptionProvider(RESOURCE_EXHAUSTED_EXCEPTION_PROVIDER)
         .setRequestCanceledExceptionProvider(REQUEST_CANCELED_EXCEPTION_PROVIDER)
-        .setMetricsFactory(
-            new LongPollingMetricsFactory(
-                meterRegistry, LongPollingMetricsDoc.GatewayProtocol.GRPC))
+        .setMetricsFactory(metricsFactory)
+        .setScopedPhysicalTenantId(scopedPhysicalTenantId)
         .build();
   }
 

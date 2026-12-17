@@ -33,4 +33,5 @@ process-execution data path). These are module-scoped decisions; see the
 | [0016](0016-811-physical-tenant-actor-pool-and-cpu-accounting.md) | Dedicated actor pool per physical tenant, created on demand; CPU charged per thread group against a quota budget with debt                                        |
 | [0017](0017-811-hub-connector-in-engine.md)                       | Hub connector in the engine of partition 1: scheduled state machine, non-blocking inbox, own Hub sequence state                                                   |
 | [0018](0018-811-enforce-physical-tenant-cpu-budgets.md)           | Pause actors on CPU debt by setting their tasks aside at dispatch; Raft and partition control actors keep running                                                 |
+| [0019](0019-811-physical-tenant-gateway-actor-attribution.md)     | Per-tenant embedded gateway `ActorScheduler` in a child `ThreadGroup` when `cpu-allocation.mode=fixed`; shared transport/topology actors stay in shared headroom |
 

@@ -27,7 +27,10 @@ import io.camunda.zeebe.protocol.impl.record.value.probe.ProbeBatchRecord;
 import io.camunda.zeebe.protocol.impl.record.value.probe.ProbeRecord;
 import io.camunda.zeebe.protocol.record.ErrorCode;
 import io.camunda.zeebe.scheduler.ActorControl;
+import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ScheduledTimer;
+import io.camunda.zeebe.scheduler.TenantActorRegistry;
+import io.camunda.zeebe.util.CloseableSilently;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -37,6 +40,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -61,14 +65,18 @@ import org.slf4j.Logger;
  * <p>All state is confined to the actor.
  */
 @NullMarked
-public final class LongPollingActivateProbesHandler implements Consumer<ActorControl> {
+public final class LongPollingActivateProbesHandler
+    implements Consumer<ActorControl>, CloseableSilently {
 
   private static final Logger LOG = Loggers.LONG_POLLING;
+  private static final String ACTOR_NAME_PREFIX = "ActivateProbesHandlerRest";
   private static final String PROBES_AVAILABLE_TOPIC = "probesAvailable";
   private static final String ERROR_MSG_RESOURCE_EXHAUSTED =
       "Expected to activate probes of %s, but no probes available and at least one broker returned 'RESOURCE_EXHAUSTED'. Please try again later.";
   private static final String PURGE_ERROR_MSG =
       "Cluster was purged; pending probe activation requests have been cancelled. Please retry.";
+  private static final String RETIRED_ERROR_MSG =
+      "Probe activation handler retired; pending probe activation requests have been cancelled. Please retry.";
   private static final String NOT_SENT_MSG = "Failed to send activated probes to client";
 
   private final BrokerClient brokerClient;
@@ -78,6 +86,8 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
   private final Duration defaultLongPollingTimeout;
   private final Function<String, Exception> resourceExhaustedExceptionProvider;
   private final Function<String, Throwable> requestCanceledExceptionProvider;
+  private final @Nullable TenantActorRegistry<LongPollingActivateProbesHandler> tenantHandlers;
+  private final @Nullable LongPollingActivateProbesHandler parent;
 
   // keeps its round-robin state per partition group, so it is bounded by the physical tenants
   private final RoundRobinDispatchStrategy roundRobin = new RoundRobinDispatchStrategy();
@@ -85,7 +95,7 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
   private final Map<Key, Set<Poll>> pollsByKey = new HashMap<>();
 
   @SuppressWarnings("NullAway.Init") // set when the actor starts, before any poll
-  private ActorControl actor;
+  private volatile ActorControl actor;
 
   /**
    * @param longPolling the long polling configuration of job activation: probes share its switch
@@ -97,6 +107,42 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
       final LongPollingCfg longPolling,
       final Function<String, Exception> resourceExhaustedExceptionProvider,
       final Function<String, Throwable> requestCanceledExceptionProvider) {
+    this(
+        brokerClient,
+        maxMessageSize,
+        longPolling,
+        resourceExhaustedExceptionProvider,
+        requestCanceledExceptionProvider,
+        null);
+  }
+
+  public LongPollingActivateProbesHandler(
+      final BrokerClient brokerClient,
+      final long maxMessageSize,
+      final LongPollingCfg longPolling,
+      final Function<String, Exception> resourceExhaustedExceptionProvider,
+      final Function<String, Throwable> requestCanceledExceptionProvider,
+      final @Nullable Function<String, Optional<ActorSchedulingService>>
+          tenantSchedulingServiceProvider) {
+    this(
+        brokerClient,
+        maxMessageSize,
+        longPolling,
+        resourceExhaustedExceptionProvider,
+        requestCanceledExceptionProvider,
+        tenantSchedulingServiceProvider,
+        null);
+  }
+
+  private LongPollingActivateProbesHandler(
+      final BrokerClient brokerClient,
+      final long maxMessageSize,
+      final LongPollingCfg longPolling,
+      final Function<String, Exception> resourceExhaustedExceptionProvider,
+      final Function<String, Throwable> requestCanceledExceptionProvider,
+      final @Nullable Function<String, Optional<ActorSchedulingService>>
+          tenantSchedulingServiceProvider,
+      final @Nullable LongPollingActivateProbesHandler parent) {
     this.brokerClient = brokerClient;
     topologyManager = brokerClient.getTopologyManager();
     this.maxMessageSize = maxMessageSize;
@@ -104,6 +150,23 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
     defaultLongPollingTimeout = Duration.ofMillis(longPolling.getTimeout());
     this.resourceExhaustedExceptionProvider = resourceExhaustedExceptionProvider;
     this.requestCanceledExceptionProvider = requestCanceledExceptionProvider;
+    this.parent = parent;
+    tenantHandlers =
+        tenantSchedulingServiceProvider == null
+            ? null
+            : TenantActorRegistry.forHandlers(
+                tenantSchedulingServiceProvider,
+                ACTOR_NAME_PREFIX,
+                ignored ->
+                    new LongPollingActivateProbesHandler(
+                        brokerClient,
+                        maxMessageSize,
+                        longPolling,
+                        resourceExhaustedExceptionProvider,
+                        requestCanceledExceptionProvider,
+                        null,
+                        this),
+                LongPollingActivateProbesHandler::onActorClosing);
   }
 
   @Override
@@ -124,15 +187,29 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
       final ResponseObserver<ProbeBatchRecord> responseObserver,
       final Consumer<Runnable> setCancelHandler,
       final long requestTimeout) {
+    final var delegate =
+        tenantHandlers != null ? tenantHandlers.getOrCreate(request.getPartitionGroup()) : null;
+    if (delegate != null) {
+      delegate.activateProbes(request, responseObserver, setCancelHandler, requestTimeout);
+      return;
+    }
     final var poll = new Poll(request, responseObserver, requestTimeout);
     // set before the actor call: the observer may not be changed once this method returns
     setCancelHandler.accept(() -> actor.run(() -> onCancel(poll)));
-    actor.run(
-        () -> {
-          if (!responseObserver.isCancelled()) {
-            open(poll);
-          }
-        });
+    actor
+        .call(
+            () -> {
+              if (!responseObserver.isCancelled()) {
+                open(poll);
+              }
+            })
+        .onComplete(
+            (ignored, error) -> {
+              if (error != null && !poll.done && !responseObserver.isCancelled()) {
+                notifyError(poll, new RuntimeException(RETIRED_ERROR_MSG, error));
+              }
+            },
+            Runnable::run);
   }
 
   /**
@@ -140,6 +217,9 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
    * example after a purge, as for job polls.
    */
   public void onClusterIncarnationChanged() {
+    if (tenantHandlers != null) {
+      tenantHandlers.forEachActive(LongPollingActivateProbesHandler::onClusterIncarnationChanged);
+    }
     if (actor == null) {
       return;
     }
@@ -149,6 +229,22 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
           final var error = new RuntimeException(PURGE_ERROR_MSG);
           List.copyOf(openPolls).forEach(poll -> fail(poll, error));
         });
+  }
+
+  private void onActorClosing() {
+    if (openPolls.isEmpty()) {
+      return;
+    }
+    LOG.debug("Closing probe activation handler, cancelling {} open probe polls", openPolls.size());
+    final var error = new RuntimeException(RETIRED_ERROR_MSG);
+    List.copyOf(openPolls).forEach(poll -> fail(poll, error));
+  }
+
+  @Override
+  public void close() {
+    if (tenantHandlers != null) {
+      tenantHandlers.close();
+    }
   }
 
   /** The polls registered under the probe ID, for tests. Call it on the actor's thread. */
@@ -172,15 +268,43 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
   }
 
   /**
-   * Safe to call for every poll: the broker client dedups subscriptions by (topic, subscriber). The
-   * topic is not the jobs' one, so a probe never wakes a job poll and a job never wakes a probe
-   * poll.
+   * Safe to call for every poll: the broker client dedups subscriptions by (topic, subscriber). Per
+   * tenant handlers delegate to the stable parent handler as the subscriber so recreating a tenant
+   * handler does not accumulate subscriptions. The topic is not the jobs' one, so a probe never
+   * wakes a job poll and a job never wakes a probe poll.
    */
   private void subscribe(final String physicalTenantId) {
+    if (parent != null) {
+      parent.subscribe(physicalTenantId);
+      return;
+    }
     brokerClient.subscribeJobAvailableNotification(
         physicalTenantId + "-" + PROBES_AVAILABLE_TOPIC,
         this,
-        probeId -> actor.run(() -> onProbesAvailable(new Key(physicalTenantId, probeId))));
+        probeId -> dispatchProbesAvailable(physicalTenantId, probeId));
+  }
+
+  private void dispatchProbesAvailable(final String physicalTenantId, final String probeId) {
+    final var tenantHandler =
+        tenantHandlers != null ? tenantHandlers.getActive(physicalTenantId) : null;
+    if (tenantHandler != null) {
+      tenantHandler.notifyProbesAvailable(physicalTenantId, probeId);
+    }
+    notifyProbesAvailable(physicalTenantId, probeId);
+  }
+
+  private void notifyProbesAvailable(final String physicalTenantId, final String probeId) {
+    final var actorControl = actor;
+    if (actorControl != null && !actorControl.isClosed()) {
+      try {
+        actorControl.run(() -> onProbesAvailable(new Key(physicalTenantId, probeId)));
+      } catch (final RuntimeException e) {
+        LOG.trace(
+            "Ignoring probes available notification for closed handler of physical tenant {}",
+            physicalTenantId,
+            e);
+      }
+    }
   }
 
   private void onProbesAvailable(final Key key) {
