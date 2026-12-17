@@ -23,6 +23,8 @@ import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.protocol.VersionedAppendRequest;
+import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
@@ -175,6 +177,53 @@ final class RaftForcedChangeTest {
               .containsExactly(new FencedMember(idOf(removed), 0L));
         });
     awaitLeader(kept);
+  }
+
+  @Test
+  void shouldRejectHeartbeatsAndVotesFromOutsideTheForcedVoterIncarnations() {
+    // given a leader that missed the force and is now passive in the survivors' view
+    final var all = startCluster(true, ID1, ID2, ID3);
+    final var oldLeader = awaitLeader(all);
+    final var voters = all.stream().filter(server -> server != oldLeader).toList();
+    final var caller = voters.getFirst();
+    final var other = voters.getLast();
+    voters.forEach(voter -> voter.disallowCampaigning().join());
+    protocols.get(idOf(caller)).disconnect(idOf(oldLeader));
+    final var members =
+        List.of(
+            member(idOf(oldLeader), Type.PASSIVE, 0),
+            member(idOf(caller), Type.ACTIVE, 0),
+            member(idOf(other), Type.ACTIVE, 0));
+    assertThat(caller.forceConfigure(members, List.of(), 2)).succeedsWithin(Duration.ofSeconds(5));
+    final var term = caller.getTerm();
+
+    // when the missing leader sends a heartbeat and a different incarnation campaigns
+    final var heartbeat =
+        VersionedAppendRequest.builder()
+            .withVersion(2)
+            .withTerm(term + 10)
+            .withLeader(idOf(oldLeader))
+            .withPrevLogIndex(0)
+            .withPrevLogTerm(0)
+            .withEntries(List.of())
+            .withCommitIndex(0)
+            .build();
+    final var candidate =
+        VoteRequest.builder()
+            .withCandidate(idOf(other))
+            .withTerm(term + 11)
+            .withLastLogIndex(100)
+            .withLastLogTerm(term + 10)
+            .build();
+    candidate.stampIncarnation(7L);
+    final var append = protocols.get(idOf(oldLeader)).append(idOf(caller), heartbeat).join();
+    final var vote = protocols.get(idOf(other)).vote(idOf(caller), candidate).join();
+
+    // then neither may change the term or keep the survivors following the old leader
+    assertThat(append.error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(vote.error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(caller.getTerm()).isEqualTo(term);
+    assertThat(configurationOf(caller).force()).isTrue();
   }
 
   @Test
@@ -362,6 +411,86 @@ final class RaftForcedChangeTest {
 
     // then the forced change fails, as it did before
     assertThat(done).failsWithin(Duration.ofSeconds(30));
+  }
+
+  @Test
+  void shouldNotLetAVoterThatTheForceDemotedAndThatMissedItUndoTheForcedChange() {
+    // given three voters, of which the leader cannot reach the last one
+    final var all = startCluster(true, ID1, ID2, ID3);
+    final var caller = awaitLeader(all);
+    final var others = all.stream().filter(server -> server != caller).toList();
+    final var kept = others.getFirst();
+    final var demoted = others.getLast();
+    protocols.get(idOf(caller)).disconnect(idOf(demoted));
+
+    // when the leader forces a configuration in which the last voter is passive
+    final var members =
+        List.of(
+            member(idOf(caller), Type.ACTIVE, 0L),
+            member(idOf(kept), Type.ACTIVE, 0L),
+            member(idOf(demoted), Type.PASSIVE, 0L));
+    assertThat(caller.forceConfigure(members, List.of(), 2L))
+        .succeedsWithin(Duration.ofSeconds(30));
+    // the two voters do not reach each other, so the election is not a race of timeouts
+    protocols.get(idOf(caller)).disconnect(idOf(kept));
+    protocols.get(idOf(kept)).disconnect(idOf(caller));
+
+    // then the demoted voter, which still has the old configuration, does not become the leader
+    // and the voters keep it passive
+    Awaitility.await("the demoted voter stays passive and does not lead")
+        .during(Duration.ofSeconds(5))
+        .atMost(Duration.ofSeconds(8))
+        .untilAsserted(
+            () -> {
+              List.of(caller, kept)
+                  .forEach(
+                      voter ->
+                          assertThat(configurationOf(voter).allMembers())
+                              .filteredOn(member -> member.memberId().equals(idOf(demoted)))
+                              .extracting(RaftMember::getType)
+                              .containsExactly(Type.PASSIVE));
+              assertThat(demoted.getRole()).isNotEqualTo(Role.LEADER);
+            });
+  }
+
+  @Test
+  void shouldRejectAForcedRequestOfAFencedSender() {
+    // given voters that have a committed fence entry for member 9 with incarnation 0
+    final var cluster = startClusterWithPassive(true);
+    final var leader = awaitLeader(cluster.all());
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var fencedId = MemberId.from("9");
+    assertThat(reconfigure(leader, members, List.of(new FencedMember(fencedId, 0L)), 1L).status())
+        .isEqualTo(Status.OK);
+    final var receiver = cluster.voters.getLast();
+    Awaitility.await("the receiver has the fence entry")
+        .atMost(Duration.ofSeconds(20))
+        .untilAsserted(() -> assertThat(configurationOf(receiver).fenced()).isNotEmpty());
+    final var termBefore = receiver.getTerm();
+
+    // when the fenced member sends a forced request with a higher term and a valid target
+    final var current = configurationOf(receiver);
+    final var response =
+        protocolFactory
+            .newServerProtocol(fencedId)
+            .forceConfigure(
+                idOf(receiver),
+                ForceConfigureRequest.builder()
+                    .withTerm(termBefore + 10)
+                    .withIndex(current.index())
+                    .withTime(Instant.now().toEpochMilli())
+                    .withNewMembers(new HashSet<>(members))
+                    .withFenced(new ArrayList<>())
+                    .withMembershipVersion(2L)
+                    .from(fencedId)
+                    .build())
+            .orTimeout(30, TimeUnit.SECONDS)
+            .join();
+
+    // then it is rejected, and neither the configuration nor the term of the receiver changes
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(configurationOf(receiver).force()).isFalse();
+    assertThat(receiver.getTerm()).isEqualTo(termBefore);
   }
 
   @Test
