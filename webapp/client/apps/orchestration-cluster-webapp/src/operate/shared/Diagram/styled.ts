@@ -77,12 +77,14 @@ const DiagramCanvas = styled.div`
 		cursor: wait;
 	}
 
-	.op-history-preview .djs-visual {
-		filter: drop-shadow(0 0 3px var(--cds-focus));
+	.op-history-preview .djs-visual > :first-child {
+		outline: 3px dashed var(--cds-focus);
+		outline-offset: -3px;
+	}
 
-		> :first-child {
-			stroke-dasharray: 6 3;
-		}
+	.op-history-preview .djs-visual > rect:first-child {
+		outline-offset: 6px;
+		border-radius: 10px;
 	}
 
 	.op-selected .djs-visual {
