@@ -93,6 +93,11 @@ If nothing survives step 5, report no findings. A clean result is a valid result
   such as a library default, an operating system setting or the deployment. Name that step.
 - **Do not report** when more than one step is an assumption.
 
+## Covered by static checks
+
+None yet. When a check enforces a point of a rule, name the point and the check here, and do not
+report that point: the build already fails on it. Review the rest of the rule as usual.
+
 ## Finding format
 
 Every finding follows this template. Replace the example rule and scenario and every placeholder
