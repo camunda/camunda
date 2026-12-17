@@ -8,6 +8,7 @@
 package io.camunda.tasklist.os;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.camunda.configuration.UnifiedConfiguration;
@@ -19,13 +20,16 @@ import io.camunda.tasklist.qa.util.TestUtil;
 import io.camunda.tasklist.util.TasklistIntegrationTest;
 import io.camunda.tasklist.util.TestApplication;
 import java.io.IOException;
-import org.junit.jupiter.api.AfterAll;
+import java.time.Duration;
+import org.awaitility.core.ConditionTimeoutException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.HealthStatus;
 import org.opensearch.testcontainers.OpenSearchContainer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -52,6 +56,14 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 @ContextConfiguration(initializers = {OpenSearchConnectorBasicAuthIT.OpenSearchStarter.class})
 public class OpenSearchConnectorBasicAuthIT extends TasklistIntegrationTest {
 
+  private static final Logger LOGGER =
+      LoggerFactory.getLogger(OpenSearchConnectorBasicAuthIT.class);
+  private static final Duration GREEN_HEALTH_TIMEOUT = Duration.ofMinutes(2);
+  private static final Duration GREEN_HEALTH_POLL_INTERVAL = Duration.ofSeconds(1);
+
+  // Not stopped in @AfterAll: the cached Spring context keeps the container URL, so a
+  // rerun in the same JVM would hit a stopped container. Testcontainers' Ryuk reaper
+  // removes it when the JVM exits.
   private static final OpenSearchContainer OPENSEARCH_CONTAINER =
       new OpenSearchContainer("opensearchproject/opensearch:2.19.4");
 
@@ -64,15 +76,26 @@ public class OpenSearchConnectorBasicAuthIT extends TasklistIntegrationTest {
     assumeTrue(TestUtil.isOpenSearch());
   }
 
-  @AfterAll
-  static void afterAll() {
-    OPENSEARCH_CONTAINER.stop();
-  }
-
   @Test
-  public void canConnect() throws IOException {
+  public void shouldConnectToGreenCluster() throws IOException {
+    // given
     assertThat(openSearchClient).isNotNull();
-    assertThat(openSearchClient.cluster().health().status()).isSameAs(HealthStatus.Green);
+
+    // when / then
+    try {
+      await("OpenSearch cluster health to become Green")
+          .atMost(GREEN_HEALTH_TIMEOUT)
+          .pollInterval(GREEN_HEALTH_POLL_INTERVAL)
+          .untilAsserted(
+              () ->
+                  assertThat(openSearchClient.cluster().health().status())
+                      .isSameAs(HealthStatus.Green));
+    } catch (final ConditionTimeoutException e) {
+      LOGGER.error(
+          "OpenSearch cluster did not reach Green. Last health response: {}",
+          openSearchClient.cluster().health());
+      throw e;
+    }
   }
 
   static class OpenSearchStarter
