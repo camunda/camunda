@@ -7,6 +7,7 @@
  */
 
 import {
+  act,
   render,
   screen,
   within,
@@ -63,7 +64,7 @@ describe('<InstancesTable />', () => {
   });
 
   afterEach(() => {
-    decisionInstancesSelectionStore.reset();
+    act(() => decisionInstancesSelectionStore.reset());
   });
 
   it('should initially render skeleton', async () => {
@@ -393,6 +394,60 @@ describe('<InstancesTable />', () => {
     expect(screen.getAllByRole('checkbox', {name: /select row/i})).toHaveLength(
       2,
     );
+  });
+
+  it('should select all again with one click after deselecting every instance', async () => {
+    const {user} = render(<InstancesTable />, {wrapper: createWrapper()});
+
+    const header = await screen.findByRole('checkbox', {
+      name: /select all rows/i,
+    });
+    await user.click(header);
+    expect(header).toBeChecked();
+    const rows = screen.getAllByRole('checkbox', {
+      name: /select row/i,
+      checked: true,
+    });
+    expect(rows).toHaveLength(2);
+
+    for (const row of rows) {
+      await user.click(row);
+    }
+    expect(header).not.toBeChecked();
+    expect(
+      screen.getAllByRole('checkbox', {name: /select row/i, checked: false}),
+    ).toHaveLength(2);
+
+    await user.click(header);
+    expect(header).toBeChecked();
+    expect(
+      screen.getAllByRole('checkbox', {name: /select row/i, checked: true}),
+    ).toHaveLength(2);
+  });
+
+  it('should clear the selection when a refresh leaves an excluded row on a partial page', async () => {
+    const {user} = render(<InstancesTable />, {wrapper: createWrapper()});
+    const header = await screen.findByRole('checkbox', {
+      name: /select all rows/i,
+    });
+    await user.click(header);
+    for (const row of screen.getAllByRole('checkbox', {name: /select row/i})) {
+      await user.click(row);
+    }
+    expect(header).not.toBePartiallyChecked();
+
+    mockSearchDecisionInstances().withSuccess(
+      searchResult([invoiceClassification], 2),
+    );
+    await user.click(screen.getByRole('button', {name: 'Sort by Name'}));
+    const row = await screen.findByRole('checkbox', {name: /select row/i});
+    expect(row).not.toBeChecked();
+    await waitFor(() => expect(header).toBePartiallyChecked());
+
+    await user.click(header);
+    expect(header).not.toBePartiallyChecked();
+    expect(header).not.toBeChecked();
+    expect(row).not.toBeChecked();
   });
 
   it('should show toolbar on row selection and hide it when discarded', async () => {

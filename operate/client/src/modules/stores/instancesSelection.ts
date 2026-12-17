@@ -55,13 +55,17 @@ class InstancesSelection {
   init() {
     this.autorunDisposer = autorun(() => {
       const {selectionMode, selectedIds} = this.state;
-      const {totalCount} = this.runtime;
+
+      if (selectionMode === 'EXCLUDE' && selectedIds.length === 0) {
+        this.#setMode('ALL');
+        return;
+      }
 
       if (
-        (selectionMode === 'EXCLUDE' && selectedIds.length === 0) ||
-        (selectionMode === 'INCLUDE' &&
-          selectedIds.length === totalCount &&
-          totalCount !== 0)
+        selectionMode === 'INCLUDE' &&
+        selectedIds.length === this.runtime.totalCount &&
+        this.hasLoadedAllInstances &&
+        selectedIds.every((id) => this.distinctVisibleIds.has(id))
       ) {
         this.#setMode('ALL');
         this.#setSelectedIds([]);
@@ -119,12 +123,8 @@ class InstancesSelection {
   };
 
   selectAll = () => {
-    if (this.state.selectionMode === 'INCLUDE' && this.selectedCount === 0) {
-      this.#setMode('ALL');
-    } else {
-      this.#setMode('INCLUDE');
-      this.#setSelectedIds([]);
-    }
+    this.#setMode(this.isSelectionEmpty ? 'ALL' : 'INCLUDE');
+    this.#setSelectedIds([]);
   };
 
   select = (id: string) => {
@@ -152,8 +152,14 @@ class InstancesSelection {
     switch (selectionMode) {
       case 'INCLUDE':
         return selectedIds.length;
-      case 'EXCLUDE':
-        return (totalCount ?? 0) - selectedIds.length;
+      case 'EXCLUDE': {
+        const distinctVisibleSelectedCount = new Set(this.checkedIds).size;
+
+        return Math.max(
+          (totalCount ?? 0) - selectedIds.length,
+          distinctVisibleSelectedCount,
+        );
+      }
       default:
         return totalCount;
     }
@@ -165,8 +171,44 @@ class InstancesSelection {
     return selectionMode === 'INCLUDE' ? selectedIds : [];
   }
 
+  private get distinctVisibleIds() {
+    return new Set(this.runtime.visibleIds);
+  }
+
+  private get hasLoadedAllInstances() {
+    const {totalCount, hasMoreTotalItems} = this.runtime;
+
+    return (
+      !hasMoreTotalItems &&
+      totalCount > 0 &&
+      this.distinctVisibleIds.size === totalCount
+    );
+  }
+
+  private get isSelectionEmpty() {
+    const {selectionMode, selectedIds} = this.state;
+
+    return (
+      (selectionMode === 'INCLUDE' && selectedIds.length === 0) ||
+      (selectionMode === 'EXCLUDE' &&
+        this.hasLoadedAllInstances &&
+        this.checkedIds.length === 0)
+    );
+  }
+
   get isAllChecked(): boolean {
-    return this.state.selectionMode === 'ALL';
+    const {selectionMode} = this.state;
+
+    return (
+      selectionMode === 'ALL' ||
+      (selectionMode === 'EXCLUDE' &&
+        this.hasLoadedAllInstances &&
+        this.selectedCount === this.runtime.totalCount)
+    );
+  }
+
+  get isIndeterminate(): boolean {
+    return !this.isAllChecked && !this.isSelectionEmpty;
   }
 
   get isSelectedCountTruncated(): boolean {
@@ -287,7 +329,8 @@ class InstancesSelection {
       return selectedIds;
     }
 
-    return visibleIds.filter((id) => !selectedIds.includes(id));
+    const excluded = new Set(selectedIds);
+    return visibleIds.filter((id) => !excluded.has(id));
   }
 
   get excludedIds() {
