@@ -1334,7 +1334,12 @@ public final class EventAppliers implements EventApplier {
 
   @Override
   public int getLatestVersion(final Intent intent) {
+    final var gated = capabilities.getOrDefault(intent, Map.of());
     return mapping.getOrDefault(intent, new HashMap<>()).keySet().stream()
+        .filter(
+            version ->
+                !gated.containsKey(version)
+                    || capabilityGate.isCapabilityEnabled(gated.get(version)))
         .max(Comparator.naturalOrder())
         .orElse(-1);
   }
