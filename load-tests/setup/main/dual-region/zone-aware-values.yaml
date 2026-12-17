@@ -4,7 +4,7 @@
 # setup is one release per region with the same zone list everywhere. The local zone
 # (orchestration.partitioning.zone) and the cluster name (global.zeebeClusterName, shared by both
 # namespaces because brokers only join a cluster of their own name) differ per namespace and are set
-# with --set by common.mk.
+# with --set by the Makefile of the dual region folder.
 orchestration:
   partitionCount: "3"
   # The chart derives both from the zone list and rejects values that contradict it, so they restate

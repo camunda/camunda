@@ -147,7 +147,7 @@ data:
               els-rollover-date-format: "date"
               rollover-interval: "1d"
               rollover-batch-size: 500
-              wait-period-before-archiving: "1h"
+              wait-period-before-archiving: "1m"
               delay-between-runs: 2000
               max-delay-between-runs: 60000
               policy-name: "camunda-retention-policy"
