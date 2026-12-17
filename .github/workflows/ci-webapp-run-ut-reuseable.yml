@@ -94,7 +94,7 @@ jobs:
         with:
           maven-cache-key-modifier: ut-be-${{inputs.componentName}}
           test-run-order-key-modifier: ${{ inputs.suite }}
-          skip-maven-cache: ${{ inputs.build-tool == 'gradle' }}
+          build-tool: ${{ inputs.build-tool }}
           vault-address: ${{ secrets.VAULT_ADDR }}
           vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
@@ -126,10 +126,6 @@ jobs:
         id: build-zeebe
         with:
           maven-extra-args: -T1C -Dquickly
-      - uses: gradle/actions/setup-gradle@50e97c2cd7a37755bbfafc9c5b7cafaece252f6e # v6.1.0
-        if: ${{ inputs.build-tool == 'gradle' }}
-        with:
-          cache-read-only: true
       - name: Create build output log file
         run: echo "BUILD_OUTPUT_FILE_PATH=$(mktemp)" >> "$GITHUB_ENV"
       - name: Maven Run Test
