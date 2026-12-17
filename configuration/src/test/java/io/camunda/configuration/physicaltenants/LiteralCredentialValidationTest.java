@@ -184,6 +184,28 @@ final class LiteralCredentialValidationTest {
   }
 
   @Test
+  void shouldCheckCustomCredentialsWithTheSpellingUsedByTheBroker() {
+    // given
+    final var property = "camunda.data.exporters.custom.args.auth.api-key";
+    final var properties =
+        Map.<String, Object>of(
+            "camunda.secrets.reject-literal-credentials",
+            "true",
+            "camunda.data.exporters.custom.class-name",
+            "com.acme.Exporter",
+            "camunda.data.exporters.custom.credential-arguments[0]",
+            "auth.apiKey",
+            property,
+            "custom-token");
+
+    // when / then
+    assertThatThrownBy(() -> resolve(properties))
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining(property)
+        .hasMessageNotContaining("custom-token");
+  }
+
+  @Test
   void shouldWarnAboutALiteralInAnArgumentTheOperatorListsAsACredential() {
     // given
     final var properties =

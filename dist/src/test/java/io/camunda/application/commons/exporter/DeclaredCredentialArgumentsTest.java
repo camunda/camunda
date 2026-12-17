@@ -141,6 +141,28 @@ final class DeclaredCredentialArgumentsTest {
   }
 
   @Test
+  void shouldRecogniseTheDeclaredCredentialAfterTheMergerNormalisesItsKey() {
+    // given
+    final var root = customExporter("unused", null);
+    root.setArgs(Map.of("auth", Map.of("api-key", "custom-token")));
+    final var merged = customExporter("unused", null);
+    merged.setArgs(Map.of("auth", Map.of("apikey", "custom-token")));
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                DeclaredCredentialArguments.validate(
+                    Map.of("custom", root),
+                    Map.of(),
+                    Map.of("tenant-a", running(merged)),
+                    Map.of("tenant-a", Map.of("custom", Optional.of(Set.of("auth.apiKey")))),
+                    true))
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining("camunda.data.exporters.custom.args.auth.api-key")
+        .hasMessageNotContaining("custom-token");
+  }
+
+  @Test
   void shouldRejectALiteralInADottedKeyEvenWhenTheNestedValueIsAReference() {
     // given
     final var root = customExporter("secret:token", null);

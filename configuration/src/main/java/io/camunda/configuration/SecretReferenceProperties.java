@@ -128,7 +128,8 @@ public final class SecretReferenceProperties {
   }
 
   /**
-   * Matches the broker's binding of built-in exporter keys, not exporter IDs or custom map keys.
+   * Matches the broker's spelling of configuration properties. Only use this to compare argument
+   * names, never to rewrite exporter IDs or keys in a custom exporter's arguments.
    */
   public static String normalizeExporterArgument(final String path) {
     return ExporterConfigMergeSupport.normalizeKey(path);
@@ -150,9 +151,10 @@ public final class SecretReferenceProperties {
     }
 
     private boolean isCredential() {
+      final var normalized = normalizeExporterArgument(path);
       return marked.isEmpty()
-          ? listed.contains(path)
-          : marked.getOrDefault(normalizeExporterArgument(path), false);
+          ? listed.stream().anyMatch(name -> normalizeExporterArgument(name).equals(normalized))
+          : marked.getOrDefault(normalized, false);
     }
   }
 }
