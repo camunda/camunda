@@ -18,13 +18,16 @@ import io.camunda.tasklist.exceptions.PersistenceException;
 import io.camunda.tasklist.exceptions.TasklistRuntimeException;
 import io.camunda.tasklist.schema.indices.IndexDescriptor;
 import io.camunda.tasklist.schema.templates.TaskTemplate;
+import io.camunda.tasklist.schema.templates.TaskVariableTemplate;
 import io.camunda.tasklist.schema.templates.TemplateDescriptor;
 import io.camunda.tasklist.tenant.TenantAwareOpenSearchClient;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -39,6 +42,7 @@ import org.opensearch.client.opensearch._types.query_dsl.BoolQuery;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch._types.query_dsl.QueryVariant;
 import org.opensearch.client.opensearch.core.*;
+import org.opensearch.client.opensearch.core.bulk.BulkOperation;
 import org.opensearch.client.opensearch.core.bulk.BulkResponseItem;
 import org.opensearch.client.opensearch.core.search.Hit;
 import org.opensearch.client.opensearch.core.search.HitsMetadata;
@@ -215,9 +219,11 @@ public abstract class OpenSearchUtil {
         LOGGER.debug("************* FLUSH BULK START *************");
         final BulkResponse bulkItemResponses = osClient.bulk(bulkRequest);
         final List<BulkResponseItem> items = bulkItemResponses.items();
+        final Set<String> skippedTaskIds = new HashSet<>();
         for (final BulkResponseItem responseItem : items) {
           if (responseItem.error() != null && isMissingRuntimeTask(responseItem)) {
             LOGGER.info("Skipped update of task [{}]: it was already removed", responseItem.id());
+            skippedTaskIds.add(responseItem.id());
           } else if (responseItem.error() != null) {
             LOGGER.error(
                 String.format(
@@ -234,10 +240,39 @@ public abstract class OpenSearchUtil {
           }
         }
         LOGGER.debug("************* FLUSH BULK FINISH *************");
+        if (!skippedTaskIds.isEmpty()) {
+          deleteVariablesOfSkippedTasks(osClient, bulkRequest, skippedTaskIds);
+        }
       } catch (final IOException ex) {
         throw new PersistenceException(
             "Error when processing bulk request against OpenSearch: " + ex.getMessage(), ex);
       }
+    }
+  }
+
+  // a skipped task update means the task was removed; completion variables written in the same
+  // bulk would have no task to belong to
+  private static void deleteVariablesOfSkippedTasks(
+      final OpenSearchClient osClient,
+      final BulkRequest bulkRequest,
+      final Set<String> skippedTaskIds)
+      throws PersistenceException {
+    final List<BulkOperation> deletes = new ArrayList<>();
+    for (final BulkOperation operation : bulkRequest.operations()) {
+      // task variables are written as updates (upserts)
+      if (operation.isUpdate()
+          && TaskVariableTemplate.isRuntimeIndex(operation.update().index())
+          && skippedTaskIds.stream()
+              .anyMatch(
+                  taskId -> TaskVariableTemplate.belongsToTask(operation.update().id(), taskId))) {
+        final String index = operation.update().index();
+        final String id = operation.update().id();
+        deletes.add(BulkOperation.of(b -> b.delete(d -> d.index(index).id(id))));
+      }
+    }
+    if (!deletes.isEmpty()) {
+      LOGGER.info("Deleting {} variables of removed tasks {}", deletes.size(), skippedTaskIds);
+      processBulkRequest(osClient, new BulkRequest.Builder().operations(deletes).build());
     }
   }
 

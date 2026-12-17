@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -35,6 +36,7 @@ import org.opensearch.client.opensearch.core.ClearScrollRequest;
 import org.opensearch.client.opensearch.core.ScrollRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.core.SearchResponse;
+import org.opensearch.client.opensearch.core.bulk.BulkOperation;
 import org.opensearch.client.opensearch.core.bulk.BulkResponseItem;
 import org.opensearch.client.opensearch.core.bulk.OperationType;
 import org.opensearch.client.opensearch.core.search.Hit;
@@ -156,6 +158,81 @@ class OpenSearchUtilTest {
     // when / then
     assertThatThrownBy(() -> OpenSearchUtil.processBulkRequest(osClient, bulkUpdate(index)))
         .isInstanceOf(PersistenceException.class);
+  }
+
+  @Test
+  void shouldDeleteVariablesOfSkippedTask() throws Exception {
+    // given task 1 was removed; its completion variable and one of task 12 were written
+    final OpenSearchClient osClient = mock(OpenSearchClient.class);
+    final BulkResponseItem skippedTask =
+        BulkResponseItem.of(
+            i ->
+                i.operationType(OperationType.Update)
+                    .index("acme-task-task-8.5.0_")
+                    .id("1")
+                    .status(404)
+                    .error(
+                        ErrorCause.of(
+                            e ->
+                                e.type("document_missing_exception")
+                                    .reason("[1]: document missing"))));
+    when(osClient.bulk(any(BulkRequest.class)))
+        .thenReturn(
+            BulkResponse.of(
+                r ->
+                    r.errors(true)
+                        .took(1)
+                        .items(skippedTask, variableWritten("1-a"), variableWritten("12-a"))))
+        .thenReturn(BulkResponse.of(r -> r.errors(false).took(1).items(List.of())));
+
+    // when
+    OpenSearchUtil.processBulkRequest(
+        osClient,
+        BulkRequest.of(
+            b ->
+                b.operations(
+                    List.of(
+                        BulkOperation.of(
+                            op ->
+                                op.update(
+                                    u ->
+                                        u.index("acme-task-task-8.5.0_")
+                                            .id("1")
+                                            .document(Map.of("state", "COMPLETED")))),
+                        variableUpsert("1-a"),
+                        variableUpsert("12-a")))));
+
+    // then
+    final ArgumentCaptor<BulkRequest> requests = ArgumentCaptor.forClass(BulkRequest.class);
+    verify(osClient, times(2)).bulk(requests.capture());
+    assertThat(requests.getAllValues().get(1).operations())
+        .singleElement()
+        .satisfies(
+            operation -> {
+              assertThat(operation.isDelete()).isTrue();
+              assertThat(operation.delete().index()).isEqualTo("acme-task-task-variable-8.3.0_");
+              assertThat(operation.delete().id()).isEqualTo("1-a");
+            });
+  }
+
+  private static BulkResponseItem variableWritten(final String id) {
+    return BulkResponseItem.of(
+        i ->
+            i.operationType(OperationType.Update)
+                .index("acme-task-task-variable-8.3.0_")
+                .id(id)
+                .status(201));
+  }
+
+  private static BulkOperation variableUpsert(final String id) {
+    return BulkOperation.of(
+        op ->
+            op.update(
+                u ->
+                    u.index("acme-task-task-variable-8.3.0_")
+                        .id(id)
+                        .document(Map.of("value", "true"))
+                        .upsert(Map.of("value", "true"))));
   }
 
   private static BulkRequest bulkUpdate(final String index) {

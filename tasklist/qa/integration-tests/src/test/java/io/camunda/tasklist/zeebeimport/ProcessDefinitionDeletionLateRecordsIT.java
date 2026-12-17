@@ -14,6 +14,7 @@ import io.camunda.tasklist.entities.TaskEntity;
 import io.camunda.tasklist.exceptions.PersistenceException;
 import io.camunda.tasklist.qa.util.TestUtil;
 import io.camunda.tasklist.schema.templates.TaskTemplate;
+import io.camunda.tasklist.store.VariableStore;
 import io.camunda.tasklist.util.DatabaseTestExtension;
 import io.camunda.tasklist.util.ElasticsearchUtil;
 import io.camunda.tasklist.util.NoSqlHelper;
@@ -57,6 +58,7 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
   @Autowired private ApplicationContext applicationContext;
   @Autowired private NoSqlHelper noSqlHelper;
   @Autowired private TaskTemplate taskTemplate;
+  @Autowired private VariableStore variableStore;
 
   @Autowired
   @Qualifier("tasklistObjectMapper")
@@ -105,6 +107,53 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
 
     // then
     assertThat(runtimeTasks()).isEmpty();
+  }
+
+  @Test
+  void shouldNotKeepVariablesOfZeebeUserTaskCompletedAfterProcessDefinitionDeletion()
+      throws Exception {
+    // given
+    importRecords(userTaskRecord("CREATED"));
+    databaseTestExtension.refreshTasklistIndices();
+    importRecords(processRecord("FULLY_DELETED"));
+    databaseTestExtension.refreshTasklistIndices();
+
+    // when
+    importRecords(userTaskRecord("COMPLETED", processDefinitionKey, "{\"approved\": true}"));
+    databaseTestExtension.refreshTasklistIndices();
+
+    // then
+    assertThat(
+            variableStore.getTaskVariablesIdsWithIndexByTaskIds(List.of(String.valueOf(taskKey))))
+        .isEmpty();
+  }
+
+  @Test
+  void shouldKeepVariablesOfLiveTaskCompletedInSameBulkAsRemovedTask() throws Exception {
+    // given
+    final long liveTaskKey = KEYS.incrementAndGet();
+    final long liveDefinitionKey = KEYS.incrementAndGet();
+    importRecords(userTaskRecord("CREATED"));
+    databaseTestExtension.refreshTasklistIndices();
+    importRecords(processRecord("FULLY_DELETED"));
+    databaseTestExtension.refreshTasklistIndices();
+
+    // when the removed task's late completion and a live task's whole lifecycle share a bulk
+    importRecords(
+        userTaskRecord("COMPLETED", processDefinitionKey, "{\"approved\": true}"),
+        userTaskRecord(liveTaskKey, "CREATED", liveDefinitionKey, "{}"),
+        userTaskRecord(liveTaskKey, "COMPLETED", liveDefinitionKey, "{\"approved\": false}"));
+    databaseTestExtension.refreshTasklistIndices();
+
+    // then
+    assertThat(
+            variableStore.getTaskVariablesIdsWithIndexByTaskIds(List.of(String.valueOf(taskKey))))
+        .isEmpty();
+    assertThat(
+            variableStore
+                .getTaskVariablesIdsWithIndexByTaskIds(List.of(String.valueOf(liveTaskKey)))
+                .keySet())
+        .containsExactly(liveTaskKey + "-approved");
   }
 
   @Test
@@ -247,10 +296,21 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
   }
 
   private Record<?> userTaskRecord(final String intent, final long definitionKey) throws Exception {
+    return userTaskRecord(intent, definitionKey, "{}");
+  }
+
+  private Record<?> userTaskRecord(
+      final String intent, final long definitionKey, final String variables) throws Exception {
+    return userTaskRecord(taskKey, intent, definitionKey, variables);
+  }
+
+  private Record<?> userTaskRecord(
+      final long key, final String intent, final long definitionKey, final String variables)
+      throws Exception {
     return record(
         "USER_TASK",
         intent,
-        taskKey,
+        key,
         UserTaskRecordValueImpl.class,
         """
         {
@@ -262,14 +322,14 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
           "processDefinitionKey": %3$d,
           "processDefinitionVersion": 1,
           "formKey": -1,
-          "variables": {},
+          "variables": %4$s,
           "customHeaders": {},
           "candidateGroupsList": [],
           "candidateUsersList": [],
           "changedAttributes": [],
           "tenantId": "<default>"
         }"""
-            .formatted(taskKey, taskKey + 1, definitionKey));
+            .formatted(key, key + 1, definitionKey, variables));
   }
 
   private Record<?> processRecord(final String intent) throws Exception {

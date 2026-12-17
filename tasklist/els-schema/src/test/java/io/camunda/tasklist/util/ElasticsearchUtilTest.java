@@ -25,11 +25,13 @@ import java.util.Map;
 import org.apache.lucene.search.TotalHits;
 import org.elasticsearch.ElasticsearchException;
 import org.elasticsearch.action.DocWriteRequest.OpType;
+import org.elasticsearch.action.DocWriteResponse.Result;
 import org.elasticsearch.action.admin.indices.refresh.RefreshRequest;
 import org.elasticsearch.action.admin.indices.refresh.RefreshResponse;
 import org.elasticsearch.action.bulk.BulkItemResponse;
 import org.elasticsearch.action.bulk.BulkRequest;
 import org.elasticsearch.action.bulk.BulkResponse;
+import org.elasticsearch.action.delete.DeleteRequest;
 import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.action.search.ClearScrollRequest;
 import org.elasticsearch.action.search.SearchRequest;
@@ -37,9 +39,11 @@ import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.action.search.SearchScrollRequest;
 import org.elasticsearch.action.support.WriteRequest.RefreshPolicy;
 import org.elasticsearch.action.update.UpdateRequest;
+import org.elasticsearch.action.update.UpdateResponse;
 import org.elasticsearch.client.IndicesClient;
 import org.elasticsearch.client.RequestOptions;
 import org.elasticsearch.client.RestHighLevelClient;
+import org.elasticsearch.index.shard.ShardId;
 import org.elasticsearch.rest.RestStatus;
 import org.elasticsearch.search.SearchHit;
 import org.elasticsearch.search.SearchHits;
@@ -311,6 +315,66 @@ class ElasticsearchUtilTest {
     // when / then
     assertThatThrownBy(() -> ElasticsearchUtil.processBulkRequest(esClient, bulkUpdate(index)))
         .isInstanceOf(PersistenceException.class);
+  }
+
+  @Test
+  void shouldDeleteVariablesOfSkippedTask() throws Exception {
+    // given task 1 was removed; its completion variable and one of task 12 were written
+    final RestHighLevelClient esClient = mock(RestHighLevelClient.class);
+    final var cause =
+        new ElasticsearchException(
+            "Elasticsearch exception [type=document_missing_exception, reason=[1]: document missing]");
+    when(esClient.bulk(any(BulkRequest.class), eq(RequestOptions.DEFAULT)))
+        .thenReturn(
+            new BulkResponse(
+                new BulkItemResponse[] {
+                  BulkItemResponse.failure(
+                      0,
+                      OpType.UPDATE,
+                      new BulkItemResponse.Failure(
+                          "acme-task-task-8.5.0_", "_doc", "1", cause, RestStatus.NOT_FOUND)),
+                  variableWritten(1, "1-a"),
+                  variableWritten(2, "12-a")
+                },
+                1))
+        .thenReturn(new BulkResponse(new BulkItemResponse[0], 1));
+
+    // when
+    ElasticsearchUtil.processBulkRequest(
+        esClient,
+        bulkUpdate("acme-task-task-8.5.0_").add(variableUpsert("1-a")).add(variableUpsert("12-a")));
+
+    // then
+    final ArgumentCaptor<BulkRequest> requests = ArgumentCaptor.forClass(BulkRequest.class);
+    verify(esClient, times(2)).bulk(requests.capture(), eq(RequestOptions.DEFAULT));
+    assertThat(requests.getAllValues().get(1).requests())
+        .singleElement()
+        .satisfies(
+            request -> {
+              assertThat(request).isInstanceOf(DeleteRequest.class);
+              assertThat(request.index()).isEqualTo("acme-task-task-variable-8.3.0_");
+              assertThat(request.id()).isEqualTo("1-a");
+            });
+  }
+
+  private static BulkItemResponse variableWritten(final int itemId, final String id) {
+    return BulkItemResponse.success(
+        itemId,
+        OpType.UPDATE,
+        new UpdateResponse(
+            new ShardId("acme-task-task-variable-8.3.0_", "uuid", 0),
+            "_doc",
+            id,
+            1,
+            1,
+            1,
+            Result.CREATED));
+  }
+
+  private static UpdateRequest variableUpsert(final String id) {
+    return new UpdateRequest("acme-task-task-variable-8.3.0_", id)
+        .doc(Map.of("value", "true"))
+        .upsert(Map.of("value", "true"));
   }
 
   private static BulkRequest bulkUpdate(final String index) {
