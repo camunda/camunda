@@ -98,7 +98,7 @@ public final class PhysicalTenantCpuAccounting
         schedulers,
         sampler,
         meterRegistry,
-        BigDecimal.valueOf(processors),
+        new ContainerCpuCapacity(processors, 1),
         reservedFraction);
   }
 
@@ -109,7 +109,7 @@ public final class PhysicalTenantCpuAccounting
       final PhysicalTenantActorSchedulers schedulers,
       final ThreadGroupCpuSampler sampler,
       final MeterRegistry meterRegistry,
-      final BigDecimal capacity,
+      final ContainerCpuCapacity capacity,
       final double reservedFraction) {
     this.localMember = localMember;
     this.shares = Map.copyOf(shares);

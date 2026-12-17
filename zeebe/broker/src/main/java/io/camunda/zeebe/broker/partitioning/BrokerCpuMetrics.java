@@ -18,28 +18,27 @@ import java.util.Map;
 final class BrokerCpuMetrics implements AutoCloseable {
   private final MeterRegistry registry;
   private final List<Gauge> gauges;
-  private final BigDecimal capacity;
-  private final BigDecimal usable;
+  private final ContainerCpuCapacity usable;
   private volatile BigDecimal allocated = BigDecimal.ZERO;
 
   BrokerCpuMetrics(
-      final MeterRegistry registry, final BigDecimal capacity, final double reservedFraction) {
+      final MeterRegistry registry,
+      final ContainerCpuCapacity capacity,
+      final double reservedFraction) {
     this.registry = registry;
-    this.capacity = capacity;
-    // Use decimal configuration values so a budget exactly at capacity does not trigger an alert.
-    usable = BigDecimal.ONE.subtract(BigDecimal.valueOf(reservedFraction)).multiply(capacity);
+    usable = capacity.usable(reservedFraction);
+    final double capacityCpus = capacity.cpus().doubleValue();
+    final double usableCpus = usable.cpus().doubleValue();
     gauges =
         List.of(
-            MicrometerUtil.buildGauge(
-                    BrokerCpuMetricsDoc.CAPACITY, () -> this.capacity.doubleValue())
+            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.CAPACITY, () -> capacityCpus)
                 .register(registry),
-            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.USABLE, () -> usable.doubleValue())
+            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.USABLE, () -> usableCpus)
                 .register(registry),
             MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.ALLOCATED, () -> allocated.doubleValue())
                 .register(registry),
             MicrometerUtil.buildGauge(
-                    BrokerCpuMetricsDoc.OVERCOMMITTED,
-                    () -> allocated.compareTo(usable) > 0 ? 1 : 0)
+                    BrokerCpuMetricsDoc.OVERCOMMITTED, () -> usable.isExceededBy(allocated) ? 1 : 0)
                 .register(registry));
   }
 

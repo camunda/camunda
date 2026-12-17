@@ -31,7 +31,9 @@ import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
 import io.camunda.zeebe.test.util.logging.RecordingAppender;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.math.BigDecimal;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +49,9 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.Logger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 final class PhysicalTenantCpuAccountingTest {
@@ -90,7 +95,7 @@ final class PhysicalTenantCpuAccountingTest {
             schedulers,
             sampler,
             meterRegistry,
-            new BigDecimal("1.5"),
+            new ContainerCpuCapacity(150000, 100000),
             0)) {
       // when / then
       assertThat(brokerGauge(BrokerCpuMetricsDoc.CAPACITY)).isEqualTo(1.5);
@@ -100,19 +105,54 @@ final class PhysicalTenantCpuAccountingTest {
     }
   }
 
+  @Test
+  void shouldNotAlertWhenBudgetExactlyFitsAfterReserve(@TempDir final Path root)
+      throws IOException {
+    // given one third of a CPU with 10% reserved
+    final var proc = Files.writeString(root.resolve("cgroup"), "0::/");
+    Files.writeString(root.resolve("cpu.max"), "10000 30000");
+    try (final var accounting =
+        new PhysicalTenantCpuAccounting(
+            LOCAL,
+            Map.of(TENANT, 0.3),
+            topologyWithReplicas(1),
+            schedulers,
+            sampler,
+            meterRegistry,
+            ContainerCpuCapacity.effectiveCapacity(1, proc, root),
+            0.1)) {
+      // then
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.USABLE)).isEqualTo(0.3);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isEqualTo(0.3);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.OVERCOMMITTED)).isZero();
+
+      // when / then
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(2));
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.OVERCOMMITTED)).isEqualTo(1);
+    }
+  }
+
   private double brokerGauge(final BrokerCpuMetricsDoc doc) {
     return meterRegistry.get(doc.getName()).gauge().value();
   }
 
-  @Test
-  void shouldWarnOnlyWhenLocalBudgetExceedsWorkerCount() {
+  @ParameterizedTest
+  @ValueSource(ints = {8, 9})
+  void shouldWarnOnceWhenLocalBudgetExceedsWorkerCount(final int initialReplicas) {
+    // given a pool at capacity or already over capacity on first registration
     final var recorder = new RecordingAppender();
     final var logger = (Logger) LogManager.getLogger(PhysicalTenantCpuAccounting.class);
     recorder.start();
     logger.addAppender(recorder);
-    try (final var accounting = accountingWithReplicas(8)) {
+    try (final var accounting = accountingWithReplicas(initialReplicas)) {
       when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
+      // when
       accounting.onPoolChanged(TENANT);
+
+      // then
+      assertThat(recorder.getAppendedEvents())
+          .filteredOn(event -> event.getLevel() == Level.WARN)
+          .hasSize(initialReplicas == 9 ? 1 : 0);
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(9));
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(9));
       assertThat(limitGauge()).isEqualTo(2.25);

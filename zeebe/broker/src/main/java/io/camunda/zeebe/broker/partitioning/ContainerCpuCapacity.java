@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -22,79 +23,167 @@ import java.util.Optional;
  * exposes it. Falls back to the JVM count on non-Linux hosts and when the files are unavailable,
  * for example in a rootless container without a readable cgroup mount.
  */
-final class ContainerCpuCapacity {
+record ContainerCpuCapacity(BigDecimal quota, BigDecimal period) {
   private static final Path PROC_SELF_CGROUP = Path.of("/proc/self/cgroup");
   private static final Path CGROUP_ROOT = Path.of("/sys/fs/cgroup");
   private static final List<String> CGROUP_V1_CPU_MOUNTS =
       List.of("cpu,cpuacct", "cpu", "cpuacct,cpu");
 
-  private ContainerCpuCapacity() {}
+  ContainerCpuCapacity(final long quota, final long period) {
+    this(BigDecimal.valueOf(quota), BigDecimal.valueOf(period));
+  }
 
-  static BigDecimal effectiveCapacity(final int availableProcessors) {
+  // Divide only for display: rounding a repeating quota before applying the reserve can
+  // turn an exact fit into an overcommit.
+  BigDecimal cpus() {
+    return quota.divide(period, MathContext.DECIMAL128);
+  }
+
+  ContainerCpuCapacity usable(final double reservedFraction) {
+    return new ContainerCpuCapacity(
+        quota.multiply(BigDecimal.ONE.subtract(BigDecimal.valueOf(reservedFraction))), period);
+  }
+
+  boolean isExceededBy(final BigDecimal allocated) {
+    return allocated.multiply(period).compareTo(quota) > 0;
+  }
+
+  private ContainerCpuCapacity min(final ContainerCpuCapacity other) {
+    return quota.multiply(other.period).compareTo(other.quota.multiply(period)) <= 0 ? this : other;
+  }
+
+  static ContainerCpuCapacity effectiveCapacity(final int availableProcessors) {
     return effectiveCapacity(availableProcessors, PROC_SELF_CGROUP, CGROUP_ROOT);
   }
 
-  static BigDecimal effectiveCapacity(
+  static ContainerCpuCapacity effectiveCapacity(
       final int availableProcessors, final Path procSelfCgroup, final Path cgroupRoot) {
     if (availableProcessors <= 0) {
       throw new IllegalArgumentException(
           "Expected availableProcessors > 0, but was " + availableProcessors);
     }
-    final var jvmCapacity = BigDecimal.valueOf(availableProcessors);
-    return readCpuQuota(procSelfCgroup, cgroupRoot)
-        .map(quota -> quota.min(jvmCapacity))
-        .orElse(jvmCapacity);
+    final var jvmCapacity = new ContainerCpuCapacity(availableProcessors, 1);
+    return jvmCapacity
+        .capacityFromProcessCgroups(procSelfCgroup, cgroupRoot)
+        .orElseGet(() -> jvmCapacity.limitByRootQuota(cgroupRoot));
   }
 
-  private static Optional<BigDecimal> readCpuQuota(
+  private Optional<ContainerCpuCapacity> capacityFromProcessCgroups(
       final Path procSelfCgroup, final Path cgroupRoot) {
-    try {
-      for (final var line : Files.readAllLines(procSelfCgroup, StandardCharsets.UTF_8)) {
-        final var parts = line.split(":", 3);
-        if (parts.length != 3) {
-          continue;
-        }
-        final var hierarchy = parts[0];
-        final var controllers = parts[1];
-        final var cgroupPath = parts[2];
-        if ("0".equals(hierarchy) && controllers.isEmpty()) {
-          return readCgroupV2Quota(resolveCgroupPath(cgroupRoot, cgroupPath));
-        }
-        if (containsCpuController(controllers)) {
-          for (final var mount : CGROUP_V1_CPU_MOUNTS) {
-            final var quota =
-                readCgroupV1Quota(resolveCgroupPath(cgroupRoot.resolve(mount), cgroupPath));
-            if (quota.isPresent()) {
-              return quota;
-            }
-          }
-          return Optional.empty();
-        }
+    final var mounts = readLines(procSelfCgroup.resolveSibling("mountinfo"));
+    ContainerCpuCapacity capacity = this;
+    boolean foundHierarchy = false;
+    for (final var line : readLines(procSelfCgroup)) {
+      final var parts = line.split(":", 3);
+      if (parts.length != 3) {
+        continue;
       }
-    } catch (final IOException | SecurityException ignored) {
-      // Fall through to the root files; non-Linux hosts have neither.
+      final var hierarchyId = parts[0];
+      final var controllers = parts[1];
+      final var cgroupPath = parts[2];
+      final boolean unified = "0".equals(hierarchyId) && controllers.isEmpty();
+      if (!cgroupPath.startsWith("/") || (!unified && !containsCpuController(controllers))) {
+        continue;
+      }
+      try {
+        final var path = Path.of(cgroupPath).normalize();
+        capacity = readHierarchy(capacity, mounts, cgroupRoot, path, unified);
+        foundHierarchy = true;
+      } catch (final InvalidPathException ignored) {
+        // A malformed proc entry must not prevent broker startup.
+      }
     }
+    return foundHierarchy ? Optional.of(capacity) : Optional.empty();
+  }
 
+  private ContainerCpuCapacity limitByRootQuota(final Path cgroupRoot) {
     return readCgroupV2Quota(cgroupRoot)
         .or(() -> readCgroupV1Quota(cgroupRoot.resolve("cpu,cpuacct")))
-        .or(() -> readCgroupV1Quota(cgroupRoot.resolve("cpu")));
+        .or(() -> readCgroupV1Quota(cgroupRoot.resolve("cpu")))
+        .map(this::min)
+        .orElse(this);
+  }
+
+  private static List<String> readLines(final Path file) {
+    try {
+      return Files.readAllLines(file, StandardCharsets.UTF_8);
+    } catch (final IOException | SecurityException ignored) {
+      return List.of();
+    }
   }
 
   private static boolean containsCpuController(final String controllers) {
-    for (final var controller : controllers.split(",")) {
-      if ("cpu".equals(controller)) {
-        return true;
+    return List.of(controllers.split(",")).contains("cpu");
+  }
+
+  private static ContainerCpuCapacity readHierarchy(
+      final ContainerCpuCapacity initial,
+      final List<String> mounts,
+      final Path cgroupRoot,
+      final Path path,
+      final boolean unified) {
+    ContainerCpuCapacity capacity = initial;
+    boolean matched = false;
+    for (final var line : mounts) {
+      final var fields = line.split(" ");
+      final int separator = fields.length - 4;
+      if (separator < 6 || !"-".equals(fields[separator])) {
+        continue;
+      }
+      final var type = fields[separator + 1];
+      final boolean cpuMount =
+          unified
+              ? "cgroup2".equals(type)
+              : "cgroup".equals(type) && containsCpuController(fields[separator + 3]);
+      if (!cpuMount) {
+        continue;
+      }
+      // mountinfo field 4 is the hierarchy root visible at the mount point in field 5.
+      final var root = mountPath(fields[3]);
+      if (path.startsWith(root)) {
+        matched = true;
+        capacity = capacity.limitByAncestors(mountPath(fields[4]), root.relativize(path), unified);
       }
     }
-    return false;
+    if (matched) {
+      return capacity;
+    }
+
+    // Some runtimes expose the standard controller paths but not mountinfo.
+    final var relative = Path.of("/").relativize(path);
+    if (unified) {
+      return capacity.limitByAncestors(cgroupRoot, relative, true);
+    }
+    for (final var mount : CGROUP_V1_CPU_MOUNTS) {
+      capacity = capacity.limitByAncestors(cgroupRoot.resolve(mount), relative, false);
+    }
+    return capacity;
   }
 
-  private static Path resolveCgroupPath(final Path root, final String cgroupPath) {
-    final var relative = cgroupPath.startsWith("/") ? cgroupPath.substring(1) : cgroupPath;
-    return root.resolve(relative);
+  private static Path mountPath(final String field) {
+    return Path.of(
+        field
+            .replace("\\040", " ")
+            .replace("\\011", "\t")
+            .replace("\\012", "\n")
+            .replace("\\134", "\\"));
   }
 
-  private static Optional<BigDecimal> readCgroupV2Quota(final Path cgroupDir) {
+  private ContainerCpuCapacity limitByAncestors(
+      final Path mount, final Path relative, final boolean unified) {
+    ContainerCpuCapacity capacity = this;
+    for (var dir = mount.resolve(relative);
+        dir != null && dir.startsWith(mount);
+        dir = dir.getParent()) {
+      final var limit = unified ? readCgroupV2Quota(dir) : readCgroupV1Quota(dir);
+      if (limit.isPresent()) {
+        capacity = capacity.min(limit.get());
+      }
+    }
+    return capacity;
+  }
+
+  private static Optional<ContainerCpuCapacity> readCgroupV2Quota(final Path cgroupDir) {
     try {
       final var parts =
           Files.readString(cgroupDir.resolve("cpu.max"), StandardCharsets.UTF_8)
@@ -109,7 +198,7 @@ final class ContainerCpuCapacity {
     }
   }
 
-  private static Optional<BigDecimal> readCgroupV1Quota(final Path cgroupDir) {
+  private static Optional<ContainerCpuCapacity> readCgroupV1Quota(final Path cgroupDir) {
     try {
       final var quota =
           Long.parseLong(
@@ -125,11 +214,10 @@ final class ContainerCpuCapacity {
     }
   }
 
-  private static Optional<BigDecimal> quotaCpus(final long quota, final long period) {
+  private static Optional<ContainerCpuCapacity> quotaCpus(final long quota, final long period) {
     if (quota <= 0 || period <= 0) {
       return Optional.empty();
     }
-    return Optional.of(
-        BigDecimal.valueOf(quota).divide(BigDecimal.valueOf(period), MathContext.DECIMAL128));
+    return Optional.of(new ContainerCpuCapacity(quota, period));
   }
 }

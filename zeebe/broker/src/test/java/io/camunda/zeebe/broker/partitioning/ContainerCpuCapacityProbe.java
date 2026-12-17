@@ -31,6 +31,7 @@ public final class ContainerCpuCapacityProbe {
     }
     System.out.println(
         "effectiveCapacity="
-            + ContainerCpuCapacity.effectiveCapacity(Runtime.getRuntime().availableProcessors()));
+            + ContainerCpuCapacity.effectiveCapacity(Runtime.getRuntime().availableProcessors())
+                .cpus());
   }
 }
