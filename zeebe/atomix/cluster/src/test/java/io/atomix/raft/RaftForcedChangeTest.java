@@ -322,6 +322,88 @@ final class RaftForcedChangeTest {
     assertThat(done).failsWithin(Duration.ofSeconds(30));
   }
 
+  @Test
+  void shouldNotLetAVoterThatTheForceDemotedAndThatMissedItUndoTheForcedChange() {
+    // given three voters, of which the leader cannot reach the last one
+    final var all = startCluster(true, ID1, ID2, ID3);
+    final var caller = awaitLeader(all);
+    final var others = all.stream().filter(server -> server != caller).toList();
+    final var kept = others.getFirst();
+    final var demoted = others.getLast();
+    protocols.get(idOf(caller)).disconnect(idOf(demoted));
+
+    // when the leader forces a configuration in which the last voter is passive
+    final var members =
+        List.of(
+            member(idOf(caller), Type.ACTIVE, 0L),
+            member(idOf(kept), Type.ACTIVE, 0L),
+            member(idOf(demoted), Type.PASSIVE, 0L));
+    assertThat(caller.forceConfigure(members, List.of(), 2L))
+        .succeedsWithin(Duration.ofSeconds(30));
+    // the two voters do not reach each other, so the election is not a race of timeouts
+    protocols.get(idOf(caller)).disconnect(idOf(kept));
+    protocols.get(idOf(kept)).disconnect(idOf(caller));
+
+    // then the demoted voter, which still has the old configuration, does not become the leader
+    // and the voters keep it passive
+    Awaitility.await("the demoted voter campaigns")
+        .during(Duration.ofSeconds(5))
+        .atMost(Duration.ofSeconds(8))
+        .untilAsserted(
+            () -> {
+              List.of(caller, kept)
+                  .forEach(
+                      voter ->
+                          assertThat(configurationOf(voter).allMembers())
+                              .filteredOn(member -> member.memberId().equals(idOf(demoted)))
+                              .extracting(RaftMember::getType)
+                              .containsExactly(Type.PASSIVE));
+              assertThat(demoted.getRole()).isNotEqualTo(Role.LEADER);
+            });
+  }
+
+  @Test
+  void shouldRejectAForcedRequestOfAFencedSender() {
+    // given voters that have a committed fence entry for member 9 with incarnation 0
+    final var cluster = startClusterWithPassive(true);
+    final var leader = awaitLeader(cluster.all());
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var fencedId = MemberId.from("9");
+    assertThat(reconfigure(leader, members, List.of(new FencedMember(fencedId, 0L)), 1L).status())
+        .isEqualTo(Status.OK);
+    final var receiver = cluster.voters.getLast();
+    Awaitility.await("the receiver has the fence entry")
+        .atMost(Duration.ofSeconds(20))
+        .untilAsserted(() -> assertThat(configurationOf(receiver).fenced()).isNotEmpty());
+    final var termBefore = receiver.getTerm();
+
+    // when the fenced member sends a forced request, with a higher term, that makes it a voter
+    final var current = configurationOf(receiver);
+    final var target = new HashSet<RaftMember>(members);
+    target.add(member(fencedId, Type.ACTIVE, 0L));
+    final var response =
+        protocolFactory
+            .newServerProtocol(fencedId)
+            .forceConfigure(
+                idOf(receiver),
+                ForceConfigureRequest.builder()
+                    .withTerm(termBefore + 10)
+                    .withIndex(current.index())
+                    .withTime(Instant.now().toEpochMilli())
+                    .withNewMembers(target)
+                    .withFenced(new ArrayList<>())
+                    .withMembershipVersion(2L)
+                    .from(fencedId)
+                    .build())
+            .orTimeout(30, TimeUnit.SECONDS)
+            .join();
+
+    // then it is rejected, and neither the configuration nor the term of the receiver changes
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(configurationOf(receiver).force()).isFalse();
+    assertThat(receiver.getTerm()).isEqualTo(termBefore);
+  }
+
   /** Three voters and a passive member, with the voters ordered by id. */
   private Cluster startClusterWithPassive(final boolean systemPartition) {
     final var all = startCluster(systemPartition, ID1, ID2, ID3, ID4);
