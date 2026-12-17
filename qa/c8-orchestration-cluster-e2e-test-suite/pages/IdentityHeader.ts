@@ -21,9 +21,15 @@ export class IdentityHeader {
 
   constructor(page: Page) {
     this.page = page;
-    this.userMenuButton = page.getByRole('button', {name: /^User menu/});
+    this.userMenuButton = page
+      .getByRole('button', {name: /^User menu/})
+      .or(page.getByRole('button', {name: 'Settings', exact: true}));
     this.logoutButton = page.getByRole('menuitem', {name: /log out/i});
-    this.rolesTab = page.locator('nav a').filter({hasText: /^Roles$/});
+    // The unified Admin can show another "Roles" link in a nav, so take the first.
+    this.rolesTab = page
+      .locator('nav a')
+      .filter({hasText: /^Roles$/})
+      .first();
     this.tenantsTab = page.locator('nav a').filter({hasText: /^Tenants$/});
     this.authorizationsTab = page
       .locator('nav a')
