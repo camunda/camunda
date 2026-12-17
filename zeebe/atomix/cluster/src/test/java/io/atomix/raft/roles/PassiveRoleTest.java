@@ -712,4 +712,31 @@ final class PassiveRoleTest {
         .isEqualTo(2);
     assertThat(configuration.getValue().index()).isEqualTo(7);
   }
+
+  /** A leader on a version without the configurationTerm field sends 0. */
+  @Test
+  void shouldStoreTheLeaderTermWhenNoConfigurationTermIsSent() {
+    // given
+    final var cluster = mock(RaftClusterContext.class);
+    when(ctx.getCluster()).thenReturn(cluster);
+    when(cluster.getConfiguration()).thenReturn(new Configuration(1, 1, 1, List.of(), List.of()));
+
+    // when
+    role.onConfigure(
+            ConfigureRequest.builder()
+                .withTerm(5)
+                .withConfigurationTerm(0)
+                .withLeader(MemberId.from("1"))
+                .withIndex(7)
+                .withTime(1)
+                .withNewMembers(List.of())
+                .build())
+        .join();
+
+    // then
+    final var configuration = ArgumentCaptor.forClass(Configuration.class);
+    verify(cluster).configure(configuration.capture());
+    assertThat(configuration.getValue().term()).isEqualTo(5);
+    assertThat(configuration.getValue().index()).isEqualTo(7);
+  }
 }
