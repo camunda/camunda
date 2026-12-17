@@ -323,9 +323,9 @@ class CslSecurityChainSelectionTest {
   }
 
   /**
-   * Optimize's component scan finds {@link OptimizePrivateKeyJwtConfiguration} directly, not only
-   * through {@link OptimizeCamundaSecurityConfig}. In legacy mode, its beans would replace nothing
-   * and need CSL beans that do not exist, even when the CSL OIDC properties are still set.
+   * The component scan finds {@link OptimizePrivateKeyJwtConfiguration} directly. In legacy mode,
+   * its beans need CSL beans that do not exist. Thus Optimize must not register them, also when the
+   * CSL OIDC properties are set.
    */
   @Test
   void shouldNotRegisterPrivateKeyJwtBeansForCcsmWhenFlagExplicitlyDisabled() {

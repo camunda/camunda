@@ -66,17 +66,16 @@ import org.springframework.session.web.http.SessionRepositoryFilter;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * Proves that an Optimize login with {@code private_key_jwt} client authentication works end to end
- * through the real CSL webapp chain of the CCSM edition (camunda/camunda#73987).
+ * Makes sure that the Optimize login works with {@code private_key_jwt} through the real CCSM
+ * security chain (camunda/camunda#73987).
  *
- * <p>CSL signs a client assertion only where the host wires it: the login code exchange through an
- * {@code OidcTokenEndpointCustomizer} bean, and the token refresh through the {@code
- * OAuth2AuthorizedClientManager}. Without {@link OptimizePrivateKeyJwtConfiguration}, both requests
- * fail with Spring Security's {@code IllegalArgumentException} "This class supports
- * client_secret_basic, client_secret_post, and none by default".
+ * <p>A unit test cannot show that CSL uses the Optimize beans. Thus this test sends the login and
+ * the token refresh through {@code springSecurityFilterChain}. Without the beans, both requests
+ * fail with the Spring Security error "This class supports client_secret_basic, client_secret_post,
+ * and none".
  *
- * <p>The IdP is split in two: {@link JwksTestServer} serves the issuer and the JWKS that sign the
- * ID token, and WireMock serves the token endpoint, so the test can inspect each token request.
+ * <p>The IdP has two parts. {@link JwksTestServer} signs the ID token. WireMock serves the token
+ * endpoint, so that the test can examine each token request.
  */
 @WireMockTest
 @Execution(ExecutionMode.SAME_THREAD)
@@ -88,7 +87,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
   private static final String KEYSTORE = "csl/private-key-jwt-keystore.p12";
   private static final String KEY_ALIAS = "camunda-standalone";
   private static final String KEYSTORE_PASSWORD = "password";
-  // CSL default kid of the keystore above: base64url SHA-256 of the public key
+  // The CSL default kid for this keystore. The IdP finds the key by this value.
   private static final String EXPECTED_KEY_ID = "opaYc1PqzH6XYGbL3KF4BK1rkNRS4IuMAfh3qPZILHo";
 
   private static JwksTestServer idp;
@@ -124,7 +123,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
               // when
               final MockHttpServletResponse callback = browser.login(3600);
 
-              // then the login succeeds, and the token request authenticated with an assertion
+              // then the login succeeds and the token request has an assertion
               assertThat(callback.getStatus())
                   .as("login callback, redirect: %s", callback.getRedirectedUrl())
                   .isEqualTo(302);
@@ -141,14 +140,13 @@ class OptimizePrivateKeyJwtIntegrationTest {
             ctx -> {
               final Browser browser = new Browser(securityFilter(ctx));
               browser.login(1);
-              // CSL's refresh filter treats a token this short as expired once it has run out
+              // CSL applies no clock skew to a token this short, so the token expires after 1 s
               Thread.sleep(1500);
 
               // when
               final MockHttpServletResponse response = browser.get("/");
 
-              // then the session stays valid, and the refresh request authenticated with an
-              // assertion
+              // then the session stays valid and the refresh request has an assertion
               assertThat(response.getStatus())
                   .as("request after expiry, redirect: %s", response.getRedirectedUrl())
                   .isEqualTo(200);
@@ -290,7 +288,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
         AbstractSecurityWebApplicationInitializer.DEFAULT_FILTER_NAME, Filter.class);
   }
 
-  /** Drives the security chain like a browser: it keeps the session between requests. */
+  /** Keeps the session between requests, as a browser does. */
   private final class Browser {
 
     private final Filter securityFilter;
@@ -301,7 +299,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
       this.securityFilter = securityFilter;
     }
 
-    /** Runs the authorization code login and returns the response of the login callback. */
+    /** Returns the callback response, so that the test can check the login result. */
     MockHttpServletResponse login(final long accessTokenExpiresInSeconds) throws Exception {
       final MockHttpServletResponse authorize = get("/oauth2/authorization/oidc");
       assertThat(authorize.getStatus()).as("authorization request").isEqualTo(302);
@@ -310,7 +308,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
               .build()
               .getQueryParams()
               .toSingleValueMap();
-      // Spring sends the nonce hash to the IdP, which echoes that value in the ID token
+      // Spring sends a hash of its nonce. The IdP must put this hash in the ID token.
       stubTokenEndpoint(
           URLDecoder.decode(query.get("nonce"), StandardCharsets.UTF_8),
           accessTokenExpiresInSeconds);
