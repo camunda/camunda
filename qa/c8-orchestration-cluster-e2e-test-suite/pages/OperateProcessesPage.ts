@@ -9,6 +9,7 @@
 import {Page, Locator, expect} from '@playwright/test';
 import {checkUpdateOnVersion} from 'utils/zeebeClient';
 import {sleep} from '../utils/sleep';
+import {waitForAssertion} from '../utils/waitForAssertion';
 
 class OperateProcessesPage {
   private page: Page;
@@ -199,6 +200,40 @@ class OperateProcessesPage {
     await this.processNameFilter.fill(name);
     await this.page.keyboard.press('Enter');
     await this.page.getByRole('heading', {name}).waitFor({state: 'visible'});
+  }
+
+  async openFirstInstanceOfProcess(
+    bpmnProcessId: string,
+    version: string,
+    expectedCount?: number,
+  ): Promise<void> {
+    const baseUrl = process.env.CORE_APPLICATION_OPERATE_URL ?? '';
+    await this.page.goto(
+      `${baseUrl}/operate/processes?active=true&incidents=true&process=${bpmnProcessId}&version=${version}`,
+    );
+
+    if (expectedCount !== undefined) {
+      await waitForAssertion({
+        assertion: async () => {
+          await expect(
+            this.page.getByRole('heading', {
+              name: `Process Instances - ${expectedCount} results`,
+              exact: true,
+            }),
+          ).toBeVisible({timeout: 30_000});
+        },
+        onFailure: async () => {
+          await this.page.reload();
+        },
+      });
+    } else {
+      await expect(
+        this.page.getByRole('cell', {name: bpmnProcessId, exact: true}).first(),
+      ).toBeVisible({timeout: 30_000});
+    }
+
+    await this.clickProcessInstanceLink();
+    await expect(this.page).toHaveURL(/\/operate\/processes\/\d+/);
   }
 
   async clickProcessInstanceLink(): Promise<void> {

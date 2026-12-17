@@ -7,15 +7,13 @@
  */
 
 import {test} from 'fixtures';
-import {expect, Page} from '@playwright/test';
+import {expect} from '@playwright/test';
 import {deploy, createInstances, publishMessage} from 'utils/zeebeClient';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {navigateToApp, validateURL} from '@pages/UtilitiesPage';
 import {sleep} from 'utils/sleep';
 import {waitForAssertion} from 'utils/waitForAssertion';
 import {getNewOperationIds} from 'utils/getNewOperationIds';
-import {OperateProcessesPage} from '@pages/OperateProcessesPage';
-import {OperateDiagramPage} from '@pages/OperateDiagramPage';
 import {waitForProcessVersion} from 'utils/processDefinitions.helper';
 
 const PROCESS_INSTANCE_COUNT = 10;
@@ -36,44 +34,6 @@ type TestProcesses = {
 };
 
 let testProcesses: TestProcesses;
-
-async function openFirstInstanceOfProcess(
-  page: Page,
-  operateProcessesPage: OperateProcessesPage,
-  operateDiagramPage: OperateDiagramPage,
-  bpmnProcessId: string,
-  version: string,
-  expectedCount?: number,
-) {
-  const baseUrl = process.env.CORE_APPLICATION_OPERATE_URL ?? '';
-  await page.goto(
-    `${baseUrl}/operate/processes?active=true&incidents=true&process=${bpmnProcessId}&version=${version}`,
-  );
-
-  if (expectedCount !== undefined) {
-    await waitForAssertion({
-      assertion: async () => {
-        await expect(
-          page.getByRole('heading', {
-            name: `Process Instances - ${expectedCount} results`,
-            exact: true,
-          }),
-        ).toBeVisible({timeout: 30_000});
-      },
-      onFailure: async () => {
-        await page.reload();
-      },
-    });
-  } else {
-    await expect(
-      page.getByRole('cell', {name: bpmnProcessId, exact: true}).first(),
-    ).toBeVisible({timeout: 30_000});
-  }
-
-  await operateProcessesPage.clickProcessInstanceLink();
-  await expect(page).toHaveURL(/\/operate\/processes\/\d+/);
-  await operateDiagramPage.resetDiagramZoomButton.click({timeout: 30_000});
-}
 
 test.beforeAll(async () => {
   await deploy(['./resources/orderProcessMigration_v_1.bpmn']);
@@ -826,7 +786,6 @@ test.describe.serial('Process Instance Migration', () => {
   });
 
   test('Migrated message events', async ({
-    page,
     operateProcessesPage,
     operateDiagramPage,
   }) => {
@@ -834,13 +793,11 @@ test.describe.serial('Process Instance Migration', () => {
     const targetVersion = testProcesses.processV3.version.toString();
 
     await test.step('Navigate to first migrated process instance', async () => {
-      await openFirstInstanceOfProcess(
-        page,
-        operateProcessesPage,
-        operateDiagramPage,
+      await operateProcessesPage.openFirstInstanceOfProcess(
         targetBpmnProcessId,
         targetVersion,
       );
+      await operateDiagramPage.resetDiagramZoomButton.click();
     });
 
     await test.step('Verify Task A2 correlation key migration', async () => {
@@ -962,13 +919,25 @@ test.describe.serial('Process Instance Migration', () => {
     const targetVersion = testProcesses.processV3.version.toString();
 
     await test.step('Navigate to migrated process instance', async () => {
-      await openFirstInstanceOfProcess(
-        page,
-        operateProcessesPage,
-        operateDiagramPage,
+      await operateProcessesPage.openFirstInstanceOfProcess(
         targetBpmnProcessId,
         targetVersion,
       );
+      // The diagram can take longer than the suite's 10s actionTimeout to
+      // render after navigating in, which fails the very next action
+      // (clicking "Reset diagram zoom") with a locator timeout rather than
+      // a content assertion. Same recovery already used for the "Business
+      // rule task incident" flake above: reload and retry the click.
+      await waitForAssertion({
+        assertion: async () => {
+          await operateDiagramPage.resetDiagramZoomButton.click({
+            timeout: 30_000,
+          });
+        },
+        onFailure: async () => {
+          await page.reload();
+        },
+      });
     });
 
     await test.step('Verify signal intermediate catch event migration', async () => {
@@ -983,7 +952,6 @@ test.describe.serial('Process Instance Migration', () => {
   });
 
   test('Migrated multi instance elements', async ({
-    page,
     operateProcessesPage,
     operateDiagramPage,
   }) => {
@@ -991,14 +959,12 @@ test.describe.serial('Process Instance Migration', () => {
     const targetVersion = testProcesses.processV3.version.toString();
 
     await test.step('Navigate to migrated process instance', async () => {
-      await openFirstInstanceOfProcess(
-        page,
-        operateProcessesPage,
-        operateDiagramPage,
+      await operateProcessesPage.openFirstInstanceOfProcess(
         targetBpmnProcessId,
         targetVersion,
         MANUAL_MIGRATION_INSTANCE_COUNT,
       );
+      await operateDiagramPage.resetDiagramZoomButton.click();
     });
 
     await test.step('Verify multi instance sub process migration', async () => {
