@@ -766,17 +766,13 @@ public final class S3BackupStore implements BackupStore {
                     .flatMap(Optional::stream)
                     .filter(wildcard::matches)
                     .forEach(addIdentifier));
-    final var partitions = listLegacyPartitions(wildcard, listing);
     final var pattern = wildcard.checkpointPattern();
     if (pattern instanceof CheckpointPattern.Exact exact) {
-      // The checkpoint is already selected: list its members alongside the current manifests.
+      // SDK submission can block even before it returns a future. Keep it off the caller's thread.
       final var legacy =
-          partitions.thenCompose(
-              paths ->
-                  listLegacyMembers(
-                      wildcard,
-                      paths.stream().map(path -> path + exact.checkpointId() + "/").toList(),
-                      listing));
+          CompletableFuture.supplyAsync(
+                  () -> listExactLegacyMembers(wildcard, exact, listing), executor)
+              .thenCompose(Function.identity());
       final var combined =
           current.thenCombine(
               legacy,
@@ -789,9 +785,24 @@ public final class S3BackupStore implements BackupStore {
           .thenCompose(ignored -> combined)
           .whenComplete(listing::stopOnFailure);
     }
-    final var legacy = partitions.thenCompose(paths -> listLegacyCheckpoints(paths, pattern));
+    final var legacy =
+        listLegacyPartitions(wildcard, listing)
+            .thenCompose(paths -> listLegacyCheckpoints(paths, pattern));
     return current.thenCombine(
         legacy, (ignored, prefixes) -> new ManifestKeys(identifiers, prefixes));
+  }
+
+  private CompletableFuture<Collection<List<BackupIdentifier>>> listExactLegacyMembers(
+      final BackupIdentifierWildcard wildcard,
+      final CheckpointPattern.Exact exact,
+      final Listing listing) {
+    return listLegacyPartitions(wildcard, listing)
+        .thenCompose(
+            paths ->
+                listLegacyMembers(
+                    wildcard,
+                    paths.stream().map(path -> path + exact.checkpointId() + "/").toList(),
+                    listing));
   }
 
   private CompletableFuture<List<String>> listLegacyPartitions(

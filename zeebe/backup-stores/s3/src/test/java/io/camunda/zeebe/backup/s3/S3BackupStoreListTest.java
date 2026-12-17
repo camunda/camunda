@@ -42,6 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -395,11 +396,52 @@ final class S3BackupStoreListTest {
 
     // when
     final var statuses = store.list(EXACT_CHECKPOINT);
+    awaitBothListings();
     listingGates.get(failingPrefix).completeExceptionally(failure);
 
     // then
     assertThatThrownBy(() -> statuses.get(5, TimeUnit.SECONDS)).hasRootCause(failure);
     assertThat(readManifests).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldPropagateCurrentFailureWhileSubmittingFirstLegacyRequest(final boolean knownPartition)
+      throws Exception {
+    // given
+    final var wildcard =
+        knownPartition
+            ? EXACT_CHECKPOINT
+            : new BackupIdentifierWildcardImpl(
+                Optional.empty(), Optional.empty(), CheckpointPattern.of(700));
+    final var current = new CompletableFuture<ListObjectsV2Response>();
+    final var submitting = new CompletableFuture<Void>();
+    final var release = new CompletableFuture<Void>();
+    doReturn(current)
+        .doAnswer(
+            invocation -> {
+              submitting.complete(null);
+              release.join();
+              return CompletableFuture.completedFuture(prefixes(List.of(), null));
+            })
+        .when(client)
+        .listObjectsV2(ArgumentMatchers.<Consumer<ListObjectsV2Request.Builder>>any());
+
+    try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      try {
+        // when
+        final var lookup = executor.submit(() -> store.list(wildcard));
+        submitting.get(5, TimeUnit.SECONDS);
+        final var failure = new RuntimeException("Cannot list current backups");
+        executor.submit(() -> current.completeExceptionally(failure));
+
+        // then
+        final var statuses = lookup.get(5, TimeUnit.SECONDS);
+        assertThatThrownBy(() -> statuses.get(5, TimeUnit.SECONDS)).hasRootCause(failure);
+      } finally {
+        release.complete(null);
+      }
+    }
   }
 
   @Test
@@ -412,6 +454,7 @@ final class S3BackupStoreListTest {
     final var legacy = new CompletableFuture<Void>();
     listingGates = Map.of("manifests/", current, "", legacy);
     final var statuses = store.list(wildcard);
+    awaitBothListings();
     final var submitting = new CompletableFuture<Void>();
     final var release = new CompletableFuture<Void>();
     doAnswer(
@@ -470,6 +513,7 @@ final class S3BackupStoreListTest {
 
     // when
     final var statuses = store.list(wildcard);
+    awaitBothListings();
     failed.completeExceptionally(failure);
     assertThatThrownBy(() -> statuses.get(5, TimeUnit.SECONDS)).hasRootCause(failure);
     pending.complete(null);
@@ -494,6 +538,7 @@ final class S3BackupStoreListTest {
             EXACT_CHECKPOINT, new ListOptions(order, OptionalLong.of(cursor), OptionalInt.empty()));
 
     // then: both requests have started before either response is available
+    awaitBothListings();
     assertThat(requests)
         .extracting(ListObjectsV2Request::prefix)
         .containsExactlyInAnyOrder("manifests/1/700/", "1/700/");
@@ -551,6 +596,10 @@ final class S3BackupStoreListTest {
         .extracting(ListObjectsV2Request::prefix)
         .containsExactlyInAnyOrder(
             "manifests/", "manifests/", "", "", "1/", "1/", "2/", "1/700/", "2/700/");
+  }
+
+  private void awaitBothListings() {
+    Awaitility.await().untilAsserted(() -> assertThat(requests).hasSize(2));
   }
 
   private ListObjectsV2Response respondTo(final ListObjectsV2Request request) {
