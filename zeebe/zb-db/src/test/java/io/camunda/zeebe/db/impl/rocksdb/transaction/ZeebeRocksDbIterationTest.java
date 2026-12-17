@@ -8,28 +8,24 @@
 package io.camunda.zeebe.db.impl.rocksdb.transaction;
 
 import io.camunda.zeebe.db.TransactionContext;
-import io.camunda.zeebe.db.ZeebeDbFactory;
+import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.db.impl.DbCompositeKey;
 import io.camunda.zeebe.db.impl.DbLong;
 import io.camunda.zeebe.db.impl.DbNil;
 import io.camunda.zeebe.db.impl.DefaultColumnFamily;
 import io.camunda.zeebe.db.impl.DefaultZeebeDbFactory;
 import java.io.File;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 import org.rocksdb.ReadOptions;
 import org.rocksdb.RocksIterator;
 
-public final class ZeebeRocksDbIterationTest {
+final class ZeebeRocksDbIterationTest {
 
-  @Rule public final TemporaryFolder temporaryFolder = new TemporaryFolder();
-  private final ZeebeDbFactory<DefaultColumnFamily> dbFactory =
-      DefaultZeebeDbFactory.getDefaultFactory();
-  private ZeebeTransactionDb<DefaultColumnFamily> zeebeDb;
+  private ZeebeDb<DefaultColumnFamily> zeebeDb;
   private TransactionalColumnFamily<DefaultColumnFamily, DbCompositeKey<DbLong, DbLong>, DbNil>
       columnFamily;
   private RocksIterator iterator;
@@ -37,10 +33,9 @@ public final class ZeebeRocksDbIterationTest {
   private DbLong secondKey;
   private DbCompositeKey<DbLong, DbLong> compositeKey;
 
-  @Before
-  public void setup() throws Exception {
-    final File pathName = temporaryFolder.newFolder();
-    zeebeDb = Mockito.spy(((ZeebeTransactionDb<DefaultColumnFamily>) dbFactory.createDb(pathName)));
+  @BeforeEach
+  void setup(@TempDir final File directory) {
+    zeebeDb = DefaultZeebeDbFactory.<DefaultColumnFamily>getDefaultFactory().createDb(directory);
 
     firstKey = new DbLong();
     secondKey = new DbLong();
@@ -63,13 +58,13 @@ public final class ZeebeRocksDbIterationTest {
         .newIterator(Mockito.any(TransactionContext.class), Mockito.any(ReadOptions.class));
   }
 
-  @After
-  public void tearDown() {
+  @AfterEach
+  void tearDown() throws Exception {
     zeebeDb.close();
   }
 
   @Test
-  public void shouldStopWithoutAdvancingWhenVisitorReturnsFalse() {
+  void shouldStopWithoutAdvancingWhenVisitorReturnsFalse() {
     // given
     columnFamily.upsert(compositeKey, DbNil.INSTANCE);
 
@@ -82,7 +77,7 @@ public final class ZeebeRocksDbIterationTest {
   }
 
   @Test
-  public void shouldStopWithoutMovingBackWhenReverseVisitorReturnsFalse() {
+  void shouldStopWithoutMovingBackWhenReverseVisitorReturnsFalse() {
     // given
     columnFamily.upsert(compositeKey, DbNil.INSTANCE);
 
@@ -95,7 +90,7 @@ public final class ZeebeRocksDbIterationTest {
   }
 
   @Test
-  public void shouldStopIteratingAfterPrefixExceeded() {
+  void shouldStopIteratingAfterPrefixExceeded() {
     // given
     final long prefixes = 3;
     final long suffixes = 5;
