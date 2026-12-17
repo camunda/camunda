@@ -8,7 +8,16 @@
 
 import {afterEach, beforeEach, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
-import {cleanup} from 'vitest-browser-react';
+import {cleanup, render} from 'vitest-browser-react';
+import {
+	Outlet,
+	RouterProvider,
+	createMemoryHistory,
+	createRootRouteWithContext,
+	createRoute,
+	createRouter,
+} from '@tanstack/react-router';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {HttpResponse} from 'msw';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
@@ -84,4 +93,63 @@ it('should refetch failed waiting statistics on retry without polling', async ({
 	} finally {
 		worker.events.removeListener('request:start', onRequest);
 	}
+});
+
+it('should not override a navigation that starts before the default tab is known', async ({worker}) => {
+	const processInstance = createProcessInstance({state: 'ACTIVE', hasIncident: false});
+	const processInstanceId = processInstance.processInstanceKey;
+	const {readable, writable} = new TransformStream<Uint8Array>();
+	worker.use(
+		mockGetProcessInstanceWaitStateStatisticsEndpoint({
+			successResponse: new HttpResponse(readable, {headers: {'Content-Type': 'application/json'}}),
+		}),
+	);
+	const targetLoader = {resolve: () => {}};
+	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}});
+	const rootRoute = createRootRouteWithContext<{queryClient: QueryClient}>()({component: () => <Outlet />});
+	const instanceRoute = createRoute({
+		getParentRoute: () => rootRoute,
+		path: '/operate/processes/$processInstanceId',
+		component: () => (
+			<ProcessInstanceContext value={{processInstanceId, processInstance, search: {}, selection: {}}}>
+				<ProcessInstanceDefaultTabRedirect />
+			</ProcessInstanceContext>
+		),
+	});
+	const processesRoute = createRoute({
+		getParentRoute: () => rootRoute,
+		path: '/operate/processes',
+		loader: () =>
+			new Promise<void>((resolve) => {
+				targetLoader.resolve = resolve;
+			}),
+		component: () => <h1>Processes</h1>,
+	});
+	const router = createRouter({
+		routeTree: rootRoute.addChildren([instanceRoute, processesRoute]),
+		history: createMemoryHistory({initialEntries: [`/operate/processes/${processInstanceId}`]}),
+		defaultPendingMinMs: 0,
+		defaultNotFoundComponent: () => null,
+		context: {queryClient},
+	});
+	await router.load();
+	const screen = await render(
+		<QueryClientProvider client={queryClient}>
+			<RouterProvider router={router} />
+		</QueryClientProvider>,
+	);
+
+	void router.navigate({to: '/operate/processes'});
+	await expect.poll(() => router.state.status).toBe('pending');
+
+	const writer = writable.getWriter();
+	await writer.write(new TextEncoder().encode(JSON.stringify(createPaginatedResponse({items: []}))));
+	await writer.close();
+	await expect
+		.poll(() => queryClient.getQueryState(['processInstanceWaitStateStatistics', processInstanceId])?.status)
+		.toBe('success');
+	targetLoader.resolve();
+
+	await expect.element(screen.getByRole('heading', {name: 'Processes'})).toBeVisible();
+	expect(router.state.location.pathname).toBe('/operate/processes');
 });
