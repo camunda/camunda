@@ -138,6 +138,30 @@ class OptimizePrivateKeyJwtConfigurationTest {
     assertThat(form(request)).doesNotContainKeys("client_assertion", "client_assertion_type");
   }
 
+  @Test
+  void shouldKeepClientSecretAuthenticationInTokenRefreshForClientSecretClient() {
+    // SaaS uses this path: Auth0 with client_secret_basic refreshes through the new manager.
+    // given
+    final ClientRegistration registration =
+        registration(ClientAuthenticationMethod.CLIENT_SECRET_BASIC);
+    final OAuth2AuthorizedClientManager manager =
+        config.authorizedClientManager(
+            new InMemoryClientRegistrationRepository(registration),
+            mock(OAuth2AuthorizedClientRepository.class),
+            jwkResolver);
+
+    // when
+    final OAuth2AuthorizedClient refreshed = manager.authorize(refreshRequest(registration));
+
+    // then
+    assertThat(refreshed.getAccessToken().getTokenValue()).isEqualTo("new-access-token");
+    final LoggedRequest request = lastTokenRequest();
+    assertThat(request.getHeader("Authorization")).startsWith("Basic ");
+    assertThat(form(request))
+        .containsEntry("grant_type", "refresh_token")
+        .doesNotContainKeys("client_assertion", "client_assertion_type");
+  }
+
   @SuppressWarnings("unchecked")
   private OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest>
       loginTokenResponseClient() {
