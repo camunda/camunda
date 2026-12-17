@@ -1351,7 +1351,7 @@ jobs:
           buildOutputFilePath: ${{ env.BUILD_OUTPUT_FILE_PATH }}
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         with:
           name: "General - [UT]"
       - name: Observe build status
@@ -1360,7 +1360,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
           detailed_junit_tests: true
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
@@ -1462,7 +1462,7 @@ jobs:
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
         continue-on-error: true
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         with:
           name: "[UT] Zeebe - ${{ matrix.component }} - ${{matrix.suite}}"
       - name: Write matrix outputs for test analysis
@@ -1482,7 +1482,7 @@ jobs:
         with:
           job_name: "zeebe-unit-tests/${{ matrix.component }}-${{matrix.suite}}"
           build_status: ${{ job.status }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
           detailed_junit_tests: true
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
@@ -1816,7 +1816,7 @@ jobs:
           buildOutputFilePath: ${{ env.BUILD_OUTPUT_FILE_PATH }}
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         with:
           name: "[IT] RDBMS (${{ matrix.stressRun }})"
       - name: Observe build status
@@ -1826,7 +1826,7 @@ jobs:
         with:
           job_name: ${{ format('rdbms-integration-tests{0}', matrix.stressRun != 1 && format('/{0}', matrix.stressRun) || '') }}
           build_status: ${{ job.status }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
           detailed_junit_tests: true
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
@@ -1915,7 +1915,7 @@ jobs:
           buildOutputFilePath: ${{ env.BUILD_OUTPUT_FILE_PATH }}
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         with:
           name: "[IT] Async Replication"
       - name: Observe build status
@@ -1925,7 +1925,7 @@ jobs:
         with:
           job_name: async-replication-integration-tests
           build_status: ${{ job.status }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
           detailed_junit_tests: true
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
@@ -2092,7 +2092,7 @@ jobs:
           buildOutputFilePath: ${{ env.BUILD_OUTPUT_FILE_PATH }}
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         continue-on-error: true
         with:
           name: "[IT] ${{ matrix.name }} (${{ matrix.stressRun }})"
@@ -2113,7 +2113,7 @@ jobs:
         with:
           job_name: ${{ format('integration-tests/{0}{1}', matrix.group, matrix.stressRun != 1 && format('/{0}', matrix.stressRun) || '') }}
           build_status: ${{ job.status }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
           detailed_junit_tests: true
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
@@ -2180,7 +2180,7 @@ jobs:
           buildOutputFilePath: ${{ env.BUILD_OUTPUT_FILE_PATH }}
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         with:
           name: "[UT] General - ArchUnit"
       - name: Observe build status
@@ -2189,7 +2189,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
           detailed_junit_tests: true
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
@@ -2379,7 +2379,7 @@ jobs:
           buildOutputFilePath: ${{ env.BUILD_OUTPUT_FILE_PATH }}
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         with:
           name: "[IT] Camunda Docker Tests"
       - name: Observe build status
@@ -2393,7 +2393,7 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
 
   detect-new-flaky-tests:
     name: detect new flaky tests
