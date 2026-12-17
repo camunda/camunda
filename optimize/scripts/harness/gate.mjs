@@ -29,7 +29,7 @@ import { blessProduction, featurePathFor, findScenarioTests, inputsFingerprint, 
 import { checkTicket } from './ticket.mjs';
 
 const out = (code, message) => ({ code, message });
-const key = (t) => `${t.className}#${t.method}`;
+const key = (t) => `${t.reportClass ?? t.className}#${t.method}`;
 
 function frozenFeatureProblem(root, state, config) {
   const now = readIfExists(join(root, featurePathFor(state.ticket, config)));
@@ -202,10 +202,11 @@ export function review(root) {
     verdict = parseVerdict(r.stdout);
   }
   mkdirSync(stateDir(root), { recursive: true });
-  writeFileSync(join(stateDir(root), `review-${state.ticket}-${round}.json`), JSON.stringify({ round, status: r.status, verdict, raw: verdict ? undefined : r.output.slice(-4000) }, null, 2) + '\n');
-  if (verdict === null) {
-    writeState(root, { ...state, phase: 'escalated', escalation: 'the reviewer did not return a verdict' });
-    return out(2, `HAND BACK TO A PERSON: the reviewer could not be run or returned no verdict (round ${round}). Do not change code. Tell the user; the raw output is in ${join(stateDir(root), `review-${state.ticket}-${round}.json`)}.`);
+  writeFileSync(join(stateDir(root), `review-${state.ticket}-${round}.json`), JSON.stringify({ round, status: r.status, verdict, raw: verdict && r.status === 0 ? undefined : r.output.slice(-4000) }, null, 2) + '\n');
+  // A verdict printed by a run that failed is not a verdict: the reviewer may have stopped half way.
+  if (verdict === null || r.status !== 0) {
+    writeState(root, { ...state, phase: 'escalated', escalation: r.status !== 0 ? `the reviewer exited with status ${r.status}` : 'the reviewer did not return a verdict' });
+    return out(2, `HAND BACK TO A PERSON: the reviewer could not be run, failed (exit ${r.status}) or returned no verdict (round ${round}). Do not change code. Tell the user; the raw output is in ${join(stateDir(root), `review-${state.ticket}-${round}.json`)}.`);
   }
   if (stale()) return backToGreen(); // changed while the reviewer was reading
   const reviews = [...state.reviews, { round, pass: verdict.pass, findings: verdict.findings }];

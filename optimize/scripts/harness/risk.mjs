@@ -169,7 +169,15 @@ export function collectFacts(root, base, config) {
   const mutation = readIfExists(join(stateDir(root), 'mutation-last.json'));
   if (mutation) {
     const m = JSON.parse(mutation);
-    if (m.head === head) facts.mutation = { total: m.mutantsOnChangedLines, open: m.open.length, untested: m.untested.length };
+    // A run against a narrower base, or on content that changed since, says nothing about this diff.
+    let same = false;
+    try {
+      const baseSha = git(['merge-base', base, 'HEAD'], root).trim();
+      same = m.head === head && m.baseSha === baseSha && m.fingerprint === inputsFingerprint(root, baseSha, harnessConfig);
+    } catch {
+      same = false;
+    }
+    if (same) facts.mutation = { total: m.mutantsOnChangedLines, open: m.open.length, untested: m.untested.length };
   }
   return facts;
 }

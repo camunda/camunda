@@ -17,9 +17,9 @@
 // is ever blocked, so other modules of the monorepo are not affected.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { resolve, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { blessProduction, featurePathFor, inScope, productionChanges, isProduction, isProtected, loadConfig, maintenancePath, protectedCommandAllowed, readState, relPath, repoRoot, writeState } from './lib.mjs';
+import { blessProduction, featurePathFor, guardPath, inScope, isHarnessState, stateDir, productionChanges, isProduction, isProtected, loadConfig, maintenancePath, protectedCommandAllowed, readState, relPath, repoRoot, writeState } from './lib.mjs';
 import { green, review } from './gate.mjs';
 
 const allow = () => ({ code: 0, message: '' });
@@ -102,7 +102,13 @@ function main(event) {
   if (event === 'pre-edit') {
     const file = input?.tool_input?.file_path ?? input?.tool_input?.notebook_path;
     if (!file) return allow();
+    // Checked on the absolute path: the state lives in the git directory, which for a worktree is outside the checkout.
+    if (!maintenance && isHarnessState(resolve(input.cwd ?? root, file), stateDir(root))) return block('This file is state of the delivery harness. Agents do not change it; the gates and the user do.');
     return decideEdit(relPath(root, isAbsolute(file) ? file : join(input.cwd ?? root, file)), readState(root), config, maintenance);
+  }
+  if (event === 'pre-bash') {
+    // Without a baseline the first command's own writes would become the allowed state.
+    if (!maintenance && !existsSync(guardPath(root))) blessProduction(root, config);
   }
   if (event === 'pre-bash') return decideBash(input?.tool_input?.command ?? '', config, maintenance);
   if (maintenance && ['post-bash', 'stop'].includes(event)) {

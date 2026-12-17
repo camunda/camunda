@@ -20,7 +20,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { changedLines, fill, git, inScope, isProduction, isTest, javaClassName, javaEnv, loadConfig, mutantId, openMutants, owningModule, parseMutations, readIfExists, repoRoot, run, stateDir } from './lib.mjs';
+import { changedLines, fill, git, inputsFingerprint, inScope, isProduction, isTest, javaClassName, javaEnv, loadConfig, mutantId, openMutants, owningModule, parseMutations, readIfExists, repoRoot, run, stateDir } from './lib.mjs';
 
 /** Changed production classes: [{ file, module, className, lines:Set }]. */
 export function targets(root, base, config) {
@@ -49,6 +49,9 @@ function main(argv) {
   const config = loadConfig();
   const root = repoRoot();
   const base = flag('--base') ?? config.mutation.base;
+  // What this run measures: the diff from this base, with the content as it is now.
+  const baseSha = git(['merge-base', base, 'HEAD'], root).trim();
+  const fingerprint = inputsFingerprint(root, baseSha, config);
   const all = targets(root, base, config);
   if (all.length === 0) {
     process.stdout.write('Mutation check: no production class in scope changed.\n');
@@ -78,9 +81,9 @@ function main(argv) {
     open.push(...openMutants(mutations, mine, accepted));
   }
   const result = { base, classes: all.map((t) => t.className), mutantsOnChangedLines: total, open: open.map((m) => ({ id: mutantId(m), class: m.mutatedClass, line: m.lineNumber, status: m.status, mutator: m.mutator.split('.').pop(), description: m.description })), untested };
-  // Kept for the risk score, which reports mutation evidence only for the commit it was measured on.
+  // Kept for the risk score, which reports mutation evidence only for the base and content it was measured on.
   mkdirSync(stateDir(root), { recursive: true });
-  writeFileSync(join(stateDir(root), 'mutation-last.json'), JSON.stringify({ head: git(['rev-parse', 'HEAD'], root).trim(), ...result }, null, 2) + '\n');
+  writeFileSync(join(stateDir(root), 'mutation-last.json'), JSON.stringify({ head: git(['rev-parse', 'HEAD'], root).trim(), baseSha, fingerprint, ...result }, null, 2) + '\n');
   if (argv.includes('--json')) {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
   } else {

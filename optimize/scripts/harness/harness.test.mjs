@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { changedLines, compileErrorFiles, guardViolations, isReportOf, mutantId, worstStatus, openMutants, parseFeature, parseMutations, parseTestReport, parseTicket, parseVerdict, protectedCommandAllowed, scenarioTestsInSource, validateDefinition } from './lib.mjs';
+import { changedLines, compileErrorFiles, guardViolations, isHarnessState, isReportOf, mutantId, worstStatus, openMutants, parseFeature, parseMutations, parseTestReport, parseTicket, parseVerdict, protectedCommandAllowed, scenarioTestsInSource, validateDefinition } from './lib.mjs';
 import { decideBash, decideEdit } from './hook.mjs';
 
 const config = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'harness.config.json'), 'utf8'));
@@ -146,9 +146,9 @@ class FooTest {
 }`;
   it('should map tagged test methods to scenarios', () => {
     assert.deepEqual(scenarioTestsInSource(SRC), [
-      { method: 'shouldRefuse', tags: ['scenario-7-1'], disabled: false, renamed: false },
-      { method: 'shouldAccept', tags: ['scenario-7-2', 'scenario-7-1'], disabled: false, renamed: false },
-      { method: 'shouldBeDisabled', tags: ['scenario-7-2'], disabled: true, renamed: false },
+      { method: 'shouldRefuse', tags: ['scenario-7-1'], disabled: false, renamed: false, nested: '' },
+      { method: 'shouldAccept', tags: ['scenario-7-2', 'scenario-7-1'], disabled: false, renamed: false, nested: '' },
+      { method: 'shouldBeDisabled', tags: ['scenario-7-2'], disabled: true, renamed: false, nested: '' },
     ]);
   });
   it('should apply a class-level tag to every test', () => {
@@ -160,7 +160,7 @@ class FooTest {
 describe('reports', () => {
   it('should read surefire results', () => {
     const xml = '<testsuite><testcase name="a" classname="X" time="0"/><testcase name="b(String)[1]" classname="X"><failure message="m">t</failure></testcase><testcase name="c" classname="X"><skipped/></testcase><testcase name="d" classname="X"><error/></testcase></testsuite>';
-    assert.deepEqual(parseTestReport(xml), [{ method: 'a', status: 'passed' }, { method: 'b', status: 'failed' }, { method: 'c', status: 'skipped' }, { method: 'd', status: 'failed' }]);
+    assert.deepEqual(parseTestReport(xml), [{ method: 'a', className: 'X', status: 'passed' }, { method: 'b', className: 'X', status: 'failed' }, { method: 'c', className: 'X', status: 'skipped' }, { method: 'd', className: 'X', status: 'failed' }]);
   });
 
   it('should list the files javac failed on', () => {
@@ -364,5 +364,28 @@ describe('review findings on the gates', () => {
   it('flags scenario tests the report would list under another name', () => {
     const r = scenarioTestsInSource('class T {\n @Test @DisplayName("x") @Tag("scenario-7-1")\n void a() {}\n @ParameterizedTest(name = "{0}") @Tag("scenario-7-1")\n void b(String s) {}\n @ParameterizedTest @Tag("scenario-7-1")\n void c(String s) {}\n}');
     assert.deepEqual(r.map((t) => [t.method, t.renamed]), [['a', true], ['b', true], ['c', false]]);
+  });
+
+  it('keeps same-named tests of sibling nested classes apart', () => {
+    const src = 'class T {\n @Nested class A {\n  @Test @Tag("scenario-7-1")\n  void shouldWork() { String s = "}"; }\n }\n @Nested @Tag("scenario-7-2") class B {\n  @Test\n  void shouldWork() {}\n }\n @Test @Tag("scenario-7-3")\n void top() {}\n}';
+    assert.deepEqual(scenarioTestsInSource(src).map((t) => [t.nested, t.method, t.tags]), [['A', 'shouldWork', ['scenario-7-1']], ['B', 'shouldWork', ['scenario-7-2']], ['', 'top', ['scenario-7-3']]]);
+  });
+
+  it('refuses read-only commands used to write or to run a program', () => {
+    const h = 'optimize/scripts/harness/hook.mjs';
+    assert.equal(protectedCommandAllowed(`sed -n '1,20p' ${h}`), true);
+    assert.equal(protectedCommandAllowed(`sed -n -i '1p' ${h}`), false);
+    assert.equal(protectedCommandAllowed(`sed -n '1w /tmp/x' ${h}`), false);
+    assert.equal(protectedCommandAllowed(`git diff --output=${h} HEAD`), false);
+    assert.equal(protectedCommandAllowed(`git log --output ${h}`), false);
+    assert.equal(protectedCommandAllowed(`rg --pre ./x.sh foo ${h}`), false);
+    assert.equal(protectedCommandAllowed(`git diff HEAD -- ${h}`), true);
+    assert.equal(protectedCommandAllowed(`grep -n output ${h}`), true);
+  });
+
+  it('recognises harness state in this checkout and in a worktree', () => {
+    assert.equal(isHarnessState('/r/.git/optimize-harness/maintenance', '/r/.git/optimize-harness'), true);
+    assert.equal(isHarnessState('/r/.git/worktrees/w/optimize-harness/state.json', '/r/.git/optimize-harness'), true);
+    assert.equal(isHarnessState('/r/optimize/backend/src/main/java/A.java', '/r/.git/optimize-harness'), false);
   });
 });

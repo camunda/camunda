@@ -266,18 +266,37 @@ export function renderReport(r) {
 /** Java test source -> [{ method, tags }] for methods that carry a scenario tag (class-level tags count for every test). */
 export function scenarioTestsInSource(source) {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, '');
-  const classAt = code.search(/\b(?:class|record|interface)\s+\w+/);
+  // Same length, literals blanked: braces and parentheses inside a string must not count.
+  const bare = code.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (l) => ' '.repeat(l.length));
   const tagRe = /@Tag\(\s*"(scenario-\d+-\d+)"\s*\)/g;
-  const classTags = [...code.slice(0, classAt < 0 ? 0 : classAt).matchAll(tagRe)].map((m) => m[1]);
+  const tagsOf = (text) => [...text.matchAll(tagRe)].map((m) => m[1]);
+  const annotation = String.raw`(?:@\w+(?:\([^)]*\))?\s*)`;
+  const classes = [];
+  const classRe = new RegExp(String.raw`(${annotation}*)(?:(?:public|protected|private|static|final|abstract|sealed|non-sealed)\s+)*\b(?:class|record|interface|enum)\s+(\w+)`, 'g');
+  for (const m of bare.matchAll(classRe)) {
+    const open = bare.indexOf('{', m.index + m[0].length);
+    if (open < 0) continue;
+    let depth = 0;
+    let close = open;
+    for (; close < bare.length; close++) {
+      if (bare[close] === '{') depth++;
+      else if (bare[close] === '}' && --depth === 0) break;
+    }
+    classes.push({ name: m[2], open, close, tags: tagsOf(code.slice(m.index, m.index + m[1].length)) });
+  }
   const out = [];
-  const methodRe = /((?:@\w+(?:\([^)]*\))?\s*)+)(?:(?:public|protected|private|static|final)\s+)*void\s+(\w+)\s*\(/g;
-  for (const m of code.slice(Math.max(classAt, 0)).matchAll(methodRe)) {
-    const annotations = m[1];
+  const methodRe = new RegExp(String.raw`(${annotation}+)(?:(?:public|protected|private|static|final)\s+)*void\s+(\w+)\s*\(`, 'g');
+  for (const m of bare.matchAll(methodRe)) {
+    const annotations = code.slice(m.index, m.index + m[1].length);
     if (!/@(Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b/.test(annotations)) continue;
-    const tags = [...new Set([...classTags, ...[...annotations.matchAll(tagRe)].map((x) => x[1])])];
+    const at = m.index + m[0].length;
+    const chain = classes.filter((c) => c.open < at && at < c.close).sort((a, b) => a.open - b.open);
+    const tags = [...new Set([...chain.flatMap((c) => c.tags), ...tagsOf(annotations)])];
     // The build reports a test under its display name when it has one, so it could not be matched by method.
     const renamed = /@DisplayName\b|@(ParameterizedTest|RepeatedTest)\([^)]*\bname\s*=/.test(annotations);
-    if (tags.length > 0) out.push({ method: m[2], tags, disabled: /@Disabled\b/.test(annotations), renamed });
+    // The build reports a test of a @Nested class under Outer$Nested, and siblings may share method names.
+    const nested = chain.slice(1).map((c) => c.name).join('$');
+    if (tags.length > 0) out.push({ method: m[2], tags, disabled: /@Disabled\b/.test(annotations), renamed, nested });
   }
   return out;
 }
@@ -299,14 +318,14 @@ export function guardViolations(blessed, current) {
   return Object.keys(current).filter((f) => current[f] !== blessed[f]).sort();
 }
 
-/** Surefire or failsafe XML -> [{ method, status }], status one of passed, failed, skipped. */
+/** Surefire or failsafe XML -> [{ method, className, status }], status one of passed, failed, skipped. */
 export function parseTestReport(xml) {
   const out = [];
   for (const m of xml.matchAll(/<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)) {
     const name = /\bname="([^"]*)"/.exec(m[1])?.[1] ?? '';
     const body = m[3] ?? '';
     const status = /<(failure|error)\b/.test(body) ? 'failed' : /<skipped\b/.test(body) ? 'skipped' : 'passed';
-    out.push({ method: name.replace(/[\[(].*$/, '').trim(), status });
+    out.push({ method: name.replace(/[\[(].*$/, '').trim(), className: /\bclassname="([^"]*)"/.exec(m[1])?.[1] ?? '', status });
   }
   return out;
 }
@@ -394,7 +413,15 @@ export function protectedCommandAllowed(command) {
   if (/[\n\r]/.test(command)) return false;
   const c = command.trim();
   if (/[;&`]|\$\(|>|<\(/.test(c)) return false;
-  const readOnly = /^(cat|head|tail|wc|ls|grep|rg|sed -n|git (diff|log|status|show)|jq)\b/;
+  const names = /^(cat|head|tail|wc|ls|grep|rg|sed|git (diff|log|status|show)|jq)\b/;
+  // The name alone is not enough: some of these write or run programs when given the right option.
+  const readOnly = {
+    test: (p) => {
+      if (!names.test(p)) return false;
+      if (/^sed\b/.test(p)) return /^sed -n '?\d+(,\d+)?p'?( [\w.\/@+-]+)+$/.test(p);
+      return !/(^|\s)(--output|--pre|--pre-glob|--hostname-bin|--ext-diff|--textconv)(=|\s|$)/.test(p);
+    },
+  };
   const harness = /^node (--test )?(\S*\/)?optimize\/scripts\/harness\/(harness\.test\.mjs|ticket\.mjs( (check|selfcheck)\b.*)?|gate\.mjs (start|red|green|review|status)\b.*|(mutation|conventions|risk)\.mjs\b.*)$/;
   return c.split('|').map((p) => p.trim()).every((p, i) => (i === 0 ? readOnly.test(p) || harness.test(p) : readOnly.test(p)));
 }
@@ -409,6 +436,8 @@ export function git(args, cwd, opts = {}) {
 
 export const repoRoot = (cwd = process.cwd()) => git(['rev-parse', '--show-toplevel'], cwd);
 export const stateDir = (root) => resolve(root, git(['rev-parse', '--git-dir'], root), 'optimize-harness');
+/** Is this absolute path inside harness state, of this checkout or of any worktree? */
+export const isHarnessState = (abs, dir) => abs === dir || abs.startsWith(`${dir}/`) || /[\\/]\.git[\\/](?:.*[\\/])?optimize-harness(?:[\\/]|$)/.test(abs);
 export const statePath = (root) => join(stateDir(root), 'state.json');
 export const maintenancePath = (root) => join(stateDir(root), 'maintenance');
 
@@ -526,7 +555,8 @@ export function findScenarioTests(root, config) {
     const source = readIfExists(join(root, file));
     if (source === null || !source.includes('"scenario-')) continue;
     for (const t of scenarioTestsInSource(source)) {
-      out.push({ file, module: owningModule(root, file), className: javaClassName(file), integration: /\/src\/it\/java\//.test(file), ...t });
+      const className = javaClassName(file);
+      out.push({ file, module: owningModule(root, file), className, reportClass: t.nested ? `${className}$${t.nested}` : className, integration: /\/src\/it\/java\//.test(file), ...t });
     }
   }
   return out;
@@ -591,8 +621,11 @@ export function runScenarioTests(root, tests, config) {
     for (const c of classes) {
       for (const f of reportsOf(c)) {
         sawReport = true;
+        const fileClass = f.slice('TEST-'.length, -'.xml'.length);
         for (const tc of parseTestReport(readFileSync(join(reportDir, f), 'utf8'))) {
-          results.set(`${c}#${tc.method}`, worstStatus(results.get(`${c}#${tc.method}`), tc.status));
+          // Results stay with the class that declares the test; only repeated runs of one test are merged.
+          const owner = tc.className === c || tc.className.startsWith(`${c}$`) ? tc.className : fileClass;
+          results.set(`${owner}#${tc.method}`, worstStatus(results.get(`${owner}#${tc.method}`), tc.status));
         }
       }
     }
