@@ -8,9 +8,9 @@
 package io.camunda.zeebe.msgpack.pojo;
 
 import io.camunda.zeebe.msgpack.Recyclable;
-import io.camunda.zeebe.msgpack.pojo.annotation.Ignore;
+import io.camunda.zeebe.msgpack.pojo.Ignore;
 import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
-import io.camunda.zeebe.msgpack.pojo.annotation.Sanitized;
+import io.camunda.zeebe.msgpack.pojo.Sanitized;
 import io.camunda.zeebe.util.buffer.BufferReader;
 import io.camunda.zeebe.util.buffer.BufferWriter;
 import org.agrona.DirectBuffer;
