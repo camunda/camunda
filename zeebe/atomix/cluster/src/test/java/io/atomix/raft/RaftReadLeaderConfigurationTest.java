@@ -290,8 +290,9 @@ final class RaftReadLeaderConfigurationTest {
     Awaitility.await("the follower has no leader")
         .atMost(Duration.ofSeconds(10))
         .until(() -> onRaftThread(follower, () -> follower.getContext().getLeader() == null));
+    storeIncarnation(ID9.id(), 0L);
     final var reader = createServer(ID9, true, ID1, ID2, ID3);
-    startWithoutConfiguration(reader, 0L);
+    startWithoutConfiguration(reader);
 
     // when the server reads the configuration of the leader through the follower
     final var read = reader.readLeaderConfiguration(idOf(follower));
@@ -314,10 +315,11 @@ final class RaftReadLeaderConfigurationTest {
                 .join()
                 .status())
         .isEqualTo(Status.OK);
+    storeIncarnation(ID9.id(), 5L);
     final var reader = createServer(ID9, true, ID1, ID2, ID3);
     final var called = new AtomicInteger();
     reader.addFencedListener(called::incrementAndGet);
-    startWithoutConfiguration(reader, 5L);
+    startWithoutConfiguration(reader);
 
     // when member 9 of that incarnation reads the configuration of the leader
     final var read = reader.readLeaderConfiguration(idOf(leader));
@@ -381,6 +383,7 @@ final class RaftReadLeaderConfigurationTest {
     assertThat(sendReconfigure(leader, members, List.of(), 1L).join().status())
         .isEqualTo(Status.OK);
     replaced.shutdown().join();
+    storeIncarnation("replacement", 1L);
     final var replacement =
         createServerIn(
             idOf(replaced),
@@ -390,7 +393,7 @@ final class RaftReadLeaderConfigurationTest {
                 .filter(server -> server != replaced)
                 .map(RaftReadLeaderConfigurationTest::idOf)
                 .toArray(MemberId[]::new));
-    startWithoutConfiguration(replacement, 1L);
+    startWithoutConfiguration(replacement);
     Awaitility.await("the new incarnation is passive and knows the leader")
         .atMost(Duration.ofSeconds(20))
         .until(
@@ -549,9 +552,19 @@ final class RaftReadLeaderConfigurationTest {
     return server;
   }
 
-  /** Starts the server as the given incarnation, in place of the one it would generate. */
-  private static void startWithoutConfiguration(final RaftServer server, final long incarnation) {
-    server.getContext().getCluster().setLocalIncarnation(incarnation);
+  /**
+   * Gives the directory the incarnation that a server without data would generate, so that a test
+   * knows it. Must be called before the server of the directory is created.
+   */
+  private void storeIncarnation(final String directory, final long incarnation) {
+    final var storage =
+        RaftStorage.builder(meterRegistry).withDirectory(tmp.resolve(directory).toFile()).build();
+    try (final var meta = storage.openMetaStore()) {
+      meta.storeIncarnation(incarnation);
+    }
+  }
+
+  private static void startWithoutConfiguration(final RaftServer server) {
     server.startWithoutConfiguration().orTimeout(30, TimeUnit.SECONDS).join();
   }
 
