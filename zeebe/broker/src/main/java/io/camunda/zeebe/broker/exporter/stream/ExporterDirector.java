@@ -93,7 +93,6 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
 
   private boolean inExportingPhase;
   private boolean replayRequestedWhileExporting;
-  private long pendingReplayPosition = Long.MAX_VALUE;
   private final Set<ExporterContainer> pendingRestarts = new HashSet<>();
   private ExporterPhase exporterPhase;
   // Opens of exporters enabled at runtime that have not succeeded yet, keyed by exporter id.
@@ -774,21 +773,20 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   }
 
   /**
-   * Handles a replay request from an exporter container. Seeks the log reader to {@code
-   * lastExportedPosition} so that records from that position onward will be re-exported.
+   * Handles a replay request from an exporter container. Rewinds the shared reader only if it would
+   * otherwise miss records after {@code lastExportedPosition}.
    *
    * <p>Replay may be requested at any time once the log stream reader has been created, both during
    * the initial startup handshake and while exporting is already under way, e.g. when an exporter
    * reopens after detecting that its secondary storage has fallen behind (an automatic failover to
-   * a lagging async replica). If a request is accepted while a record is currently mid-export
-   * ({@code inExportingPhase == true}), the container's {@link ExporterContainer#exportRecord}
-   * caller abandons that record instead of retrying it in place, so the rewound reader redelivers
-   * it - and everything the requesting exporter missed before it - strictly in order on the next
-   * read.
+   * a lagging async replica). If the reader rewinds while a record is currently mid-export ({@code
+   * inExportingPhase == true}), the container's {@link ExporterContainer#exportRecord} caller
+   * abandons that record instead of retrying it in place, so the rewound reader redelivers it - and
+   * everything the requesting exporter missed before it - strictly in order on the next read.
    *
    * @param lastExportedPosition the position to seek the log reader to for replay
-   * @return {@code true} if the seek succeeded, {@code false} if the request was rejected or the
-   *     required log segments are no longer available
+   * @return {@code true} if the replay was accepted, {@code false} if the request was rejected or
+   *     the required log segments are no longer available
    */
   private boolean onReplayRequested(final long lastExportedPosition) {
     if (logStreamReader == null) {
@@ -798,8 +796,11 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       return false;
     }
 
-    // All exporters share one reader. A later request must not skip an earlier pending replay.
-    if (pendingReplayPosition != Long.MAX_VALUE && pendingReplayPosition <= lastExportedPosition) {
+    // Never seek past an earlier replay, including a record still being retried. Before startup
+    // completes we validate each request, then start at the lowest acknowledged position.
+    if (allExportersOpened
+        && logStreamReader.hasNext()
+        && logStreamReader.peekNext().getPosition() <= lastExportedPosition) {
       return true;
     }
     LOG.info("Replay requested: seeking log reader to position {}", lastExportedPosition);
@@ -816,7 +817,6 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       return false;
     }
 
-    pendingReplayPosition = lastExportedPosition;
     if (inExportingPhase) {
       // the record being exported is abandoned, so the rewound reader redelivers it in order
       replayRequestedWhileExporting = true;
@@ -889,7 +889,6 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   private void readNextEvent() {
     if (shouldExport()) {
       final LoggedEvent currentEvent = logStreamReader.next();
-      pendingReplayPosition = Long.MAX_VALUE;
       if (eventFilter == null || eventFilter.applies(currentEvent)) {
         inExportingPhase = true;
         exportEvent(currentEvent);

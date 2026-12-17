@@ -379,7 +379,9 @@ final class ExporterContainer implements Controller {
       }
     }
     try {
-      if (position < typedEvent.getPosition()) {
+      // A different exporter can rewind the shared reader while this one still has a batch
+      // buffered.
+      if (Math.max(position, lastUnacknowledgedPosition) < typedEvent.getPosition()) {
         if (acceptRecord(rawMetadata, typedEvent)) {
           export(typedEvent);
         } else {
