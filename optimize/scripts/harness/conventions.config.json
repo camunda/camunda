@@ -1,0 +1,91 @@
+{
+  "scopePaths": ["optimize/"],
+  "base": "origin/main",
+  "allowMarker": "conventions:allow",
+  "principles": [
+    "Single responsibility: a class has one reason to change; a new class or method does one thing.",
+    "Open for extension: a new variant is a new implementation of an existing interface, not another branch in a growing if/switch.",
+    "Substitution and small interfaces: implementations honour the interface contract; callers depend on the narrowest interface they need.",
+    "Dependency direction: endpoints call services, services call database-agnostic interfaces; collaborators come in by constructor.",
+    "Immutability: new value types are records or have final fields; collections handed out are unmodifiable."
+  ],
+  "rules": [
+    {
+      "id": "string-null-or-empty",
+      "severity": "error",
+      "files": "^optimize/(?!client/).*\\.java$",
+      "pattern": "([A-Za-z_][\\w.]*(?:\\(\\))?) == null \\|\\| \\1\\.(isEmpty|isBlank)\\(\\)|([A-Za-z_][\\w.]*(?:\\(\\))?)\\.(isEmpty|isBlank)\\(\\) \\|\\| \\3 == null",
+      "message": "hand-written null-or-empty check: use StringUtils.isEmpty / StringUtils.isBlank (org.apache.commons.lang3), or CollectionUtils.isEmpty for a collection"
+    },
+    {
+      "id": "string-not-null-and-not-empty",
+      "severity": "error",
+      "files": "^optimize/(?!client/).*\\.java$",
+      "pattern": "([A-Za-z_][\\w.]*(?:\\(\\))?) != null && !\\1\\.(isEmpty|isBlank)\\(\\)",
+      "message": "hand-written not-null-and-not-empty check: use StringUtils.isNotEmpty / StringUtils.isNotBlank, or CollectionUtils.isNotEmpty for a collection"
+    },
+    {
+      "id": "equals-empty-string",
+      "severity": "error",
+      "files": "^optimize/(?!client/).*\\.java$",
+      "pattern": "\\.equals\\(\"\"\\)|\"\"\\.equals\\(",
+      "message": "comparison with \"\": use StringUtils.isEmpty, which also covers null"
+    },
+    {
+      "id": "print-stack-trace",
+      "severity": "error",
+      "files": "^optimize/(?!client/).*\\.java$",
+      "pattern": "\\.printStackTrace\\(\\)",
+      "message": "log the exception through the slf4j logger"
+    },
+    {
+      "id": "thread-sleep",
+      "severity": "error",
+      "files": "^optimize/(?!client/).*src/(test|it)/java/.*\\.java$",
+      "pattern": "Thread\\.sleep\\(",
+      "message": "wait with Awaitility, never Thread.sleep"
+    },
+    {
+      "id": "junit4",
+      "severity": "error",
+      "files": "^optimize/(?!client/).*src/(test|it)/java/.*\\.java$",
+      "pattern": "^import (static )?org\\.junit\\.(Test|Assert|Before|After|BeforeClass|AfterClass|Rule|Ignore)\\b",
+      "message": "use JUnit 5 (org.junit.jupiter)"
+    },
+    {
+      "id": "assertj",
+      "severity": "warn",
+      "files": "^optimize/(?!client/).*src/(test|it)/java/.*\\.java$",
+      "pattern": "^import static org\\.(hamcrest|junit\\.jupiter\\.api\\.Assertions)\\b",
+      "message": "prefer AssertJ assertions"
+    },
+    {
+      "id": "test-name",
+      "severity": "warn",
+      "files": "^optimize/(?!client/).*src/(test|it)/java/.*\\.java$",
+      "pattern": "^\\s*(public )?void test[A-Z]\\w*\\(",
+      "message": "name test methods should..."
+    },
+    {
+      "id": "generic-catch",
+      "severity": "warn",
+      "files": "^optimize/(?!client/).*src/main/java/.*\\.java$",
+      "pattern": "catch \\((final )?(Exception|Throwable) ",
+      "message": "catch the specific exception, or say in a comment why everything is caught here"
+    },
+    {
+      "id": "optional-parameter",
+      "severity": "warn",
+      "files": "^optimize/(?!client/).*src/main/java/.*\\.java$",
+      "pattern": "[(,] ?(final )?Optional<[^>]+> \\w+ ?[,)]",
+      "message": "Optional is a return type: take a nullable parameter or add an overload"
+    },
+    {
+      "id": "log-concatenation",
+      "severity": "warn",
+      "files": "^optimize/(?!client/).*src/main/java/.*\\.java$",
+      "pattern": "\\b(log|LOG|logger|LOGGER)\\.(trace|debug|info|warn|error)\\(\"[^\"]*\" \\+",
+      "message": "use {} placeholders in log messages, not string concatenation"
+    }
+  ]
+}

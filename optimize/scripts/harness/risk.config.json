@@ -1,0 +1,36 @@
+{
+  "base": "origin/main",
+  "scopePaths": ["optimize/", "optimize-distro/"],
+  "testPattern": "(/src/(test|it)/|\\.test\\.[jt]sx?$|/e2e/)",
+  "productionPattern": "(/src/main/|^optimize/client/src/(?!.*\\.test\\.))",
+  "bands": { "mediumFrom": 3, "highFrom": 6 },
+  "review": {
+    "low": "check the scenarios and the reports",
+    "medium": "read the parts of the diff this report flags",
+    "high": "full review"
+  },
+  "points": {
+    "filesOver": [[10, 1], [30, 2]],
+    "productionLinesOver": [[200, 1], [600, 2]],
+    "moreThanOneModule": 1,
+    "outsideScope": 2,
+    "sensitiveArea": 2,
+    "productionWithoutTests": 2,
+    "testsDeleted": 2,
+    "testsWeakened": 2,
+    "scenariosNotAllPassing": 2,
+    "mutantsOpen": 2,
+    "mutationNotMeasured": 1,
+    "fixRoundUsed": 1,
+    "findingsOpen": 3,
+    "newDependency": 2
+  },
+  "sensitive": [
+    { "area": "access checks", "pattern": "^optimize/.*/(service/security|rest/security)/|^optimize/.*[Aa]uthoriz" },
+    { "area": "index schema and upgrade steps", "pattern": "^optimize/.*/service/db/schema/|^optimize/upgrade/" },
+    { "area": "public API", "pattern": "^optimize/.*/rest/.*Public[A-Za-z]*\\.java$|^optimize/.*/rest/pub/" },
+    { "area": "configuration keys", "pattern": "service-config\\.yaml$|ConfigurationService(Constants)?\\.java$|^optimize/.*/resources/application[^/]*\\.(yaml|properties)$" },
+    { "area": "exporter filter coupling", "pattern": "^zeebe/exporter-filter/|^optimize/.*/importing/zeebe/" },
+    { "area": "agent rules and harness", "pattern": "(^|/)AGENTS\\.md$|(^|/)CLAUDE\\.md$|^\\.claude/|^optimize/scripts/harness/", "alwaysHigh": true }
+  ]
+}
