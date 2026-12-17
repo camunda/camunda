@@ -23,6 +23,15 @@ Configuration is in `src/main/resources/application.yaml`. Override any property
 variables (e.g. `CAMUNDA_CLIENT_GRPC_ADDRESS`, `LOAD_TESTER_STARTER_RATE`) or Spring Boot
 `--property=value` arguments.
 
+## Effective configuration in the log
+
+At startup, before it waits for the cluster, each application logs one line with its effective
+configuration (`Starter config: ...` or `Worker config: ...`). It includes the settings of every
+named client (REST or gRPC, addresses, HTTP connection pool size, job worker threads, capacity,
+polling and streaming), so the values can be compared across load test runs. The line shows up at
+the default `LOG_LEVEL`, and it never contains credentials: only an allowlist of fields is read, and
+addresses are printed without user info and query.
+
 ## Camunda clients
 
 The starter uses two clients:
