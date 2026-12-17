@@ -55,6 +55,12 @@ export default defineConfig({
       dependencies: ['setup'],
     },
     {
+      // Needs a stack that runs without Management Identity, so it is not part of a default run.
+      name: 'entered-users',
+      testMatch: 'entered-users/**/*.spec.ts',
+      dependencies: ['setup'],
+    },
+    {
       name: 'visual',
       testMatch: 'visual/**/*.spec.ts',
       dependencies: ['setup'],

@@ -26,6 +26,7 @@ Env overrides (defaults match `docker-compose.yml`): `E2E_OPTIMIZE_URL`, `E2E_CA
 | `api/optimizeApi.ts` | Arranges preconditions (collections, reports, dashboards, alerts) through Optimize's API. |
 | `pages/` | Page objects: locators and user actions. They may wait for an action to finish; outcomes are asserted in specs. |
 | `tests/` | Functional specs. `visual/` holds screenshot tests, `cloud/` the SaaS smoke test. |
+| `entered-users/` | Specs for a stack without Management Identity (`optimize.security.management-identity.enabled=false`), where a user is what was typed in. Own project, not part of `yarn e2e`: `yarn playwright test --project=entered-users`. |
 
 ## Rules
 
