@@ -26,6 +26,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 final class VoteQuorumTest {
+
+  private static Map<MemberId, Long> voters(final String... ids) {
+    return Stream.of(ids).collect(Collectors.toMap(MemberId::from, id -> 0L));
+  }
+
   @Nested
   final class SimpleVoteQuorumTest {
 
@@ -281,9 +286,5 @@ final class VoteQuorumTest {
       // then
       verify(callback, only()).accept(false);
     }
-  }
-
-  private static Map<MemberId, Long> voters(final String... ids) {
-    return Stream.of(ids).collect(Collectors.toMap(MemberId::from, id -> 0L));
   }
 }

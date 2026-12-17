@@ -64,7 +64,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private Configuration configuration;
   // The incarnation that this server stamps on its requests and responses, which peers compare with
   // the incarnation their configuration has for it. See LocalIncarnation for how it is resolved.
-  private volatile LocalIncarnation localIncarnation = LocalIncarnation.NOT_STARTED;
+  private volatile LocalIncarnation localIncarnation = LocalIncarnation.Unresolved.NOT_STARTED;
 
   public RaftClusterContext(final MemberId localMemberId, final RaftContext raft) {
     final Instant time = Instant.now();
@@ -679,8 +679,8 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    */
   public void resolveLocalIncarnationOnStart() {
     raft.checkThread();
-    if (localIncarnation == LocalIncarnation.NOT_STARTED) {
-      localIncarnation = LocalIncarnation.AWAITING_CONFIGURATION;
+    if (localIncarnation == LocalIncarnation.Unresolved.NOT_STARTED) {
+      localIncarnation = LocalIncarnation.Unresolved.AWAITING_CONFIGURATION;
     }
     if (configuration != null) {
       followLocalIncarnation(configuration);
@@ -688,7 +688,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   private void followLocalIncarnation(final Configuration configuration) {
-    if (localIncarnation != LocalIncarnation.AWAITING_CONFIGURATION) {
+    if (localIncarnation != LocalIncarnation.Unresolved.AWAITING_CONFIGURATION) {
       return;
     }
     Stream.concat(configuration.newMembers().stream(), configuration.oldMembers().stream())
@@ -795,12 +795,10 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    * the incarnation; the start resolves it from the configuration that the server starts with.
    */
   private sealed interface LocalIncarnation {
-    LocalIncarnation NOT_STARTED = new NotStarted();
-    LocalIncarnation AWAITING_CONFIGURATION = new AwaitingConfiguration();
-
-    record NotStarted() implements LocalIncarnation {}
-
-    record AwaitingConfiguration() implements LocalIncarnation {}
+    enum Unresolved implements LocalIncarnation {
+      NOT_STARTED,
+      AWAITING_CONFIGURATION
+    }
 
     record Fixed(long incarnation) implements LocalIncarnation {}
   }
