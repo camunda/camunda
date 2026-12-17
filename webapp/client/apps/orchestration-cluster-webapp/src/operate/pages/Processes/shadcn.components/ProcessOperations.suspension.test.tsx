@@ -31,11 +31,7 @@ import {createQueryProcessInstancesResponse} from '#/shared-test-modules/api-moc
 import {createBatchOperation} from '#/shared-test-modules/api-mocks/batch-operations';
 import {Notifications} from '#/shared/notifications/shadcn.components/Notifications';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
-import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
-
-storeSessionState('enabledFeatureFlags', ['processDefinitionSuspension']);
-const {ProcessOperations} = await import('./ProcessOperations');
-clearSessionState('enabledFeatureFlags');
+import {ProcessOperations} from './ProcessOperations';
 
 const DEFINITION = createProcessDefinition({
 	name: 'Order Process',

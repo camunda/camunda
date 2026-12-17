@@ -28,10 +28,7 @@ import {createQueryDecisionDefinitionsResponse} from '#/shared-test-modules/api-
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
 import {operationsLogSearchSchema} from '../operationsLog.schema';
-
-storeSessionState('enabledFeatureFlags', ['processDefinitionSuspension']);
-const {OperationsLog} = await import('./OperationsLog');
-clearSessionState('enabledFeatureFlags');
+import {OperationsLog} from './OperationsLog';
 
 const VERSION_1 = createProcessDefinition({
 	processDefinitionId: 'invoice',

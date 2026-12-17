@@ -19,10 +19,7 @@ import {
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
 import {operationsLogSearchSchema} from './operationsLog.schema';
-
-storeSessionState('enabledFeatureFlags', ['processDefinitionSuspension']);
-const {Filters} = await import('./Filters');
-clearSessionState('enabledFeatureFlags');
+import {Filters} from './Filters';
 
 const VERSION_1 = createProcessDefinition({
 	processDefinitionId: 'invoice',

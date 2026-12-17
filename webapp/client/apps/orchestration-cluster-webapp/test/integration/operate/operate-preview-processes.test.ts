@@ -18,18 +18,14 @@ import {
 	mockGetProcessDefinitionInstanceStatisticsEndpoint,
 	mockGetProcessDefinitionStatisticsEndpoint,
 	mockGetProcessDefinitionXmlEndpoint,
-	mockQueryAuditLogsEndpoint,
-	mockQueryDecisionDefinitionsEndpoint,
 	mockQueryProcessDefinitionsEndpoint,
 	mockQueryProcessInstancesEndpoint,
 	mockResumeProcessDefinitionsEndpoint,
 	mockSuspendProcessDefinitionsEndpoint,
 	mockSystemConfigurationEndpoint,
 } from '#/shared-test-modules/mock-handlers';
-import {createQueryAuditLogsResponse} from '#/shared-test-modules/api-mocks/audit-logs';
 import {createBatchOperation} from '#/shared-test-modules/api-mocks/batch-operations';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
-import {createQueryDecisionDefinitionsResponse} from '#/shared-test-modules/api-mocks/decision-definitions';
 import {
 	createProcessDefinition,
 	createQueryProcessDefinitionsResponse,
@@ -82,21 +78,6 @@ function mockOrderVersions(items: ProcessDefinition[]) {
 		successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items})),
 		failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
 	});
-}
-
-function mockSuspendedAndDeletedVersions() {
-	const suspended = createProcessDefinition({
-		processDefinitionId: 'order',
-		name: 'Order process',
-		processDefinitionKey: '2251799813685279',
-		version: 3,
-		state: 'SUSPENDED',
-	});
-	return mockOrderVersions([
-		suspended,
-		{...suspended, processDefinitionKey: '2251799813685222', version: 2, state: 'ACTIVE'},
-		{...suspended, processDefinitionKey: '2251799813685111', version: 1, state: 'DELETED'},
-	]);
 }
 
 test.use({handlers: [defaultOperatePreviewProcessesHandlers, {scope: 'test'}]});
@@ -173,9 +154,7 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 			}),
 			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(active)}),
 		);
-		await operatePreviewProcessesPage.goto(
-			'?active=true&process=order&version=1&enableProcessDefinitionSuspension=true',
-		);
+		await operatePreviewProcessesPage.goto('?active=true&process=order&version=1');
 
 		await expect(operatePreviewProcessesPage.suspendedBadge).toBeVisible();
 		await operatePreviewProcessesPage.resumeDefinitionButton('Order process - Version 1').click();
@@ -223,9 +202,7 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 				successResponse: HttpResponse.json(createBatchOperation({batchOperationKey: '2251799813685999'})),
 			}),
 		);
-		await operatePreviewProcessesPage.goto(
-			'?active=true&process=order&version=1&enableProcessDefinitionSuspension=true',
-		);
+		await operatePreviewProcessesPage.goto('?active=true&process=order&version=1');
 
 		await operatePreviewProcessesPage.suspendDefinitionButton('Order process - Version 1').click();
 		await operatePreviewProcessesPage.includeRunningInstancesInSuspension();
@@ -236,50 +213,6 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 		await operatePreviewProcessesPage.operationDetailsButton.click();
 
 		await expect(page).toHaveURL(/\/operate-preview\/batch-operations\/2251799813685999$/);
-	});
-
-	test('should not offer definition suspension without the feature flag', async ({
-		network,
-		operatePreviewProcessesPage,
-	}) => {
-		network.use(
-			mockSuspendedAndDeletedVersions(),
-			mockQueryProcessInstancesEndpoint({
-				successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
-			}),
-			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
-			mockGetProcessDefinitionStatisticsEndpoint({
-				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
-			}),
-		);
-		await operatePreviewProcessesPage.goto('?active=true&process=order&version=3');
-
-		await expect(operatePreviewProcessesPage.deleteDefinitionButton('Order process - Version 3')).toBeEnabled();
-		await expect(operatePreviewProcessesPage.suspendedBadge).toBeHidden();
-		await expect(operatePreviewProcessesPage.resumeDefinitionButton('Order process - Version 3')).toBeHidden();
-		await operatePreviewProcessesPage.versionCombobox.click();
-		await expect(operatePreviewProcessesPage.versionOption('3')).toBeVisible();
-		await expect(operatePreviewProcessesPage.versionOption('2')).toBeVisible();
-		await expect(operatePreviewProcessesPage.versionOption('1 (Deleted)')).toBeVisible();
-	});
-
-	test('should not mark suspended versions in the Operations Log without the feature flag', async ({
-		network,
-		operatePreviewOperationsLogPage,
-	}) => {
-		network.use(
-			mockSuspendedAndDeletedVersions(),
-			mockQueryDecisionDefinitionsEndpoint({
-				successResponse: HttpResponse.json(createQueryDecisionDefinitionsResponse()),
-			}),
-			mockQueryAuditLogsEndpoint({successResponse: HttpResponse.json(createQueryAuditLogsResponse())}),
-		);
-		await operatePreviewOperationsLogPage.goto('?process=order&version=3');
-
-		await expect(operatePreviewOperationsLogPage.versionCombobox).toBeEnabled();
-		await operatePreviewOperationsLogPage.versionCombobox.click();
-		await expect(operatePreviewOperationsLogPage.versionOption('3')).toBeVisible();
-		await expect(operatePreviewOperationsLogPage.versionOption('1 (Deleted)')).toBeVisible();
 	});
 
 	test('should keep the Carbon Processes route working', async ({network, operateProcessesPage, page}) => {

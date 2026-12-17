@@ -16,7 +16,6 @@ import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {getClientConfig} from '#/shared/config/getClientConfig';
 import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
 import {latestDefinitionsQuery, selectedDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
-import {ENABLE_PROCESS_DEFINITION_SUSPENSION} from '#/shared/feature-flags';
 import {useDiagramXml} from '../useDiagramXml';
 import {getLatestActiveVersion} from '../getLatestActiveVersion';
 import type {ProcessDefinitionSelection} from './processDefinitionSelection';
@@ -130,9 +129,6 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		const definitions = matchingDefinitions.filter((definition) => definition.version === item);
 		if (definitions.every((definition) => definition.state === 'DELETED')) {
 			return t('operate.operationsLog.filters.deletedVersion', {version: item});
-		}
-		if (!ENABLE_PROCESS_DEFINITION_SUSPENSION) {
-			return String(item);
 		}
 		if (definitions.every((definition) => definition.state === 'SUSPENDED')) {
 			return t('operate.processes.filters.suspendedVersion', {version: item});

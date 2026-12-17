@@ -39,7 +39,7 @@ import {
 import {DiagramPanel, type ProcessDefinitionSelection} from './DiagramPanel';
 import {InstancesTable} from './InstancesTable';
 import {MigrationView} from './MigrationView';
-import {ENABLE_PROCESS_DEFINITION_SUSPENSION, ENABLE_PROCESS_MIGRATION} from '#/shared/feature-flags';
+import {ENABLE_PROCESS_MIGRATION} from '#/shared/feature-flags';
 import {getInstanceMigration} from './instanceMigration';
 import {useDiagramXml} from './useDiagramXml';
 import {latestDefinitionsQuery, selectedDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
@@ -271,9 +271,6 @@ const Processes: React.FC<Props> = ({
 		const definitions = matchingDefinitions.filter((definition) => definition.version === item);
 		if (definitions.every((definition) => definition.state === 'DELETED')) {
 			return t('operate.operationsLog.filters.deletedVersion', {version: item});
-		}
-		if (!ENABLE_PROCESS_DEFINITION_SUSPENSION) {
-			return String(item);
 		}
 		if (definitions.every((definition) => definition.state === 'SUSPENDED')) {
 			return t('operate.processes.filters.suspendedVersion', {version: item});

@@ -30,10 +30,7 @@ import {createQueryProcessInstancesResponse} from '#/shared-test-modules/api-moc
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
 import {processesSearchSchema} from '../processesFilter';
-
-storeSessionState('enabledFeatureFlags', ['processDefinitionSuspension']);
-const {Processes} = await import('./Processes');
-clearSessionState('enabledFeatureFlags');
+import {Processes} from './Processes';
 
 const PATH = '/operate-preview/processes';
 

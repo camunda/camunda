@@ -25,7 +25,6 @@ import {request, type RequestError} from '#/shared/http/request';
 import {endpoints} from '#/shared/http/endpoints';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {OPERATE_BASE} from '#/shared/operateBase';
-import {ENABLE_PROCESS_DEFINITION_SUSPENSION} from '#/shared/feature-flags';
 import {getProcessDefinitionName} from '../getProcessDefinitionName';
 import {useDefinitionRunningInstancesCount} from '../ProcessOperations/useDefinitionRunningInstancesCount';
 import {useDefinitionSuspension, type SuspensionAction} from '../ProcessOperations/useDefinitionSuspension';
@@ -117,7 +116,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 								</TooltipContent>
 							</Tooltip>
 						)}
-						{ENABLE_PROCESS_DEFINITION_SUSPENSION && isSuspended && (
+						{isSuspended && (
 							<Tooltip>
 								<TooltipTrigger asChild>
 									<Badge variant="warning" tabIndex={0}>
@@ -131,7 +130,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 							</Tooltip>
 						)}
 						<OperationItems>
-							{ENABLE_PROCESS_DEFINITION_SUSPENSION && !isDeleted && (
+							{!isDeleted && (
 								<OperationItem
 									type={isSuspended ? 'RESUME_PROCESS_INSTANCE' : 'SUSPEND_PROCESS_INSTANCE'}
 									title={t(

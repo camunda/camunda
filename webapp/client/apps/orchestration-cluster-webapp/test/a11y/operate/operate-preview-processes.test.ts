@@ -259,7 +259,7 @@ test('should have no accessibility violations with a suspended process definitio
 		}),
 	);
 
-	await operatePreviewProcessesPage.goto('?active=true&process=order&version=1&enableProcessDefinitionSuspension=true');
+	await operatePreviewProcessesPage.goto('?active=true&process=order&version=1');
 	await expect(operatePreviewProcessesPage.diagram).toBeVisible();
 	await expect(operatePreviewProcessesPage.suspendedBadge).toBeVisible();
 	expect((await makeAxeBuilder().analyze()).violations).toEqual([]);

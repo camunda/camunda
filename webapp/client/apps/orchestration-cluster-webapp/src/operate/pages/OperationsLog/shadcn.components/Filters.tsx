@@ -40,7 +40,6 @@ import {TenantField} from '#/operate/shared/TenantField/shadcn.components/Tenant
 import {TextInputField} from '#/operate/shared/TextInputField/shadcn.components/TextInputField';
 import {formatISODate} from '#/operate/shared/DateRangeField/formatDate';
 import {getCurrentDateLocale} from '#/shared/i18n';
-import {ENABLE_PROCESS_DEFINITION_SUSPENSION} from '#/shared/feature-flags';
 import {FilterMultiSelect} from '#/operate/shared/FilterMultiSelect/shadcn.components/FilterMultiSelect';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 import {AUDIT_LOG_ENTITY_TYPE_FILTER_VALUES, AUDIT_LOG_OPERATION_TYPE_FILTER_VALUES} from '../operationsLogFilters';
@@ -407,7 +406,7 @@ const ProcessVersionSelect: React.FC<{
 		if (item.state === 'DELETED') {
 			return t('operate.operationsLog.filters.deletedVersion', {version: item.version});
 		}
-		if (ENABLE_PROCESS_DEFINITION_SUSPENSION && item.state === 'SUSPENDED') {
+		if (item.state === 'SUSPENDED') {
 			return t('operate.operationsLog.filters.suspendedVersion', {version: item.version});
 		}
 		return String(item.version);
