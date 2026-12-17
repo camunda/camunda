@@ -133,6 +133,7 @@ record ContainerCpuCapacity(BigDecimal quota, BigDecimal period) {
       final boolean unified) {
     ContainerCpuCapacity capacity = initial;
     boolean matched = false;
+    boolean cpuMountSeen = false;
     for (final var line : mounts) {
       final var fields = line.split(" ");
       final int separator = fields.length - 4;
@@ -147,6 +148,7 @@ record ContainerCpuCapacity(BigDecimal quota, BigDecimal period) {
       if (!cpuMount) {
         continue;
       }
+      cpuMountSeen = true;
       // mountinfo field 4 is the hierarchy root visible at the mount point in field 5.
       final var root = mountPath(fields[3]);
       if (path.startsWith(root)) {
@@ -154,7 +156,7 @@ record ContainerCpuCapacity(BigDecimal quota, BigDecimal period) {
         capacity = capacity.limitByAncestors(mountPath(fields[4]), root.relativize(path), unified);
       }
     }
-    if (matched) {
+    if (matched || cpuMountSeen) {
       return capacity;
     }
 

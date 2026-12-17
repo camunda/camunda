@@ -137,6 +137,23 @@ final class ContainerCpuCapacityTest {
     assertThat(capacity(2)).isEqualByComparingTo("1.5");
   }
 
+  @Test
+  void shouldNotReadConventionalQuotaWhenCpuMountDoesNotMatchMembership() throws IOException {
+    // given mountinfo lists a CPU mount for another subtree, while the conventional path has a
+    // quota from an unrelated cgroup
+    final var mount = root.resolve("cpu");
+    Files.writeString(root.resolve("cgroup"), "0::/docker/abc\n");
+    Files.writeString(
+        root.resolve("mountinfo"),
+        "36 25 0:32 /docker/other "
+            + mount.toString().replace(" ", "\\040")
+            + " rw shared:1 - cgroup2 cgroup rw");
+    writeV2(root.resolve("sys/fs/cgroup"), "150000 100000");
+
+    // when / then
+    assertThat(capacity(2)).isEqualByComparingTo("2");
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"400000 100000", "max 100000", "invalid", "invalid 100000"})
   void shouldKeepJvmLimitForLargerUnlimitedOrInvalidQuota(final String quota) throws IOException {
