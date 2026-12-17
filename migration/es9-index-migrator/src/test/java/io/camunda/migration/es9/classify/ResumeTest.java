@@ -16,7 +16,6 @@ import io.camunda.migration.es9.model.TmpCopy.Source;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** One test per row of the crash-recovery table of the plan. */
 final class ResumeTest {
 
   private static final Source MISSING = Source.missing();

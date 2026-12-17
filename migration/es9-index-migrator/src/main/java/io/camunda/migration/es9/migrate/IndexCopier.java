@@ -42,7 +42,10 @@ import org.slf4j.LoggerFactory;
 @NullMarked
 public final class IndexCopier {
 
-  /** The steps that delete the source or clone over where it was. */
+  /**
+   * The steps that replace the source with the copy: they delete the source and then clone the copy
+   * under the source's name, or, when the source is already gone, only clone.
+   */
   private static final Set<Resume.Step> STEPS_DELETING_THE_SOURCE =
       EnumSet.of(
           Resume.Step.CONTINUE_AFTER_COPY,
@@ -100,7 +103,8 @@ public final class IndexCopier {
       final var resume = Resume.of(state.marker(), state.copyExists(), state.source());
       LOG.info("{}: {}", source, resume);
       if (STEPS_DELETING_THE_SOURCE.contains(resume.step()) && !copyWasGreen) {
-        // the copy is all that is left once the source is gone, so it must not be a single copy.
+        // once the source is gone the copy holds the only data, so its replicas must be allocated
+        // (green) first, or losing one node would lose the data.
         // A resumed copy can wait hours for its replicas, and the source could potentially change
         // meanwhile, so the state is read again after the wait, before anything is deleted
         ops.awaitGreen(TmpCopy.tmpName(source));
@@ -117,7 +121,7 @@ public final class IndexCopier {
         }
         case CONTINUE_AFTER_COPY -> {
           final var marker = Objects.requireNonNull(state.marker());
-          if (marker.recorded() == null) {
+          if (marker.cloneSpec() == null) {
             // the source is still there, so copying it again loses nothing
             LOG.warn(
                 "the marker of the copy of {} lacks what the clone needs, deleting it", source);
@@ -245,23 +249,23 @@ public final class IndexCopier {
   private boolean swapIfUnchanged(final String source, final TmpCopy.Marker marker)
       throws IOException {
     final var tmp = TmpCopy.tmpName(source);
-    final var recorded = recordedOrHold(source, marker);
+    final var cloneSpec = cloneSpecOrHold(source, marker);
     if (verificationFailed(source, marker.baselines())) {
       throw hold(source, ReasonCode.SWAP_CONFLICT);
     }
     LOG.info("continuing the swap of {}, it is what {} was made of", source, tmp);
-    swap(source, replicasOf(tmp), recorded);
+    swap(source, replicasOf(tmp), cloneSpec);
     return true;
   }
 
   /** A marker without what the clone needs cannot be rolled on, so a human has to look. */
-  private TmpCopy.Recorded recordedOrHold(final String source, final TmpCopy.Marker marker)
+  private TmpCopy.CloneSpec cloneSpecOrHold(final String source, final TmpCopy.Marker marker)
       throws IOException {
-    final var recorded = marker.recorded();
-    if (recorded == null) {
+    final var cloneSpec = marker.cloneSpec();
+    if (cloneSpec == null) {
       throw hold(source, ReasonCode.UNRECOVERABLE_SWAP);
     }
-    return recorded;
+    return cloneSpec;
   }
 
   private int replicasOf(final String index) throws IOException {
@@ -291,7 +295,7 @@ public final class IndexCopier {
 
     final var complete =
         TmpCopy.Marker.created(source, baselines)
-            .withCopyComplete(original.recorded(inspector.exactDocCount(tmp)));
+            .withCopyComplete(original.cloneSpec(inspector.exactDocCount(tmp)));
     writeMarker(original.meta, complete);
     return blockAndSwap(complete, original.meta, original.replicas());
   }
@@ -317,19 +321,19 @@ public final class IndexCopier {
       return false;
     }
     writeMarker(sourceMeta, complete.withSwapStarted());
-    swap(source, replicas, Objects.requireNonNull(complete.recorded()));
+    swap(source, replicas, Objects.requireNonNull(complete.cloneSpec()));
     return true;
   }
 
   /** Replaces the source with a clone of the copy and removes the copy and its marker. */
-  private void swap(final String source, final int replicas, final TmpCopy.Recorded recorded)
+  private void swap(final String source, final int replicas, final TmpCopy.CloneSpec cloneSpec)
       throws IOException {
     final var tmp = TmpCopy.tmpName(source);
     LOG.info("deleting {}, {} holds all its documents", source, tmp);
     deleter.deleteIndex(source);
 
     LOG.info("cloning {} to {}", tmp, source);
-    clone(source, replicas, recorded);
+    clone(source, replicas, cloneSpec);
     LOG.info("cloned {} to {}", tmp, source);
     finishClone(source);
   }
@@ -352,11 +356,11 @@ public final class IndexCopier {
    * copy is all that is left of the data, and the marker holds what the clone needs.
    */
   private boolean rollForward(final String source, final TmpCopy.Marker marker) throws IOException {
-    final var recorded = recordedOrHold(source, marker);
+    final var cloneSpec = cloneSpecOrHold(source, marker);
     final var tmp = TmpCopy.tmpName(source);
     LOG.info("rolling the swap of {} forward from {}", source, tmp);
     // deleting a source that is gone is a no-op, and a new empty one has to go before the clone
-    swap(source, replicasOf(tmp), recorded);
+    swap(source, replicasOf(tmp), cloneSpec);
     return true;
   }
 
@@ -433,20 +437,20 @@ public final class IndexCopier {
   }
 
   /**
-   * Clones the copy to the source's name, from what the marker recorded, so that it also works when
-   * the source is gone.
+   * Clones the copy to the source's name, from the clone spec in the marker, so that it also works
+   * when the source is gone.
    */
-  private void clone(final String source, final int replicas, final TmpCopy.Recorded recorded)
+  private void clone(final String source, final int replicas, final TmpCopy.CloneSpec cloneSpec)
       throws IOException {
     final var settings = new HashMap<String, JsonData>();
     // a clone does not inherit the replicas of its source and would get the default
     settings.put("index.number_of_replicas", JsonData.of(replicas));
     // the clone copies the temp copy's write block; the source gets back the blocks it had before
     settings.put("index.blocks.write", JsonData.of(false));
-    recorded.blocks().forEach((key, value) -> settings.put(key, JsonData.of(value)));
-    recorded.lifecycle().forEach((key, value) -> settings.put(key, JsonData.of(value)));
+    cloneSpec.blocks().forEach((key, value) -> settings.put(key, JsonData.of(value)));
+    cloneSpec.lifecycle().forEach((key, value) -> settings.put(key, JsonData.of(value)));
     final var aliases = new HashMap<String, Alias>();
-    recorded.aliases().forEach((name, json) -> aliases.put(name, alias(json)));
+    cloneSpec.aliases().forEach((name, json) -> aliases.put(name, alias(json)));
     ops.clone(TmpCopy.tmpName(source), source, settings, aliases);
   }
 
@@ -496,7 +500,7 @@ public final class IndexCopier {
      * What a run that finds only the temporary copy needs to give the source back its blocks,
      * aliases and ILM settings: the marker is all that is left of them once the source is deleted.
      */
-    TmpCopy.Recorded recorded(final long docCount) {
+    TmpCopy.CloneSpec cloneSpec(final long docCount) {
       final var aliasNodes = new HashMap<String, Object>();
       state
           .aliases()
@@ -510,7 +514,7 @@ public final class IndexCopier {
               });
       final var lifecycle = withPrefix("index.lifecycle.");
       lifecycle.putIfAbsent("index.lifecycle.origination_date", creationDate);
-      return new TmpCopy.Recorded(docCount, aliasNodes, withPrefix("index.blocks."), lifecycle);
+      return new TmpCopy.CloneSpec(docCount, aliasNodes, withPrefix("index.blocks."), lifecycle);
     }
 
     private Map<String, String> withPrefix(final String prefix) {
@@ -541,10 +545,6 @@ public final class IndexCopier {
 
     TypeMapping mappings() {
       return Objects.requireNonNull(state.mappings());
-    }
-
-    Map<String, Alias> aliases() {
-      return state.aliases();
     }
   }
 

@@ -38,15 +38,15 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
    * @param copyComplete the copy held every document of the source when it was verified against the
    *     baselines, and has its replicas; the source may have changed since
    * @param swapStarted the Job has begun to replace the source with a clone of the copy
-   * @param recorded what the clone needs of the source once it is deleted; null before the copy is
-   *     complete
+   * @param cloneSpec what the clone needs from the source once it is deleted; null before the copy
+   *     is complete
    */
   public record Marker(
       String sourceName,
       Map<String, Long> baselines,
       boolean copyComplete,
       boolean swapStarted,
-      @Nullable Recorded recorded) {
+      @Nullable CloneSpec cloneSpec) {
     /** The key in {@code _meta}, and the keys of its entries. */
     public static final String KEY = "es9_migration";
 
@@ -73,13 +73,13 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
     }
 
     /** The marker once the copy holds every document and has its replicas. */
-    public Marker withCopyComplete(final Recorded recorded) {
-      return new Marker(sourceName, baselines, true, false, recorded);
+    public Marker withCopyComplete(final CloneSpec cloneSpec) {
+      return new Marker(sourceName, baselines, true, false, cloneSpec);
     }
 
     /** The marker once the swap has begun, which is the last step before the source is deleted. */
     public Marker withSwapStarted() {
-      return new Marker(sourceName, baselines, true, true, recorded);
+      return new Marker(sourceName, baselines, true, true, cloneSpec);
     }
 
     /**
@@ -106,7 +106,7 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
           parsed,
           Boolean.TRUE.equals(markerMap.get(COPY_COMPLETE)),
           Boolean.TRUE.equals(markerMap.get(SWAP_STARTED)),
-          parseRecorded(markerMap));
+          parseCloneSpec(markerMap));
     }
 
     /** The map that {@link #parse} reads back, to be written to {@code _meta}. */
@@ -116,16 +116,16 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
       map.put(BASELINES, baselines);
       map.put(COPY_COMPLETE, copyComplete);
       map.put(SWAP_STARTED, swapStarted);
-      if (recorded != null) {
-        map.put(DOC_COUNT, recorded.docCount());
-        map.put(ALIASES, recorded.aliases());
-        map.put(BLOCKS, recorded.blocks());
-        map.put(LIFECYCLE, recorded.lifecycle());
+      if (cloneSpec != null) {
+        map.put(DOC_COUNT, cloneSpec.docCount());
+        map.put(ALIASES, cloneSpec.aliases());
+        map.put(BLOCKS, cloneSpec.blocks());
+        map.put(LIFECYCLE, cloneSpec.lifecycle());
       }
       return map;
     }
 
-    private static @Nullable Recorded parseRecorded(final Map<?, ?> markerMap) {
+    private static @Nullable CloneSpec parseCloneSpec(final Map<?, ?> markerMap) {
       final var docCount = markerMap.get(DOC_COUNT);
       final var aliases = stringKeyed(markerMap.get(ALIASES));
       final var blocks = stringKeyed(markerMap.get(BLOCKS));
@@ -140,7 +140,7 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
       blocks.forEach((key, value) -> blockSettings.put(key, String.valueOf(value)));
       final var lifecycleSettings = new HashMap<String, String>();
       lifecycle.forEach((key, value) -> lifecycleSettings.put(key, String.valueOf(value)));
-      return new Recorded(count.longValue(), aliases, blockSettings, lifecycleSettings);
+      return new CloneSpec(count.longValue(), aliases, blockSettings, lifecycleSettings);
     }
 
     private static @Nullable Map<String, Object> stringKeyed(final @Nullable Object value) {
@@ -154,10 +154,11 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
   }
 
   /**
-   * What the source had that the copy does not keep: its aliases as JSON, and the settings with the
-   * prefixes {@code index.blocks.} and {@code index.lifecycle.}.
+   * What the clone of the copy needs from the source once the source is deleted: its aliases as
+   * JSON, the doc count to verify the clone against, and the settings with the prefixes {@code
+   * index.blocks.} and {@code index.lifecycle.}.
    */
-  public record Recorded(
+  public record CloneSpec(
       long docCount,
       Map<String, Object> aliases,
       Map<String, String> blocks,
