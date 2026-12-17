@@ -8,6 +8,17 @@
 
 import isEqual from 'lodash/isEqual';
 
+class VariableNumberError extends RangeError {
+	readonly reason: 'browser' | 'decimal';
+
+	constructor(reason: VariableNumberError['reason']) {
+		super(
+			reason === 'browser' ? 'This browser cannot preserve the original JSON number' : 'The API would round a decimal',
+		);
+		this.reason = reason;
+	}
+}
+
 function compactJSON(value: string, variableName?: string): string {
 	const compact = value.replace(/"(?:\\.|[^"\\])*"|[ \t\r\n]+/g, (token) => (token.startsWith('"') ? token : ''));
 	return variableName === undefined ? compact : `{${JSON.stringify(variableName)}:${compact}}`;
@@ -27,21 +38,34 @@ function normalizeDecimal(token: string) {
 		: {coefficient: BigInt(significant), exponent: BigInt(exponent) + BigInt(integer.length - end)};
 }
 
-function canRoundTripNumber(token: string) {
-	const number = Number(token);
-	if (!Number.isFinite(number) || Object.is(number, -0)) {
-		return false;
-	}
-	const serialized = String(number);
+function isSameDecimal(token: string, serialized: string) {
 	return token === serialized || isEqual(normalizeDecimal(token), normalizeDecimal(serialized));
 }
 
-function parseVariableJSON(value: string, mode: 'preserve' | 'compare' = 'preserve'): unknown {
+function validateDecimalForSave(token: string, number: number) {
+	if (!/[.eE]/.test(token)) {
+		return;
+	}
+	const shortest = number.toExponential();
+	const javaDouble = shortest.includes('.') ? shortest : number.toExponential(1);
+	if (!Number.isFinite(number) || !isSameDecimal(token, javaDouble)) {
+		throw new VariableNumberError('decimal');
+	}
+}
+
+function parseVariableJSON(value: string, mode: 'preserve' | 'compare' | 'save' = 'preserve'): unknown {
 	if (!('rawJSON' in JSON) || typeof JSON.rawJSON !== 'function') {
 		const parsed: unknown = JSON.parse(value);
-		for (const [, number] of value.matchAll(/"(?:\\.|[^"\\])*"|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g)) {
-			if (number !== undefined && !canRoundTripNumber(number)) {
-				throw new RangeError('This browser cannot preserve the original JSON number');
+		for (const [, token] of value.matchAll(/"(?:\\.|[^"\\])*"|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g)) {
+			if (token === undefined) {
+				continue;
+			}
+			const number = Number(token);
+			if (mode === 'save') {
+				validateDecimalForSave(token, number);
+			}
+			if (!Number.isFinite(number) || Object.is(number, -0) || !isSameDecimal(token, String(number))) {
+				throw new VariableNumberError('browser');
 			}
 		}
 		return parsed;
@@ -54,10 +78,13 @@ function parseVariableJSON(value: string, mode: 'preserve' | 'compare' = 'preser
 		}
 		const source = context?.source;
 		if (source === undefined) {
-			throw new RangeError('This browser cannot preserve the original JSON number');
+			throw new VariableNumberError('browser');
 		}
 		if (mode === 'compare') {
 			return normalizeDecimal(source);
+		}
+		if (mode === 'save') {
+			validateDecimalForSave(source, item);
 		}
 		return source === JSON.stringify(item) ? item : rawJSON(source);
 	});
@@ -88,4 +115,4 @@ function beautifyEditorJSON(value: string): string {
 	}
 }
 
-export {beautifyEditorJSON, compactJSON, isSameVariableJSON, parseVariableJSON};
+export {beautifyEditorJSON, compactJSON, isSameVariableJSON, parseVariableJSON, VariableNumberError};

@@ -8,6 +8,7 @@
 
 import {readFileSync} from 'node:fs';
 import {endpoints, type VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
+import type {Page} from '@playwright/test';
 import {HttpResponse, http} from 'msw';
 import {z} from 'zod';
 import {test, expect} from '#/pw-modules/test-extend';
@@ -125,6 +126,16 @@ function historyPage(items: VariableHistoryItem[], totalItems = items.length, en
 			createPaginatedResponse({items, page: {totalItems, endCursor, startCursor: null, hasMoreTotalItems: false}}),
 		),
 	});
+}
+
+async function editOrderInline(page: Page) {
+	const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+	await header.getByRole('button', {name: 'Edit'}).click();
+	await header.getByText(variable.value, {exact: true}).dblclick();
+	await page.keyboard.type('pending');
+	await expect(header.getByText('"pending"', {exact: true})).toBeVisible();
+	await expect(header.getByRole('button', {name: 'Save'})).toBeEnabled();
+	return header;
 }
 
 for (const [view, documentsRole, selectedAttribute] of [
@@ -1191,30 +1202,64 @@ for (const [view, documentsRole, selectedAttribute] of [
 			},
 		);
 
+		for (const [status, message] of [
+			[403, "You don't have permission to perform this operation"],
+			[500, 'Variable could not be saved'],
+		] as const) {
+			historyTest(`should report a rejected current value update (${status})`, async ({network, openHistory, page}) => {
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+					mockUpdateElementInstanceVariablesEndpoint({successResponse: new HttpResponse(null, {status})}),
+				);
+				await openHistory();
+				const header = await editOrderInline(page);
+				await header.getByRole('button', {name: 'Save'}).click();
+
+				await expect(page.getByText(message, {exact: true})).toBeVisible();
+				await expect(page.getByText('Variable updated', {exact: true})).toHaveCount(0);
+			});
+		}
+
 		historyTest(
-			'should edit the current value of a running instance from the header',
+			'should keep the inline draft when another update arrives and show the latest value on exit',
 			async ({network, openHistory, page}) => {
+				await page.clock.install();
 				network.use(
 					mockGetProcessInstanceEndpoint({
 						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
 					}),
 				);
 				await openHistory();
-				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
-				await header.getByRole('button', {name: 'Edit'}).click();
+				const header = await editOrderInline(page);
+				const shipped = {
+					...updated,
+					variableHistoryItemKey: '47',
+					timestamp: '2026-01-17T10:00:00Z',
+					value: '"shipped"',
+					isTruncated: false,
+				};
+				network.use(
+					mockGetVariableEndpoint({successResponse: HttpResponse.json({...variable, value: shipped.value})}),
+					historyPage([shipped, updated, created]),
+				);
+				await page.clock.fastForward(5_000);
 
-				await expect(header.getByRole('button', {name: 'Exit'})).toBeVisible();
-				await expect(header.getByRole('button', {name: 'Save'})).toBeVisible();
+				await expect(page.getByRole('cell', {name: shipped.value})).toBeVisible();
+				await expect(header.getByText('"pending"', {exact: true})).toBeVisible();
+				await header.getByRole('button', {name: 'Exit'}).click();
+				await expect(header.getByText(shipped.value, {exact: true})).toBeVisible();
 			},
 		);
 
 		historyTest(
-			'should save an exact decimal inline to its own scope and wait for the matching value in exponent notation',
+			'should reject a lossy decimal and save the corrected value in its own scope',
 			async ({network, openHistory, page}) => {
 				const scopeKey = collapsedSubprocessElementInstance.elementInstanceKey;
-				const localVariable = {...variable, value: '9007199254740996', scopeKey};
-				const edited = '9007199254740997.0';
-				const saved = '9.007199254740997e15';
+				const localVariable = {...variable, value: '9007199254740997', scopeKey};
+				const edited = '9007199254740996.0';
+				const saved = '9.007199254740996E15';
 				network.use(
 					mockGetProcessInstanceEndpoint({
 						successResponse: HttpResponse.json(createProcessInstance({state: 'SUSPENDED'})),
@@ -1236,12 +1281,23 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
 				await header.getByRole('button', {name: 'Edit'}).click();
 				await header.getByText(localVariable.value, {exact: true}).click();
-				await expect
-					.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-roledescription')))
-					.toBe('editor');
+				await expect(header.getByRole('textbox', {name: 'order'})).toBeFocused();
 				await page.keyboard.press('End');
-				await page.keyboard.press('Backspace');
-				await page.keyboard.type('7.0');
+				await page.keyboard.type('.0');
+				await header.getByRole('button', {name: 'Save'}).click();
+
+				await expect(header.getByRole('alert')).toContainText('Saving would round a number.');
+				await expect(header.getByRole('textbox', {name: 'order'})).toHaveAttribute('aria-invalid', 'true');
+				await expect(header.getByRole('button', {name: 'Exit'})).toBeEnabled();
+				await header.getByText('9007199254740997.0', {exact: true}).click();
+				await expect(header.getByRole('textbox', {name: 'order'})).toBeFocused();
+				await page.keyboard.press('End');
+				await page.keyboard.press('Shift+Home');
+				await page.keyboard.type(edited);
+				await expect(header.getByText(edited, {exact: true})).toBeVisible();
+				await expect(header.getByRole('alert')).toHaveCount(0);
+				await expect(header.getByRole('textbox', {name: 'order'})).toHaveAttribute('aria-invalid', 'false');
+
 				network.use(
 					mockUpdateElementInstanceVariablesEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
 					mockGetVariableEndpoint({successResponse: HttpResponse.json(localVariable), once: true}),
@@ -1255,6 +1311,40 @@ for (const [view, documentsRole, selectedAttribute] of [
 				expect((await update).postData()).toBe(`{"variables":{"order":${edited}},"local":true}`);
 				await expect(page.getByText('Variable updated')).toBeVisible();
 				await expect(header.getByText(saved, {exact: true})).toBeVisible();
+			},
+		);
+
+		historyTest(
+			'should explain why the browser cannot save an exact number and keep the edit',
+			async ({network, openHistory, page}) => {
+				await page.addInitScript(() => {
+					Reflect.deleteProperty(JSON, 'rawJSON');
+				});
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+					mockGetVariableEndpoint({
+						successResponse: HttpResponse.json({...variable, value: '900719925474099'}),
+					}),
+				);
+				await openHistory();
+				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+				await header.getByRole('button', {name: 'Open', exact: true}).click();
+				await page.getByRole('dialog', {name: 'Full value of order'}).getByRole('button', {name: 'Edit'}).click();
+				const editor = page.getByRole('dialog', {name: 'Edit Variable "order"'});
+				await editor.getByText('900719925474099', {exact: true}).click();
+				await expect(editor.getByRole('textbox')).toBeFocused();
+				await page.keyboard.press('End');
+				await page.keyboard.type('3');
+				await editor.getByRole('button', {name: 'Apply'}).click();
+
+				await expect(header.getByRole('alert')).toContainText(
+					'This browser cannot save this number without losing precision.',
+				);
+				await expect(header.getByText('9007199254740993', {exact: true})).toBeVisible();
+				await expect(header.getByRole('textbox', {name: 'order'})).toHaveAttribute('aria-invalid', 'true');
+				await expect(header.getByRole('button', {name: 'Exit'})).toBeEnabled();
 			},
 		);
 
@@ -1320,7 +1410,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 
 		historyTest(
-			'should stop offering edit when the scope of a local variable completes',
+			'should prevent saving an inline edit when the scope of a local variable completes',
 			async ({network, openHistory, page}) => {
 				await page.clock.install();
 				network.use(
@@ -1339,14 +1429,15 @@ for (const [view, documentsRole, selectedAttribute] of [
 					}),
 				);
 				await openHistory();
-				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
-				await expect(header.getByRole('button', {name: 'Edit'})).toBeVisible();
+				const header = await editOrderInline(page);
 
 				network.use(
 					mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(collapsedSubprocessElementInstance)}),
 				);
 				await page.clock.fastForward(5_000);
 
+				await expect(header.getByRole('button', {name: 'Save'})).toHaveCount(0);
+				await expect(header.getByText(variable.value, {exact: true})).toBeVisible();
 				await expect(header.getByRole('button', {name: 'Open', exact: true})).toBeVisible();
 				await expect(header.getByRole('button', {name: 'Edit'})).toHaveCount(0);
 			},

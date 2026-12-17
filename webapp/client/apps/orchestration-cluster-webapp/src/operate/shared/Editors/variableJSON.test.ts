@@ -19,6 +19,22 @@ it('should preserve numeric tokens and quoted whitespace when formatting and cop
 	expect(JSON.stringify(parseVariableJSON(formatted))).toBe(json);
 });
 
+it.for(['9007199254740997.0', '9.007199254740997e15', '-0.1234567890123456789', '5e-324', '1e-400', '1e400'])(
+	'should allow viewing but not saving a nested decimal that would lose precision: %s',
+	(number) => {
+		const json = `{"amounts":[${number}]}`;
+
+		expect(compactJSON(beautifyEditorJSON(json))).toBe(json);
+		expect(() => parseVariableJSON(json, 'save')).toThrow(RangeError);
+	},
+);
+
+it('should preserve integers, round-trippable decimals and numeric strings when saving', () => {
+	const json = '{"values":[9007199254740997,0.10,-1.20e+3,-0.0,4.9e-324,"9007199254740997.0"]}';
+
+	expect(JSON.stringify(parseVariableJSON(json, 'save'))).toBe(json);
+});
+
 it.for([
 	['9007199254740995', '9007199254740997'],
 	['9007199254740992.0', '9007199254740993.0'],
@@ -52,6 +68,10 @@ describe('without raw JSON support', () => {
 		const json = String.raw`{"amounts":[1.0,1e3,-1.2300e-2],"label":"id: \"9007199254740993\""}`;
 
 		expect(parseVariableJSON(json)).toEqual({amounts: [1, 1000, -0.0123], label: 'id: "9007199254740993"'});
+	});
+
+	it('should refuse a decimal the browser can preserve but the API would change', () => {
+		expect(() => parseVariableJSON('5e-324', 'save')).toThrow(RangeError);
 	});
 
 	it.for(['9007199254740993', '0.1234567890123456789', '1e400', '-0'])(

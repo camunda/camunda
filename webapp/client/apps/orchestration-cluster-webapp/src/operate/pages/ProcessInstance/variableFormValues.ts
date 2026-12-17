@@ -6,6 +6,8 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import type {Decorator} from 'final-form';
+
 type NewVariableFormValues = {
 	id: string;
 	name?: string;
@@ -19,4 +21,9 @@ type VariableFormValues = {
 	newVariables?: NewVariableFormValues[];
 } & {[key: `#${string}`]: string};
 
+const keepValueRegisteredBetweenEditors: Decorator<VariableFormValues>[] = [
+	(form) => form.registerField('value', () => {}, {}),
+];
+
+export {keepValueRegisteredBetweenEditors};
 export type {NewVariableFormValues, VariableFormValues};

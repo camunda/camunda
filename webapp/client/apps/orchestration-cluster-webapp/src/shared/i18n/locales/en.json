@@ -2022,6 +2022,7 @@
 					"added": "Variable added",
 					"updated": "Variable updated",
 					"saveFailed": "Variable could not be saved",
+					"saveUnconfirmed": "Could not confirm the saved value. Refresh before trying again.",
 					"fetchFailed": "Variable could not be fetched",
 					"addVariable": "Add Variable",
 					"edit": "Edit variable {{name}}",
@@ -2043,6 +2044,8 @@
 						"emptyName": "Name has to be filled",
 						"invalidName": "Name is invalid",
 						"duplicateName": "Name should be unique",
+						"browserPrecision": "This browser cannot save this number without losing precision. Try a newer browser.",
+						"decimalPrecision": "Saving would round a number. Use fewer significant digits or enter whole numbers without a decimal point or exponent.",
 						"invalidValue": "Value has to be JSON",
 						"emptyValue": "Value has to be filled"
 					}

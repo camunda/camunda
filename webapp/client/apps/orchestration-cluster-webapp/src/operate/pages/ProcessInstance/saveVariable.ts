@@ -15,6 +15,10 @@ import {waitUntilReady} from '#/shared/http/waitUntilReady';
 import {instanceRequest} from './processInstance.queries';
 import {variableQuery} from './variables.queries';
 
+const MAX_READBACK_RETRIES = 30;
+
+class VariableSaveUnconfirmedError extends Error {}
+
 type VariableToSave = {
 	processInstanceKey: string;
 	scopeKey: string;
@@ -30,11 +34,11 @@ async function waitForVariableValue(queryClient: QueryClient, variableKey: strin
 			queryKey: ['savedVariable', variableKey],
 			queryFn: ({signal}) => instanceRequest<Variable>(endpoints.getVariable({variableKey}), signal),
 		},
-		{isReady: (savedVariable) => isSameVariableJSON(savedVariable.value, value), retry: Infinity},
+		{isReady: (savedVariable) => isSameVariableJSON(savedVariable.value, value), retry: MAX_READBACK_RETRIES},
 	);
 
 	if (variable === undefined) {
-		throw new Error('Variable not updated yet');
+		throw new VariableSaveUnconfirmedError('Variable not updated yet');
 	}
 
 	queryClient.setQueryData(variableQuery(variableKey).queryKey, variable);
@@ -45,7 +49,10 @@ async function saveVariable(
 	{processInstanceKey, scopeKey, name, value, variableKey}: VariableToSave,
 ) {
 	const {error} = await request(
-		endpoints.updateElementInstanceVariables(scopeKey, {variables: {[name]: parseVariableJSON(value)}, local: true}),
+		endpoints.updateElementInstanceVariables(scopeKey, {
+			variables: {[name]: parseVariableJSON(value, 'save')},
+			local: true,
+		}),
 	);
 
 	if (error !== null) {
@@ -70,13 +77,13 @@ async function saveVariable(
 		{
 			isReady: ({items}) =>
 				items.some((item) => item.name === name && (item.isTruncated || isSameVariableJSON(item.value, value))),
-			retry: Infinity,
+			retry: MAX_READBACK_RETRIES,
 		},
 	);
 	const savedVariable = result?.items.find((item) => item.name === name);
 
 	if (savedVariable === undefined) {
-		throw new Error('Variable not found');
+		throw new VariableSaveUnconfirmedError('Variable not found');
 	}
 
 	if (savedVariable.isTruncated) {
@@ -84,4 +91,4 @@ async function saveVariable(
 	}
 }
 
-export {saveVariable};
+export {saveVariable, VariableSaveUnconfirmedError};

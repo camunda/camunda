@@ -2010,6 +2010,7 @@
 					"added": "Variable añadida",
 					"updated": "Variable actualizada",
 					"saveFailed": "No se pudo guardar la variable",
+					"saveUnconfirmed": "No se pudo confirmar el valor guardado. Actualice la página antes de volver a intentarlo.",
 					"fetchFailed": "No se pudo obtener la variable",
 					"addVariable": "Añadir variable",
 					"edit": "Editar variable {{name}}",
@@ -2031,6 +2032,8 @@
 						"emptyName": "El nombre es obligatorio",
 						"invalidName": "El nombre no es válido",
 						"duplicateName": "El nombre debe ser único",
+						"browserPrecision": "Este navegador no puede guardar este número sin perder precisión. Pruebe con un navegador más reciente.",
+						"decimalPrecision": "Al guardar, se redondearía un número. Use menos cifras significativas o introduzca los números enteros sin punto decimal ni exponente.",
 						"invalidValue": "El valor debe ser JSON",
 						"emptyValue": "El valor es obligatorio"
 					}
