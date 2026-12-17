@@ -34,6 +34,15 @@ setup() {
   [[ "$output" != *"nexus-mirror-"* && "$output" != *"harbor-"* && "$output" != *"minimus-"* ]]
 }
 
+@test "the load test build keeps all three registry logins without publish credentials" {
+  run env WORKFLOW_REF=camunda/camunda/.github/workflows/camunda-load-test-build.yml@refs/heads/main \
+    DOCKERHUB_READONLY=true HARBOR=true MINIMUS=true bash "$script"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"products/camunda/ci/github-actions REGISTRY_HUB_DOCKER_COM_PSW_READ_ONLY | dockerhub-token;"* ]]
+  [[ "$output" == *"minimus-token;"* && "$output" == *"harbor-username;"* && "$output" == *"harbor-password;"* ]]
+  [[ "$output" != *"artifactory-publish-"* && "$output" != *"REGISTRY_HUB_DOCKER_COM_PSW |"* ]]
+}
+
 @test "conflicting Docker Hub modes fail before a credential request" {
   run env DOCKERHUB=true DOCKERHUB_READONLY=true bash "$script"
   [ "$status" -ne 0 ]
