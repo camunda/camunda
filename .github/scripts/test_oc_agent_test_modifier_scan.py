@@ -947,3 +947,24 @@ def test_a_fixture_test_info_header_outside_the_hunk_is_refused(tmp_path):
         "     await use();\n"
     )
     assert scan_with_root(tmp_path, root, body, path="fixtures/base.ts") == 1
+
+
+@pytest.mark.parametrize("added, refused", [
+    ("--partitions;", 1),
+    ("partitions--;", 1),
+    ("++partitions;", 1),
+    ("partitions++;", 1),
+    ("(partitions)--;", 1),
+    ("void --partitions;", 1),
+    ("log(partitions--);", 1),
+    ("for (let i = 0; i < 3; i++) { go(i); }", 0),
+    ("const fewer = partitions - 1;", 0),
+])
+def test_stepping_a_binding_an_existing_skip_reads_is_refused(tmp_path, added, refused):
+    body = (
+        "@@ -1,2 +1,3 @@\n"
+        "     let partitions = 2;\n"
+        f"+    {added}\n"
+        "     test.skip(partitions < 2, 'needs two partitions');\n"
+    )
+    assert scan_patch(tmp_path, body) == refused

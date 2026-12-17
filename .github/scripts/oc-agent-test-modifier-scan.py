@@ -367,6 +367,13 @@ def read_target(path):
         return ""
 
 
+# ++ and -- change a binding as surely as an assignment, prefix or postfix,
+# through parentheses too: --partitions, (partitions)++.
+# Prefix and postfix are matched apart, so `void --x` cannot hide x behind void.
+STEPPED = (re.compile(r"(?:\+\+|--)\s*(?:\(\s*)*([A-Za-z_$][\w$]*)"),
+           re.compile(r"([A-Za-z_$][\w$]*)\s*(?:\)\s*)*(?:\+\+|--)"))
+
+
 def condition_binding_changed(patch):
     """Whether a changed line assigns a name that an unchanged test modifier's
     condition reads, as in `const partitions = 1;` under test.skip(partitions < 2).
@@ -403,6 +410,9 @@ def condition_binding_changed(patch):
                     re.findall(r"(?<![\w$.:])[A-Za-z_$][\w$]*(?=\s*(?:[,=}\]]|$))", m.group(2)))
                 if assigned & names:
                     return True
+            if any(m.group(1) in names for stepped in STEPPED
+                   for m in stepped.finditer(strip_comments(text))):
+                return True
     return False
 
 
