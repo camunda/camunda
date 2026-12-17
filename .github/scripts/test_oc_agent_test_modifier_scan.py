@@ -789,15 +789,26 @@ JOB_SOURCE = ("import {test} from '@playwright/test';\n"
               + "".join(f"  step{i}();\n" for i in range(6)) + "  {0}\n}});\n")
 
 
+@pytest.mark.parametrize("op", ["=", "||=", "??=", "&&="])
 @pytest.mark.parametrize("last, refused", [("job.fail();", 1), ("done();", 0)])
-def test_rebinding_job_above_an_out_of_hunk_job_fail_is_refused(tmp_path, last, refused):
+def test_rebinding_job_above_an_out_of_hunk_job_fail_is_refused(tmp_path, last, refused, op):
     root = tmp_path / "target"
     (root / "tests").mkdir(parents=True)
     (root / "tests" / "a.spec.ts").write_text(JOB_SOURCE.replace("{0}", last).replace("}});", "});"),
                                               encoding="utf-8")
     body = ("@@ -2,3 +2,4 @@\n test('t', async ({page}, details) => {\n   let job: any = null;\n"
-            "+  job = await Promise.resolve(details as any);\n   step0();\n")
+            f"+  job {op} await Promise.resolve(details as any);\n   step0();\n")
     assert scan_with_root(tmp_path, root, body) == refused
+
+
+def test_destructuring_assignment_to_job_above_an_out_of_hunk_job_fail_is_refused(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(JOB_SOURCE.replace("{0}", "job.fail();")
+                                              .replace("}});", "});"), encoding="utf-8")
+    body = ("@@ -2,3 +2,4 @@\n test('t', async ({page}, details) => {\n   let job: any = null;\n"
+            "+  [job] = [details as any];\n   step0();\n")
+    assert scan_with_root(tmp_path, root, body) == 1
 
 
 SKIP_ABOVE_HUNK = (

@@ -166,7 +166,9 @@ JOB_BEFORE = re.compile(r"(?<![\w$.])job\s*$")
 # "job" only as the job a Zeebe worker hands its callback: anything else
 # (const job = test.extend(...), a helper's job parameter, job: TestInfo)
 # could be a test.
-JOB_DECL = re.compile(r"\b(?:const|let|var|class|function)\s+job\b|(?<![\w$.])job\s*=(?![=>])"
+JOB_DECL = re.compile(r"\b(?:const|let|var|class|function)\s+job\b"
+                      r"|(?<![\w$.])job\s*(?:\*\*|<<|>>>?|&&|\|\||\?\?|[-+*/%&|^])?=(?![=>])"
+                      r"|(?<![\w$)\]])\[[^\[\]=;]*(?<![\w$.])job\b[^\[\]=;]*\]\s*=(?![=>])"
                       r"|\b(?:const|let|var)\s*[\[{][^=;]*\bjob\b[^=;]*="
                       r"|\bimport\b[^;]*\bjob\b|\bcatch\s*\(\s*job\b|\bas\s+job\b"
                       r"|[{,]\s*job\s*[,}=]|:\s*job\s*[,}=]|\bjob\s*\??\s*:\s*TestInfo\b")
