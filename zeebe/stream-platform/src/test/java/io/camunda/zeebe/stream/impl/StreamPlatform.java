@@ -80,6 +80,7 @@ public final class StreamPlatform {
   private TestCommandCache scheduledCommandCache;
   private final InstantSource clock;
   private MeterRegistry processorMeterRegistry;
+  private Consumer<StreamProcessor> onOpening = streamProcessor -> {};
 
   public StreamPlatform(
       final Path dataDirectory,
@@ -260,6 +261,14 @@ public final class StreamPlatform {
     return scheduledCommandCache;
   }
 
+  /**
+   * Runs on the test thread for each stream processor this platform builds, right after it starts
+   * opening and before the platform waits for the open to complete.
+   */
+  public void onOpening(final Consumer<StreamProcessor> onOpening) {
+    this.onOpening = onOpening;
+  }
+
   public StreamProcessor buildStreamProcessor(
       final TestLogStream stream, final boolean awaitOpening) {
     return buildStreamProcessor(stream, awaitOpening, defaultStreamProcessorMode);
@@ -316,6 +325,7 @@ public final class StreamPlatform {
 
     final StreamProcessor streamProcessor = builder.build();
     final var openFuture = streamProcessor.openAsync(pauseOnStart);
+    onOpening.accept(streamProcessor);
 
     if (awaitOpening) { // and recovery
       verify(mockProcessorLifecycleAware, timeout(15 * 1000)).onRecovered(any());
