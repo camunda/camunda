@@ -22,8 +22,10 @@ import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.RaftServerProtocol;
+import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.protocol.VersionedAppendRequest;
 import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
@@ -263,6 +265,59 @@ final class RaftStartWithoutConfigurationTest {
     stop(server);
     final var restarted = startWithoutConfiguration(INCARNATION);
     assertStillWithoutConfiguration(restarted);
+    assertThat(restarted.getContext().getLocalIncarnation()).isEqualTo(INCARNATION);
+  }
+
+  @Test
+  void shouldResumeReplicationAfterRestartBeforeTheFirstLocalCommit() {
+    // given the leader delivered the configuration but no log entries to the passive replica
+    final var protocol = protocolFactory.newServerProtocol(id2);
+    protocol.interceptDelivery(
+        VersionedAppendRequest.class, (id, request) -> new CompletableFuture<>());
+    final var leader = createServer(id2, protocol);
+    leader.bootstrap(id2).orTimeout(10, TimeUnit.SECONDS).join();
+    final var replica = startWithoutConfiguration(INCARNATION);
+    final var cluster = leader.getContext().getCluster();
+    final var response =
+        protocolFactory
+            .newServerProtocol(sender)
+            .reconfigure(
+                id2,
+                ReconfigureRequest.builder()
+                    .withIndex(onRaftThread(leader, () -> cluster.getConfiguration().index()))
+                    .withTerm(onRaftThread(leader, cluster::getConfigurationTerm))
+                    .withMembers(
+                        List.of(
+                            member(id2, Type.ACTIVE, 0), member(id1, Type.PASSIVE, INCARNATION)))
+                    .from(id2.id())
+                    .build())
+            .orTimeout(10, TimeUnit.SECONDS)
+            .join();
+    assertThat(response.status()).isEqualTo(Status.OK);
+    Awaitility.await()
+        .until(
+            () ->
+                onRaftThread(leader, () -> cluster.getMemberContext(id1).getConfigIndex())
+                    == response.index());
+    assertThat(replica.getRole()).isEqualTo(Role.PASSIVE);
+    final var term = leader.getTerm();
+
+    // when the replica loses the provisional configuration, but keeps its incarnation
+    stop(replica);
+    final var restarted = createServer(id1);
+    restarted.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
+    protocol.interceptDelivery(
+        VersionedAppendRequest.class, (id, request) -> CompletableFuture.completedFuture(null));
+
+    // then the same leader repairs the replica without another configuration change
+    Awaitility.await()
+        .untilAsserted(
+            () -> {
+              assertThat(restarted.getRole()).isEqualTo(Role.PASSIVE);
+              assertThat(onRaftThread(restarted, restarted.getContext()::getCommitIndex))
+                  .isGreaterThanOrEqualTo(response.index());
+            });
+    assertThat(leader.getTerm()).isEqualTo(term);
     assertThat(restarted.getContext().getLocalIncarnation()).isEqualTo(INCARNATION);
   }
 
@@ -588,7 +643,8 @@ final class RaftStartWithoutConfigurationTest {
             .setHeartbeatInterval(Duration.ofMillis(100));
     final var server =
         RaftServer.builder(id)
-            .withMembershipService(StaticClusterMembershipService.of(id, id2, sender))
+            .withMembershipService(
+                StaticClusterMembershipService.of(id, id.equals(id1) ? id2 : id1, sender))
             .withProtocol(protocol)
             .withStorage(storage)
             .withPartitionConfig(partitionConfig)
