@@ -13,7 +13,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Marks a stored field of a {@link MsgpackPojo} whose value is sensitive and must not appear in a
+ * Marks a stored field of a {@link MsgpackObject} whose value is sensitive and must not appear in a
  * string representation, like a property declared with {@code sanitized()}. The stored format is
  * not affected: the value is written and read as any other.
  *

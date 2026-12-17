@@ -11,7 +11,7 @@ import io.camunda.zeebe.msgpack.pojo.annotation.Binary;
 import io.camunda.zeebe.msgpack.pojo.annotation.Document;
 import io.camunda.zeebe.msgpack.pojo.annotation.Ignore;
 import io.camunda.zeebe.msgpack.pojo.annotation.Key;
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackPojo;
+import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
 import io.camunda.zeebe.msgpack.pojo.annotation.Raw;
 import io.camunda.zeebe.msgpack.pojo.annotation.Sanitized;
 import java.util.ArrayList;
@@ -34,7 +34,9 @@ import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic.Kind;
 import org.jspecify.annotations.Nullable;
 
-/** Validates a {@link MsgpackPojo} class and describes its stored properties as a {@link Model}. */
+/**
+ * Validates a {@link MsgpackObject} class and describes its stored properties as a {@link Model}.
+ */
 final class ModelBuilder {
 
   private static final String JAVA_STRING = "java.lang.String";
@@ -73,7 +75,7 @@ final class ModelBuilder {
   /** Codecs and ops are top-level classes named after the annotated class. */
   private static void requireTopLevel(final TypeElement type) {
     if (type.getNestingKind() != NestingKind.TOP_LEVEL) {
-      throw new IllegalArgumentException("@MsgpackPojo class must be a top-level class");
+      throw new IllegalArgumentException("@MsgpackObject class must be a top-level class");
     }
   }
 
@@ -92,7 +94,7 @@ final class ModelBuilder {
         || !type.getTypeParameters().isEmpty()
         || !hasNoArgConstructor) {
       throw new IllegalArgumentException(
-          "@MsgpackPojo class must not be abstract or generic, and needs a no-arg constructor that is not private");
+          "@MsgpackObject class must not be abstract or generic, and needs a no-arg constructor that is not private");
     }
   }
 
@@ -100,7 +102,7 @@ final class ModelBuilder {
     final var superclass = type.getSuperclass();
     if (!isType(superclass, "java.lang.Object") && !isType(superclass, BUFFER_VALUE)) {
       throw new IllegalArgumentException(
-          "@MsgpackPojo class cannot extend %s: remove the superclass or extend MsgpackBufferValue directly"
+          "@MsgpackObject class cannot extend %s: remove the superclass or extend MsgpackBufferValue directly"
               .formatted(superclass));
     }
   }
@@ -120,7 +122,7 @@ final class ModelBuilder {
     for (final var next : nestedPojos(current)) {
       if (next.equals(root)) {
         throw new IllegalArgumentException(
-            "@MsgpackPojo classes must not contain themselves, directly or through other classes: "
+            "@MsgpackObject classes must not contain themselves, directly or through other classes: "
                 + path.stream()
                     .map(t -> t.getSimpleName().toString())
                     .collect(Collectors.joining(" -> "))
@@ -135,7 +137,7 @@ final class ModelBuilder {
     }
   }
 
-  /** The {@code @MsgpackPojo} classes that the stored fields hold, also as list elements. */
+  /** The {@code @MsgpackObject} classes that the stored fields hold, also as list elements. */
   private static Set<TypeElement> nestedPojos(final TypeElement type) {
     final var pojos = new LinkedHashSet<TypeElement>();
     for (final Element field : type.getEnclosedElements()) {
@@ -152,7 +154,7 @@ final class ModelBuilder {
     }
     final var declared = (DeclaredType) mirror;
     final var element = (TypeElement) declared.asElement();
-    if (element.getAnnotation(MsgpackPojo.class) != null) {
+    if (element.getAnnotation(MsgpackObject.class) != null) {
       pojos.add(element);
     }
     declared.getTypeArguments().forEach(argument -> collectPojos(argument, pojos));
@@ -161,7 +163,7 @@ final class ModelBuilder {
   private void requireRecyclable(final TypeElement type) {
     if (!isAssignable(type, "io.camunda.zeebe.msgpack.Recyclable")) {
       throw new IllegalArgumentException(
-          "@MsgpackPojo class must implement io.camunda.zeebe.msgpack.Recyclable, whose reset() "
+          "@MsgpackObject class must implement io.camunda.zeebe.msgpack.Recyclable, whose reset() "
               + "restores the default of every property (extend MsgpackBufferValue)");
     }
   }
@@ -169,7 +171,7 @@ final class ModelBuilder {
   private Model buildModel(final TypeElement type) {
     final var pkg =
         processingEnv.getElementUtils().getPackageOf(type).getQualifiedName().toString();
-    final var unknownProperties = type.getAnnotation(MsgpackPojo.class).unknownProperties();
+    final var unknownProperties = type.getAnnotation(MsgpackObject.class).unknownProperties();
     final var properties = new ArrayList<Property>();
     final var keys = new HashSet<String>();
     String unknownField = null;
@@ -190,13 +192,13 @@ final class ModelBuilder {
       }
     }
     if (properties.isEmpty()) {
-      throw new IllegalArgumentException("@MsgpackPojo class has no stored fields");
+      throw new IllegalArgumentException("@MsgpackObject class has no stored fields");
     }
     if (unknownProperties && unknownField == null) {
       throw new IllegalArgumentException(
-          "@MsgpackPojo class needs a final UnknownProperties field: it keeps the keys of a newer "
+          "@MsgpackObject class needs a final UnknownProperties field: it keeps the keys of a newer "
               + "version, so that writing the value back does not drop them. Use "
-              + "@MsgpackPojo(unknownProperties = false) to skip them instead");
+              + "@MsgpackObject(unknownProperties = false) to skip them instead");
     }
     return new Model(pkg, type.getSimpleName().toString(), properties, unknownField);
   }
@@ -217,7 +219,7 @@ final class ModelBuilder {
     final var fieldName = field.getSimpleName();
     if (!unknownProperties) {
       throw new IllegalArgumentException(
-          "Field %s: a @MsgpackPojo(unknownProperties = false) class must not have an UnknownProperties field"
+          "Field %s: a @MsgpackObject(unknownProperties = false) class must not have an UnknownProperties field"
               .formatted(fieldName));
     }
     if (previous != null) {
@@ -388,7 +390,7 @@ final class ModelBuilder {
           requireNoToString(element, field);
           return Type.ENUM;
         }
-        if (element.getAnnotation(MsgpackPojo.class) != null) {
+        if (element.getAnnotation(MsgpackObject.class) != null) {
           return Type.NESTED;
         }
         if (isSupportedBaseValue(element, field)) {
@@ -436,7 +438,7 @@ final class ModelBuilder {
   /**
    * The element of an agrona {@code IntArrayList} or {@code LongArrayList}, or of a {@code List<E>}
    * with {@code E} a {@code String}, a {@code DirectBuffer}, a {@code Long}, an {@code Integer}, a
-   * {@link MsgpackPojo}, a {@code BaseValue} or such a list again; null for any other type.
+   * {@link MsgpackObject}, a {@code BaseValue} or such a list again; null for any other type.
    */
   private @Nullable ListElement elementOf(final TypeMirror list, final String field) {
     if (isType(list, INT_ARRAY_LIST)) {
@@ -559,7 +561,7 @@ final class ModelBuilder {
   }
 
   private PojoKind pojoKind(final TypeElement type) {
-    if (type.getAnnotation(MsgpackPojo.class) == null) {
+    if (type.getAnnotation(MsgpackObject.class) == null) {
       return PojoKind.NONE;
     }
     final var types = processingEnv.getTypeUtils();

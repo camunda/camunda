@@ -24,7 +24,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /** Compiles classes in memory with the processor and checks which ones it rejects, and why. */
-final class MsgpackPojoProcessorRejectionTest {
+final class MsgpackObjectProcessorRejectionTest {
 
   /** Each case fails to compile with an error that contains every fragment. */
   @ParameterizedTest(name = "{0}")
@@ -44,7 +44,7 @@ final class MsgpackPojoProcessorRejectionTest {
     return Stream.of(
         classes(
             "not a class",
-            List.of(source("Bad", "@MsgpackPojo public interface Bad {}")),
+            List.of(source("Bad", "@MsgpackObject public interface Bad {}")),
             "only be applied to classes"),
         classes(
             "generated codec name already in use",
@@ -61,7 +61,7 @@ final class MsgpackPojoProcessorRejectionTest {
             "no stored fields"),
         classes(
             "not Recyclable",
-            List.of(source("Bad", "@MsgpackPojo public final class Bad { long key; }")),
+            List.of(source("Bad", "@MsgpackObject public final class Bad { long key; }")),
             "must implement",
             "Recyclable"),
         classes(
@@ -83,7 +83,7 @@ final class MsgpackPojoProcessorRejectionTest {
             "must not be abstract"),
         classes(
             "generic class",
-            List.of(source("Sample", "@MsgpackPojo public final class Sample<T> { long key; }")),
+            List.of(source("Sample", "@MsgpackObject public final class Sample<T> { long key; }")),
             "generic"),
         fields("private Sample() {} long key;", "no-arg constructor"),
         fields("Sample(final int x) {} long key;", "no-arg constructor"),
@@ -108,7 +108,7 @@ final class MsgpackPojoProcessorRejectionTest {
                 source(
                     "Sample",
                     """
-                    @MsgpackPojo(unknownProperties = false)
+                    @MsgpackObject(unknownProperties = false)
                     public final class Sample extends java.io.ByteArrayOutputStream
                         implements io.camunda.zeebe.msgpack.Recyclable {
                       long key;
@@ -150,7 +150,7 @@ final class MsgpackPojoProcessorRejectionTest {
                     pojoClass(
                             "Sample",
                             "long key; final UnknownProperties extra = new UnknownProperties();")
-                        .replace("@MsgpackPojo", "@MsgpackPojo(unknownProperties = false)"))),
+                        .replace("@MsgpackObject", "@MsgpackObject(unknownProperties = false)"))),
             "extra",
             "must not have an UnknownProperties field"),
         fields("long key; @Key(\"key\") long other;", "other", "'key'"),
@@ -349,7 +349,7 @@ final class MsgpackPojoProcessorRejectionTest {
             """
             interface Keyed { long key(); }
 
-            @MsgpackPojo(unknownProperties = false)
+            @MsgpackObject(unknownProperties = false)
             public final class Sample implements io.camunda.zeebe.msgpack.Recyclable, Keyed {
               long key;
               public long key() { return key; }

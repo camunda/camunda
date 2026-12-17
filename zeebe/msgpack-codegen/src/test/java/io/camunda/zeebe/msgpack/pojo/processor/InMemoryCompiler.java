@@ -37,8 +37,8 @@ import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 
 /**
- * Compiles sources in memory with the {@link MsgpackPojoProcessor} and loads the result. Also holds
- * the helpers that the tests of the generated classes share.
+ * Compiles sources in memory with the {@link MsgpackObjectProcessor} and loads the result. Also
+ * holds the helpers that the tests of the generated classes share.
  */
 final class InMemoryCompiler {
 
@@ -88,7 +88,7 @@ final class InMemoryCompiler {
   }
 
   /**
-   * A {@code @MsgpackPojo} class {@code sample.<name>} with the fields, and an unknown properties
+   * A {@code @MsgpackObject} class {@code sample.<name>} with the fields, and an unknown properties
    * field if the fields have none.
    */
   static Source pojo(final String name, final String fields) {
@@ -96,10 +96,10 @@ final class InMemoryCompiler {
         name, pojoClass(name, fields.contains("UnknownProperties ") ? fields : fields + UNKNOWN));
   }
 
-  /** A {@code @MsgpackPojo} class with exactly the fields, which overrides codec() and ops(). */
+  /** A {@code @MsgpackObject} class with exactly the fields, which overrides codec() and ops(). */
   static String pojoClass(final String name, final String fields) {
     return """
-        @MsgpackPojo
+        @MsgpackObject
         public final class %1$s extends MsgpackBufferValue<%1$s> {
           @Override
           protected MsgpackCodec<%1$s> codec() {
@@ -216,7 +216,7 @@ final class InMemoryCompiler {
             List.of("-encoding", "UTF-8", "-classpath", classpath),
             null,
             units);
-    task.setProcessors(List.of(new MsgpackPojoProcessor()));
+    task.setProcessors(List.of(new MsgpackObjectProcessor()));
     task.call();
     final var errors = new ArrayList<String>();
     final var warnings = new ArrayList<String>();

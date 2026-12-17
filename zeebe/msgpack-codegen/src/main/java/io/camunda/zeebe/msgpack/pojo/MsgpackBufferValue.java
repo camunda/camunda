@@ -9,7 +9,7 @@ package io.camunda.zeebe.msgpack.pojo;
 
 import io.camunda.zeebe.msgpack.Recyclable;
 import io.camunda.zeebe.msgpack.pojo.annotation.Ignore;
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackPojo;
+import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
 import io.camunda.zeebe.msgpack.pojo.annotation.Sanitized;
 import io.camunda.zeebe.util.buffer.BufferReader;
 import io.camunda.zeebe.util.buffer.BufferWriter;
@@ -17,7 +17,7 @@ import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 
 /**
- * Lets a {@link MsgpackPojo} that still has to read and write itself, e.g. as a {@code DbValue},
+ * Lets a {@link MsgpackObject} that still has to read and write itself, e.g. as a {@code DbValue},
  * delegate to its generated codec. The reader and writer are per-thread instances.
  *
  * <p>The concrete class returns its generated codec and ops from {@link #codec()} and {@link

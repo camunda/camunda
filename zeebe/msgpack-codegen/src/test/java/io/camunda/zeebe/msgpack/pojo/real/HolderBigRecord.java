@@ -27,7 +27,7 @@ import org.jspecify.annotations.Nullable;
  * The big record as a generated POJO, with both holder ({@link RequiredLong}, {@link RequiredInt})
  * and boxed ({@code @Nullable Long}, {@code @Nullable Integer}) required longs and ints.
  */
-@MsgpackPojo
+@MsgpackObject
 @NullMarked
 public final class HolderBigRecord extends MsgpackBufferValue<HolderBigRecord> {
   final RequiredLong key = new RequiredLong();

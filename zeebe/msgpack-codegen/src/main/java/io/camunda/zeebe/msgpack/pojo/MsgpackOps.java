@@ -9,14 +9,14 @@ package io.camunda.zeebe.msgpack.pojo;
 
 import io.camunda.zeebe.msgpack.Recyclable;
 import io.camunda.zeebe.msgpack.pojo.annotation.Ignore;
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackPojo;
+import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
 import io.camunda.zeebe.msgpack.pojo.annotation.Sanitized;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The operations on a {@code T} besides reading and writing it, such as restoring the field
- * initializers of its {@link MsgpackPojo} class. Generated as {@code <Name>Ops}, like the {@link
+ * initializers of its {@link MsgpackObject} class. Generated as {@code <Name>Ops}, like the {@link
  * MsgpackCodec}, and stateless.
  */
 public interface MsgpackOps<T extends Recyclable> {

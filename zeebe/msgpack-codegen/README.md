@@ -4,12 +4,12 @@ Generates msgpack codecs for plain data classes, so that state values do not hav
 `UnpackedObject`s (where the in-memory model and the codec are the same property tree).
 
 ```java
-@MsgpackPojo
+@MsgpackObject
 public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   long key = -1L;                         // the default is the field initializer
   String name = "";
   final List<String> ids = new ArrayList<>();
-  final Bar bar = new Bar();              // another @MsgpackPojo, or a BaseValue
+  final Bar bar = new Bar();              // another @MsgpackObject, or a BaseValue
   final UnknownProperties unknownProperties = new UnknownProperties();
 
   @Override protected MsgpackCodec<Foo> codec() { return FooCodec.INSTANCE; }
@@ -21,7 +21,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
 ## How it works
 
 - The annotation processor generates a stateless `<Name>Codec implements MsgpackCodec<Name>` per
-  `@MsgpackPojo` (`write`, `getLength`, `read`). The caller owns the `MsgPackWriter`/`MsgPackReader`.
+  `@MsgpackObject` (`write`, `getLength`, `read`). The caller owns the `MsgPackWriter`/`MsgPackReader`.
 - Defaults are the field initializers. The processor also generates a `<Name>Ops` with the other
   operations on the class: `reset`, which copies the defaults from a prototype instance (plain field
   assignments, no reflection), `copy`, `equals`, `hashCode` and `toString`. Like the codec,
@@ -34,7 +34,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   read, so properties missing in the input keep their default. `MsgpackBufferValue` implements it by
   calling the generated ops. `MsgpackCodec<T extends Recyclable>` and the processor make a class
   that is not `Recyclable` fail compilation.
-- `@MsgpackPojo` and the field annotations are in the package
+- `@MsgpackObject` and the field annotations are in the package
   `io.camunda.zeebe.msgpack.pojo.annotation`. Import them with
   `import io.camunda.zeebe.msgpack.pojo.annotation.*;`.
 - The codec stores every non-static field under its field name, in declaration order. `@Ignore`
@@ -49,7 +49,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   check of an `int`), lists of these lists to any depth (`List<List<Long>>`, ..., which start empty, as
   the generated class checks on reset: the inner lists would be shared by every reset), agrona's
   `IntArrayList`/`LongArrayList` (unboxed, prefer them over `List<Long>`), other
-  `@MsgpackPojo`s and `BaseValue`s, and lists of those (`List<Item>`, replacing an `ArrayProperty` of
+  `@MsgpackObject`s and `BaseValue`s, and lists of those (`List<Item>`, replacing an `ArrayProperty` of
   objects, also nested: `List<List<Item>>`).
 - Use `String` when callers need text. The codec decodes UTF-8 once per read, so getters return
   the same string even after the input buffer is reused. Writing encodes it again. Use a buffer
@@ -67,7 +67,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   is not a map. The usual default is `DocumentValue.EMPTY_DOCUMENT`, which, like
   every default buffer, must never be modified. A setter that has to keep the guarantee of
   `DocumentProperty#setValue` calls `DocumentValue.normalize(buffer)`, which normalizes and validates.
-- A `List<Item>` of `@MsgpackPojo`s or `BaseValue`s, or a list of such lists, is a `final` field
+- A `List<Item>` of `@MsgpackObject`s or `BaseValue`s, or a list of such lists, is a `final` field
   that starts empty (the generated class checks it on reset: the items are owned by one list, so a
   default with items would be shared). It is stored as a msgpack array of maps, like an `ArrayProperty`.
   `Item` needs a public constructor without parameters. Like `ArrayProperty`, the generated reader
@@ -142,11 +142,11 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   `UnpackedObject` only masks at the top level). The stored format is not affected.
 - Keys of a newer version that this class does not declare are unknown properties. The class keeps
   them in `UnknownProperties`, and the codec writes them back. Thus a read-modify-write by an older
-  version does not drop them. `UnpackedObject` also keeps them. By default, a `@MsgpackPojo` must
+  version does not drop them. `UnpackedObject` also keeps them. By default, a `@MsgpackObject` must
   have exactly one `final` field of the type `UnknownProperties`. The processor finds this field by
   its type. Compilation fails if the class has no such field, more than one, or one that is not
   `final`.
-- `@MsgpackPojo(unknownProperties = false)` makes the codec skip unknown properties when it reads.
+- `@MsgpackObject(unknownProperties = false)` makes the codec skip unknown properties when it reads.
   Thus it does not write them back. The class must not have an `UnknownProperties` field.
   Compilation fails otherwise. Use this setting only for a value that never has keys of a newer
   version.
@@ -175,8 +175,8 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
 - A class with `@Ignore`d state overrides `reset()` as `super.reset()` followed by the reset
   of that state, like `copyFrom`, `equals` and `hashCode`.
 - For a `long` or `int` without a default, use a `RequiredLong`/`RequiredInt` holder.
-- A `@MsgpackPojo` is not a `BaseValue`, so an `UnpackedObject` cannot hold it in an
-  `ObjectProperty` or `ArrayProperty`. The class that holds it must be a `@MsgpackPojo` too.
+- A `@MsgpackObject` is not a `BaseValue`, so an `UnpackedObject` cannot hold it in an
+  `ObjectProperty` or `ArrayProperty`. The class that holds it must be a `@MsgpackObject` too.
 
 `microbenchmarks/.../msgpack/StateValueBenchmark` compares generated codecs with the engine's
 `VariableInstance` and the protocol's `BatchOperationChunkRecord` (4 or 64 items), plus two

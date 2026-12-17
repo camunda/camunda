@@ -24,7 +24,7 @@ import org.agrona.DirectBuffer;
  * partition) have no default. They are RequiredLong/RequiredInt holders. Stores the same bytes as
  * {@link UnpackedBig}.
  */
-@MsgpackPojo
+@MsgpackObject
 public final class PojoBig extends MsgpackBufferValue<PojoBig> {
   final RequiredLong processInstanceKey = new RequiredLong();
   long flowScopeKey = -1L;

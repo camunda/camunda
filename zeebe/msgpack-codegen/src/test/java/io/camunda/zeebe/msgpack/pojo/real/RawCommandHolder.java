@@ -19,7 +19,7 @@ import org.agrona.concurrent.UnsafeBuffer;
 /**
  * Holds an encoded value of a type that is only known at runtime, see {@link RawCommandValueTest}.
  */
-@MsgpackPojo
+@MsgpackObject
 public final class RawCommandHolder extends MsgpackBufferValue<RawCommandHolder> {
   private static final DirectBuffer EMPTY_MAP = new UnsafeBuffer(new byte[] {(byte) 0x80});
 

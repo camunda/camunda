@@ -15,7 +15,7 @@ import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
 import io.camunda.zeebe.msgpack.pojo.annotation.*;
 import org.agrona.concurrent.UnsafeBuffer;
 
-@MsgpackPojo
+@MsgpackObject
 public final class GeneratedChild extends MsgpackBufferValue<GeneratedChild> {
   long id = -1L;
   final UnsafeBuffer label = new UnsafeBuffer(Decoding.EMPTY);

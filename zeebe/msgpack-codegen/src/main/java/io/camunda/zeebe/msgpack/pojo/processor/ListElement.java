@@ -7,7 +7,7 @@
  */
 package io.camunda.zeebe.msgpack.pojo.processor;
 
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackPojo;
+import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -52,7 +52,7 @@ record ListElement(
     LONG,
     /** Read with the range check of an {@code int} property. */
     INT,
-    /** A {@link MsgpackPojo} or a {@code BaseValue}, read and written by its codec. */
+    /** A {@link MsgpackObject} or a {@code BaseValue}, read and written by its codec. */
     ITEM,
     LIST
   }

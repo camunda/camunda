@@ -12,11 +12,11 @@ import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
 import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
 import io.camunda.zeebe.msgpack.pojo.RequiredLong;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackPojo;
+import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
 import java.util.ArrayList;
 import java.util.List;
 
-@MsgpackPojo
+@MsgpackObject
 public final class PojoBatchOperationChunk extends MsgpackBufferValue<PojoBatchOperationChunk> {
   final RequiredLong batchOperationKey = new RequiredLong();
   int storageOrdinal;

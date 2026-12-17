@@ -17,7 +17,7 @@ import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.concurrent.UnsafeBuffer;
 
 /** Plain data nested in {@link PojoFull}, stores the same bytes as {@link UnpackedNested}. */
-@MsgpackPojo
+@MsgpackObject
 public final class PojoNested extends MsgpackBufferValue<PojoNested> {
   long id = -1L;
   final UnsafeBuffer label = new UnsafeBuffer(Decoding.EMPTY);

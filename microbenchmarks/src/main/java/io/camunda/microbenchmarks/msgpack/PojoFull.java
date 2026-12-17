@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 
 /** A mix of field types with the same stored format and required fields as {@link UnpackedFull}. */
 @NullMarked
-@MsgpackPojo
+@MsgpackObject
 public final class PojoFull extends MsgpackBufferValue<PojoFull> {
   /** The msgpack encoding of the string "abc". */
   static final DirectBuffer RAW = new UnsafeBuffer(new byte[] {(byte) 0xa3, 'a', 'b', 'c'});

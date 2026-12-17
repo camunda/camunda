@@ -18,7 +18,7 @@ import io.camunda.zeebe.msgpack.pojo.annotation.*;
 import org.agrona.DirectBuffer;
 
 /** Like {@link VariableInstance}, both the key and the binary value are required. */
-@MsgpackPojo
+@MsgpackObject
 public final class PojoVariable extends MsgpackBufferValue<PojoVariable> {
   final RequiredLong key = new RequiredLong();
 

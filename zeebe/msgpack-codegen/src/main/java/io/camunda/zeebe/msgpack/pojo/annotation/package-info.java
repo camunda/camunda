@@ -7,8 +7,8 @@
  */
 
 /**
- * {@link MsgpackPojo} and the annotations of its fields. User code imports them with {@code import
- * io.camunda.zeebe.msgpack.pojo.annotation.*;}.
+ * {@link MsgpackObject} and the annotations of its fields. User code imports them with {@code
+ * import io.camunda.zeebe.msgpack.pojo.annotation.*;}.
  */
 @NullMarked
 package io.camunda.zeebe.msgpack.pojo.annotation;

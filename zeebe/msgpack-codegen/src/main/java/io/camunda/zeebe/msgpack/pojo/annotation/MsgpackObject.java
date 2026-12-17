@@ -21,7 +21,7 @@ import java.lang.annotation.Target;
  * <Name>Ops} are generated in the same package. The class may implement interfaces, but its direct
  * superclass must be {@code Object} or {@link io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue}.
  *
- * <p>Retained in the class file, so a {@code @MsgpackPojo} of another module can be nested.
+ * <p>Retained in the class file, so a {@code @MsgpackObject} of another module can be nested.
  *
  * <p>The class needs a no-arg constructor that is accessible from the same package. Defaults are
  * the field initializers, and the class must be {@link io.camunda.zeebe.msgpack.Recyclable}: its
@@ -40,7 +40,7 @@ import java.lang.annotation.Target;
  * (stored by {@code toString()}), {@code List<String>} and {@code List<DirectBuffer>} (arrays of
  * strings), {@code List<Long>}, {@code List<Integer>}, {@code org.agrona.collections.IntArrayList}
  * and {@code LongArrayList} (arrays of integers, the agrona ones without boxing), lists of these
- * {@code List}s to any depth (arrays of arrays), other {@link MsgpackPojo} types and {@code
+ * {@code List}s to any depth (arrays of arrays), other {@link MsgpackObject} types and {@code
  * io.camunda.zeebe.msgpack.value.BaseValue}s (e.g. an {@code UnpackedObject}, embedded as a nested
  * map that references the source buffer), and {@code final List}s of those (also nested), stored as
  * an array of maps. A list of them starts empty and its items need a public constructor without
@@ -63,7 +63,7 @@ import java.lang.annotation.Target;
  */
 @Retention(RetentionPolicy.CLASS)
 @Target(ElementType.TYPE)
-public @interface MsgpackPojo {
+public @interface MsgpackObject {
   /**
    * If true (default), the class must have exactly one final {@link UnknownProperties} field, which
    * keeps the unknown properties. If false, the class must not have such a field: the codec skips

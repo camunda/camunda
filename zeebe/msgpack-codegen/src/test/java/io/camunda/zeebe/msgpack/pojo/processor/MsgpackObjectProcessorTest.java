@@ -48,7 +48,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Compiles small classes in memory with the processor and checks what it accepts and rejects. */
-final class MsgpackPojoProcessorTest {
+final class MsgpackObjectProcessorTest {
 
   private static final DirectBuffer EMPTY_DOCUMENT = new UnsafeBuffer(new byte[] {(byte) 0x80});
 
@@ -367,7 +367,7 @@ final class MsgpackPojoProcessorTest {
             source(
                 "Sample",
                 pojoClass("Sample", "long key; int count = 7;")
-                    .replace("@MsgpackPojo", "@MsgpackPojo(unknownProperties = false)")));
+                    .replace("@MsgpackObject", "@MsgpackObject(unknownProperties = false)")));
     final var message =
         encoded(
             w -> {
@@ -417,7 +417,7 @@ final class MsgpackPojoProcessorTest {
             source(
                 "Sample",
                 pojoClass("Sample", "long key = 1L;")
-                    .replace("@MsgpackPojo", "@MsgpackPojo(unknownProperties = false)")));
+                    .replace("@MsgpackObject", "@MsgpackObject(unknownProperties = false)")));
     final var message = HexFormat.of().parseHex("81a175" + truncatedValue);
 
     for (final var codec : List.of(keeping, skipping)) {
@@ -443,7 +443,7 @@ final class MsgpackPojoProcessorTest {
             source(
                 "Sample",
                 pojoClass("Sample", "long key = 1L;")
-                    .replace("@MsgpackPojo", "@MsgpackPojo(unknownProperties = false)")));
+                    .replace("@MsgpackObject", "@MsgpackObject(unknownProperties = false)")));
     final var message = HexFormat.of().parseHex("81a175cc01");
     final var read = codec.newInstance();
     read.reset();

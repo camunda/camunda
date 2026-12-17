@@ -7,7 +7,7 @@
  */
 package io.camunda.zeebe.msgpack.pojo.processor;
 
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackPojo;
+import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.Set;
@@ -21,10 +21,11 @@ import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic.Kind;
 
 /**
- * Generates for every {@link MsgpackPojo} a stateless {@code <Pojo>Codec} and a {@code <Pojo>Ops}.
+ * Generates for every {@link MsgpackObject} a stateless {@code <Pojo>Codec} and a {@code
+ * <Pojo>Ops}.
  */
-@SupportedAnnotationTypes("io.camunda.zeebe.msgpack.pojo.annotation.MsgpackPojo")
-public final class MsgpackPojoProcessor extends AbstractProcessor {
+@SupportedAnnotationTypes("io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject")
+public final class MsgpackObjectProcessor extends AbstractProcessor {
 
   @Override
   public SourceVersion getSupportedSourceVersion() {
@@ -35,9 +36,9 @@ public final class MsgpackPojoProcessor extends AbstractProcessor {
   public boolean process(
       final Set<? extends TypeElement> annotations, final RoundEnvironment roundEnv) {
     final var builder = new ModelBuilder(processingEnv);
-    for (final Element element : roundEnv.getElementsAnnotatedWith(MsgpackPojo.class)) {
+    for (final Element element : roundEnv.getElementsAnnotatedWith(MsgpackObject.class)) {
       if (element.getKind() != ElementKind.CLASS) {
-        error(element, "@MsgpackPojo can only be applied to classes");
+        error(element, "@MsgpackObject can only be applied to classes");
         continue;
       }
       try {

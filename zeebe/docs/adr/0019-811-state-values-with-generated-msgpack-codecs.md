@@ -19,14 +19,14 @@ and changes these objects, so the hot read and write path of the state allocates
 than plain data needs to, and every class carries code to register its properties.
 
 The `zeebe/msgpack-codegen` module replaces this with plain data classes annotated with
-`@MsgpackPojo`, whose codecs an annotation processor generates at compile time. The stored bytes
+`@MsgpackObject`, whose codecs an annotation processor generates at compile time. The stored bytes
 must not change: during a rollback and in a mixed-version cluster, each version reads what the
 other version wrote.
 
 ## Decision
 
 **D1. A state value is a plain data class with a codec that is generated at compile time.**
-For each `@MsgpackPojo` class, the processor generates a stateless `<Name>Codec` (write, length,
+For each `@MsgpackObject` class, the processor generates a stateless `<Name>Codec` (write, length,
 read) and a `<Name>Ops` (reset, copy, equals, hashCode, toString). The fields are the model, and
 the field initializers are the defaults. The build fails for a class that the generated code
 cannot store correctly.
@@ -66,7 +66,7 @@ is temporary. When it is removed is still open.
 - The format compatibility is guaranteed by tests, not by construction: a property test checks
   the generated code against an independent model of the format and against an `UnpackedObject`
   with the same properties. Each migration also needs its own compatibility tests.
-- Each module that has `@MsgpackPojo` classes needs the annotation processor in its Maven and
+- Each module that has `@MsgpackObject` classes needs the annotation processor in its Maven and
   Gradle builds.
 - `toString` prints the same JSON as `UnpackedObject`, so the logs stay comparable.
 

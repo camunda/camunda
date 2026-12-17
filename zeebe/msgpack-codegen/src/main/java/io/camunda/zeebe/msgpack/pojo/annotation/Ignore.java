@@ -12,7 +12,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/** Excludes a field of a {@link MsgpackPojo} from serialization. */
+/** Excludes a field of a {@link MsgpackObject} from serialization. */
 @Retention(RetentionPolicy.CLASS)
 @Target(ElementType.FIELD)
 public @interface Ignore {}

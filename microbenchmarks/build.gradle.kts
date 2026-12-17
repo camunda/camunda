@@ -31,7 +31,7 @@ dependencies {
   // annotation processor; mirror both so generated BenchmarkList / BenchmarkProfile classes exist.
   compileOnly(libs.org.openjdk.jmh.jmh.generator.annprocess)
   annotationProcessor(libs.org.openjdk.jmh.jmh.generator.annprocess)
-  // generates the codecs of the @MsgpackPojo benchmark values
+  // generates the codecs of the @MsgpackObject benchmark values
   annotationProcessor(project(":zeebe-msgpack-codegen"))
 }
 

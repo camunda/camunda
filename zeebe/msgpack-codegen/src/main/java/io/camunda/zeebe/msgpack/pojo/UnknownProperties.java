@@ -7,14 +7,14 @@
  */
 package io.camunda.zeebe.msgpack.pojo;
 
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackPojo;
+import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.msgpack.value.PackedValue;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
 
-/** The encoded key/value entries of properties a {@link MsgpackPojo} does not declare. */
+/** The encoded key/value entries of properties a {@link MsgpackObject} does not declare. */
 public final class UnknownProperties {
   private final ExpandableArrayBuffer entries = new ExpandableArrayBuffer(0);
   private int count;

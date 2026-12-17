@@ -129,7 +129,7 @@ final class GeneratedOpsTest {
             InMemoryCompiler.source(
                 "Plain",
                 """
-            @MsgpackPojo(unknownProperties = false)
+            @MsgpackObject(unknownProperties = false)
             public final class Plain implements io.camunda.zeebe.msgpack.Recyclable {
               int value;
               @Override public void reset() { PlainOps.INSTANCE.reset(this); }
