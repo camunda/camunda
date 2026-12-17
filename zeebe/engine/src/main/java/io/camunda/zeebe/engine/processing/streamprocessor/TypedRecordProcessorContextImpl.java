@@ -43,6 +43,7 @@ public class TypedRecordProcessorContextImpl implements TypedRecordProcessorCont
   private final EngineSecurityConfig securityConfig;
   private final MeterRegistry meterRegistry;
   private final SuspensionMetrics suspensionMetrics;
+  private final EngineCapabilityGate capabilityGate;
 
   public TypedRecordProcessorContextImpl(
       final RecordProcessorContext context,
@@ -70,6 +71,7 @@ public class TypedRecordProcessorContextImpl implements TypedRecordProcessorCont
             config,
             clock,
             new ExpressionLanguageMetricsImpl(meterRegistry));
+    capabilityGate = new EngineCapabilityGateImpl(processingState.getClusterBehaviorState());
     this.writers = writers;
     partitionCommandSender = context.getPartitionCommandSender();
     this.config = config;
@@ -142,5 +144,10 @@ public class TypedRecordProcessorContextImpl implements TypedRecordProcessorCont
   @Override
   public SuspensionMetrics getSuspensionMetrics() {
     return suspensionMetrics;
+  }
+
+  @Override
+  public EngineCapabilityGate getCapabilityGate() {
+    return capabilityGate;
   }
 }
