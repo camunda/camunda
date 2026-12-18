@@ -30,7 +30,6 @@ import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
@@ -42,13 +41,12 @@ public class Worker {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(Worker.class);
   private static final Logger THROTTLED_LOGGER = new ThrottledLogger(LOGGER, Duration.ofSeconds(5));
-  private static final Logger COMPLETION_LOGGER =
+  private static final Logger COMPLETION_FAILURE_LOGGER =
       new ThrottledLogger(LOGGER, Duration.ofSeconds(5));
 
   private final CamundaClient client;
   private final WorkerProperties workerCfg;
   private final String variables;
-  private final AtomicInteger pendingCompletions = new AtomicInteger();
   private final ConnectionMonitor connectionMonitor;
   private final WorkerResultMetrics resultMetrics;
 
@@ -63,7 +61,7 @@ public class Worker {
     final var jobType = resolveJobType(jobWorkerValueCustomizers);
     workerCfg = properties.getWorker();
     variables = payloadReader.readPayload(workerCfg.getPayloadPath());
-    resultMetrics = new WorkerResultMetrics(registry, jobType, pendingCompletions);
+    resultMetrics = new WorkerResultMetrics(registry, jobType);
 
     // Static values, registered early so they are available even if the client never connects.
     Gauge.builder(WorkerMetricsDoc.CLIENT_INFO.getName(), () -> 1)
@@ -137,14 +135,13 @@ public class Worker {
     final var command = jobClient.newCompleteCommand(job.getKey()).variables(variables);
     addDelayToCompletion(workerCfg.getCompletionDelay().toMillis(), startHandlingTime);
     final var completion = command.send();
-    pendingCompletions.incrementAndGet();
+    resultMetrics.recordJobCompletionSent();
     completion.whenComplete(
         (ignored, error) -> {
-          pendingCompletions.decrementAndGet();
           resultMetrics.recordJobCompletion(error);
           if (error instanceof final StatusRuntimeException status
               && status.getStatus().getCode() != Code.RESOURCE_EXHAUSTED) {
-            COMPLETION_LOGGER.warn("Request failed", error);
+            COMPLETION_FAILURE_LOGGER.warn("Request failed", error);
           }
         });
   }

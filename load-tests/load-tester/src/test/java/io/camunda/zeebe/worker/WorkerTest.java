@@ -165,32 +165,52 @@ class WorkerTest {
   @Test
   void shouldRecordJobResultsWithoutWaitingForEarlierCompletions() {
     // given
-    final var properties = new WorkerProperties();
-    properties.setCompletionDelay(Duration.ZERO);
-    final var worker = newWorker(mock(CamundaClient.class), properties);
+    final var worker = newWorkerWithoutDelay();
     final var jobClient = mock(JobClient.class);
     final var first = new HttpCamundaFuture<CompleteJobResponse>();
     final var second = new HttpCamundaFuture<CompleteJobResponse>();
-    final var third = new HttpCamundaFuture<CompleteJobResponse>();
-    when(mockCompleteJob(jobClient).send()).thenReturn(first).thenReturn(second).thenReturn(third);
+    when(mockCompleteJob(jobClient).send()).thenReturn(first).thenReturn(second);
     final var pending = registry.get(WorkerMetricsDoc.JOB_COMPLETIONS_PENDING.getName()).gauge();
 
     // when
     worker.handleJob(jobClient, mockJob());
     worker.handleJob(jobClient, mockJob());
-    worker.handleJob(jobClient, mockJob());
-    assertThat(pending.value()).isEqualTo(3);
+
+    // then
+    assertThat(pending.value()).isEqualTo(2);
+
+    // when
     second.complete(null);
-    third.completeExceptionally(new ClientHttpException(503, "Service Unavailable"));
 
     // then
     assertThat(pending.value()).isEqualTo(1);
     assertThat(count(JOB_COMPLETIONS, "outcome", "success")).isEqualTo(1);
-    assertThat(count(JOB_COMPLETIONS, "outcome", "failure", "error", "http_503")).isEqualTo(1);
 
+    // when
     first.complete(null);
+
+    // then
     assertThat(pending.value()).isZero();
     assertThat(count(JOB_COMPLETIONS, "outcome", "success")).isEqualTo(2);
+  }
+
+  @Test
+  void shouldCountFailedJobCompletionByHttpStatus() {
+    // given
+    final var worker = newWorkerWithoutDelay();
+    final var jobClient = mock(JobClient.class);
+    final var completion = new HttpCamundaFuture<CompleteJobResponse>();
+    completion.completeExceptionally(new ClientHttpException(503, "Service Unavailable"));
+    when(mockCompleteJob(jobClient).send()).thenReturn(completion);
+
+    // when
+    worker.handleJob(jobClient, mockJob());
+
+    // then
+    assertThat(count(JOB_COMPLETIONS, "outcome", "failure", "error", "http_503")).isEqualTo(1);
+    assertThat(count(JOB_COMPLETIONS, "outcome", "success")).isZero();
+    assertThat(registry.get(WorkerMetricsDoc.JOB_COMPLETIONS_PENDING.getName()).gauge().value())
+        .isZero();
   }
 
   @Test
@@ -234,6 +254,12 @@ class WorkerTest {
     props.setCorrelationKeyVariableName(CORRELATION_KEY_VAR);
     props.setCompletionDelay(COMPLETION_DELAY);
     return props;
+  }
+
+  private Worker newWorkerWithoutDelay() {
+    final var properties = new WorkerProperties();
+    properties.setCompletionDelay(Duration.ZERO);
+    return newWorker(mock(CamundaClient.class), properties);
   }
 
   private Worker newWorker(final CamundaClient client, final WorkerProperties workerProps) {

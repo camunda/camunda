@@ -23,9 +23,9 @@ final class WorkerResultMetrics {
   private final String jobType;
   private final Counter publicationSuccess;
   private final Counter completionSuccess;
+  private final AtomicInteger pendingCompletions = new AtomicInteger();
 
-  WorkerResultMetrics(
-      final MeterRegistry registry, final String jobType, final AtomicInteger pendingCompletions) {
+  WorkerResultMetrics(final MeterRegistry registry, final String jobType) {
     this.registry = registry;
     this.jobType = jobType;
     Gauge.builder(
@@ -47,7 +47,12 @@ final class WorkerResultMetrics {
     counter(WorkerMetricsDoc.MESSAGE_PUBLICATIONS, "failure", ErrorType.of(error)).increment();
   }
 
+  void recordJobCompletionSent() {
+    pendingCompletions.incrementAndGet();
+  }
+
   void recordJobCompletion(final Throwable error) {
+    pendingCompletions.decrementAndGet();
     if (error == null) {
       completionSuccess.increment();
     } else {

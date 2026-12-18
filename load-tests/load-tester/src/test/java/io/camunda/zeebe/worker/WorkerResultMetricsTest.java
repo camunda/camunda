@@ -14,7 +14,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class WorkerResultMetricsTest {
@@ -22,14 +21,15 @@ class WorkerResultMetricsTest {
   private static final String JOB_TYPE = "benchmark-task";
 
   private final MeterRegistry registry = new SimpleMeterRegistry();
-  private final AtomicInteger pending = new AtomicInteger();
-  private final WorkerResultMetrics metrics = new WorkerResultMetrics(registry, JOB_TYPE, pending);
+  private final WorkerResultMetrics metrics = new WorkerResultMetrics(registry, JOB_TYPE);
 
   @Test
   void shouldTagEveryMetricWithTheJobType() {
     // given / when
     metrics.recordMessagePublication();
     metrics.recordMessagePublication(new IllegalStateException("failed"));
+    metrics.recordJobCompletionSent();
+    metrics.recordJobCompletionSent();
     metrics.recordJobCompletion(null);
     metrics.recordJobCompletion(new IllegalStateException("failed"));
 
@@ -45,7 +45,8 @@ class WorkerResultMetricsTest {
     final var name = WorkerMetricsDoc.JOB_COMPLETIONS_PENDING.getName();
 
     // when
-    pending.set(2);
+    metrics.recordJobCompletionSent();
+    metrics.recordJobCompletionSent();
 
     // then
     assertThat(registry.get(name).gauge().value()).isEqualTo(2.0);
@@ -55,7 +56,9 @@ class WorkerResultMetricsTest {
   void shouldNotTagSuccessWithError() {
     // given
     final var prometheus = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
-    final var prometheusMetrics = new WorkerResultMetrics(prometheus, JOB_TYPE, pending);
+    final var prometheusMetrics = new WorkerResultMetrics(prometheus, JOB_TYPE);
+    prometheusMetrics.recordJobCompletionSent();
+    prometheusMetrics.recordJobCompletionSent();
 
     // when
     prometheusMetrics.recordJobCompletion(null);
