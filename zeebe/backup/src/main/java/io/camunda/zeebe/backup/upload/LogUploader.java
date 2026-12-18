@@ -251,7 +251,7 @@ public final class LogUploader {
           && journalFirstIndex <= 1L
           && uploadProgress.current().isEmpty()
           && initialStart.uploadStartIndex() <= 1L) {
-        return new UploadResult.UpToDate(0L);
+        return new UploadResult.UpToDate(0L, initialStart.confirmedBackupPosition());
       }
 
       final StartState start =
@@ -265,17 +265,11 @@ public final class LogUploader {
           || nextIndexToUpload > targetIndex
           || !hasEntryAt(reader, nextIndexToUpload)
           || reader.getNextIndex() > targetIndex) {
-        return new UploadResult.UpToDate(start.resumeAfterIndex());
+        return new UploadResult.UpToDate(
+            start.resumeAfterIndex(), initialStart.confirmedBackupPosition());
       }
 
-      return uploadBatch(
-          reader,
-          targetIndex,
-          logId,
-          history,
-          start,
-          initialStart.confirmedCheckpointIndex(),
-          clearWatermark);
+      return uploadBatch(reader, targetIndex, logId, history, start, initialStart, clearWatermark);
     } catch (final IOException e) {
       throw new UncheckedIOException("Failed to upload backup log for partition " + partitionId, e);
     }
@@ -287,7 +281,7 @@ public final class LogUploader {
       final LogId logId,
       final HistoryInfo history,
       final StartState start,
-      final long confirmedCheckpointIndex,
+      final InitialUploadStart initialStart,
       final long clearWatermark)
       throws IOException {
     final var historyId = history.historyId();
@@ -365,11 +359,16 @@ public final class LogUploader {
         seekExactly(reader, lastUploadedIndex + 1L);
       }
 
-      recordLag(reader, lastUploadedIndex + 1L, lastPosition, confirmedCheckpointIndex);
+      recordLag(
+          reader, lastUploadedIndex + 1L, lastPosition, initialStart.confirmedCheckpointIndex());
       if (latestUploaded == null) {
-        return new UploadResult.UpToDate(lastUploadedIndex);
+        return new UploadResult.UpToDate(lastUploadedIndex, initialStart.confirmedBackupPosition());
       }
-      return new UploadResult.Uploaded(latestUploaded, objectsWritten, totalCompressedBytes);
+      return new UploadResult.Uploaded(
+          latestUploaded,
+          objectsWritten,
+          totalCompressedBytes,
+          initialStart.confirmedBackupPosition());
     } catch (final JournalHeadMovedException retry) {
       // Compaction can move the journal head mid-batch. uploadUpTo retries from the new head.
       throw retry;
@@ -964,11 +963,17 @@ public final class LogUploader {
    *     pre-head index if compaction already removed it, or 0 if there is no confirmed backup. A
    *     retained checkpoint entry supersedes earlier compaction gaps; a compacted one makes uploads
    *     start a new non-contiguous range at the journal head.
+   * @param confirmedBackupPosition checkpoint position verified in the configured store, or 0
    */
-  public record InitialUploadStart(long uploadStartIndex, long confirmedCheckpointIndex) {
+  public record InitialUploadStart(
+      long uploadStartIndex, long confirmedCheckpointIndex, long confirmedBackupPosition) {
 
     /** No confirmed backup: uploads start at the journal head. */
     public static final InitialUploadStart FROM_HEAD = new InitialUploadStart(0L, 0L);
+
+    public InitialUploadStart(final long uploadStartIndex, final long confirmedCheckpointIndex) {
+      this(uploadStartIndex, confirmedCheckpointIndex, 0L);
+    }
 
     /** Starts uploading at the confirmed checkpoint {@code index} itself. */
     public static InitialUploadStart of(final long index) {
@@ -1020,6 +1025,10 @@ public final class LogUploader {
 
   /** Explicit outcome of one {@link #uploadUpTo(long)} invocation. */
   public sealed interface UploadResult {
+    /** The previous backup confirmed in this store when the upload began, or 0. */
+    default long confirmedBackupPosition() {
+      return 0L;
+    }
 
     /** Deferred because {@link HistorySupplier#current()} has no cluster identity yet. */
     enum Deferred implements UploadResult {
@@ -1027,10 +1036,18 @@ public final class LogUploader {
     }
 
     /** Already caught up through {@code lastUploadedIndex}; no object-store PUTs issued. */
-    record UpToDate(long lastUploadedIndex) implements UploadResult {}
+    record UpToDate(long lastUploadedIndex, long confirmedBackupPosition) implements UploadResult {
+      public UpToDate(final long lastUploadedIndex) {
+        this(lastUploadedIndex, 0L);
+      }
+    }
 
     /** Uploaded one or more {@code .seg} objects advancing progress to {@code position}. */
-    record Uploaded(UploadedPosition position, int objectsWritten, long compressedBytes)
+    record Uploaded(
+        UploadedPosition position,
+        int objectsWritten,
+        long compressedBytes,
+        long confirmedBackupPosition)
         implements UploadResult {}
   }
 

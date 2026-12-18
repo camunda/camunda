@@ -616,7 +616,7 @@ final class BackupServiceStreamingTest {
         HISTORY,
         uploadProgress,
         commitAwaiter,
-        target -> CompletableActorFuture.completed(new UploadResult.UpToDate(50L)),
+        target -> CompletableActorFuture.completed(new UploadResult.UpToDate(50L, 10L)),
         null,
         workerExecutor);
   }
