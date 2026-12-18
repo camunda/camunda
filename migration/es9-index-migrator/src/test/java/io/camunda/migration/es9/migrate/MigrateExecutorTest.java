@@ -23,13 +23,20 @@ import io.camunda.migration.es9.classify.IndexClassifier.Classification;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
+import io.camunda.migration.es9.es.StateDoc;
+import io.camunda.migration.es9.es.SupersededException;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.IndexInfo;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 final class MigrateExecutorTest {
 
@@ -37,8 +44,9 @@ final class MigrateExecutorTest {
   private final IndexDeleter deleter = mock(IndexDeleter.class);
   private final IndexClassifier classifier = mock(IndexClassifier.class);
   private final IndexCopier copier = mock(IndexCopier.class);
+  private final Fence fence = mock(Fence.class);
   private final MigrateExecutor executor =
-      new MigrateExecutor(inspector, deleter, classifier, copier);
+      new MigrateExecutor(inspector, deleter, classifier, copier, fence);
 
   @Test
   void shouldCopySmallestIndicesOfTheGroupFirst() {
@@ -57,6 +65,51 @@ final class MigrateExecutorTest {
 
     // then
     assertThat(order).containsExactly("small", "tie-a", "tie-b", "big");
+  }
+
+  @Test
+  void shouldRecordTheOutcomeDoneWhenEverythingIsMigrated() throws IOException {
+    // given
+    classified();
+    final ArgumentCaptor<UnaryOperator<StateDoc>> change = ArgumentCaptor.captor();
+
+    // when
+    executor.run(Group.OC);
+
+    // then
+    verify(fence).write(change.capture());
+    final var doc = new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of());
+    assertThat(change.getValue().apply(doc))
+        .isEqualTo(new StateDoc("token", "job", StateDoc.DONE, null, Map.of()));
+  }
+
+  @Test
+  void shouldExitUncleanWhenAnotherJobSupersedesAtTheEnd() throws IOException {
+    // given
+    classified();
+    when(fence.write(any())).thenThrow(new SupersededException(false, "held by another job"));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result)
+        .isEqualTo(
+            new ModeResult.NeedsHumanUnclean(ReasonCode.SUPERSEDED.with("held by another job")));
+  }
+
+  @Test
+  void shouldRetryTheOwnJobWhenItIsSupersededAtTheEnd() throws IOException {
+    // given
+    classified();
+    when(fence.write(any())).thenThrow(new SupersededException(true, "the state is missing"));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result)
+        .isEqualTo(new ModeResult.Superseded(ReasonCode.SUPERSEDED.with("the state is missing")));
   }
 
   @Test
@@ -203,7 +256,7 @@ final class MigrateExecutorTest {
   /** Makes the inspector report these indices and the classifier classify them as given. */
   private void classified(final Classification... classifications) throws IOException {
     when(inspector.pre8Indices())
-        .thenReturn(List.of(classifications).stream().map(Classification::index).toList());
+        .thenReturn(Stream.of(classifications).map(Classification::index).toList());
     for (final var classification : classifications) {
       when(classifier.classify(classification.index())).thenReturn(classification);
     }

@@ -95,7 +95,7 @@ public final class PhysicalTenantSchemaInitializationHealthIndicator implements 
     return details;
   }
 
-  private static String truncate(final String error) {
+  static String truncate(final String error) {
     if (error.length() <= MAX_ERROR_LENGTH) {
       return error;
     }

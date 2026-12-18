@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.service.report;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
@@ -18,6 +19,9 @@ import io.camunda.optimize.dto.optimize.query.report.combined.CombinedReportDefi
 import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.AgentModelGroupByDto;
+import io.camunda.optimize.dto.optimize.rest.AuthorizationType;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.DefinitionService;
 import io.camunda.optimize.service.db.reader.ReportReader;
 import io.camunda.optimize.service.db.writer.ReportWriter;
@@ -26,6 +30,7 @@ import io.camunda.optimize.service.relations.ReportRelationService;
 import io.camunda.optimize.service.security.AuthorizedCollectionService;
 import io.camunda.optimize.service.security.ReportAuthorizationService;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
+import io.camunda.optimize.service.util.configuration.EntityConfiguration;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,11 +47,15 @@ class ReportServiceTest {
   private ReportReader reportReader;
   private ReportWriter reportWriter;
   private ReportService reportService;
+  private ConfigurationService configurationService;
+  private AbstractIdentityService identityService;
 
   @BeforeEach
   void init() {
     reportReader = mock(ReportReader.class);
     reportWriter = mock(ReportWriter.class);
+    configurationService = mock(ConfigurationService.class);
+    identityService = mock(AbstractIdentityService.class);
     reportService =
         new ReportService(
             reportWriter,
@@ -54,9 +63,9 @@ class ReportServiceTest {
             mock(ReportAuthorizationService.class),
             mock(ReportRelationService.class),
             mock(AuthorizedCollectionService.class),
-            mock(AbstractIdentityService.class),
+            identityService,
             mock(DefinitionService.class),
-            mock(ConfigurationService.class));
+            configurationService);
   }
 
   @Test
@@ -191,6 +200,42 @@ class ReportServiceTest {
 
     // then
     verify(reportWriter, never()).clearReportDefinitionXmlForReportIds(anyList(), any(), any());
+  }
+
+  @Test
+  void shouldRejectCreatingReportThatUsesAgentRunOnlyParts() {
+    // given
+    stubEntityNameLimit();
+    final ProcessReportDataDto data = new ProcessReportDataDto();
+    data.setGroupBy(new AgentModelGroupByDto());
+    final SingleProcessReportDefinitionRequestDto report =
+        new SingleProcessReportDefinitionRequestDto(data);
+
+    // when / then
+    assertThatThrownBy(() -> reportService.createNewSingleProcessReport("user", report))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("the agentModel group-by");
+    verify(reportWriter, never()).createNewSingleProcessReport(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void shouldCreateReportWithoutAgentRunOnlyParts() {
+    // given
+    stubEntityNameLimit();
+    when(identityService.getEnabledAuthorizations())
+        .thenReturn(List.of(AuthorizationType.ENTITY_EDITOR));
+    final SingleProcessReportDefinitionRequestDto report =
+        new SingleProcessReportDefinitionRequestDto(new ProcessReportDataDto());
+
+    // when
+    reportService.createNewSingleProcessReport("user", report);
+
+    // then
+    verify(reportWriter).createNewSingleProcessReport(any(), any(), any(), any(), any());
+  }
+
+  private void stubEntityNameLimit() {
+    when(configurationService.getEntityConfiguration()).thenReturn(new EntityConfiguration());
   }
 
   private SingleProcessReportDefinitionRequestDto singleProcessReport(

@@ -63,6 +63,13 @@ public final class OpensearchClientFactory {
     this.pluginRepository = pluginRepository;
   }
 
+  /** For a client that never uses AWS, with plugins that the caller loads and closes. */
+  public OpensearchClientFactory(
+      final OpensearchExporterConfiguration configuration,
+      final PluginRepository pluginRepository) {
+    this(configuration, configuration.getObjectMapper(), null, pluginRepository);
+  }
+
   public static OpensearchClientFactory of(final OpensearchExporterConfiguration configuration) {
     return new OpensearchClientFactory(configuration);
   }

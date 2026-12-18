@@ -1,8 +1,4 @@
 # This action expects the code to have been checked out beforehand, e.g. via actions/checkout@v4
-#
-# This action expects certain secrets to be provided:
-#   - VAULT_ADDR
-#   - VAULT_JWT_ROLE, VAULT_JWT_PATH, VAULT_JWT_AUDIENCE
 ---
 name: Observe Build Status
 
@@ -30,6 +26,10 @@ inputs:
     description: 'Optional boolean, if true search for TEST-*.xml files and submit their details to dedicated analytics endpoint'
     required: false
     default: 'false'
+  use_wif:
+    description: 'Use Workload Identity Federation instead of Vault for build status. Requires id-token: write and does not support detailed JUnit results.'
+    required: false
+    default: 'false'
   secret_vault_address:
     description: 'Secret vault url'
     required: false
@@ -50,7 +50,8 @@ runs:
       id: secrets
       uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
       if: |
-        inputs.secret_vault_address != ''
+        inputs.use_wif != 'true'
+        && inputs.secret_vault_address != ''
         && inputs.secret_vault_jwtRole != ''
       with:
         url: ${{ inputs.secret_vault_address }}
@@ -62,15 +63,26 @@ runs:
         secrets: |
           secret/data/products/zeebe/ci/ci-analytics gcloud_sa_key;
 
-    - name: Check secrets availability
-      if: ${{ steps.secrets.outputs.gcloud_sa_key == '' }}
+    - name: Check reporting credentials
+      id: reporting
       shell: bash
-      run: echo "::warning::Not sending any CI health metrics since no access to GHA secrets!"
+      env:
+        WIF_WITH_JUNIT: ${{ inputs.use_wif == 'true' && inputs.detailed_junit_tests == 'true' }}
+        CAN_REPORT: ${{ steps.secrets.outputs.gcloud_sa_key != '' || (inputs.use_wif == 'true' && !github.event.pull_request.head.repo.fork) }}
+      run: |
+        if [[ "$WIF_WITH_JUNIT" == true ]]; then
+          echo "::error::Detailed JUnit reporting requires Vault credentials."
+          exit 1
+        fi
+        if [[ "$CAN_REPORT" != true ]]; then
+          echo "::warning::Not sending CI health metrics without reporting credentials."
+        fi
+        echo "enabled=$CAN_REPORT" >> "$GITHUB_OUTPUT"
 
     ######################## Calculate build duration #########################
     - name: Get build duration in milliseconds
       id: get-build-duration-millis
-      if: ${{ steps.secrets.outputs.gcloud_sa_key != '' }}
+      if: ${{ steps.reporting.outputs.enabled == 'true' }}
       shell: bash
       run: |
         duration=$(expr $(date +'%s') - $(date -r "$GITHUB_ACTION_PATH" +"%s"))
@@ -102,18 +114,18 @@ runs:
         gcp_credentials_json: "${{ steps.secrets.outputs.gcloud_sa_key }}"
     ############ Resolve code owner of the failing tests (attribution) ############
     # Only for failed jobs, only when no explicit owner was passed, and only when we
-    # are actually going to submit (secrets present). This keeps the overhead off the
+    # are actually going to submit. This keeps the overhead off the
     # green path entirely.
     - name: Setup codeowners-cli
       # Attribution is best-effort: a download/cache failure here must never fail the
       # action, otherwise it could drop the CI Analytics submission for the failing job.
       continue-on-error: true
-      if: ${{ inputs.build_status == 'failure' && inputs.user_description == '' && steps.secrets.outputs.gcloud_sa_key != '' }}
+      if: ${{ inputs.build_status == 'failure' && inputs.user_description == '' && steps.reporting.outputs.enabled == 'true' }}
       uses: ./.github/actions/codeowners-setup-cli
 
     - name: Resolve code owner of failing tests
       id: resolve-owner
-      if: ${{ inputs.build_status == 'failure' && inputs.user_description == '' && steps.secrets.outputs.gcloud_sa_key != '' }}
+      if: ${{ inputs.build_status == 'failure' && inputs.user_description == '' && steps.reporting.outputs.enabled == 'true' }}
       shell: bash
       run: |
         # Never fail the build over analytics attribution; on any hiccup fall back to TEST_OWNER.
@@ -126,7 +138,7 @@ runs:
         echo "resolved_owner=${resolved_owner}" >> "$GITHUB_OUTPUT"
    ######################## Report build result #############################
     - uses: camunda/infra-global-github-actions/submit-build-status@9547751e1748d096c559639f012fd6c20315e8ab # submit-build-status-1.4.1
-      if: ${{ always() && steps.secrets.outputs.gcloud_sa_key != '' }}
+      if: ${{ always() && steps.reporting.outputs.enabled == 'true' }}
       with:
         job_name_override: "${{ inputs.job_name }}"
         job_id_override: "${{ inputs.job_id }}"

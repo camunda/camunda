@@ -64,6 +64,8 @@ public class DefaultRaftServer implements RaftServer {
   protected final RaftContext context;
   private final AtomicReference<CompletableFuture<RaftServer>> openFutureRef =
       new AtomicReference<>();
+  private final AtomicReference<CompletableFuture<Void>> shutdownFutureRef =
+      new AtomicReference<>();
   private volatile boolean started;
   private volatile boolean stopped = false;
   private volatile Path ownedDirectory;
@@ -174,19 +176,40 @@ public class DefaultRaftServer implements RaftServer {
    */
   @Override
   public CompletableFuture<Void> shutdown() {
+    // a shutdown that has set stopped can still be closing the storage and holding the directory
+    final var running = shutdownFutureRef.get();
+    if (running != null) {
+      return running;
+    }
     if (stopped) {
       return CompletableFuture.completedFuture(null);
     }
 
-    return CompletableFuture.runAsync(
-        () -> {
-          stopped = true;
-          started = false;
-          context.transition(Role.INACTIVE);
-          context.close();
-          releaseDirectory();
-        },
-        context.getThreadContext());
+    // one shutdown for every caller: closing the context closes its thread, which drops a second
+    // shutdown that is still queued and so would never complete it
+    final var shutdown = new CompletableFuture<Void>();
+    if (!shutdownFutureRef.compareAndSet(null, shutdown)) {
+      return shutdownFutureRef.get();
+    }
+    CompletableFuture.runAsync(
+            () -> {
+              stopped = true;
+              started = false;
+              // a server that fails to stop still closes and gives up its directory: one that
+              // keeps it prevents every later start of the partition
+              try {
+                context.transition(Role.INACTIVE);
+              } finally {
+                try {
+                  context.close();
+                } finally {
+                  releaseDirectory();
+                }
+              }
+            },
+            context.getThreadContext())
+        .whenComplete((ok, error) -> complete(shutdown, ok, error));
+    return shutdown;
   }
 
   @Override

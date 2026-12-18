@@ -83,6 +83,7 @@ import io.camunda.zeebe.engine.processing.message.command.SubscriptionCommandSen
 import io.camunda.zeebe.engine.processing.metrics.job.JobMetricsProcessors;
 import io.camunda.zeebe.engine.processing.metrics.usage.UsageMetricsProcessors;
 import io.camunda.zeebe.engine.processing.policy.PolicyUpdateProcessors;
+import io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSetHandler;
 import io.camunda.zeebe.engine.processing.probe.ProbeBehavior;
 import io.camunda.zeebe.engine.processing.probe.ProbeProcessors;
 import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionResumeProcessor;
@@ -548,7 +549,12 @@ public final class EngineProcessors {
 
     PolicyUpdateProcessors.addPolicyUpdateProcessors(
         typedRecordProcessors, processingState, keyGenerator, writers, commandDistributionBehavior);
-    HubProcessors.addHubProcessors(typedRecordProcessors, hubFanoutFactory, config);
+    HubProcessors.addHubProcessors(
+        typedRecordProcessors,
+        scheduledTaskStateFactory,
+        PolicyChangeSetHandler::create,
+        hubFanoutFactory,
+        config);
 
     addResourceFetchProcessors(
         typedRecordProcessors, writers, processingState, permissionsBehavior, tenantCheck, config);

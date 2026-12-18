@@ -26,7 +26,9 @@ import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinition
 import io.camunda.optimize.dto.optimize.query.report.single.ViewProperty;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.AgentModelDistributedByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.util.ProcessFilterBuilder;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.AgentModelGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
 import io.camunda.optimize.rest.AgenticPhase2Guard;
@@ -127,6 +129,23 @@ class ReportEvaluationHandlerTest {
     assertThatThrownBy(() -> underTest.evaluateReport(evaluationWithoutSelection(reportData)))
         .isInstanceOf(BadRequestException.class)
         .hasMessageContaining("agentRun");
+  }
+
+  @Test
+  void shouldRejectAgentModelGroupByAndSplitOutsideAgentInsightsReport() {
+    // given
+    configurationService.getAgenticPhase2Configuration().setEnabled(true);
+    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    reportData.setView(
+        new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.FREQUENCY));
+    reportData.setGroupBy(new AgentModelGroupByDto());
+    reportData.setDistributedBy(new AgentModelDistributedByDto());
+
+    // when / then
+    assertThatThrownBy(() -> underTest.evaluateReport(evaluationWithoutSelection(reportData)))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("the agentModel group-by")
+        .hasMessageContaining("the agentModel split");
   }
 
   @ParameterizedTest(name = "{0} export")

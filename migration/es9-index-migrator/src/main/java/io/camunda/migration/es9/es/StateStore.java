@@ -58,6 +58,9 @@ public final class StateStore {
   /** Set once a read showed another token or a missing document; never cleared. */
   private boolean superseded;
 
+  /** The document that showed the loss, null when it was missing. */
+  private @Nullable StateDoc holder;
+
   public StateStore(final ElasticsearchClient client, final Retrier retry) {
     this.client = client;
     this.retry = retry;
@@ -106,6 +109,11 @@ public final class StateStore {
         "Could not acquire " + INDEX + " after " + MAX_ATTEMPTS + " attempts");
   }
 
+  /** True once a read or a conflicting write showed that this pod lost the token. */
+  public boolean isSuperseded() {
+    return superseded;
+  }
+
   /**
    * The state, or empty when the index or the document is missing: no HOLD, nothing left. An
    * acquired pod that finds another token or no document is superseded from then on.
@@ -114,6 +122,7 @@ public final class StateStore {
     final var current = get();
     if (owned != null && (current == null || holdsOtherToken(current))) {
       superseded = true;
+      holder = current == null ? null : current.doc();
     }
     return Optional.ofNullable(current).map(Versioned::doc);
   }
@@ -126,7 +135,7 @@ public final class StateStore {
   public WriteResult write(final UnaryOperator<StateDoc> change) throws IOException {
     var current = acquired();
     if (superseded) {
-      return new WriteResult.Superseded();
+      return new WriteResult.Superseded(holder);
     }
     for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       final var next = change.apply(current.doc());
@@ -139,8 +148,9 @@ public final class StateStore {
       final var reread = get();
       if (reread == null || holdsOtherToken(reread)) {
         superseded = true;
+        holder = reread == null ? null : reread.doc();
         LOG.warn("another pod took over {}, this pod stops", INDEX);
-        return new WriteResult.Superseded();
+        return new WriteResult.Superseded(holder);
       }
       LOG.debug("write to {} conflicted, attempt {}", INDEX, attempt + 1);
       // the token is still ours, so the document only changed under us: continue from it
@@ -285,8 +295,13 @@ public final class StateStore {
     /** The write applied. */
     record Written(StateDoc doc) implements WriteResult {}
 
-    /** Another pod took the token, or the document is gone: stop. */
-    record Superseded() implements WriteResult {}
+    /**
+     * Another pod took the token, or the document is gone: stop.
+     *
+     * @param holder the document of the pod that took over, as seen when this pod lost; null when
+     *     the document was missing
+     */
+    record Superseded(@Nullable StateDoc holder) implements WriteResult {}
   }
 
   public sealed interface DeleteResult {

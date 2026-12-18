@@ -572,6 +572,34 @@ final class RaftFencingTest {
   }
 
   @Test
+  void shouldRejectAFenceThatALeaderOfAnEarlierTermSendsLate() {
+    // given a fence that the leader appended but never sent, and a successor of a later term
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var follower = followersOf(cluster, leader).getFirst();
+    final var successor = followersOf(cluster, leader).getLast();
+    follower.disallowCampaigning().join();
+    final var context = follower.getContext();
+    final var index = onRaftThread(leader, () -> leader.getContext().getCommitIndex()) + 1;
+    final var fenced = List.of(new FencedMember(idOf(follower), 0L));
+    final var request = fencingConfiguration(leader, index, fenced, false);
+    final var original = onRaftThread(follower, context::getCurrentConfigurationIndex);
+    leader.shutdown().join();
+    servers.remove(leader);
+    Awaitility.await().until(() -> onRaftThread(follower, context::getTerm) > request.term());
+
+    // when the configuration of the old leader arrives only now
+    final var response =
+        successor.getContext().getProtocol().configure(idOf(follower), request).join();
+
+    // then the follower does not take it: once the entries of the successor are compacted, it
+    // could not tell at commit that the fence was abandoned
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(onRaftThread(follower, context::getCurrentConfigurationIndex)).isEqualTo(original);
+  }
+
+  @Test
   void shouldActOnAForcedFenceWithoutALogEntry() {
     // given a follower of the system partition
     final var cluster = startCluster(true);
