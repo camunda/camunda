@@ -368,6 +368,31 @@ final class RaftReplacementTest {
   }
 
   @Test
+  void shouldRejectATargetThatRestoresAFencedIncarnationAsAVoter() {
+    // given a voter that a change removed, and so fenced
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var staying =
+        member(idOf(votersOtherThan(cluster, leader, 1).getFirst()), Type.ACTIVE, 0L);
+    final var removed = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var local = member(idOf(leader), Type.ACTIVE, 0L);
+    final var removal = reconfigure(leader, List.of(local, staying), List.of(), 1L);
+    assertThat(removal.status()).isEqualTo(Status.OK);
+    final var fenced = List.copyOf(removal.fenced());
+    assertThat(fenced).containsExactly(new FencedMember(removed, 0L));
+
+    // when a change adds the same incarnation as a voter again and keeps the fence list
+    final var response =
+        reconfigure(leader, List.of(local, staying, member(removed, Type.ACTIVE, 0L)), fenced, 2L);
+
+    // then it is rejected: the member is not in the configuration, only its fence entry tells
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(response.error().message()).contains("fenced incarnation");
+    assertThat(configurationOf(leader).newMembers()).hasSize(2);
+  }
+
+  @Test
   void shouldRemoveAVoterWhoseAcknowledgementTheOldMembersNeed() {
     // given four voters, one of them stopped
     final var cluster = startCluster(true, ID1, ID2, ID3, ID4);
