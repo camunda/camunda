@@ -85,10 +85,12 @@ final class StreamingBackupCoordinatorTest {
   private final SnapshotUploader uploader = mock(SnapshotUploader.class);
   private final UploadProgress uploadProgress = mock(UploadProgress.class);
   private final List<Long> flushedTargets = new CopyOnWriteArrayList<>();
+  private long confirmedBackupPosition;
   private final LogFlusher immediateFlusher =
       target -> {
         flushedTargets.add(target);
-        return CompletableActorFuture.completed(new UploadResult.UpToDate(target));
+        return CompletableActorFuture.completed(
+            new UploadResult.UpToDate(target, confirmedBackupPosition));
       };
 
   @BeforeEach
@@ -252,6 +254,7 @@ final class StreamingBackupCoordinatorTest {
       archived("50-1-40-35-38", 50, 40, 35, 38);
 
       // when
+      confirmedBackupPosition = 25L;
       final var prepared = prepare(coordinator(110), 25, 100);
 
       // then
@@ -581,6 +584,20 @@ final class StreamingBackupCoordinatorTest {
   final class Continuity {
 
     @Test
+    void shouldNotLinkToCheckpointMissingFromConfiguredStore() {
+      // given - the uploaded log reaches the old checkpoint but the backup was not copied
+      segment(1, 100, 1);
+      uploaded(100, 100, false);
+
+      // when
+      final var prepared = prepare(coordinator(100), 50, 90);
+
+      // then
+      assertThat(prepared.contiguousWithBackupPosition())
+          .isEqualTo(CheckpointRecord.NOT_CONTIGUOUS);
+    }
+
+    @Test
     void shouldStartNewRangeAfterUploadGapAndContinueItOnceGapFree() {
       // given - indices 51..99 were never uploaded between backup 1 (50) and backup 2 (140)
       segment(1, 50, 1);
@@ -590,6 +607,7 @@ final class StreamingBackupCoordinatorTest {
       final var coordinator = coordinator(150);
 
       // when
+      confirmedBackupPosition = 50L;
       final var backup2 = prepare(coordinator, 50, 140);
 
       // then
@@ -599,6 +617,7 @@ final class StreamingBackupCoordinatorTest {
       segment(151, 250, 151);
       archived("200-1-200-200-200", 200, 200, 200, 200);
       uploaded(250, 250, false);
+      confirmedBackupPosition = 140L;
       final var backup3 = prepare(coordinator(250), 140, 240);
 
       // then - the object store proves that backup 3 continues backup 2
@@ -616,6 +635,7 @@ final class StreamingBackupCoordinatorTest {
       uploaded(120, 115, true);
 
       // when
+      confirmedBackupPosition = 50L;
       final var prepared = prepare(coordinator(110), 50, 100);
 
       // then
@@ -634,6 +654,7 @@ final class StreamingBackupCoordinatorTest {
               position -> CompletableFuture.completedFuture(100L), immediateFlusher, Runnable::run);
 
       // when
+      confirmedBackupPosition = 20L;
       final var prepared = prepare(coordinator, 20, -1);
 
       // then
@@ -659,6 +680,7 @@ final class StreamingBackupCoordinatorTest {
       prepare(coordinator, -1, 130);
       prepare(coordinator, -1, 60);
       store.awaited.clear();
+      confirmedBackupPosition = 60L;
       final var backup3 = prepare(coordinator, 60, 240);
 
       // then - continuity with backup 1 awaits the log between it and backup 2

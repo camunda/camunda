@@ -83,11 +83,12 @@ final class InitialUploadStartIndex implements Supplier<InitialUploadStart> {
       final long checkpointIndex =
           checkpointIndex(reader, initialBackupPosition, journalFirstIndex);
       if (checkpointIndex < journalFirstIndex) {
-        return new InitialUploadStart(journalFirstIndex, checkpointIndex);
+        return new InitialUploadStart(journalFirstIndex, checkpointIndex, initialBackupPosition);
       }
       final long snapshotTailStart =
           Math.max(journalFirstIndex, latestSnapshotIndex > 0L ? latestSnapshotIndex + 1L : 1L);
-      return new InitialUploadStart(Math.min(checkpointIndex, snapshotTailStart), checkpointIndex);
+      return new InitialUploadStart(
+          Math.min(checkpointIndex, snapshotTailStart), checkpointIndex, initialBackupPosition);
     }
   }
 
