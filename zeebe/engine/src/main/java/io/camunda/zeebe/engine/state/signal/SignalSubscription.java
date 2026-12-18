@@ -8,36 +8,43 @@
 package io.camunda.zeebe.engine.state.signal;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.LongProperty;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalSubscriptionRecord;
+import org.jspecify.annotations.NullMarked;
 
-public class SignalSubscription extends UnpackedObject implements DbValue {
+@MsgpackObject
+@NullMarked
+public final class SignalSubscription extends MsgpackBufferValue<SignalSubscription>
+    implements DbValue {
 
-  private final ObjectProperty<SignalSubscriptionRecord> recordProp =
-      new ObjectProperty<>("signalSubscriptionRecord", new SignalSubscriptionRecord());
-  private final LongProperty keyProp = new LongProperty("key");
-
-  public SignalSubscription() {
-    super(2);
-    declareProperty(recordProp).declareProperty(keyProp);
-  }
+  final SignalSubscriptionRecord signalSubscriptionRecord = new SignalSubscriptionRecord();
+  final RequiredLong key = new RequiredLong();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public SignalSubscriptionRecord getRecord() {
-    return recordProp.getValue();
+    return signalSubscriptionRecord;
   }
 
   public void setRecord(final SignalSubscriptionRecord record) {
-    recordProp.getValue().wrap(record);
+    signalSubscriptionRecord.wrap(record);
   }
 
   public long getKey() {
-    return keyProp.getValue();
+    return key.get();
   }
 
   public SignalSubscription setKey(final long key) {
-    keyProp.setValue(key);
+    this.key.set(key);
     return this;
+  }
+
+  @Override
+  protected MsgpackCodec<SignalSubscription> codec() {
+    return SignalSubscriptionCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<SignalSubscription> ops() {
+    return SignalSubscriptionOps.INSTANCE;
   }
 }

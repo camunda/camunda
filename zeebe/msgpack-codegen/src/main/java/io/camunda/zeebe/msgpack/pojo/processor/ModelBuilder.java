@@ -7,13 +7,13 @@
  */
 package io.camunda.zeebe.msgpack.pojo.processor;
 
-import io.camunda.zeebe.msgpack.pojo.annotation.Binary;
-import io.camunda.zeebe.msgpack.pojo.annotation.Document;
-import io.camunda.zeebe.msgpack.pojo.annotation.Ignore;
-import io.camunda.zeebe.msgpack.pojo.annotation.Key;
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
-import io.camunda.zeebe.msgpack.pojo.annotation.Raw;
-import io.camunda.zeebe.msgpack.pojo.annotation.Sanitized;
+import io.camunda.zeebe.msgpack.pojo.Binary;
+import io.camunda.zeebe.msgpack.pojo.Document;
+import io.camunda.zeebe.msgpack.pojo.Ignore;
+import io.camunda.zeebe.msgpack.pojo.Key;
+import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
+import io.camunda.zeebe.msgpack.pojo.Raw;
+import io.camunda.zeebe.msgpack.pojo.Sanitized;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;

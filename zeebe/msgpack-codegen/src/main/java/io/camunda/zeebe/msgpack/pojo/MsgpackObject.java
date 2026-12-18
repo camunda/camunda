@@ -5,12 +5,8 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.zeebe.msgpack.pojo.annotation;
+package io.camunda.zeebe.msgpack.pojo;
 
-import io.camunda.zeebe.msgpack.pojo.RequiredBuffer;
-import io.camunda.zeebe.msgpack.pojo.RequiredInt;
-import io.camunda.zeebe.msgpack.pojo.RequiredLong;
-import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;

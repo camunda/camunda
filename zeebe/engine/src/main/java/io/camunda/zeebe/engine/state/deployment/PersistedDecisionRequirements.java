@@ -10,119 +10,113 @@ package io.camunda.zeebe.engine.state.deployment;
 import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.BinaryProperty;
-import io.camunda.zeebe.msgpack.property.IntegerProperty;
-import io.camunda.zeebe.msgpack.property.LongProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DecisionRequirementsRecord;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.ProjectionOf;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
 
-public final class PersistedDecisionRequirements extends UnpackedObject
+@MsgpackObject
+@NullMarked
+public final class PersistedDecisionRequirements
+    extends MsgpackBufferValue<PersistedDecisionRequirements>
     implements DbValue, ProjectionOf<DecisionRequirementsRecord, PersistedDecisionRequirements> {
 
-  private final StringProperty decisionRequirementsIdProp =
-      new StringProperty("decisionRequirementsId");
-  private final StringProperty decisionRequirementsNameProp =
-      new StringProperty("decisionRequirementsName");
-  private final IntegerProperty decisionRequirementsVersionProp =
-      new IntegerProperty("decisionRequirementsVersion");
-  private final LongProperty decisionRequirementsKeyProp =
-      new LongProperty("decisionRequirementsKey");
+  final RequiredBuffer decisionRequirementsId = new RequiredBuffer();
+  final RequiredBuffer decisionRequirementsName = new RequiredBuffer();
+  final RequiredInt decisionRequirementsVersion = new RequiredInt();
+  final RequiredLong decisionRequirementsKey = new RequiredLong();
+  final RequiredBuffer resourceName = new RequiredBuffer();
 
-  private final StringProperty resourceNameProp = new StringProperty("resourceName");
-  private final BinaryProperty checksumProp = new BinaryProperty("checksum");
-  private final BinaryProperty resourceProp = new BinaryProperty("resource");
-  private final StringProperty tenantIdProp =
-      new StringProperty("tenantId", TenantOwned.DEFAULT_TENANT_IDENTIFIER);
-  private final LongProperty deploymentKeyProp = new LongProperty("deploymentKey", -1L);
+  @Binary final RequiredBuffer checksum = new RequiredBuffer();
 
-  public PersistedDecisionRequirements() {
-    super(9);
-    declareProperty(decisionRequirementsIdProp)
-        .declareProperty(decisionRequirementsNameProp)
-        .declareProperty(decisionRequirementsVersionProp)
-        .declareProperty(decisionRequirementsKeyProp)
-        .declareProperty(resourceNameProp)
-        .declareProperty(checksumProp)
-        .declareProperty(resourceProp)
-        .declareProperty(tenantIdProp)
-        .declareProperty(deploymentKeyProp);
-  }
+  @Binary final RequiredBuffer resource = new RequiredBuffer();
+
+  DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  long deploymentKey = -1L;
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   @Override
   public PersistedDecisionRequirements wrap(final DecisionRequirementsRecord record) {
-    decisionRequirementsIdProp.setValue(record.getDecisionRequirementsIdBuffer());
-    decisionRequirementsNameProp.setValue(record.getDecisionRequirementsNameBuffer());
-    decisionRequirementsVersionProp.setValue(record.getDecisionRequirementsVersion());
-    decisionRequirementsKeyProp.setValue(record.getDecisionRequirementsKey());
-    resourceNameProp.setValue(record.getResourceNameBuffer());
-    checksumProp.setValue(record.getChecksumBuffer());
-    resourceProp.setValue(record.getResourceBuffer());
-    tenantIdProp.setValue(record.getTenantId());
-    deploymentKeyProp.setValue(record.getDeploymentKey());
+    decisionRequirementsId.set(record.getDecisionRequirementsIdBuffer());
+    decisionRequirementsName.set(record.getDecisionRequirementsNameBuffer());
+    decisionRequirementsVersion.set(record.getDecisionRequirementsVersion());
+    decisionRequirementsKey.set(record.getDecisionRequirementsKey());
+    resourceName.set(record.getResourceNameBuffer());
+    checksum.set(record.getChecksumBuffer());
+    resource.set(record.getResourceBuffer());
+    tenantId = BufferUtil.wrapString(record.getTenantId());
+    deploymentKey = record.getDeploymentKey();
     return this;
   }
 
   public PersistedDecisionRequirements copy() {
     final var copy = new PersistedDecisionRequirements();
-    copy.decisionRequirementsIdProp.setValue(BufferUtil.cloneBuffer(getDecisionRequirementsId()));
-    copy.decisionRequirementsNameProp.setValue(
-        BufferUtil.cloneBuffer(getDecisionRequirementsName()));
-    copy.decisionRequirementsVersionProp.setValue(getDecisionRequirementsVersion());
-    copy.decisionRequirementsKeyProp.setValue(getDecisionRequirementsKey());
-    copy.resourceNameProp.setValue(BufferUtil.cloneBuffer(getResourceName()));
-    copy.checksumProp.setValue(BufferUtil.cloneBuffer(getChecksum()));
-    copy.resourceProp.setValue(BufferUtil.cloneBuffer(getResource()));
-    copy.tenantIdProp.setValue(getTenantId());
-    copy.deploymentKeyProp.setValue(getDeploymentKey());
+    copy.decisionRequirementsId.set(BufferUtil.cloneBuffer(getDecisionRequirementsId()));
+    copy.decisionRequirementsName.set(BufferUtil.cloneBuffer(getDecisionRequirementsName()));
+    copy.decisionRequirementsVersion.set(getDecisionRequirementsVersion());
+    copy.decisionRequirementsKey.set(getDecisionRequirementsKey());
+    copy.resourceName.set(BufferUtil.cloneBuffer(getResourceName()));
+    copy.checksum.set(BufferUtil.cloneBuffer(getChecksum()));
+    copy.resource.set(BufferUtil.cloneBuffer(getResource()));
+    copy.tenantId = BufferUtil.wrapString(getTenantId());
+    copy.deploymentKey = getDeploymentKey();
     return copy;
   }
 
   public DirectBuffer getDecisionRequirementsId() {
-    return decisionRequirementsIdProp.getValue();
+    return decisionRequirementsId.get();
   }
 
   public DirectBuffer getDecisionRequirementsName() {
-    return decisionRequirementsNameProp.getValue();
+    return decisionRequirementsName.get();
   }
 
   public int getDecisionRequirementsVersion() {
-    return decisionRequirementsVersionProp.getValue();
+    return decisionRequirementsVersion.get();
   }
 
   public long getDecisionRequirementsKey() {
-    return decisionRequirementsKeyProp.getValue();
+    return decisionRequirementsKey.get();
   }
 
   public DirectBuffer getResourceName() {
-    return resourceNameProp.getValue();
+    return resourceName.get();
   }
 
   public DirectBuffer getChecksum() {
-    return checksumProp.getValue();
+    return checksum.get();
   }
 
   public DirectBuffer getResource() {
-    return resourceProp.getValue();
+    return resource.get();
   }
 
   public String getTenantId() {
-    return bufferAsString(tenantIdProp.getValue());
+    return bufferAsString(tenantId);
   }
 
   public void setTenantId(final String tenantId) {
-    tenantIdProp.setValue(tenantId);
+    this.tenantId = BufferUtil.wrapString(tenantId);
   }
 
   public long getDeploymentKey() {
-    return deploymentKeyProp.getValue();
+    return deploymentKey;
   }
 
   public void setDeploymentKey(final long deploymentKey) {
-    deploymentKeyProp.setValue(deploymentKey);
+    this.deploymentKey = deploymentKey;
+  }
+
+  @Override
+  protected MsgpackCodec<PersistedDecisionRequirements> codec() {
+    return PersistedDecisionRequirementsCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<PersistedDecisionRequirements> ops() {
+    return PersistedDecisionRequirementsOps.INSTANCE;
   }
 }

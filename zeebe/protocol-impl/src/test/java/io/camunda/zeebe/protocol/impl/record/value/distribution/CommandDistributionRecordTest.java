@@ -9,14 +9,90 @@ package io.camunda.zeebe.protocol.impl.record.value.distribution;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
+import io.camunda.zeebe.protocol.impl.record.value.NestedRecord;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
+import io.camunda.zeebe.protocol.impl.record.value.processinstance.BufferedCommandRecord;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 final class CommandDistributionRecordTest {
+  private static Stream<Arguments> embeddedValues() {
+    final var type = ValueType.PROCESS_DEFINITION_SUSPENSION;
+    final var intent = ProcessDefinitionSuspensionIntent.SUSPEND;
+    final var distribution =
+        new CommandDistributionRecord().setPartitionId(1).setValueType(type).setIntent(intent);
+    final var buffered = new BufferedCommandRecord().setValueType(type).setIntent(intent);
+    final var hook = new CommandDistributionHook().setTrigger(Trigger.ALL_COMPLETED);
+    final var nested = new NestedRecord().setValueType(type).setIntent(intent);
+    return Stream.of(
+        embedded(distribution, distribution::setCommandValue, distribution::getCommandValue),
+        embedded(buffered, buffered::setCommandValue, buffered::getCommandValue),
+        embedded(hook, value -> hook.setCommand(intent, value), hook::getCommandValue),
+        embedded(nested, nested::setRecordValue, nested::getRecordValue));
+  }
+
+  private static Arguments embedded(
+      final MsgpackBufferValue<?> parent,
+      final Consumer<MsgpackRecordValue> setter,
+      final Supplier<MsgpackRecordValue> getter) {
+    return Arguments.of(parent, setter, getter);
+  }
+
+  @ParameterizedTest(name = "{index}")
+  @MethodSource("embeddedValues")
+  void shouldSnapshotEmbeddedValues(
+      final MsgpackBufferValue<?> parent,
+      final Consumer<MsgpackRecordValue> setter,
+      final Supplier<MsgpackRecordValue> getter) {
+    // given
+    final var original = new ProcessDefinitionSuspensionRecord().setBpmnProcessId("original");
+    setter.accept(original);
+
+    // when
+    original.setBpmnProcessId("changed");
+    final var decoded = (ProcessDefinitionSuspensionRecord) getter.get();
+    assertThat(decoded.getBpmnProcessId()).isEqualTo("original");
+    decoded.setBpmnProcessId("edited");
+
+    // then
+    assertThat(((ProcessDefinitionSuspensionRecord) getter.get()).getBpmnProcessId())
+        .isEqualTo("original");
+    setter.accept(decoded);
+    assertThat(((ProcessDefinitionSuspensionRecord) getter.get()).getBpmnProcessId())
+        .isEqualTo("edited");
+  }
+
+  @ParameterizedTest(name = "{index}")
+  @MethodSource("embeddedValues")
+  void shouldDetachDecodedValueFromParentBuffer(
+      final MsgpackBufferValue<?> parent,
+      final Consumer<MsgpackRecordValue> setter,
+      final Supplier<MsgpackRecordValue> getter) {
+    // given
+    setter.accept(new ProcessDefinitionSuspensionRecord().setBpmnProcessId("original"));
+    final var bytes = new UnsafeBuffer(BufferUtil.createCopy(parent));
+    parent.wrap(bytes);
+    final var decoded = (ProcessDefinitionSuspensionRecord) getter.get();
+
+    // when
+    parent.reset();
+    bytes.setMemory(0, bytes.capacity(), (byte) 0);
+
+    // then
+    assertThat(decoded.getBpmnProcessId()).isEqualTo("original");
+  }
 
   @Test
   void shouldReadBackDistributedProcessDefinitionSuspensionCommand() {

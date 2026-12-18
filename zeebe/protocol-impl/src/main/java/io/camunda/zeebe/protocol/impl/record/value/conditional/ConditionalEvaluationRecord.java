@@ -10,23 +10,27 @@ package io.camunda.zeebe.protocol.impl.record.value.conditional;
 import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import io.camunda.zeebe.msgpack.property.ArrayProperty;
-import io.camunda.zeebe.msgpack.property.DocumentProperty;
-import io.camunda.zeebe.msgpack.property.LongProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
+import io.camunda.zeebe.msgpack.value.DocumentValue;
 import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.msgpack.value.ValueArray;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.record.value.ConditionalEvaluationRecordValue;
 import io.camunda.zeebe.protocol.record.value.ConditionalStartedProcessInstanceValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
+import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.StreamSupport;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
 
-public final class ConditionalEvaluationRecord extends UnifiedRecordValue
-    implements ConditionalEvaluationRecordValue {
+@MsgpackObject
+@NullMarked
+public final class ConditionalEvaluationRecord
+    extends MsgpackBufferValue<ConditionalEvaluationRecord>
+    implements MsgpackRecordValue, ConditionalEvaluationRecordValue {
 
   // Static StringValue keys for property names
   public static final StringValue PROCESS_DEFINITION_KEY_KEY =
@@ -36,84 +40,77 @@ public final class ConditionalEvaluationRecord extends UnifiedRecordValue
   public static final StringValue STARTED_PROCESS_INSTANCES_KEY =
       new StringValue("startedProcessInstances");
 
-  private final LongProperty processDefinitionKeyProp =
-      new LongProperty(PROCESS_DEFINITION_KEY_KEY, -1L);
-  private final DocumentProperty variablesProp = new DocumentProperty(VARIABLES_KEY);
-  private final StringProperty tenantIdProp =
-      new StringProperty(TENANT_ID_KEY, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
-  private final ArrayProperty<ConditionalStartedProcessInstance> startedProcessInstancesProp =
-      new ArrayProperty<>(STARTED_PROCESS_INSTANCES_KEY, ConditionalStartedProcessInstance::new);
+  long processDefinitionKey = -1L;
 
-  public ConditionalEvaluationRecord() {
-    super(4);
-    declareProperty(processDefinitionKeyProp)
-        .declareProperty(variablesProp)
-        .declareProperty(tenantIdProp)
-        .declareProperty(startedProcessInstancesProp);
-  }
+  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+
+  DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  final List<ConditionalStartedProcessInstance> startedProcessInstances = new ArrayList<>();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public void wrap(final ConditionalEvaluationRecord other) {
-    processDefinitionKeyProp.setValue(other.getProcessDefinitionKey());
-    variablesProp.setValue(other.getVariablesBuffer());
-    tenantIdProp.setValue(other.getTenantId());
-
-    startedProcessInstancesProp.reset();
-    for (final ConditionalStartedProcessInstance instance : other.startedProcessInstances()) {
-      startedProcessInstancesProp.add().copy(instance);
+    processDefinitionKey = other.getProcessDefinitionKey();
+    variables = DocumentValue.normalize(other.getVariablesBuffer());
+    tenantId = BufferUtil.wrapString(other.getTenantId());
+    startedProcessInstances.clear();
+    for (final ConditionalStartedProcessInstance instance : other.startedProcessInstances) {
+      final var copy = new ConditionalStartedProcessInstance();
+      copy.copy(instance);
+      startedProcessInstances.add(copy);
     }
   }
 
   @Override
   public long getProcessDefinitionKey() {
-    return processDefinitionKeyProp.getValue();
+    return processDefinitionKey;
   }
 
   public ConditionalEvaluationRecord setProcessDefinitionKey(final long processDefinitionKey) {
-    processDefinitionKeyProp.setValue(processDefinitionKey);
+    this.processDefinitionKey = processDefinitionKey;
     return this;
   }
 
   @Override
   public List<ConditionalStartedProcessInstanceValue> getStartedProcessInstances() {
-    return StreamSupport.stream(startedProcessInstancesProp.spliterator(), false)
+    return startedProcessInstances.stream()
         .map(ConditionalStartedProcessInstanceValue.class::cast)
         .toList();
   }
 
   @JsonIgnore
   public DirectBuffer getVariablesBuffer() {
-    return variablesProp.getValue();
+    return variables;
   }
 
   @Override
   public Map<String, Object> getVariables() {
-    return MsgPackConverter.convertToMap(variablesProp.getValue());
+    return MsgPackConverter.convertToMap(variables);
   }
 
   public ConditionalEvaluationRecord setVariables(final DirectBuffer variables) {
-    variablesProp.setValue(variables);
+    this.variables = DocumentValue.normalize(variables);
     return this;
   }
 
   @Override
   public String getTenantId() {
-    return bufferAsString(tenantIdProp.getValue());
+    return bufferAsString(tenantId);
   }
 
   public ConditionalEvaluationRecord setTenantId(final String tenantId) {
-    tenantIdProp.setValue(tenantId);
+    this.tenantId = BufferUtil.wrapString(tenantId);
     return this;
   }
 
   /**
-   * Returns the internal ArrayProperty for direct manipulation by the processor. This is used to
+   * Returns the started process instances for direct manipulation by the processor. This is used to
    * add started instances during processing.
    *
-   * @return the array property of started process instances
+   * @return the started process instances, which can be added to and removed from
    */
   @JsonIgnore
-  public ArrayProperty<ConditionalStartedProcessInstance> startedProcessInstances() {
-    return startedProcessInstancesProp;
+  public ValueArray<ConditionalStartedProcessInstance> startedProcessInstances() {
+    return ValueArray.wrap(startedProcessInstances, ConditionalStartedProcessInstance::new);
   }
 
   /**
@@ -126,11 +123,21 @@ public final class ConditionalEvaluationRecord extends UnifiedRecordValue
    */
   public ConditionalEvaluationRecord addStartedProcessInstance(
       final long processDefinitionKey, final long processInstanceKey, final int storageOrdinal) {
-    startedProcessInstancesProp
-        .add()
-        .setProcessDefinitionKey(processDefinitionKey)
-        .setProcessInstanceKey(processInstanceKey)
-        .setStorageOrdinal(storageOrdinal);
+    startedProcessInstances.add(
+        new ConditionalStartedProcessInstance()
+            .setProcessDefinitionKey(processDefinitionKey)
+            .setProcessInstanceKey(processInstanceKey)
+            .setStorageOrdinal(storageOrdinal));
     return this;
+  }
+
+  @Override
+  protected MsgpackCodec<ConditionalEvaluationRecord> codec() {
+    return ConditionalEvaluationRecordCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<ConditionalEvaluationRecord> ops() {
+    return ConditionalEvaluationRecordOps.INSTANCE;
   }
 }

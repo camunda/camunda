@@ -400,7 +400,7 @@ final class AuthInfoTest {
       // given
       final var record = new CommandDistributionRecord();
       record.wrap(
-          encode(
+          BufferUtil.createCopy(
               new CommandDistributionRecord()
                   .setPartitionId(1)
                   .setAuthInfo(AuthInfo.ofClaims(Map.of(AUTHORIZED_USERNAME, "first")))));
@@ -408,7 +408,7 @@ final class AuthInfoTest {
 
       // when
       record.wrap(
-          encode(
+          BufferUtil.createCopy(
               new CommandDistributionRecord()
                   .setPartitionId(1)
                   .setAuthInfo(AuthInfo.ofClaims(Map.of(AUTHORIZED_USERNAME, "second")))));
@@ -564,7 +564,7 @@ final class AuthInfoTest {
       final var legacy = new LegacyDistributionRecord();
 
       // when
-      legacy.wrap(encode(record));
+      legacy.wrap(BufferUtil.createCopy(record));
 
       // then
       final var legacyAuthInfo = legacy.authInfo.getValue();

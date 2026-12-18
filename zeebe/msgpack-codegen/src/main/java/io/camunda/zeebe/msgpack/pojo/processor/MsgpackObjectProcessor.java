@@ -7,7 +7,7 @@
  */
 package io.camunda.zeebe.msgpack.pojo.processor;
 
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
+import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
 import java.io.IOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -23,7 +23,7 @@ import javax.tools.Diagnostic.Kind;
 import javax.tools.StandardLocation;
 
 /** Generates a codec, operations and a JSON schema for every {@link MsgpackObject}. */
-@SupportedAnnotationTypes("io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject")
+@SupportedAnnotationTypes("io.camunda.zeebe.msgpack.pojo.MsgpackObject")
 public final class MsgpackObjectProcessor extends AbstractProcessor {
 
   @Override
