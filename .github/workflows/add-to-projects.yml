@@ -40,7 +40,6 @@ jobs:
             || github.event.label.name == 'component/zeebe'
             || github.event.label.name == 'component/operate'
             || github.event.label.name == 'component/tasklist'
-            || github.event.label.name == 'component/optimize'
             || github.event.label.name == 'component/c8-api'
             || github.event.label.name == 'component/engine'
             || github.event.label.name == 'component/camunda'
@@ -58,10 +57,20 @@ jobs:
           github-token: ${{ steps.github-token.outputs.token }}
           labeled: >
             component/zeebe-engine, component/zeebe, component/operate,
-            component/tasklist, component/optimize, component/c8-api,
+            component/tasklist, component/c8-api,
             component/engine, component/camunda, component/backend, component/frontend,
             component/batch-operation, component/document-handling,
             component/webapp, component/mcp, component/camunda-process-test
+
+      # Optimize (#292)
+      - id: add-to-optimize
+        if: github.event.action != 'labeled' || github.event.label.name == 'component/optimize'
+        name: Add to Optimize project
+        uses: actions/add-to-project@f2c1f1fa649a891be84948ea89b5dfba1526ef05 # v2.0.1
+        with:
+          project-url: https://github.com/orgs/camunda/projects/292
+          github-token: ${{ steps.github-token.outputs.token }}
+          labeled: component/optimize
 
       # Operate and Admin Pod (#270)
       - id: add-to-operate-admin-pod
