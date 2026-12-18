@@ -15,20 +15,29 @@ type ToolCallResult = {
 };
 
 function getToolCallResult(content: AgentInstanceMessageContent[]): ToolCallResult | null {
-	const entry = content.find((item) => item.contentType === 'TEXT' || item.contentType === 'OBJECT');
+	const values = content.flatMap((item) => {
+		switch (item.contentType) {
+			case 'TEXT':
+				return [item.text];
+			case 'OBJECT':
+				return [item.object];
+			default:
+				return [];
+		}
+	});
+	const [first] = values;
 
-	switch (entry?.contentType) {
-		case 'TEXT':
-			return {value: entry.text, language: 'markdown', preview: entry.text};
-		case 'OBJECT':
-			return {
-				value: JSON.stringify(entry.object, null, 2),
-				language: 'json',
-				preview: JSON.stringify(entry.object),
-			};
-		default:
-			return null;
+	if (first === undefined) {
+		return null;
 	}
+
+	if (values.length > 1) {
+		return {value: JSON.stringify(values, null, 2), language: 'json', preview: JSON.stringify(values)};
+	}
+
+	return typeof first === 'string'
+		? {value: first, language: 'markdown', preview: first}
+		: {value: JSON.stringify(first, null, 2), language: 'json', preview: JSON.stringify(first)};
 }
 
 export {getToolCallResult};
