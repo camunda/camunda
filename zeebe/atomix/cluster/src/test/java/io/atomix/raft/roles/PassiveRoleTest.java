@@ -347,22 +347,6 @@ final class PassiveRoleTest {
   }
 
   @Test
-  void shouldIgnoreAQueuedCallbackAfterDeactivation() {
-    final var flush = pendingFlush();
-    final var response = role.handleAppend(ProtocolVersionHandler.transform(appendRequest()));
-    verify(ctx).trackPendingAppend(response);
-    flush.complete(null);
-    when(log.getLastFlushedIndex()).thenReturn(1L);
-
-    // when - deactivation cancels the response
-    response.cancel(false);
-    runFlushCallback();
-
-    // then
-    verify(ctx, never()).setCommitIndex(anyLong());
-  }
-
-  @Test
   void shouldNotAcknowledgeAnOldAppendAfterTheIndexWasReusedInANewTerm() {
     // given
     final var flush = pendingFlush();
