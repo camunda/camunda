@@ -13,7 +13,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * @param keyLiteral the key as an escaped Java string literal, to be pasted into generated code
+ * @param key the serialized key, before escaping it for Java or JSON
  * @param javaType the type of the field in generated code
  * @param inPlace a {@code final UnsafeBuffer} that is wrapped around the read bytes instead of
  *     being replaced by a new view
@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  * @param element the element of a {@link Type#LIST}, null for the other types
  */
 record Property(
-    String keyLiteral,
+    String key,
     Type type,
     String field,
     String javaType,
