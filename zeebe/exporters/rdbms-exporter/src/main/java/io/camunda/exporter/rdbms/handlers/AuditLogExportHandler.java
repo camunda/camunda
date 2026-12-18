@@ -40,7 +40,7 @@ public class AuditLogExportHandler<R extends RecordValue> implements RdbmsExport
     return transformer;
   }
 
-  @VisibleForTesting
+  /** The key of the audit log entry that the transformer writes for a record. */
   public static String generateAuditLogKey(final Record<?> record) {
     return record.getPartitionId() + "-" + record.getPosition();
   }
