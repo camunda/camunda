@@ -26,6 +26,12 @@ api.rest.executor.max-pool-size-multiplier
 api.rest.executor.queue-capacity
 cluster.cluster-id
 cluster.compression-algorithm
+cluster.failover.automatic-failback-enabled
+cluster.failover.automatic-failover-enabled
+cluster.failover.cooldown
+cluster.failover.detection-window
+cluster.failover.enabled
+cluster.failover.recovery-time-window
 cluster.gateway-id
 cluster.initial-contact-points
 cluster.membership.broadcast-disputes

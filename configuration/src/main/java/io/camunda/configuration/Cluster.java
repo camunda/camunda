@@ -14,6 +14,7 @@ import static io.camunda.zeebe.gateway.impl.configuration.ConfigurationDefaults.
 
 import io.atomix.cluster.MemberId;
 import io.camunda.configuration.UnifiedConfigurationHelper.BackwardsCompatibilityMode;
+import io.camunda.configuration.cluster.Failover;
 import io.camunda.configuration.cluster.Membership;
 import io.camunda.configuration.cluster.Metadata;
 import io.camunda.configuration.cluster.Network;
@@ -177,6 +178,11 @@ public class Cluster implements Cloneable {
    */
   @NestedConfigurationProperty private SystemPartition systemPartition = new SystemPartition();
 
+  /**
+   * Experimental configuration of the failover and failback of a data zone in a 2.5-region cluster.
+   */
+  @NestedConfigurationProperty private Failover failover = new Failover();
+
   public NodeIdProvider getNodeIdProvider() {
     return nodeIdProvider;
   }
@@ -316,6 +322,14 @@ public class Cluster implements Cloneable {
     this.systemPartition = systemPartition;
   }
 
+  public Failover getFailover() {
+    return failover;
+  }
+
+  public void setFailover(final Failover failover) {
+    this.failover = failover;
+  }
+
   public Raft getRaft() {
     return raft;
   }
@@ -419,6 +433,8 @@ public class Cluster implements Cloneable {
         + '\''
         + ", systemPartition="
         + systemPartition
+        + ", failover="
+        + failover
         + '}';
   }
 

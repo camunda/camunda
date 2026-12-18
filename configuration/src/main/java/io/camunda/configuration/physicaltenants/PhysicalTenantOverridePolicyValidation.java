@@ -107,6 +107,9 @@ final class PhysicalTenantOverridePolicyValidation {
               // the system partition is one Raft partition shared by every broker and belongs to
               // no physical tenant, so only the root settings apply to it
               "cluster.system-partition",
+              // the failover of a zone is decided for the whole cluster by the system partition
+              // leader
+              "cluster.failover",
               // camunda.system.* — system / process-wide settings
               "system.cpu-thread-count",
               "system.io-thread-count",
