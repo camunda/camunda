@@ -85,6 +85,8 @@
 </main>
 
 <script src="partition-distribution.js"></script>
+<!-- TeaVM output only defines a global main() that installs the API; the J2CL output installs it itself -->
+<script>if (typeof main === 'function') main();</script>
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };

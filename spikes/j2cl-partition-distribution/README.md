@@ -14,9 +14,9 @@ Central, which only accepts Java 8 syntax and a Java 8 API surface.** The real c
 Everything on the transitive closure of `RoundRobinPartitionDistributor` and
 `ZoneAwarePartitionDistributor` (13 files, copied verbatim from the repo at build time):
 
-| Module | Files |
-| --- | --- |
-| `cluster/` | `io/atomix/cluster/{MemberId,NodeId}`, `io/atomix/utils/{AbstractIdentifier,Identifier}`, `io/atomix/primitive/partition/PartitionMetadata`, `io/camunda/cluster/{PartitionId,ZoneLayout}` |
+|           Module            |                                                                                                        Files                                                                                                        |
+|-----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `cluster/`                  | `io/atomix/cluster/{MemberId,NodeId}`, `io/atomix/utils/{AbstractIdentifier,Identifier}`, `io/atomix/primitive/partition/PartitionMetadata`, `io/camunda/cluster/{PartitionId,ZoneLayout}`                          |
 | `zeebe/dynamic-config/api/` | `PartitionDistributor`, `util/{RoundRobinPartitionDistributor,ZoneAwarePartitionDistributor,PartitionPriorityAssigner,ZoneSpecValidation}`, `state/PartitionDistributorConfig` (only its nested `ZoneSpec` is used) |
 
 Nothing from `zeebe/broker` is needed. Third-party/JDK surface that matters: `guava` (one call,
@@ -41,6 +41,7 @@ share-aware distributor) works the same way as long as it stays inside the const
 - `shims/`: stubs for `org.slf4j.{Logger,LoggerFactory}` and `org.jspecify.annotations.*`.
 - `jvm-reference/`: compiles the real, unmodified sources with javac 21 and runs them (the oracle).
 - `teavm/`: same facade and the real sources compiled with TeaVM, no patch.
+- `teavm-gradle/`: the same TeaVM compilation with the TeaVM Gradle plugin.
 - `web/index.html`: the demo page. `scripts/compare.mjs`: JVM vs JS equivalence.
   `scripts/screenshot.cjs`: headless Playwright drive of the page.
 
@@ -102,11 +103,11 @@ The plugin's javac step is hardcoded to `--release=8` (`com.vertispan.j2cl.tools
 
 ### The patch (`patches/java8-j2cl.patch`, +150/-118 lines, 8 files)
 
-| File | Change |
-| --- | --- |
-| `MemberId`, `NodeId` | drop `@NullMarked`, `anonymous()` (UUID), the two `Pattern`s (replaced by a 12-line char loop `isValidZone`), `regex()`/`regexPattern()`, pattern `instanceof` |
-| `PartitionId` | `record` expanded to a class |
-| `PartitionDistributorConfig` | reduced to its nested `ZoneSpec` (now a class); the sealed hierarchy and `toDistributor()` are dropped |
+|                                File                                 |                                                                                                            Change                                                                                                            |
+|---------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `MemberId`, `NodeId`                                                | drop `@NullMarked`, `anonymous()` (UUID), the two `Pattern`s (replaced by a 12-line char loop `isValidZone`), `regex()`/`regexPattern()`, pattern `instanceof`                                                               |
+| `PartitionId`                                                       | `record` expanded to a class                                                                                                                                                                                                 |
+| `PartitionDistributorConfig`                                        | reduced to its nested `ZoneSpec` (now a class); the sealed hierarchy and `toDistributor()` are dropped                                                                                                                       |
 | `RoundRobin...`, `ZoneAware...`, `ZoneSpecValidation`, `ZoneLayout` | `var` -> types; `toList()` -> `collect(toList())`; `getFirst()` -> `get(0)`; `List/Set/Map.copyOf` -> `unmodifiable...(new ...)`; `formatted` -> concatenation (same message text); `Sets.newHashSet()` -> `new HashSet<>()` |
 
 No behavior is intentionally changed; the equivalence test below is what backs that up.
@@ -127,11 +128,11 @@ is used instead. Guava's `Sets` compiled as is.
 
 ### Sizes
 
-| Output | Raw | gzip -9 |
-| --- | --- | --- |
-| J2CL `ADVANCED_OPTIMIZATIONS` | 54.7 KB | 16.4 KB |
-| J2CL `BUNDLE` (unoptimized dev bundle, no tree shaking) | 4.04 MB | 408 KB |
-| TeaVM `FULL`, minified | 287.5 KB | 83.6 KB |
+|                         Output                          |   Raw    | gzip -9 |
+|---------------------------------------------------------|----------|---------|
+| J2CL `ADVANCED_OPTIMIZATIONS`                           | 54.7 KB  | 16.4 KB |
+| J2CL `BUNDLE` (unoptimized dev bundle, no tree shaking) | 4.04 MB  | 408 KB  |
+| TeaVM `FULL`, minified                                  | 287.5 KB | 83.6 KB |
 
 ### Equivalence (JVM vs JS)
 
@@ -148,6 +149,61 @@ Not covered: very large inputs, `FixedPartitionDistributor` (lives in `zeebe/bro
 used for scaling (not looked at, not in this closure), and member id layouts other than the
 `ZoneLayout` slot arithmetic used by the facade.
 
+### TeaVM via Gradle
+
+`teavm-gradle/` is a standalone Gradle build (own `settings.gradle.kts`/`build.gradle.kts`, not wired
+into the monorepo Gradle build or CI) that compiles the same unmodified sources, facade and slf4j stub
+with the TeaVM Gradle plugin `org.teavm` **0.17.1** (the latest on the plugin portal and the same
+version as the Maven path). The real sources are referenced through `srcDir(...)` plus an include
+list, nothing is copied.
+
+```sh
+cd spikes/j2cl-partition-distribution/teavm-gradle
+gradle generateJavaScript        # -> build/js/js/partition-distribution-teavm.js
+gradle generateJavaScript -PteavmObfuscated=false -PteavmOpt=BALANCED   # other modes
+cd .. && node scripts/compare.mjs teavm-gradle/build/js/js/partition-distribution-teavm.js
+```
+
+Tested with Gradle 8.14.3 and JDK 21.0.13 (no wrapper, see below).
+
+|  Mode (`obfuscated`, `optimization`)  |    Raw    |  gzip -9  |
+|---------------------------------------|-----------|-----------|
+| minified, `AGGRESSIVE` (default here) | 287,467 B | 83,634 B  |
+| minified, `BALANCED`                  | 234,906 B | 72,698 B  |
+| minified, `NONE`                      | 263,946 B | 80,458 B  |
+| readable, `AGGRESSIVE`                | 845,183 B | 130,539 B |
+| readable, `NONE`                      | 684,440 B | 116,208 B |
+
+- The minified `AGGRESSIVE` output is byte-for-byte identical to the Maven build's (`FULL`), so there
+  is nothing to choose between the two on output quality. `BALANCED` is 18% smaller here, which is
+  odd for a lower level (probably less inlining); not investigated.
+- Build time (clean `build/`, warm dependency cache): 9 to 10 s with `--no-daemon` (including JVM and
+  Gradle startup), 3.5 s with a warm daemon.
+- Equivalence: `scripts/compare.mjs` on the Gradle-built JS gives **4200/4200 identical** to the JVM
+  (2124 of them error results), as expected from identical output.
+- `web/index.html` works with the Gradle-built file (headless Playwright, `scripts/screenshot.cjs`:
+  table, zone-aware layout and error rendering all pass). TeaVM only defines a global `main()`, so the
+  page now calls `main()` if it exists after loading the script (a no-op for the J2CL output).
+
+Gradle vs Maven friction:
+
+- Setup is small: apply `org.teavm`, put `teavm.libs.jso`/`jsoApis` on `implementation`, configure
+  `teavm.js { mainClass = ...; obfuscated; optimization }`. No `build-helper` or include-list
+  duplication in a compiler plugin: one `sourceSets.main.java` block with `srcDir` and `include`
+  (includes apply to the whole source set, so the list covers the facade and the stub too).
+- `teavm.org` was blocked by the sandbox proxy, so the docs page was not readable. The plugin API was
+  taken from `javap` on `teavm-gradle-plugin-0.17.1.jar` instead; the plugin itself resolves fine from
+  `plugins.gradle.org` and Maven Central.
+- The task is called `generateJavaScript` and does not show up in `gradle tasks`; the output lands in
+  `<outputDir>/js/`, one directory deeper than configured. `optimization` is `NONE|BALANCED|AGGRESSIVE`
+  (Maven: `SIMPLE|ADVANCED|FULL`).
+- No Gradle wrapper is committed: `gradle wrapper` needs `services.gradle.org`, which the sandbox
+  blocked, so the build was run with the pre-installed Gradle 8.14.3 and the wrapper files were not
+  generated.
+- The JDK is selected through a `java.toolchain` of 21; with no JDK 21 installed and no toolchain
+  resolver configured Gradle would fail instead of downloading one.
+- Not tried: the dev server, source maps, the WasmGC target, `teavm.tests`.
+
 ## What this means for a share-aware distributor and for packaging
 
 - New pure Java in the same closure would be picked up for free by the TeaVM build. With the Maven
@@ -163,3 +219,4 @@ used for scaling (not looked at, not in this closure), and member id layouts oth
   as a static asset or import it from an npm package; none of this was tried.
 - CI: a Maven job (JDK 21 + `mvn package` + the compare script; measured here ~15 s build with an
   empty `target/` plus ~5 s compare, plus plugin downloads) and, if kept, an npm publish step. The equivalence script is the guard against drift.
+
