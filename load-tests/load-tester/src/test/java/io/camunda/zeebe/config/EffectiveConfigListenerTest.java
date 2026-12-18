@@ -293,21 +293,49 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldNotTreatAnAtSignInTheQueryOrFragmentAsUserInfo() {
+  void shouldMaskAddressesWithAnAtSignThatIsNotUserInfo() {
     // given
     final var environment =
         new MockEnvironment()
             .withProperty("camunda.client.rest-address", "https://gateway/api?token=x@" + SECRET)
-            .withProperty("camunda.client.grpc-address", " https://gateway:26500/#x@" + SECRET);
+            .withProperty("camunda.client.grpc-address", " https://gateway:26500/#x@" + SECRET)
+            .withProperty("load-tester.optimize.base-url", "http://user:12345#tail@gateway:8080")
+            .withProperty(
+                "load-tester.optimize.keycloak-url", "http://user:12345?tail@keycloak:80");
 
     // when
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
     assertThat(description)
-        .doesNotContain(SECRET)
-        .contains("camunda.client.rest-address=https://gateway/api")
-        .contains("camunda.client.grpc-address=https://gateway:26500/");
+        .doesNotContain(SECRET, "12345", "tail")
+        .contains("camunda.client.rest-address=****")
+        .contains("camunda.client.grpc-address=****")
+        .contains("load-tester.optimize.base-url=****")
+        .contains("load-tester.optimize.keycloak-url=****");
+  }
+
+  @Test
+  void shouldNeverPrintAPasswordPlacedInAnAddress() {
+    // given
+    final var passwords = List.of("48151623", "s3cr3tsentinel");
+    final var addresses =
+        passwords.stream().flatMap(password -> addressesContaining(password).stream()).toList();
+
+    // when
+    final var leaks =
+        addresses.stream()
+            .filter(
+                address -> {
+                  final var environment =
+                      new MockEnvironment().withProperty("camunda.client.rest-address", address);
+                  final var description = EffectiveConfigListener.describe(environment);
+                  return passwords.stream().anyMatch(description::contains);
+                })
+            .toList();
+
+    // then
+    assertThat(leaks).isEmpty();
   }
 
   @Test
@@ -384,6 +412,31 @@ class EffectiveConfigListenerTest {
       // then
       assertThat(events).containsExactly("configuration logged", "waiting for the cluster");
     }
+  }
+
+  private static List<String> addressesContaining(final String password) {
+    final var addresses = new ArrayList<String>();
+    for (final var scheme :
+        List.of("http://", "https://", "//", "https:/", "", " http://", "\thttp://")) {
+      for (final var separator :
+          List.of("", "#tail", "?tail", "/tail", ":tail", "@tail", "%40tail")) {
+        addresses.addAll(addressesContaining(password, scheme, separator));
+      }
+    }
+    return addresses;
+  }
+
+  private static List<String> addressesContaining(
+      final String password, final String scheme, final String separator) {
+    final var addresses = new ArrayList<String>();
+    for (final var suffix : List.of("", "/api", ":8080", ":8080/api?x=1#y")) {
+      addresses.add(scheme + "user:" + password + separator + "@gateway" + suffix);
+      addresses.add(scheme + password + separator + "@gateway" + suffix);
+      addresses.add(scheme + "gateway" + suffix + "?token=" + password + separator);
+      addresses.add(scheme + "gateway" + suffix + "#" + password + separator + "@x");
+      addresses.add(scheme + "gateway" + suffix + "?x=a@" + password + separator);
+    }
+    return addresses;
   }
 
   private static ApplicationPreparedEvent preparedEventOf(

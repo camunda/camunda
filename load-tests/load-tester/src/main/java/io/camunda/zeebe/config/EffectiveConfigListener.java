@@ -111,7 +111,8 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static String addressWithoutCredentials(final String value) {
     try {
       final var uri = new URI(value.strip());
-      if (uri.getScheme() != null && uri.getHost() != null) {
+      final var misplacedAtSign = value.indexOf('@') >= 0 && uri.getRawUserInfo() == null;
+      if (!misplacedAtSign && uri.getScheme() != null && uri.getHost() != null) {
         final var port = uri.getPort() < 0 ? "" : ":" + uri.getPort();
         final var path = Objects.requireNonNullElse(uri.getRawPath(), "");
         return uri.getScheme()
