@@ -17,9 +17,7 @@ import io.camunda.zeebe.protocol.record.value.EvaluatedOutputValue;
 import io.camunda.zeebe.protocol.record.value.MatchedRuleValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.NullMarked;
 
@@ -72,7 +70,7 @@ public final class MatchedRuleRecord extends MsgpackBufferValue<MatchedRuleRecor
 
   @JsonIgnore
   public ValueArray<EvaluatedOutputRecord> evaluatedOutputs() {
-    return new EvaluatedOutputs(evaluatedOutputs);
+    return ValueArray.wrap(evaluatedOutputs, EvaluatedOutputRecord::new);
   }
 
   @Override
@@ -83,57 +81,5 @@ public final class MatchedRuleRecord extends MsgpackBufferValue<MatchedRuleRecor
   @Override
   protected MsgpackOps<MatchedRuleRecord> ops() {
     return MatchedRuleRecordOps.INSTANCE;
-  }
-
-  /**
-   * The mutable accessor of {@code evaluatedOutputs}: it adds and removes the elements of the list,
-   * so that code written against the former {@code ArrayProperty} keeps working.
-   */
-  private static final class EvaluatedOutputs implements ValueArray<EvaluatedOutputRecord> {
-
-    final List<EvaluatedOutputRecord> outputs;
-
-    private EvaluatedOutputs(final List<EvaluatedOutputRecord> outputs) {
-      this.outputs = outputs;
-    }
-
-    @Override
-    public EvaluatedOutputRecord add() {
-      final var output = new EvaluatedOutputRecord();
-      outputs.add(output);
-      return output;
-    }
-
-    @Override
-    public EvaluatedOutputRecord add(final int index) {
-      final var output = new EvaluatedOutputRecord();
-      outputs.add(index, output);
-      return output;
-    }
-
-    @Override
-    public EvaluatedOutputRecord get(final int index) {
-      return outputs.get(index);
-    }
-
-    @Override
-    public EvaluatedOutputRecord remove(final int index) {
-      return outputs.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return outputs.size();
-    }
-
-    @Override
-    public Stream<EvaluatedOutputRecord> stream() {
-      return outputs.stream();
-    }
-
-    @Override
-    public Iterator<EvaluatedOutputRecord> iterator() {
-      return outputs.iterator();
-    }
   }
 }

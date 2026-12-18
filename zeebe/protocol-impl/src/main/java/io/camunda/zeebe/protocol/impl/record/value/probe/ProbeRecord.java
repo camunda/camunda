@@ -21,10 +21,8 @@ import io.camunda.zeebe.protocol.record.value.ProbeRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.NullMarked;
 
@@ -115,7 +113,7 @@ public final class ProbeRecord extends MsgpackBufferValue<ProbeRecord>
    */
   @JsonIgnore
   public ValueArray<JobSecretReference> secretReferences() {
-    return new SecretReferences(secretReferences);
+    return ValueArray.wrap(secretReferences, JobSecretReference::new);
   }
 
   @JsonIgnore
@@ -253,53 +251,5 @@ public final class ProbeRecord extends MsgpackBufferValue<ProbeRecord>
   @Override
   protected MsgpackOps<ProbeRecord> ops() {
     return ProbeRecordOps.INSTANCE;
-  }
-
-  private static final class SecretReferences implements ValueArray<JobSecretReference> {
-
-    final List<JobSecretReference> references;
-
-    private SecretReferences(final List<JobSecretReference> references) {
-      this.references = references;
-    }
-
-    @Override
-    public JobSecretReference add() {
-      final var reference = new JobSecretReference();
-      references.add(reference);
-      return reference;
-    }
-
-    @Override
-    public JobSecretReference add(final int index) {
-      final var reference = new JobSecretReference();
-      references.add(index, reference);
-      return reference;
-    }
-
-    @Override
-    public JobSecretReference get(final int index) {
-      return references.get(index);
-    }
-
-    @Override
-    public JobSecretReference remove(final int index) {
-      return references.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return references.size();
-    }
-
-    @Override
-    public Stream<JobSecretReference> stream() {
-      return references.stream();
-    }
-
-    @Override
-    public Iterator<JobSecretReference> iterator() {
-      return references.iterator();
-    }
   }
 }

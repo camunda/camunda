@@ -20,9 +20,7 @@ import io.camunda.zeebe.protocol.record.value.MatchedRuleValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.NullMarked;
 
@@ -148,12 +146,12 @@ public final class EvaluatedDecisionRecord extends MsgpackBufferValue<EvaluatedD
 
   @JsonIgnore
   public ValueArray<MatchedRuleRecord> matchedRules() {
-    return new MatchedRules(matchedRules);
+    return ValueArray.wrap(matchedRules, MatchedRuleRecord::new);
   }
 
   @JsonIgnore
   public ValueArray<EvaluatedInputRecord> evaluatedInputs() {
-    return new EvaluatedInputs(evaluatedInputs);
+    return ValueArray.wrap(evaluatedInputs, EvaluatedInputRecord::new);
   }
 
   @JsonIgnore
@@ -189,109 +187,5 @@ public final class EvaluatedDecisionRecord extends MsgpackBufferValue<EvaluatedD
   @Override
   protected MsgpackOps<EvaluatedDecisionRecord> ops() {
     return EvaluatedDecisionRecordOps.INSTANCE;
-  }
-
-  /**
-   * The mutable accessor of {@code matchedRules}: it adds and removes the elements of the list, so
-   * that code written against the former {@code ArrayProperty} keeps working.
-   */
-  private static final class MatchedRules implements ValueArray<MatchedRuleRecord> {
-
-    final List<MatchedRuleRecord> rules;
-
-    private MatchedRules(final List<MatchedRuleRecord> rules) {
-      this.rules = rules;
-    }
-
-    @Override
-    public MatchedRuleRecord add() {
-      final var rule = new MatchedRuleRecord();
-      rules.add(rule);
-      return rule;
-    }
-
-    @Override
-    public MatchedRuleRecord add(final int index) {
-      final var rule = new MatchedRuleRecord();
-      rules.add(index, rule);
-      return rule;
-    }
-
-    @Override
-    public MatchedRuleRecord get(final int index) {
-      return rules.get(index);
-    }
-
-    @Override
-    public MatchedRuleRecord remove(final int index) {
-      return rules.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return rules.size();
-    }
-
-    @Override
-    public Stream<MatchedRuleRecord> stream() {
-      return rules.stream();
-    }
-
-    @Override
-    public Iterator<MatchedRuleRecord> iterator() {
-      return rules.iterator();
-    }
-  }
-
-  /**
-   * The mutable accessor of {@code evaluatedInputs}: it adds and removes the elements of the list,
-   * so that code written against the former {@code ArrayProperty} keeps working.
-   */
-  private static final class EvaluatedInputs implements ValueArray<EvaluatedInputRecord> {
-
-    final List<EvaluatedInputRecord> inputs;
-
-    private EvaluatedInputs(final List<EvaluatedInputRecord> inputs) {
-      this.inputs = inputs;
-    }
-
-    @Override
-    public EvaluatedInputRecord add() {
-      final var input = new EvaluatedInputRecord();
-      inputs.add(input);
-      return input;
-    }
-
-    @Override
-    public EvaluatedInputRecord add(final int index) {
-      final var input = new EvaluatedInputRecord();
-      inputs.add(index, input);
-      return input;
-    }
-
-    @Override
-    public EvaluatedInputRecord get(final int index) {
-      return inputs.get(index);
-    }
-
-    @Override
-    public EvaluatedInputRecord remove(final int index) {
-      return inputs.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return inputs.size();
-    }
-
-    @Override
-    public Stream<EvaluatedInputRecord> stream() {
-      return inputs.stream();
-    }
-
-    @Override
-    public Iterator<EvaluatedInputRecord> iterator() {
-      return inputs.iterator();
-    }
   }
 }

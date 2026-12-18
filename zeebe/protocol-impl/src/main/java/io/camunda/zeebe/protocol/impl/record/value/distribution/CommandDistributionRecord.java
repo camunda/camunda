@@ -10,6 +10,7 @@ package io.camunda.zeebe.protocol.impl.record.value.distribution;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.camunda.zeebe.msgpack.pojo.*;
+import io.camunda.zeebe.msgpack.value.ValueArray;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.encoding.EmbeddedRecordValues;
 import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
@@ -162,8 +163,8 @@ public final class CommandDistributionRecord extends MsgpackBufferValue<CommandD
    * @return the hooks of this distribution
    */
   @JsonIgnore
-  public List<CommandDistributionHook> getHooks() {
-    return hooks;
+  public ValueArray<CommandDistributionHook> getHooks() {
+    return ValueArray.wrap(hooks, CommandDistributionHook::new);
   }
 
   /**
@@ -171,9 +172,7 @@ public final class CommandDistributionRecord extends MsgpackBufferValue<CommandD
    * trigger.
    */
   public CommandDistributionRecord addHook(final CommandDistributionHook hook) {
-    final var copy = new CommandDistributionHook();
-    copy.copyFrom(hook);
-    hooks.add(copy);
+    getHooks().add().copyFrom(hook);
     return this;
   }
 

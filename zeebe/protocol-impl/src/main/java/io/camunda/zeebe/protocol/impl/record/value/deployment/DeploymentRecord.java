@@ -23,10 +23,7 @@ import io.camunda.zeebe.protocol.record.value.deployment.ProcessMetadataValue;
 import io.camunda.zeebe.protocol.record.value.deployment.ResourceMetadataValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.function.Supplier;
-import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.NullMarked;
 
@@ -67,28 +64,27 @@ public final class DeploymentRecord extends MsgpackBufferValue<DeploymentRecord>
   }
 
   public ValueArray<ProcessMetadata> processesMetadata() {
-    return new ListValueArray<>(processesMetadata, ProcessMetadata::new);
+    return ValueArray.wrap(processesMetadata, ProcessMetadata::new);
   }
 
   public ValueArray<DeploymentResource> resources() {
-    return new ListValueArray<>(resources, DeploymentResource::new);
+    return ValueArray.wrap(resources, DeploymentResource::new);
   }
 
   public ValueArray<DecisionRecord> decisionsMetadata() {
-    return new ListValueArray<>(decisionsMetadata, DecisionRecord::new);
+    return ValueArray.wrap(decisionsMetadata, DecisionRecord::new);
   }
 
   public ValueArray<DecisionRequirementsMetadataRecord> decisionRequirementsMetadata() {
-    return new ListValueArray<>(
-        decisionRequirementsMetadata, DecisionRequirementsMetadataRecord::new);
+    return ValueArray.wrap(decisionRequirementsMetadata, DecisionRequirementsMetadataRecord::new);
   }
 
   public ValueArray<FormMetadataRecord> formMetadata() {
-    return new ListValueArray<>(formMetadata, FormMetadataRecord::new);
+    return ValueArray.wrap(formMetadata, FormMetadataRecord::new);
   }
 
   public ValueArray<ResourceMetadataRecord> resourceMetadata() {
-    return new ListValueArray<>(resourceMetadata, ResourceMetadataRecord::new);
+    return ValueArray.wrap(resourceMetadata, ResourceMetadataRecord::new);
   }
 
   /**
@@ -97,7 +93,7 @@ public final class DeploymentRecord extends MsgpackBufferValue<DeploymentRecord>
    *     DeploymentRecordValue} interface.
    */
   public ValueArray<AgentDefinitionRecord> agentDefinitionsMetadata() {
-    return new ListValueArray<>(agentDefinitionsMetadata, AgentDefinitionRecord::new);
+    return ValueArray.wrap(agentDefinitionsMetadata, AgentDefinitionRecord::new);
   }
 
   @Override
@@ -248,59 +244,5 @@ public final class DeploymentRecord extends MsgpackBufferValue<DeploymentRecord>
   @Override
   protected MsgpackOps<DeploymentRecord> ops() {
     return DeploymentRecordOps.INSTANCE;
-  }
-
-  /**
-   * The mutable accessor of one of the lists: it adds and removes the elements of the list, so that
-   * code written against the former {@code ArrayProperty} keeps working.
-   */
-  private static final class ListValueArray<T> implements ValueArray<T> {
-
-    final List<T> items;
-    final Supplier<T> factory;
-
-    private ListValueArray(final List<T> items, final Supplier<T> factory) {
-      this.items = items;
-      this.factory = factory;
-    }
-
-    @Override
-    public T add() {
-      final var item = factory.get();
-      items.add(item);
-      return item;
-    }
-
-    @Override
-    public T add(final int index) {
-      final var item = factory.get();
-      items.add(index, item);
-      return item;
-    }
-
-    @Override
-    public T get(final int index) {
-      return items.get(index);
-    }
-
-    @Override
-    public T remove(final int index) {
-      return items.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return items.size();
-    }
-
-    @Override
-    public Stream<T> stream() {
-      return items.stream();
-    }
-
-    @Override
-    public Iterator<T> iterator() {
-      return items.iterator();
-    }
   }
 }
