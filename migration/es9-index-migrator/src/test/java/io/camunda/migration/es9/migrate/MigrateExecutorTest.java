@@ -363,6 +363,24 @@ final class MigrateExecutorTest {
   }
 
   @Test
+  void shouldExitUncleanWhenAnUnreadablePre8IndexOfTheGroupIsLeftAfterTheCopies()
+      throws IOException {
+    // given: an index that turned red has no group in its classification, only its name tells
+    classifiedAndLeftOver(classification("operate-red", 5, Action.BLOCKED, null));
+    inGroup(Group.OC, "operate-red");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.LEFTOVER_STATE.code())
+        .contains("operate-red");
+    verify(fence, never()).delete();
+  }
+
+  @Test
   void shouldExitUncleanWhenATemporaryCopyOrMarkerIsLeftAfterTheCopies() throws IOException {
     // given
     classified();
