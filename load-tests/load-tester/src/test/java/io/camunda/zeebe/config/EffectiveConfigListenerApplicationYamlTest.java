@@ -46,6 +46,8 @@ class EffectiveConfigListenerApplicationYamlTest {
         .contains("camunda.client.rest-address=http://localhost:8080")
         .contains("camunda.client.grpc-address=http://localhost:26500")
         .contains("camunda.client.execution-threads=0")
+        .contains("camunda.client.max-http-connections=100")
+        .contains("camunda.client.worker.defaults.poll-interval=100ms")
         .contains("camunda.client.worker.defaults.max-jobs-active=30")
         .contains("camunda.client.auth.client-secret=****")
         .doesNotContain(SECRET);

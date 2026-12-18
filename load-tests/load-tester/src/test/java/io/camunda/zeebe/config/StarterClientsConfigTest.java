@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.client.spring.properties.MultiCamundaClientProperties;
 import io.camunda.client.spring.properties.MultiCamundaClientPropertiesResolver;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -51,6 +52,9 @@ class StarterClientsConfigTest {
               assertThat(client.getPreferRestOverGrpc()).isTrue();
               assertThat(client.isUseClientSideLoadBalancing()).isTrue();
               assertThat(client.getExecutionThreads()).isZero();
+              assertThat(client.getMaxHttpConnections()).isEqualTo(100);
+              assertThat(client.getWorker().getDefaults().getPollInterval())
+                  .isEqualTo(Duration.ofMillis(100));
             });
   }
 }

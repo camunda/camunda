@@ -14,6 +14,7 @@ import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.SpringApplication;
@@ -115,15 +116,13 @@ class EffectiveConfigListenerTest {
             "camunda.client.auth.token-url",
             "camunda.client.auth.client-assertion.keystore-password",
             "camunda.client.mtls.key-password",
+            "camunda.client.mtls.key-passphrase",
+            "camunda.client.mtls.key",
+            "camunda.clients.main.mtls.key",
             "load-tester.optimize.client-secret",
             "load-tester.optimize.apiKey");
     final var environment = new MockEnvironment();
     secretKeys.forEach(key -> environment.setProperty(key, SECRET));
-    environment
-        .getPropertySources()
-        .addFirst(
-            new SystemEnvironmentPropertySource(
-                "systemEnvironment", Map.of("CAMUNDA_CLIENT_AUTH_CLIENT_SECRET", SECRET)));
 
     // when
     final var description = EffectiveConfigListener.describe(environment);
@@ -132,6 +131,48 @@ class EffectiveConfigListenerTest {
     assertThat(description)
         .doesNotContain(SECRET)
         .contains(secretKeys.stream().map(key -> key + "=****").toList());
+  }
+
+  @Test
+  void shouldMaskTheValueOfSecretEnvironmentVariables() {
+    // given
+    final var secretVariables =
+        List.of(
+            "CAMUNDA_CLIENT_AUTH_CLIENT_SECRET",
+            "CAMUNDA_CLIENT_MTLS_KEY",
+            "CAMUNDA_CLIENT_MTLS_KEY_PASSPHRASE");
+    final var environment = new MockEnvironment();
+    environment
+        .getPropertySources()
+        .addFirst(
+            new SystemEnvironmentPropertySource(
+                "systemEnvironment",
+                secretVariables.stream().collect(Collectors.toMap(name -> name, name -> SECRET))));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .doesNotContain(SECRET)
+        .contains(secretVariables.stream().map(name -> name + "=****").toList());
+  }
+
+  @Test
+  void shouldNotMaskTheMtlsPathsOfTheKeyAndTheCertificate() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.mtls.key-path", "/certs/tls.key")
+            .withProperty("camunda.client.mtls.cert-path", "/certs/tls.crt");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .contains("camunda.client.mtls.key-path=/certs/tls.key")
+        .contains("camunda.client.mtls.cert-path=/certs/tls.crt");
   }
 
   @Test
@@ -167,6 +208,39 @@ class EffectiveConfigListenerTest {
         .doesNotContain(SECRET)
         .contains("camunda.client.grpc-address=http://gateway:26500")
         .contains("camunda.client.rest-address=https://gateway:8080/api");
+  }
+
+  @Test
+  void shouldRemoveQueryAndFragmentFromAddresses() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty(
+                "camunda.client.rest-address",
+                "https://gateway:8080/api?access_token=" + SECRET + "#" + SECRET)
+            .withProperty("camunda.client.grpc-address", "http://gateway:26500?key=" + SECRET);
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .doesNotContain(SECRET)
+        .contains("camunda.client.rest-address=https://gateway:8080/api")
+        .contains("camunda.client.grpc-address=http://gateway:26500");
+  }
+
+  @Test
+  void shouldKeepAQuestionMarkInValuesThatAreNotAddresses() {
+    // given
+    final var environment =
+        new MockEnvironment().withProperty("load-tester.worker.message-name", "ready?#1");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEqualTo("load-tester.worker.message-name=ready?#1");
   }
 
   @Test

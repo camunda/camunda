@@ -54,6 +54,7 @@ camunda:
     use-client-side-load-balancing: true
     # Since the starter doesn't need any job worker execution threads
     execution-threads: 0
+    max-http-connections: 100
     auth:
       method: ${ZEEBE_AUTH_METHOD:none}
       username: ${ZEEBE_AUTH_USERNAME:demo}
@@ -70,6 +71,7 @@ camunda:
         type: ${LOAD_TESTER_WORKER_JOB_TYPE:benchmark-task}
         stream-enabled: true
         max-jobs-active: ${LOAD_TESTER_WORKER_CAPACITY:30}
+        poll-interval: 100ms
         # Default: completionDelay(300ms) * 6 = 1800ms. The old HOCON app computed
         # this dynamically; here it's static. Update if completionDelay changes.
         timeout: 1800ms

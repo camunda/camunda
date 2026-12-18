@@ -27,10 +27,17 @@ variables (e.g. `CAMUNDA_CLIENT_GRPC_ADDRESS`, `LOAD_TESTER_STARTER_RATE`) or Sp
 
 At startup, before any bean is created and so before the application waits for the cluster, one
 line `Effective config: ...` lists every property under `camunda.client`, `camunda.clients` and
-`load-tester` with the value the application resolves, so runs can be compared. Properties that
-are not set anywhere, such as the defaults of the Camunda client, do not appear. The line shows up
-at the default `LOG_LEVEL`. Values of properties whose name contains `password`, `secret`, `token`,
-`credential`, `private-key` or `api-key` are masked, and user info is removed from addresses.
+`load-tester` with the value the application resolves, so runs can be compared. The line shows up
+at the default `LOG_LEVEL`.
+
+Properties that are not set anywhere do not appear, which is why the HTTP connection pool size and
+the job poll interval of the Camunda client are set in `application.yaml`. The maximum number of
+in-flight requests of the starter is derived from `load-tester.starter.workload-model` and
+`load-tester.starter.rate`, which are both listed.
+
+Values of properties whose name contains `password`, `secret`, `token`, `passphrase`, `credential`,
+`private-key` or `api-key`, and the mTLS `key`, are masked. User info, query and fragment are
+removed from addresses.
 
 ## Camunda clients
 
