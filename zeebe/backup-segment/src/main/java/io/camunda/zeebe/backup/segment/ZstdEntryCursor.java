@@ -93,7 +93,9 @@ final class ZstdEntryCursor extends CursorLifecycle<BackupSegmentEntryView>
       }
     } catch (final ZstdException e) {
       throw new BackupSegmentException.Corrupt(
-          "Cannot decompress the .seg body: " + e.getMessage(), e);
+          "Cannot decompress the .seg body at compressed offset "
+              + (bounded.consumed() - src.remaining()),
+          e);
     }
   }
 

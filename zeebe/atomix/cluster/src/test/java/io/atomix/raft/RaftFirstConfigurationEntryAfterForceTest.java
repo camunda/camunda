@@ -146,6 +146,7 @@ final class RaftFirstConfigurationEntryAfterForceTest {
       stepAll(List.of(M0, M1));
     }
     assertThat(response).isCompleted();
+    assertThat(response.join().status()).isEqualTo(RaftResponse.Status.OK);
   }
 
   private List<Long> configurationEntriesAfter(final RaftContext context, final long index) {

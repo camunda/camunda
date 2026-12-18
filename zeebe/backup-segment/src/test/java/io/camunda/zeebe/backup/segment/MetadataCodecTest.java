@@ -25,6 +25,19 @@ import org.junit.jupiter.params.provider.MethodSource;
 final class MetadataCodecTest {
 
   @Test
+  void shouldNotWriteMetadataLargerThanTheReaderAccepts() {
+    // given
+    final var sample = sampleMetadata();
+    final var identity = MetadataCodec.encodeIdentity(sample.logId());
+    final var unknown = Map.of(900, new byte[16 * 1024 * 1024]);
+
+    // when / then
+    assertThatThrownBy(() -> MetadataCodec.encode(identity, sample.frameIndex(), unknown))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("maximum size");
+  }
+
+  @Test
   void shouldRoundTripMetadataPreservingUnknownKeys() throws BackupSegmentException.Corrupt {
     // given
     final var metadata = sampleMetadata();

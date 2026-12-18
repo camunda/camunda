@@ -47,6 +47,12 @@ public final class CpuAllocationValidation {
       return;
     }
 
+    final double reserved = rootAllocation.getReservedFraction();
+    if (!Double.isFinite(reserved) || reserved < 0 || reserved >= 1) {
+      throw new UnifiedConfigurationException(
+          "camunda.system.cpu-allocation.reserved-fraction must be in [0, 1), but was " + reserved);
+    }
+
     if (!tenantPoolsEnabled) {
       throw new UnifiedConfigurationException(
           String.format(

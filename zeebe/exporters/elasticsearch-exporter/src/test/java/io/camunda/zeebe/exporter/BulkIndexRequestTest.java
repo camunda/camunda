@@ -940,7 +940,7 @@ final class BulkIndexRequestTest {
     }
 
     @Test
-    void shouldIndexCheckpointRecordWithoutContinuityAndPartitionCountOnPreviousVersion() {
+    void shouldIndexCheckpointRecordWithoutContinuityPartitionCountAndTimestampOnPreviousVersion() {
       // given
       final var record =
           recordFactory.generateRecord(
@@ -959,18 +959,18 @@ final class BulkIndexRequestTest {
           .hasSize(1)
           .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
           .extracting(source -> source.get("value"))
-          .describedAs(
-              "Expect that checkpoint records are NOT serialized with contiguousWithBackupPosition"
-                  + " or numberOfPartitions on previous version")
           .allSatisfy(
               value ->
                   assertThat((Map<String, Object>) value)
                       .containsEntry("checkpointId", 5)
-                      .doesNotContainKeys("contiguousWithBackupPosition", "numberOfPartitions"));
+                      .doesNotContainKeys(
+                          "contiguousWithBackupPosition",
+                          "numberOfPartitions",
+                          "checkpointTimestamp"));
     }
 
     @Test
-    void shouldIndexCheckpointRecordWithContinuityAndPartitionCountOnCurrentVersion() {
+    void shouldIndexCheckpointRecordWithContinuityPartitionCountAndTimestampOnCurrentVersion() {
       // given
       final var record =
           recordFactory.generateRecord(
@@ -987,14 +987,12 @@ final class BulkIndexRequestTest {
           .hasSize(1)
           .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
           .extracting(source -> source.get("value"))
-          .describedAs(
-              "Expect that checkpoint records are serialized with contiguousWithBackupPosition and"
-                  + " numberOfPartitions on current version")
           .allSatisfy(
               value ->
                   assertThat((Map<String, Object>) value)
                       .containsEntry("contiguousWithBackupPosition", 40)
-                      .containsEntry("numberOfPartitions", 3));
+                      .containsEntry("numberOfPartitions", 3)
+                      .containsEntry("checkpointTimestamp", 1_700_000_000_000L));
     }
 
     private static CheckpointRecord checkpointRecord() {
@@ -1003,7 +1001,8 @@ final class BulkIndexRequestTest {
           .setCheckpointPosition(50)
           .setCheckpointType(CheckpointType.MARKER)
           .setContiguousWithBackupPosition(40)
-          .setNumberOfPartitions(3);
+          .setNumberOfPartitions(3)
+          .setCheckpointTimestamp(1_700_000_000_000L);
     }
 
     @Test

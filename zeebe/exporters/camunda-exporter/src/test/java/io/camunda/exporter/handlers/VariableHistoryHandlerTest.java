@@ -8,6 +8,7 @@
 package io.camunda.exporter.handlers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -15,6 +16,9 @@ import io.camunda.exporter.handlers.ExportHandler.IdAndIndex;
 import io.camunda.exporter.index.TargetIndex;
 import io.camunda.exporter.index.TargetIndexLocator;
 import io.camunda.exporter.store.BatchRequest;
+import io.camunda.search.entities.VariableHistoryItemEntity.VariableHistoryItemActorType;
+import io.camunda.search.entities.VariableHistoryItemEntity.VariableHistoryItemOperationType;
+import io.camunda.search.entities.VariableHistoryItemEntity.VariableHistoryItemVariableOperationType;
 import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryActorType;
 import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryEntity;
 import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryOperationType;
@@ -611,6 +615,35 @@ class VariableHistoryHandlerTest {
     // then
     assertThat(entity.getActorType()).isEqualTo(VariableHistoryActorType.USER);
     assertThat(entity.getAgentElementId()).isEqualTo("support-agent");
+  }
+
+  @ParameterizedTest
+  @EnumSource(VariableHistoryItemActorType.class)
+  void shouldHaveADocumentActorTypeForEveryActorTypeOfTheEntry(
+      final VariableHistoryItemActorType type) {
+    // given the handler maps the actor type of the entry to the document type by name, so a new
+    // type without a document type would fail the export of the partition
+    // when / then
+    assertThatCode(() -> VariableHistoryActorType.valueOf(type.name())).doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @EnumSource(VariableHistoryItemOperationType.class)
+  void shouldHaveADocumentOperationTypeForEveryOperationTypeOfTheEntry(
+      final VariableHistoryItemOperationType type) {
+    // given the handler maps the operation type of the entry to the document type by name
+    // when / then
+    assertThatCode(() -> VariableHistoryOperationType.valueOf(type.name()))
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @EnumSource(VariableHistoryItemVariableOperationType.class)
+  void shouldHaveAProtocolTypeForEveryVariableOperationTypeOfTheEntry(
+      final VariableHistoryItemVariableOperationType type) {
+    // given the handler maps the variable operation type of the entry to the protocol type by name
+    // when / then
+    assertThatCode(() -> VariableOperationType.valueOf(type.name())).doesNotThrowAnyException();
   }
 
   @Test

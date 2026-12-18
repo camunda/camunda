@@ -23,6 +23,7 @@ import io.camunda.zeebe.backup.s3.manifest.CompletedBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.Manifest;
 import io.camunda.zeebe.backup.s3.util.S3TestBackupProvider;
 import io.camunda.zeebe.backup.testkit.BackupStoreTestKit;
+import io.camunda.zeebe.test.testcontainers.S3MockTestContainer;
 import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import java.io.IOException;
@@ -47,6 +48,16 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 public interface S3BackupStoreTests extends BackupStoreTestKit {
+
+  static S3BackupConfig.Builder s3MockConfig(final S3MockTestContainer s3, final String bucket) {
+    return new S3BackupConfig.Builder()
+        .withBucketName(bucket)
+        .withDefaultsMode(S3BackupConfig.DefaultsMode.STANDARD)
+        .withEndpoint(s3.externalEndpoint())
+        .withRegion(s3.region())
+        .withCredentials(s3.accessKey(), s3.secretKey())
+        .forcePathStyleAccess(true);
+  }
 
   S3AsyncClient getClient();
 

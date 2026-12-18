@@ -7,26 +7,18 @@
  */
 package io.camunda.exporter.handlers;
 
-import static io.camunda.exporter.utils.ExporterUtil.emptyToNull;
-import static io.camunda.exporter.utils.ExporterUtil.nullIfNegative;
-import static io.camunda.exporter.utils.ExporterUtil.positiveOrNull;
-import static io.camunda.exporter.utils.ExporterUtil.tenantOrDefault;
-
 import io.camunda.exporter.index.TargetIndex;
 import io.camunda.exporter.store.BatchRequest;
-import io.camunda.search.entities.AuditLogEntity.AuditLogActorType;
 import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryActorType;
 import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryEntity;
 import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryOperationType;
 import io.camunda.zeebe.exporter.common.auditlog.AuditLogConfiguration;
-import io.camunda.zeebe.exporter.common.utils.StorageOrdinalUtil;
 import io.camunda.zeebe.exporter.common.variablehistory.VariableHistory;
-import io.camunda.zeebe.protocol.Protocol;
+import io.camunda.zeebe.exporter.common.variablehistory.VariableHistoryEntry;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
-import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
-import io.camunda.zeebe.util.DateUtil;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import java.time.Duration;
 import java.util.List;
@@ -92,41 +84,35 @@ public class VariableHistoryHandler
   @Override
   public void updateEntity(
       final Record<VariableRecordValue> record, final VariableHistoryEntity entity) {
-    final var recordValue = record.getValue();
-    final var source = recordValue.getSource();
-    final var actor = VariableHistory.actorOf(record);
+    final var historyEntry = VariableHistoryEntry.of(record, cutFailureLog);
 
+    // the enums of the entry share their names with the document enums, and the variable operation
+    // type with the protocol enum, so they are mapped by name
     entity
-        .setVariableHistoryItemKey(
-            Protocol.encodePartitionId(record.getPartitionId(), record.getPosition()))
-        .setVariableKey(record.getKey())
-        .setName(recordValue.getName())
-        .setScopeKey(recordValue.getScopeKey())
-        .setProcessInstanceKey(recordValue.getProcessInstanceKey())
-        .setRootProcessInstanceKey(positiveOrNull(recordValue.getRootProcessInstanceKey()))
-        .setProcessDefinitionKey(recordValue.getProcessDefinitionKey())
-        .setProcessDefinitionId(recordValue.getBpmnProcessId())
-        .setTenantId(tenantOrDefault(recordValue.getTenantId()))
-        .setStorageOrdinal(StorageOrdinalUtil.ordinalIfOrdinalControlled(recordValue))
-        .setTimestamp(DateUtil.toOffsetDateTime(record.getTimestamp()))
-        .setOperationType(
-            record.getIntent() == VariableIntent.CREATED
-                ? VariableHistoryOperationType.CREATE
-                : VariableHistoryOperationType.UPDATE)
-        .setVariableOperationType(VariableHistory.operationTypeOf(record))
-        // an event from before the upgrade has a type but no causing element, which the protocol
-        // reports as -1 and an empty string
-        .setElementInstanceKey(nullIfNegative(source.getElementInstanceKey()))
-        .setElementId(emptyToNull(source.getElementId()))
-        .setActorType(actorTypeOf(actor.type()))
-        .setActorId(actor.id())
-        .setAgentElementId(actor.agentElementId());
+        .setVariableHistoryItemKey(historyEntry.variableHistoryItemKey())
+        .setVariableKey(historyEntry.variableKey())
+        .setName(historyEntry.name())
+        .setScopeKey(historyEntry.scopeKey())
+        .setProcessInstanceKey(historyEntry.processInstanceKey())
+        .setRootProcessInstanceKey(historyEntry.rootProcessInstanceKey())
+        .setProcessDefinitionKey(historyEntry.processDefinitionKey())
+        .setProcessDefinitionId(historyEntry.processDefinitionId())
+        .setTenantId(historyEntry.tenantId())
+        .setStorageOrdinal(historyEntry.storageOrdinal())
+        .setTimestamp(historyEntry.timestamp())
+        .setOperationType(VariableHistoryOperationType.valueOf(historyEntry.operationType().name()))
+        .setVariableOperationType(
+            VariableOperationType.valueOf(historyEntry.variableOperationType().name()))
+        .setElementInstanceKey(historyEntry.elementInstanceKey())
+        .setElementId(historyEntry.elementId())
+        .setActorType(VariableHistoryActorType.valueOf(historyEntry.actorType().name()))
+        .setActorId(historyEntry.actorId())
+        .setAgentElementId(historyEntry.agentElementId())
+        .setItemIndex(historyEntry.itemIndex());
 
     // a preview above the threshold, as in the variable handler. A filled output collection item
     // gets the same rule.
-    final var historyValue = VariableHistory.valueOf(record, cutFailureLog);
-    final var value = historyValue.value();
-    entity.setItemIndex(historyValue.itemIndex());
+    final var value = historyEntry.value();
     if (value.length() > variableSizeThreshold) {
       entity.setValue(value.substring(0, variableSizeThreshold));
       entity.setFullValue(value);
@@ -149,16 +135,5 @@ public class VariableHistoryHandler
   @Override
   public String getIndexName() {
     return indexName;
-  }
-
-  private static VariableHistoryActorType actorTypeOf(final AuditLogActorType type) {
-    return switch (type) {
-      case USER -> VariableHistoryActorType.USER;
-      case CLIENT -> VariableHistoryActorType.CLIENT;
-      case ENGINE -> VariableHistoryActorType.ENGINE;
-      // An anonymous change is not recorded, so only the unknown actor can get here. Mapping it
-      // instead of throwing keeps a mistake in the check from blocking the exporter.
-      case UNKNOWN, ANONYMOUS -> VariableHistoryActorType.UNKNOWN;
-    };
   }
 }

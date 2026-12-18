@@ -32,7 +32,20 @@ public final class CheckpointCreatedEventApplier {
     this.trackBackupMetadata = trackBackupMetadata;
   }
 
-  public void apply(final CheckpointRecord checkpointRecord, final long checkpointTimestamp) {
+  /**
+   * @return whether earlier markers may have changed and the metadata mirror needs reloading
+   */
+  public boolean apply(final CheckpointRecord checkpointRecord, final long recordTimestamp) {
+    final var checkpointTimestamp = checkpointRecord.checkpointTimestampOr(recordTimestamp);
+    final boolean hasCreationTime = checkpointRecord.getCheckpointTimestamp() >= 0;
+    final boolean overlap =
+        trackBackupMetadata
+            && hasCreationTime
+            && checkpointState.getLatestCheckpointTimestamp() > checkpointTimestamp;
+    if (overlap) {
+      checkpointMetadataState.boundEarlierMarkerTimes(
+          checkpointRecord.getCheckpointId(), checkpointTimestamp);
+    }
     checkpointState.setLatestCheckpointInfo(
         checkpointRecord.getCheckpointId(),
         checkpointRecord.getCheckpointPosition(),
@@ -44,12 +57,14 @@ public final class CheckpointCreatedEventApplier {
           checkpointRecord.getCheckpointId(),
           checkpointRecord.getCheckpointPosition(),
           checkpointTimestamp,
-          checkpointRecord.getNumberOfPartitions());
+          checkpointRecord.getNumberOfPartitions(),
+          hasCreationTime);
     }
 
     checkpointListeners.forEach(
         listener ->
             listener.onNewCheckpointCreated(
                 checkpointState.getLatestCheckpointId(), checkpointRecord.getCheckpointType()));
+    return overlap;
   }
 }

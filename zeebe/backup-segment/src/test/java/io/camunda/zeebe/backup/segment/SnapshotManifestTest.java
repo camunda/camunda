@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,6 +32,55 @@ final class SnapshotManifestTest {
       {"snapshotId":"s1","index":10,"term":1,"processedPosition":5,"minExportedPosition":5,\
       "maxExportedPosition":5,"lastFollowupEventPosition":6,"uploadedAt":"2026-01-01T00:00:00Z",\
       "files":[{"name":"a.sst","size":1}]}""";
+
+  @Test
+  void shouldAcceptManifestAtSizeLimitButRejectOneExtraByte() throws IOException {
+    // given - trailing JSON whitespace counts towards the byte limit
+    final var bytes = VALID_SNAPSHOT_JSON.getBytes(StandardCharsets.UTF_8);
+    final var padded = Arrays.copyOf(bytes, 16 * 1024 * 1024 + 1);
+    Arrays.fill(padded, bytes.length, padded.length, (byte) ' ');
+
+    // when / then
+    assertThat(SnapshotManifest.fromJson(Arrays.copyOf(padded, padded.length - 1)))
+        .isEqualTo(SnapshotManifest.fromJson(bytes));
+    assertThatThrownBy(() -> SnapshotManifest.fromJson(padded))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining(Integer.toString(padded.length));
+  }
+
+  @Test
+  void shouldReportInvalidFileSizeLocationWithoutQuotingItsValue() {
+    // given
+    final var json =
+        """
+        {"files":[{"size":"private-value"}]}""";
+
+    // when / then
+    assertThatThrownBy(() -> SnapshotManifest.fromJson(json.getBytes(StandardCharsets.UTF_8)))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("files[0].size")
+        .hasMessageContaining("line: 1, column:")
+        .hasMessageNotContaining("private-value")
+        .hasNoCause();
+  }
+
+  @Test
+  void shouldApplyWriteLimitToEscapedJsonBytes() {
+    // given - each quote takes two bytes in JSON
+    final int limit = 16 * 1024 * 1024;
+    final int available = limit - snapshotWithId("x").toJson().length + 1;
+    final var id = "\"".repeat(available / 2) + "x".repeat(available % 2);
+
+    // when / then
+    assertThat(snapshotWithId(id).toJson()).hasSize(limit);
+    assertThatThrownBy(() -> snapshotWithId(id + "x").toJson())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("maximum size");
+  }
+
+  private static SnapshotManifest snapshotWithId(final String id) {
+    return new SnapshotManifest(id, 0, 0, 0, 0, 0, 0, Optional.empty(), TIMESTAMP, List.of());
+  }
 
   @Test
   void shouldRoundTripSnapshotManifestJson() throws IOException {

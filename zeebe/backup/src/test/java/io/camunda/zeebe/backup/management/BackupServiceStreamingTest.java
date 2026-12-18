@@ -401,6 +401,7 @@ final class BackupServiceStreamingTest {
     // then - confirmed as not contiguous, so no boundary check merges ranges across a gap
     verify(backupStore).awaitManifestReplication(REUSED_ID);
     final var confirmation = confirmation();
+    assertThat(confirmation.getCheckpointTimestamp()).isEqualTo(T0.toEpochMilli());
     assertThat(confirmation.getFirstLogPosition()).isEqualTo(35L);
     assertThat(confirmation.getContiguousWithBackupPosition())
         .isEqualTo(CheckpointRecord.NOT_CONTIGUOUS);

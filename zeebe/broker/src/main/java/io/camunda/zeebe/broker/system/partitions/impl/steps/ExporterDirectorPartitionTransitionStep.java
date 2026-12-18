@@ -125,6 +125,7 @@ public final class ExporterDirectorPartitionTransitionStep implements PartitionT
         new ExporterDirectorContext()
             .id(EXPORTER_PROCESSOR_ID)
             .partitionId(context.partitionId())
+            .scheduledExecutorFactory(context.getScheduledExecutorFactory())
             .clock(context.getStreamClock())
             .logStream(context.getLogStream())
             .zeebeDb(context.getZeebeDb())

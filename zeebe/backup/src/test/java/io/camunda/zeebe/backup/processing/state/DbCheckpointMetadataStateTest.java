@@ -62,6 +62,18 @@ final class DbCheckpointMetadataStateTest {
   }
 
   @Test
+  void shouldNeverRewriteRecordedCreationTimesOnClockRegression() {
+    // given
+    state.addMarkerCheckpoint(1, 10, 1_000, 3, true);
+
+    // when
+    state.boundEarlierMarkerTimes(2, 900);
+
+    // then
+    assertThat(state.getCheckpoint(1).getCheckpointTimestamp()).isEqualTo(1_000);
+  }
+
+  @Test
   void shouldAddMultipleCheckpoints() {
     // when
     state.addMarkerCheckpoint(1L, 100L, 1000L);

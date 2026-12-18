@@ -15,6 +15,7 @@ import io.camunda.zeebe.broker.exporter.stream.ExporterDirector.ExporterInitiali
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.broker.test.TestZeebeDbFactory;
 import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorControl;
@@ -112,6 +113,7 @@ public final class ExporterContainerRuntime implements CloseableSilently {
             initializationInfo,
             meterRegistry,
             InstantSource.system(),
+            ScheduledExecutorFactory.UNGATED,
             replayControl);
     container.initContainer(actor.getActorControl(), metrics, state, ExporterPhase.EXPORTING);
 

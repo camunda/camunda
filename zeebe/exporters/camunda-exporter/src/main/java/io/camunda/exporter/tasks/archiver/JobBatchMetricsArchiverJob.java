@@ -9,10 +9,9 @@ package io.camunda.exporter.tasks.archiver;
 
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.archiver.ArchiveBatch.BasicArchiveBatch;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.template.JobMetricsBatchTemplate;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import org.slf4j.Logger;
@@ -53,8 +52,8 @@ public class JobBatchMetricsArchiverJob extends ArchiverJob<BasicArchiveBatch> {
   }
 
   @Override
-  protected Map<String, List<String>> createIdsByFieldMap(
+  protected FilterByKeysQuery<String> createFilterForBatch(
       final IndexTemplateDescriptor templateDescriptor, final BasicArchiveBatch batch) {
-    return Map.of(JobMetricsBatchTemplate.ID, batch.ids());
+    return FilterByKeysQuery.of(JobMetricsBatchTemplate.ID, batch.ids());
   }
 }

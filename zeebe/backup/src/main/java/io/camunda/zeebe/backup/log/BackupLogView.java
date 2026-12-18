@@ -21,6 +21,7 @@ import io.camunda.zeebe.backup.segment.HistoryLineage;
 import io.camunda.zeebe.backup.segment.HistoryLineage.Stretch;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
 import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.segment.ManifestCodec;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import java.io.IOException;
@@ -896,7 +897,7 @@ public final class BackupLogView {
   private @Nullable HistoryManifest loadHistoryManifest(final LogId logId, final UUID historyId)
       throws IOException {
     final String key = logId.historyManifestKey(historyId);
-    final var json = reader.get(key);
+    final var json = reader.getRange(key, 0, ManifestCodec.MAX_JSON_BYTES + 1);
     if (json.isEmpty()) {
       return null;
     }

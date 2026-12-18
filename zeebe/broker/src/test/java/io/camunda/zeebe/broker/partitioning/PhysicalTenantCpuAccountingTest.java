@@ -24,13 +24,16 @@ import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.dynamic.config.state.PartitionState;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.CpuBudgetGate;
-import io.camunda.zeebe.scheduler.cpu.CpuBudgetMetrics;
 import io.camunda.zeebe.scheduler.cpu.CpuBudgetMetricsDoc;
 import io.camunda.zeebe.scheduler.cpu.CpuUsage;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
+import io.camunda.zeebe.test.util.logging.RecordingAppender;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +45,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Logger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 final class PhysicalTenantCpuAccountingTest {
@@ -57,6 +66,132 @@ final class PhysicalTenantCpuAccountingTest {
   private final ThreadGroupCpuSampler sampler = mock(ThreadGroupCpuSampler.class);
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final TenantScheduler pool = newPool();
+
+  @Test
+  void shouldReportLocalBudgetsBeforePoolsStartAndClearAlertAtCapacity() {
+    try (final var accounting = accountingWithReplicas(7)) {
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.CAPACITY)).isEqualTo(2);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.USABLE)).isEqualTo(1.5);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isEqualTo(1.75);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.OVERCOMMITTED)).isOne();
+
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(6));
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isEqualTo(1.5);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.OVERCOMMITTED)).isZero();
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(0));
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isZero();
+    }
+    assertThat(meterRegistry.getMeters()).isEmpty();
+  }
+
+  @Test
+  void shouldAlertWhenFractionalContainerCapacityIsBelowRoundedJvmProcessors() {
+    // given 1.5 CPUs from the container quota, which the JVM would report as 2 processors
+    try (final var accounting =
+        new PhysicalTenantCpuAccounting(
+            LOCAL,
+            Map.of(TENANT, SHARE),
+            topologyWithReplicas(7),
+            schedulers,
+            sampler,
+            meterRegistry,
+            new ContainerCpuCapacity(150000, 100000),
+            0)) {
+      // when / then
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.CAPACITY)).isEqualTo(1.5);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.USABLE)).isEqualTo(1.5);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isEqualTo(1.75);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.OVERCOMMITTED)).isOne();
+    }
+  }
+
+  @Test
+  void shouldNotAlertWhenBudgetExactlyFitsAfterReserve(@TempDir final Path root)
+      throws IOException {
+    // given one third of a CPU with 10% reserved
+    final var proc = Files.writeString(root.resolve("cgroup"), "0::/");
+    Files.writeString(root.resolve("cpu.max"), "10000 30000");
+    try (final var accounting =
+        new PhysicalTenantCpuAccounting(
+            LOCAL,
+            Map.of(TENANT, 0.3),
+            topologyWithReplicas(1),
+            schedulers,
+            sampler,
+            meterRegistry,
+            ContainerCpuCapacity.effectiveCapacity(1, proc, root),
+            0.1)) {
+      // then
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.USABLE)).isEqualTo(0.3);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isEqualTo(0.3);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.OVERCOMMITTED)).isZero();
+
+      // when / then
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(2));
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.OVERCOMMITTED)).isEqualTo(1);
+    }
+  }
+
+  private double brokerGauge(final BrokerCpuMetricsDoc doc) {
+    return meterRegistry.get(doc.getName()).gauge().value();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {8, 9})
+  void shouldWarnOnceWhenLocalBudgetExceedsWorkerCount(final int initialReplicas) {
+    // given a pool at capacity or already over capacity on first registration
+    final var recorder = new RecordingAppender();
+    final var logger = (Logger) LogManager.getLogger(PhysicalTenantCpuAccounting.class);
+    recorder.start();
+    logger.addAppender(recorder);
+    try (final var accounting = accountingWithReplicas(initialReplicas)) {
+      when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
+      // when
+      accounting.onPoolChanged(TENANT);
+
+      // then
+      assertThat(recorder.getAppendedEvents())
+          .filteredOn(event -> event.getLevel() == Level.WARN)
+          .hasSize(initialReplicas == 9 ? 1 : 0);
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(9));
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(9));
+      assertThat(limitGauge()).isEqualTo(2.25);
+      assertThat(recorder.getAppendedEvents())
+          .filteredOn(event -> event.getLevel() == Level.WARN)
+          .singleElement()
+          .satisfies(
+              event ->
+                  assertThat(event.getMessage().getFormattedMessage())
+                      .contains(TENANT, "2.25 cores", "2 worker threads"));
+    } finally {
+      logger.removeAppender(recorder);
+      recorder.stop();
+    }
+  }
+
+  @Test
+  void shouldNotWarnWhenDecimalBudgetExactlyMatchesWorkerCount() {
+    // given - 0.14 x 50 is 7.000000000000001 in binary floating point but exactly 7 in decimal
+    final var recorder = new RecordingAppender();
+    final var logger = (Logger) LogManager.getLogger(PhysicalTenantCpuAccounting.class);
+    recorder.start();
+    logger.addAppender(recorder);
+    final var exactPool = newPool(7);
+    when(schedulers.activePool(TENANT)).thenReturn(Optional.of(exactPool));
+    try (final var accounting = accounting(0.14, 50, 2, 0.25)) {
+      // when
+      accounting.onPoolChanged(TENANT);
+
+      // then
+      assertThat(limitGauge()).isEqualTo(7.0);
+      assertThat(recorder.getAppendedEvents())
+          .filteredOn(event -> event.getLevel() == Level.WARN)
+          .isEmpty();
+    } finally {
+      logger.removeAppender(recorder);
+      recorder.stop();
+    }
+  }
 
   @Test
   void shouldRegisterQuotaFromLocalReplicasAndReconcileOnTopologyChanges() {
@@ -354,20 +489,31 @@ final class PhysicalTenantCpuAccountingTest {
   }
 
   private static TenantScheduler newPool() {
+    return newPool(2);
+  }
+
+  private static TenantScheduler newPool(final int workerCount) {
     final var scheduler = mock(ActorScheduler.class);
     final var gate = new CpuBudgetGate();
     when(scheduler.cpuBudgetGate()).thenReturn(gate);
-    return new TenantScheduler(scheduler, new ThreadGroup(TENANT));
+    return new TenantScheduler(scheduler, new ThreadGroup(TENANT), workerCount);
   }
 
   private PhysicalTenantCpuAccounting accountingWithReplicas(final int replicas) {
+    return accounting(SHARE, replicas, 2, 0.25);
+  }
+
+  private PhysicalTenantCpuAccounting accounting(
+      final double share, final int replicas, final int processors, final double reservedFraction) {
     return new PhysicalTenantCpuAccounting(
         LOCAL,
-        Map.of(TENANT, SHARE),
+        Map.of(TENANT, share),
         topologyWithReplicas(replicas),
         schedulers,
         sampler,
-        new CpuBudgetMetrics(meterRegistry));
+        meterRegistry,
+        processors,
+        reservedFraction);
   }
 
   private static CurrentClusterConfiguration topologyWithReplicas(final int localReplicas) {

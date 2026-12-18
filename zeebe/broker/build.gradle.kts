@@ -4,6 +4,7 @@ plugins {
   id("buildlogic.sbe-conventions")
   id("buildlogic.test-jar-conventions")
   id("buildlogic.mutation-testing-conventions")
+  id("buildlogic.container-test-conventions")
 }
 
 sbe {
@@ -94,6 +95,8 @@ dependencies {
   testImplementation(project(":zeebe-exporter-test"))
   testImplementation(projectArtifact(":zeebe-db", ArtifactKind.TESTS))
   testImplementation(libs.junit.junit)
+  testImplementation(libs.org.testcontainers.testcontainers)
+  testImplementation(libs.com.github.docker.java.docker.java.api)
   testImplementation(libs.net.bytebuddy.byte.buddy)
   testImplementation(libs.org.awaitility.awaitility)
   testImplementation(libs.org.junit.vintage.junit.vintage.engine)
@@ -108,6 +111,12 @@ dependencies {
   testImplementation(libs.org.openjdk.jmh.jmh.core)
   testImplementation(libs.org.openjdk.jmh.jmh.generator.annprocess)
   testAnnotationProcessor(libs.org.openjdk.jmh.jmh.generator.annprocess)
+}
+
+tasks.named<Test>("dockerIt") {
+  systemProperty("camunda.docker.test.enabled", "true")
+  outputs.upToDateWhen { false }
+  outputs.doNotCacheIf("Depends on the local container runtime and cgroup support") { true }
 }
 
 description = "Zeebe Broker"

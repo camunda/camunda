@@ -533,8 +533,8 @@ final class BackupServiceImpl {
   /**
    * A reused backup's manifest does not record whether the log continued the previous backup
    * without a gap. A streaming backup is confirmed as not contiguous, so that a non-application gap
-   * between adjacent record positions never merges ranges. Legacy backups keep reporting no
-   * continuity, so their firstLogPosition boundary check still extends the range.
+   * between adjacent record positions never merges ranges. Legacy backups leave the boundary check
+   * to the confirmation processor.
    */
   private static void recordReusedConfirmation(
       final BackupDescriptor existingDescriptor,
@@ -720,14 +720,23 @@ final class BackupServiceImpl {
     LOG.atDebug()
         .addKeyValue("backup", inProgressBackup.id())
         .log("Confirming backup for checkpoint");
-    final var checkpointPosition = inProgressBackup.backupDescriptor().checkpointPosition();
-    final var checkpointType = inProgressBackup.backupDescriptor().checkpointType();
+    final var descriptor = inProgressBackup.backupDescriptor();
     final long firstLogPosition =
         confirmationInfo != null
             ? confirmationInfo.firstLogPosition()
             : inProgressBackup.getFirstLogPosition().orElse(-1L);
     final long contiguousWithBackupPosition =
         confirmationInfo != null ? confirmationInfo.contiguousWithBackupPosition() : -1L;
+    final var confirmation =
+        new CheckpointRecord()
+            .setCheckpointId(checkpointId)
+            .setCheckpointPosition(descriptor.checkpointPosition())
+            .setCheckpointType(descriptor.checkpointType())
+            .setFirstLogPosition(firstLogPosition)
+            .setContiguousWithBackupPosition(contiguousWithBackupPosition);
+    if (streamingSupport.formatGate().allReplicasSupport811Records()) {
+      confirmation.setCheckpointTimestamp(descriptor.checkpointTimestamp().toEpochMilli());
+    }
     final var confirmationWritten =
         logStreamWriter.tryWrite(
             WriteContext.internal(),
@@ -736,12 +745,7 @@ final class BackupServiceImpl {
                     .recordType(RecordType.COMMAND)
                     .valueType(ValueType.CHECKPOINT)
                     .intent(CheckpointIntent.CONFIRM_BACKUP),
-                new CheckpointRecord()
-                    .setCheckpointId(checkpointId)
-                    .setCheckpointPosition(checkpointPosition)
-                    .setCheckpointType(checkpointType)
-                    .setFirstLogPosition(firstLogPosition)
-                    .setContiguousWithBackupPosition(contiguousWithBackupPosition)));
+                confirmation));
     switch (confirmationWritten) {
       case Either.Left(final var error) ->
           LOG.atWarn()

@@ -75,11 +75,12 @@ final class BackupMetadataModel {
       final CheckpointEntry backup, final boolean verifiedContiguous, final boolean verifiedGap) {
     final var latest = latestBackup();
     final var range = latest == null ? null : rangeContaining(latest.checkpointId());
+    final long firstLogPosition = backup.getFirstLogPositionOrDefault();
     if (latest != null
         && range != null
         && !verifiedGap
         && (verifiedContiguous
-            || backup.getFirstLogPositionOrDefault() <= latest.checkpointPosition() + 1)) {
+            || (firstLogPosition > 0 && firstLogPosition <= latest.checkpointPosition()))) {
       ranges.put(range.start(), backup.checkpointId());
     } else {
       ranges.put(backup.checkpointId(), backup.checkpointId());

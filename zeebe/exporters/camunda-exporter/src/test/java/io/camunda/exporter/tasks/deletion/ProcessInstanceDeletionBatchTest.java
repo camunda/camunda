@@ -8,6 +8,7 @@
 package io.camunda.exporter.tasks.deletion;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration.ProcessInstanceRetentionMode;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
@@ -48,21 +49,18 @@ class ProcessInstanceDeletionBatchTest {
   }
 
   @Test
-  void shouldTreatMissingStorageOrdinalAsMainIndex() {
+  void shouldRejectProcessInstanceWithoutStorageOrdinal() {
     // given
     final var processInstances =
-        List.of(
-            processInstance(1L, null, null),
-            processInstance(2L, StorageOrdinalRelated.MAIN_INDEX, null),
-            processInstance(3L, 1, null));
+        List.of(processInstance(1L, 1, null), processInstance(2L, null, null));
 
-    // when
-    final var batch =
-        ProcessInstanceDeletionBatch.from(processInstances, ProcessInstanceRetentionMode.PI);
-
-    // then
-    assertThat(batch.storageOrdinal()).isEqualTo(StorageOrdinalRelated.MAIN_INDEX);
-    assertThat(batch.processInstanceKeys()).containsExactly(1L, 2L);
+    // when / then
+    assertThatThrownBy(
+            () ->
+                ProcessInstanceDeletionBatch.from(
+                    processInstances, ProcessInstanceRetentionMode.PI))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("process instance 2");
   }
 
   @Test

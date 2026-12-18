@@ -69,7 +69,7 @@ record MockTypedCheckpointRecord(
 
   @Override
   public long getTimestamp() {
-    return 0;
+    return position * 1000;
   }
 
   @Override
