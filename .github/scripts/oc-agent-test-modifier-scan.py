@@ -16,6 +16,10 @@ can only add a refusal, never hide one. A lexical scan cannot follow every
 alias; forms it cannot judge (computed access, re-binding test objects) are
 refused instead of being guessed at.
 
+This is defense in depth, not the gate: TypeScript offers more ways to reach
+a modifier than any lexical scan can close. Every agent PR opens as a draft,
+and the person reviewing it decides.
+
 Prints the reason and exits 1 on a refusal; exits 0 silently otherwise.
 """
 

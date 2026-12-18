@@ -1247,8 +1247,11 @@ jobs:
           COPILOT_ROUND_HEAD: ${{ needs.review.outputs.head }}
         run: |
           set -euo pipefail
-          gh label create "verified" --repo "$REPO" --color "0E8A16" \
-            --description "Fix verified green in a local Docker environment" 2>/dev/null || true
+          # `verified` is reported by the run of the change itself: the change's
+          # code loads in the process that writes the Playwright report, so it can
+          # rewrite its own result. A signal for the reviewer, not a gate.
+          gh label create "verified" --repo "$REPO" --color "0E8A16" --force \
+            --description "Its own test run went green. The change can affect that run: review the code" 2>/dev/null || true
           gh label create "unverified" --repo "$REPO" --color "FBCA04" \
             --description "Fix could not be verified green in a local Docker environment" 2>/dev/null || true
 
@@ -1364,7 +1367,7 @@ jobs:
                    elif (.url // "") | test("github.com/[^/]+/[^/]+") then (.url | capture("github.com/(?<r>[^/]+/[^/]+)/pull") | .r)
                    else $repo end) as $full_repo |
                   (.verify // "skipped") as $verify |
-                  (if $verify == "verified" then ":white_check_mark: verified"
+                  (if $verify == "verified" then ":white_check_mark: verified (by a run the change took part in: not proof)"
                    elif $verify == "unverified" then ":warning: unverified — still red with the fix"
                    elif $verify == "not-reproduced" then ":grey_question: not-reproduced (likely flake)"
                    elif $verify == "partial" then ":large_yellow_circle: partial — each change passed alone on the base, not combined with the PR'"'"'s other changes"

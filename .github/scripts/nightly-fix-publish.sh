@@ -223,7 +223,12 @@ change_md() {
   printf '\n\n**Tests:**\n'
   jq -r --arg id "$id" '(.changes // [])[] | select(.id == $id) | (.tests // [])[]
     | "- `\(.file)` › \(.test_name)"' "$meta" | defang 4000
-  [ "$(field "$id" .kind)" = "fix" ] && printf '\n**Live Docker Verify:** %s%s\n' "$v" "${d:+ — ${d}}"
+  if [ "$(field "$id" .kind)" = "fix" ]; then
+    printf '\n**Live Docker Verify:** %s%s\n' "$v" "${d:+ — ${d}}"
+    # The change's own code runs in the process that writes the report, so it
+    # can shape its verdict: a signal for the reviewer, never a substitute.
+    [ "$v" != verified ] || printf '\n_A `verified` result comes from a test run the change itself took part in, so it is not proof. Review the code._\n'
+  fi
   printf '\n'
 }
 
@@ -256,6 +261,8 @@ while IFS= read -r id; do
     missing) drop "$id" "the verify job left no verdict for it"; continue ;;
     not-reproduced) drop "$id" "not reproduced on the unmodified base"; continue ;;
     rejected) drop "$id" "$(jq -r --arg id "$id" '.[$id].detail' "$verify" | one_line_long)"; continue ;;
+    verified | unverified | skipped) ;;
+    *) drop "$id" "the verify job left an unknown verdict for it"; continue ;;
   esac
   # Checked again here: the verify job's verdict is not trusted with the token.
   reason=$("$checker" "${out_dir}/changes/${id}.patch" fix) || { drop "$id" "$reason"; continue; }

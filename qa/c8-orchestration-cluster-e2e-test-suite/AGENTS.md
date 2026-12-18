@@ -992,6 +992,10 @@ change, and runs them again. One attempt, no refinement loop:
   verification label;
 - verify left no verdict at all (it crashed) → **not published**.
 
+`verified` is a signal for the reviewer, not proof: the change's own code
+loads in the process that writes the report it is judged by. The person
+reviewing the PR is the gate.
+
 So name every test a change fixes, exactly as `/tmp/test_specs.json` spells
 it, and make each change stand on its own against the starting commit. Skip
 changes and workflow-level changes are not run.
