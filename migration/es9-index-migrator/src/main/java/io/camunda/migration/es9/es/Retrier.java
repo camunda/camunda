@@ -84,6 +84,7 @@ public final class Retrier {
   public static boolean isNonRetryableClientError(final Throwable error) {
     return switch (error) {
       case final ElasticsearchException e -> isClientError(e.status());
+      case final TransportException e -> isClientError(e.statusCode());
       case final ResponseException e -> isClientError(e.getResponse().getStatusCode());
       default -> false;
     };
