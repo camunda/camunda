@@ -154,6 +154,8 @@ runs:
       role: ${{ inputs.vault-jwt-role }}
       jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
       secrets: |
+        secret/data/products/camunda/ci/nexus PASSWORD | nexus-mirror-password;
+        secret/data/products/camunda/ci/nexus USER | nexus-mirror-username;
         secret/data/github.com/organizations/camunda NEXUS_PSW | ci-account-password;
         secret/data/github.com/organizations/camunda NEXUS_USR | ci-account-username;
         ${{ steps.checks.outputs.dockerhub-vault-path }} REGISTRY_HUB_DOCKER_COM_PSW${{ inputs.dockerhub-readonly == 'true' && '_READ_ONLY' || ''}} | dockerhub-token;
@@ -189,16 +191,16 @@ runs:
         }}
       CAMUNDA_NEXUS_MAVEN_MIRROR: >-
         [{
-          "id": "camunda-nexus",
+          "id": "nexus-mirror",
           "name": "Camunda Nexus",
           "url": "https://repository.nexus.camunda.cloud/content/groups/internal/",
           "mirrorOf": "zeebe,zeebe-snapshots"
         }]
       CAMUNDA_NEXUS_MAVEN_SERVER: >-
         [{
-          "id": "camunda-nexus",
-          "username": "${{ steps.secrets.outputs.ci-account-username }}",
-          "password": "${{ steps.secrets.outputs.ci-account-password }}"
+          "id": "nexus-mirror",
+          "username": "${{ steps.secrets.outputs.nexus-mirror-username }}",
+          "password": "${{ steps.secrets.outputs.nexus-mirror-password }}"
         }]
       # Avoid rate limiting on repo.maven.apache.org by mirroring central via Google's
       # public Maven Central mirror. Applies to all artifacts (deps, plugins, extensions, BOM).
