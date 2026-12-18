@@ -461,6 +461,58 @@ final class RaftReadLeaderConfigurationTest {
   }
 
   @Test
+  void shouldNotRelayTheAnswerOfALeaderThatAForcedConfigurationLeftOut() {
+    // given five voters, two of which force a configuration of themselves, while the leader still
+    // reaches the other two and so a quorum of the members it had
+    final var cluster = startCluster(true, ID1, ID2, ID3, ID4, ID5);
+    final var leader = awaitLeader(cluster);
+    final var caller = followersOf(cluster, leader).get(0);
+    final var kept = followersOf(cluster, leader).get(1);
+    caller.disallowCampaigning().join();
+    kept.disallowCampaigning().join();
+    final var members =
+        List.of(member(idOf(caller), Type.ACTIVE, 0L), member(idOf(kept), Type.ACTIVE, 0L));
+    caller.forceConfigure(members, List.of(), 3L).orTimeout(30, TimeUnit.SECONDS).join();
+
+    // when one of them reads the configuration of the leader through the other
+    final var read = kept.readLeaderConfiguration(idOf(caller));
+
+    // then it does not get the configuration of that leader: a member only forwards to a leader
+    // that is in its configuration
+    assertThat(read)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(RaftException.NoLeader.class);
+  }
+
+  @Test
+  void shouldNotAnswerAReadWhoseConfigurationChangedBeforeAQuorumConfirmedIt() {
+    // given a leader that waits for the answers of its followers to confirm a read
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var release = new CompletableFuture<Void>();
+    protocols
+        .get(idOf(leader))
+        .interceptResponse(AppendResponse.class, response -> release.thenApply(ok -> response));
+    final var before = configurationOf(leader);
+    final var answer = askerOf(ID9, 0L).readConfiguration(idOf(leader), request(ID9));
+    onRaftThread(leader, () -> null);
+
+    // when the leader appends another configuration before the answers arrive
+    final var change = sendReconfigure(leader, List.copyOf(before.newMembers()), List.of(), 5L);
+    Awaitility.await("the leader has the new configuration")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> configurationOf(leader).index() > before.index());
+    release.complete(null);
+
+    // then the read is not answered: the quorum confirmed the leader of another configuration
+    final var response = answer.orTimeout(10, TimeUnit.SECONDS).join();
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.NO_LEADER);
+    assertThat(change.orTimeout(30, TimeUnit.SECONDS).join().status()).isEqualTo(Status.OK);
+  }
+
+  @Test
   void shouldReadThroughAMemberThatWasReplacedWhileTheReaderLagged() {
     // given a member that gets no entries from the leader, so its configuration does not change
     final var cluster = startCluster(true, ID1, ID2, ID3, ID4, ID5);
