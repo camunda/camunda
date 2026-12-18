@@ -357,7 +357,7 @@ def test_oc_agent_playwright_starts_from_a_fresh_home_and_no_agent_temp_files(bo
     assert f"HOME={box.agent_home}" in env
     assert "npm_config_userconfig=/dev/null" in env
     assert "sudo -n find /tmp /var/tmp /dev/shm -xdev -mindepth 1 -user agent -delete" in box.calls()
-    assert "oc-agent-exec -- env -i" in box.calls()
+    assert "oc-agent-exec --private-tmp -- env -i" in box.calls()
 
 
 def test_oc_agent_playwright_does_not_copy_a_report_symlink(box):

@@ -14,20 +14,41 @@
 # links into /usr/lib/jvm, mvn into /usr/share), and the runner later executes
 # them.
 #
-# Usage: sudo -n oc-agent-exec [--no-network] -- <command> [args]...
+# With --private-tmp, /tmp, /var/tmp and /dev/shm are empty tmpfs mounts that
+# end with the command, so nothing a test run writes there outlives it. They are
+# capped in size (3.25 GiB together) and in files, which cost memory even when
+# empty, to leave memory for the services under test;
+# Chromium needs /dev/shm, Playwright its artifacts in /tmp. A symlinked one
+# fails the call rather than stay shared. agent-ro goes without: the agent's
+# inputs are in the host's /tmp.
+#
+# Usage: sudo -n oc-agent-exec [--no-network] [--private-tmp] -- <command> [args]...
 set -euo pipefail
 
+usage() { echo "usage: oc-agent-exec [--no-network] [--private-tmp] -- <command> [args]..." >&2; exit 2; }
 unshare_args=(--mount --propagation private)
-if [ "${1:-}" = "--no-network" ]; then
-  unshare_args+=(--net)
+private_tmp=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --no-network) unshare_args+=(--net) ;;
+    --private-tmp) private_tmp=1 ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
   shift
-fi
-[ "${1:-}" = "--" ] && shift
-[ "$#" -gt 0 ] || { echo "usage: oc-agent-exec [--no-network] -- <command> [args]..." >&2; exit 2; }
+done
+[ "$#" -gt 0 ] || usage
 [ "$(id -u)" = 0 ] || { echo "oc-agent-exec: must run as root, through sudo" >&2; exit 1; }
 
 # shellcheck disable=SC2016 # expanded by the inner shell
 exec unshare "${unshare_args[@]}" -- /bin/bash -c '
+  if [ "$0" = 1 ]; then
+    for spec in /tmp:2g:100k /var/tmp:256m:10k /dev/shm:1g:10k; do
+      IFS=: read -r dir size inodes <<< "$spec"
+      [ -d "$dir" ] && [ ! -L "$dir" ] || { echo "oc-agent-exec: $dir is not a plain directory" >&2; exit 1; }
+      mount -t tmpfs -o "mode=1777,nosuid,nodev,size=${size},nr_inodes=${inodes}" oc-agent-tmp "$dir" || exit 1
+    done
+  fi
   for dir in /usr /opt /etc; do
     if [ -d "$dir" ] && [ ! -L "$dir" ]; then
       mount --bind "$dir" "$dir" && mount -o remount,bind,ro "$dir" || exit 1
@@ -38,4 +59,4 @@ exec unshare "${unshare_args[@]}" -- /bin/bash -c '
       mount -t tmpfs -o mode=000,size=4k oc-agent-hidden "$dir" || exit 1
     fi
   done
-  exec setpriv --reuid=agent --regid=agent --init-groups -- "$@"' oc-agent-exec "$@"
+  exec setpriv --reuid=agent --regid=agent --init-groups -- "$@"' "$private_tmp" "$@"

@@ -9,9 +9,10 @@
 # processes, and reaches nothing but loopback, where the verify environment
 # listens. Each run copies the suite (/etc/oc-agent/suite) to /home/agent/run,
 # so the reports land there, and ends by killing every process of the agent user.
-# It starts from a fresh HOME and no temporary file of the agent user, so nothing
-# an earlier run or agent-ro call left (an ~/.npmrc that preloads code, say)
-# reaches this one.
+# It starts from a fresh HOME and a private, empty /tmp, /var/tmp and /dev/shm
+# (oc-agent-exec --private-tmp), so nothing an earlier run or agent-ro call left
+# (an ~/.npmrc that preloads code, say) reaches this one, and nothing the tests
+# write to those directories outlives the run.
 #
 # Usage: oc-agent-playwright [--env NAME=VALUE]... [--report <file>] -- <playwright test args>...
 #   --env     passes one variable to the run; only the names below are accepted
@@ -64,7 +65,7 @@ run=/home/agent/run
 home=/home/agent/home
 
 as_agent() {
-  sudo -n /usr/libexec/oc-agent/oc-agent-exec -- env -i \
+  sudo -n /usr/libexec/oc-agent/oc-agent-exec --private-tmp -- env -i \
     HOME="$home" \
     npm_config_userconfig=/dev/null \
     PATH="$node_path" \
