@@ -110,7 +110,12 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   private static boolean isSecret(final String key) {
     return SECRET.matcher(key).find()
-        || SECRET.matcher(IGNORED_IN_NAMES.matcher(key).replaceAll("")).find();
+        || SECRET.matcher(withoutIgnoredCharacters(key)).find()
+        || SECRET.matcher(withoutIgnoredCharacters(key.replace('_', '.'))).find();
+  }
+
+  private static String withoutIgnoredCharacters(final String name) {
+    return IGNORED_IN_NAMES.matcher(name).replaceAll("");
   }
 
   private static String entry(final ConfigurableEnvironment environment, final String key) {
