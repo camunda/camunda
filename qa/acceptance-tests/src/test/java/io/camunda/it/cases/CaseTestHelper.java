@@ -100,6 +100,11 @@ final class CaseTestHelper {
   }
 
   static void completeJob(final CamundaClient client, final String jobType) {
+    completeJob(client, jobType, Map.of());
+  }
+
+  static void completeJob(
+      final CamundaClient client, final String jobType, final Map<String, Object> variables) {
     final Set<Long> completed = new HashSet<>();
     Awaitility.await("one job of type " + jobType + " is activated and completed")
         .atMost(Duration.ofSeconds(30))
@@ -116,7 +121,7 @@ final class CaseTestHelper {
                   .getJobs()
                   .forEach(
                       job -> {
-                        client.newCompleteCommand(job.getKey()).send().join();
+                        client.newCompleteCommand(job.getKey()).variables(variables).send().join();
                         completed.add(job.getKey());
                       });
               assertThat(completed).hasSize(1);
