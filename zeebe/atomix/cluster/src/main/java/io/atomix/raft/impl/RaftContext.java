@@ -95,6 +95,7 @@ import io.camunda.zeebe.util.logging.ThrottledLogger;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Random;
@@ -105,6 +106,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.agrona.CloseHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -238,86 +240,94 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
             localMemberId.id(),
             this::onUncaughtException);
 
-    // Open the metadata store.
-    meta = storage.openMetaStore();
+    final var closeOnFailure = new ArrayDeque<AutoCloseable>();
+    try {
+      // Open the metadata store.
+      meta = storage.openMetaStore();
+      closeOnFailure.push(meta);
 
-    // Load the current term and last vote from disk.
-    term = meta.loadTerm();
-    lastVotedFor = meta.loadVote();
-    lastVotedForIncarnation = meta.loadVoteIncarnation();
-    // Construct the core log, reader, writer, and compactor.
-    raftLog =
-        storage.openLog(
-            meta,
-            () ->
-                createThreadContext(
-                    "raft-log",
-                    partitionId,
-                    threadContextFactory,
-                    localMemberId.id(),
-                    error -> threadContext.execute(() -> onUncaughtException(error))));
+      // Load the current term and last vote from disk.
+      term = meta.loadTerm();
+      lastVotedFor = meta.loadVote();
+      lastVotedForIncarnation = meta.loadVoteIncarnation();
+      // Construct the core log, reader, writer, and compactor.
+      raftLog =
+          storage.openLog(
+              meta,
+              () ->
+                  createThreadContext(
+                      "raft-log",
+                      partitionId,
+                      threadContextFactory,
+                      localMemberId.id(),
+                      error -> threadContext.execute(() -> onUncaughtException(error))));
+      closeOnFailure.push(raftLog);
 
-    // Open the snapshot store.
-    persistedSnapshotStore = storage.getPersistedSnapshotStore();
-    persistedSnapshotStore.addSnapshotListener(new SnapshotStoreListener());
-    // Update the current snapshot because the listener only notifies when a new snapshot is
-    // created.
-    persistedSnapshotStore
-        .getLatestSnapshot()
-        .ifPresent(persistedSnapshot -> currentSnapshot = persistedSnapshot);
-    StateUtil.verifySnapshotLogConsistent(
-        partitionId.number(),
-        getCurrentSnapshotIndex(),
-        raftLog.getFirstIndex(),
-        raftLog.isEmpty(),
-        raftLog::reset,
-        LOGGER);
+      // Open the snapshot store.
+      persistedSnapshotStore = storage.getPersistedSnapshotStore();
+      final var listener = new SnapshotStoreListener();
+      persistedSnapshotStore.addSnapshotListener(listener);
+      closeOnFailure.push(() -> persistedSnapshotStore.removeSnapshotListener(listener));
+      // Update the current snapshot because the listener only notifies when a new snapshot is
+      // created.
+      persistedSnapshotStore
+          .getLatestSnapshot()
+          .ifPresent(persistedSnapshot -> currentSnapshot = persistedSnapshot);
+      StateUtil.verifySnapshotLogConsistent(
+          partitionId.number(),
+          getCurrentSnapshotIndex(),
+          raftLog.getFirstIndex(),
+          raftLog.isEmpty(),
+          raftLog::reset,
+          LOGGER);
 
-    logCompactor =
-        new LogCompactor(
-            threadContext,
-            raftLog,
-            partitionConfig.getPreferSnapshotReplicationThreshold(),
-            new RaftServiceMetrics(name, meterRegistry));
+      logCompactor =
+          new LogCompactor(
+              threadContext,
+              raftLog,
+              partitionConfig.getPreferSnapshotReplicationThreshold(),
+              new RaftServiceMetrics(name, meterRegistry));
 
-    snapshotChunkSize = partitionConfig.getSnapshotChunkSize();
+      snapshotChunkSize = partitionConfig.getSnapshotChunkSize();
 
-    this.partitionConfig = partitionConfig;
-    cluster = new RaftClusterContext(localMemberId, this);
+      this.partitionConfig = partitionConfig;
+      cluster = new RaftClusterContext(localMemberId, this);
 
-    replicationMetrics = new RaftReplicationMetrics(name, meterRegistry);
-    replicationMetrics.setAppendIndex(raftLog.getLastIndex());
-    lastHeartbeat = System.currentTimeMillis();
+      replicationMetrics = new RaftReplicationMetrics(name, meterRegistry);
+      replicationMetrics.setAppendIndex(raftLog.getLastIndex());
+      lastHeartbeat = System.currentTimeMillis();
 
-    // Register protocol listeners.
-    registerHandlers(protocol);
-    started = true;
+      // Register protocol listeners.
+      closeOnFailure.push(() -> unregisterHandlers(protocol));
+      registerHandlers(protocol);
+      started = true;
 
-    if (meta.hasCommitIndex()) {
-      setCommitIndex(meta.commitIndex());
-    }
+      if (meta.hasCommitIndex()) {
+        setCommitIndex(meta.commitIndex());
+      }
 
-    LOGGER.debug(
-        "Server started with term={}, lastVotedFor={}, lastFlushedIndex={}, commitIndex={}",
-        term,
-        lastVotedFor,
-        meta.loadLastFlushedIndex(),
-        commitIndex);
+      LOGGER.debug(
+          "Server started with term={}, lastVotedFor={}, lastFlushedIndex={}, commitIndex={}",
+          term,
+          lastVotedFor,
+          meta.loadLastFlushedIndex(),
+          commitIndex);
 
-    // initialize the listener after setCommitIndex has been called
-    awaitingReadyCommitListener = new AwaitingReadyCommitListener();
+      // initialize the listener after setCommitIndex has been called
+      awaitingReadyCommitListener = new AwaitingReadyCommitListener();
 
-    if (!raftLog.isEmpty() && term == 0) {
-      // This will only happen when metastore is empty because the node has just restored from a
-      // backup. Backup only contains the logs. Other case, where this can happen is when the meta
-      // file was manually deleted to recover from an unexpected bug.
-      // In both cases, we should not restart the term from 0 because the assumption in raft is that
-      // the term always increase. After restore, it is safe to restart the term at the last log's
-      // term. During the first election, the term will be incremented by 1.
-      // In the second case, it is possible that the actual term is higher. But it is still safe to
-      // set it to last log's term because the actual term will be set when this node gets the first
-      // message from other healthy replicas.
-      setTerm(raftLog.getLastEntry().term());
+      if (!raftLog.isEmpty() && term == 0) {
+        // A backup restores the log without its metadata. Start at the last logged term rather
+        // than zero so the first election uses a higher term. If the metadata was manually
+        // deleted, a healthy replica may still report a higher term on first contact.
+        setTerm(raftLog.getLastEntry().term());
+      }
+    } catch (final Throwable failure) {
+      // No server will be returned to shut down. Stop callbacks before unmapping the log.
+      started = false;
+      CloseHelper.close(failure::addSuppressed, threadContext);
+      CloseHelper.closeAll(failure::addSuppressed, closeOnFailure);
+      throw failure;
     }
   }
 
