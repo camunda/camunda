@@ -231,9 +231,14 @@ final class RaftReadLeaderConfigurationTest {
                 .join()
                 .status())
         .isEqualTo(Status.OK);
-    Awaitility.await("the follower knows the fence entry")
+    // only a committed fence entry is answered with FENCED
+    Awaitility.await("the follower knows the fence entry as committed")
         .atMost(Duration.ofSeconds(10))
-        .until(() -> follower.configuration().join().fenced().size() == 1);
+        .until(
+            () -> {
+              final var view = follower.configuration().join();
+              return view.fenced().size() == 1 && view.committed();
+            });
 
     // when member 9 of the fenced incarnation asks the leader and a follower
     final var throughLeader = askerOf(ID9, 5L).readConfiguration(idOf(leader), request(ID9)).join();
