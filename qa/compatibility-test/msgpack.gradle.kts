@@ -2,70 +2,77 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
 import java.util.HexFormat
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 
-// Temporary: ./gradlew :camunda-qa-compatibility-test:msgpackCompatibility --continue
-// The distribution's git.properties identifies 5fe8dc8023912a905672cf8ab17865c4d02b1743.
-// Compared with 261a066a1f6, only CheckpointRecord changed among the 220 fixture types.
-// See Fixtures for the timestamp bridge. Remove this script, its apply line and src/msgpack
-// after migration. No task here is attached to test, check or a published configuration.
-
-val snapshot = "8.11.0-20261217.135751-1003"
-val sha256 = "d6d4c6a12409336807215ba5d29e170487f485696fe3e5fe669dd5ad06a1a5df"
-val repo = "https://artifacts.camunda.com/artifactory/zeebe-io-snapshots/io/camunda"
+// Temporary migration check. Remove together with the CI step, apply line and src/msgpack.
 val work = layout.buildDirectory.dir("msgpack").get().asFile
-val archive = work.resolve("camunda-zeebe-$snapshot.tar.gz")
+val archive = work.resolve("camunda-zeebe-8.11.0-SNAPSHOT.tar.gz")
+val baseline = work.resolve("baseline")
 
-// Probe the moving snapshot, but never compile against it or put it on a runner classpath.
+// Resolve the distribution once per run: individual modules can be published at different times.
+// Timestamped snapshots expire, so a fixed build number would eventually break clean CI runners.
+val download = tasks.register("downloadMsgpackBaseline") {
+  val target = archive
+  val repo = "https://artifacts.camunda.com/artifactory/zeebe-io-snapshots/io/camunda/camunda-zeebe/8.11.0-SNAPSHOT"
+  outputs.file(target)
+  outputs.upToDateWhen { false }
+  doLast {
+    val metadata = URI("$repo/maven-metadata.xml").toURL().openConnection().apply {
+      setRequestProperty("User-Agent", "Gradle")
+    }.getInputStream().bufferedReader().use { it.readText() }
+    val entry = metadata.split("<snapshotVersion>").drop(1)
+      .map { it.substringBefore("</snapshotVersion>") }
+      .single { "<extension>tar.gz</extension>" in it && "<classifier>" !in it }
+    val version = Regex("<value>(8[.]11[.]0-[0-9.]+-[0-9]+)</value>").find(entry)?.groupValues?.get(1)
+      ?: error("No distribution snapshot in $repo")
+    val url = URI("$repo/camunda-zeebe-$version.tar.gz").toURL()
+    val request = url.openConnection() as HttpURLConnection
+    val expected = try {
+      request.requestMethod = "HEAD"
+      check(request.responseCode == 200) { "Cannot check $version: HTTP ${request.responseCode}" }
+      checkNotNull(request.getHeaderField("X-Checksum-Sha256")) { "Missing SHA-256 for $version" }
+    } finally {
+      request.disconnect()
+    }
+    logger.lifecycle("MessagePack baseline: $version (SHA-256 $expected)")
+
+    fun checksum(): String {
+      val digest = MessageDigest.getInstance("SHA-256")
+      target.inputStream().use { input ->
+        java.security.DigestInputStream(input, digest).use { it.transferTo(java.io.OutputStream.nullOutputStream()) }
+      }
+      return HexFormat.of().formatHex(digest.digest())
+    }
+
+    if (!target.exists() || checksum() != expected) {
+      url.openStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+      check(checksum() == expected) { "Wrong SHA-256 for $version" }
+    }
+  }
+}
+
+val unpack = tasks.register<Sync>("unpackMsgpackBaseline") {
+  dependsOn(download)
+  from(tarTree(archive)) { include("**/lib/*.jar") }
+  into(baseline)
+}
+
+// Inspect the exact jar used for fixture discovery, not a separately resolved protocol snapshot.
 val available = work.resolve("property-tree-available")
 val probe = tasks.register("probeMsgpackSnapshot") {
+  dependsOn(unpack)
   val marker = available
-  val base = "$repo/zeebe-protocol-impl/8.11.0-SNAPSHOT"
-  val dist = "$repo/camunda-zeebe/8.11.0-SNAPSHOT"
-  val pinned = snapshot
-  val checksum = sha256
+  val protocol = fileTree(baseline) { include("**/zeebe-protocol-impl-*.jar") }
   doLast {
-    marker.parentFile.mkdirs()
     marker.delete()
-    fun latest(repository: String, extension: String): String {
-      val metadata = URI("$repository/maven-metadata.xml").toURL().openConnection().apply {
-        setRequestProperty("User-Agent", "Gradle")
-      }.getInputStream().bufferedReader().use { it.readText() }
-      val entry = metadata.split("<snapshotVersion>").drop(1)
-        .map { it.substringBefore("</snapshotVersion>") }
-        .single { "<extension>$extension</extension>" in it && "<classifier>" !in it }
-      return Regex("<value>(8[.]11[.]0-[0-9.]+-[0-9]+)</value>").find(entry)?.groupValues?.get(1)
-        ?: error("No $extension snapshot in $repository")
-    }
-
-    val version = latest(base, "jar")
-    val url = URI("$base/zeebe-protocol-impl-$version.jar").toURL()
     val job = "io/camunda/zeebe/protocol/impl/record/value/job/JobRecord"
-    val entries = ZipInputStream(url.openStream().buffered()).use { zip ->
-      generateSequence { zip.nextEntry?.name }.toSet()
-    }
-    check("$job.class" in entries) { "Missing JobRecord in $version" }
-    if ("${job}Codec.class" in entries) {
-      logger.lifecycle("Skipping MessagePack compatibility: $version already uses generated codecs")
-    } else {
-      // Build numbers are module-specific. Compare the complete distribution, not the
-      // protocol jar's version, and avoid downloading a second 440 MB archive.
-      val latestDist = latest(dist, "tar.gz")
-      val request = URI("$dist/camunda-zeebe-$latestDist.tar.gz").toURL().openConnection() as HttpURLConnection
-      val latestHash = try {
-        request.requestMethod = "HEAD"
-        check(request.responseCode == 200) { "Cannot check $latestDist: HTTP ${request.responseCode}" }
-        checkNotNull(request.getHeaderField("X-Checksum-Sha256")) { "Missing SHA-256 for $latestDist" }
-      } finally {
-        request.disconnect()
-      }
-      if (latestDist == pinned) {
-        check(latestHash == checksum) { "Published SHA-256 changed for pinned distribution $pinned" }
-        logger.lifecycle("Latest distribution matches MessagePack baseline $pinned (SHA-256 verified)")
+    ZipFile(protocol.singleFile).use { jar ->
+      check(jar.getEntry("$job.class") != null) { "Missing JobRecord in ${jar.name}" }
+      if (jar.getEntry("${job}Codec.class") != null) {
+        logger.lifecycle("Skipping MessagePack compatibility: the published distribution uses generated codecs")
       } else {
-        logger.lifecycle("Latest property-tree distribution: $latestDist ($latestHash). Keeping pin $pinned ($checksum).")
+        marker.writeText(jar.name)
       }
-      marker.writeText(version)
     }
   }
 }
@@ -73,38 +80,10 @@ val probe = tasks.register("probeMsgpackSnapshot") {
 fun Task.whileAvailable() {
   val marker = available
   dependsOn(probe)
-  onlyIf("latest protocol snapshot still uses the property tree") { marker.exists() }
+  onlyIf("published distribution still uses the property tree") { marker.exists() }
 }
 
-val download = tasks.register("downloadMsgpackBaseline") {
-  whileAvailable()
-  val target = archive
-  val checksum = sha256
-  val address = "$repo/camunda-zeebe/8.11.0-SNAPSHOT/${archive.name}"
-  outputs.file(target)
-  doLast {
-    val digest = MessageDigest.getInstance("SHA-256")
-    if (!target.exists()) {
-      URI(address).toURL().openStream().use { input -> target.outputStream().use { input.copyTo(it) } }
-    }
-    target.inputStream().use { input ->
-      java.security.DigestInputStream(input, digest).use { it.transferTo(java.io.OutputStream.nullOutputStream()) }
-    }
-    if (HexFormat.of().formatHex(digest.digest()) != checksum) {
-      target.delete()
-      error("Wrong SHA-256 for ${target.name}")
-    }
-  }
-}
-
-val unpack = tasks.register<Sync>("unpackMsgpackBaseline") {
-  whileAvailable()
-  dependsOn(download)
-  from(tarTree(archive)) { include("**/lib/*.jar") }
-  into(work.resolve("baseline"))
-}
-
-val old = files(fileTree(work.resolve("baseline")) { include("**/*.jar") }).builtBy(unpack)
+val old = files(fileTree(baseline) { include("**/*.jar") }).builtBy(unpack)
 val current = configurations.create("msgpackCurrent") {
   isCanBeConsumed = false
   attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME)) }
@@ -161,6 +140,6 @@ verifyNew.configure { dependsOn(generateNew, generateOld) }
 verifyOld.configure { dependsOn(generateNew, generateOld) }
 tasks.register("msgpackCompatibility") {
   group = "verification"
-  description = "Cross-read Zeebe records and state with the pinned $snapshot distribution."
+  description = "Cross-read Zeebe records and state with the latest 8.11.0-SNAPSHOT distribution."
   dependsOn(verifyOld, verifyNew)
 }

@@ -10,13 +10,11 @@ package io.camunda.compat;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.camunda.zeebe.engine.state.instance.TaskListenerIndicesRecord;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeTaskListenerEventType;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.msgpack.value.StringValue;
-import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageRecord;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationPropertiesImpl;
 import io.camunda.zeebe.protocol.record.RecordValue;
@@ -54,7 +52,7 @@ final class Compatibility {
   /** One entry per fully qualified class name. Jackson stores each MessagePack buffer as Base64. */
   record Inputs(byte[] defaults, byte[] full, byte[] unknown, byte[] dirty) {}
 
-  // Keep the pinned class name as the fixture ID on both sides, even for extracted nested types.
+  // Keep the published class name as the fixture ID on both sides, even for extracted nested types.
   private static String currentClassName(final String fixtureName) {
     return switch (fixtureName) {
       case "io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord$TransformerVersion" ->
@@ -105,7 +103,7 @@ final class Compatibility {
         (fixtureName, value, seeds, scenario) -> {
           final String id = fixtureName + "#" + scenario;
           populate(value, seeds, scenario);
-          final var result = snapshot(value, old);
+          final var result = snapshot(value);
           final String defaultId = fixtureName + "#defaults";
           if (scenario.equals("reset")) {
             check("reset", cases.required(defaultId), result);
@@ -141,7 +139,7 @@ final class Compatibility {
           final var expected = peerCases.required(id);
           wrap(value, seeds.dirty());
           wrap(value, expected.required("bytes").binaryValue());
-          check("cross-decode", expected, snapshot(value, old));
+          check("cross-decode", expected, snapshot(value));
           check("independent encoding", expected, ownCases.required(id));
         });
   }
@@ -304,17 +302,11 @@ final class Compatibility {
     return bytes;
   }
 
-  private static JsonNode snapshot(final Object value, final boolean old) throws Exception {
+  private static JsonNode snapshot(final Object value) throws Exception {
     final var node = JSON.createObjectNode();
     final var bytes = encode(value);
     node.put("bytes", Base64.getEncoder().encodeToString(bytes));
     final JsonNode data = JSON.valueToTree(semantic(value));
-    // Only the old JSON lacks this key. Require the current JSON to expose what the old
-    // codec actually preserved, not merely a constant or an undeclared wire property.
-    if (old && value instanceof CheckpointRecord) {
-      ((ObjectNode) data)
-          .set("checkpointTimestamp", MSGPACK.readTree(bytes).required("checkpointTimestamp"));
-    }
     node.set("semantic", data);
     return JSON.readTree(JSON.writeValueAsBytes(node));
   }
