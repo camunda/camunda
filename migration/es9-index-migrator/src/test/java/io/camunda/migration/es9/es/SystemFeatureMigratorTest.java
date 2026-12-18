@@ -80,6 +80,18 @@ final class SystemFeatureMigratorTest {
   }
 
   @Test
+  void shouldTellThatAMigrationIsRunningOnlyWhileItIsInProgress() throws IOException {
+    // given
+    statuses(InProgress, MigrationNeeded, Error, NoMigrationNeeded);
+
+    // when / then
+    assertThat(migration.isRunning()).isTrue();
+    assertThat(migration.isRunning()).isFalse();
+    assertThat(migration.isRunning()).isFalse();
+    assertThat(migration.isRunning()).isFalse();
+  }
+
+  @Test
   void shouldStartNothingWhenNoMigrationIsNeeded() throws IOException {
     // given
     statuses(NoMigrationNeeded);

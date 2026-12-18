@@ -198,18 +198,31 @@ public final class MigrateExecutor {
 
   /**
    * The result of a run that gave up before it changed anything. The state is clean, and the apps
-   * may start, only if no earlier run left an unfinished copy: its temporary copy can be the only
-   * copy of an index whose source is gone, and an app that starts then can create an empty index
-   * under the source's name.
+   * may start, only if an earlier run left nothing behind that they must not meet:
+   *
+   * <ul>
+   *   <li>an unfinished copy: its temporary copy can be the only copy of an index whose source is
+   *       gone, and an app that starts then can create an empty index under the source's name;
+   *   <li>stopped ILM, in the oc group: an earlier pod may have stopped it and died;
+   *   <li>a running migration of the system indices, in the optimize group.
+   * </ul>
    */
   private ModeResult giveUpBeforeAnyChange(final Group group, final String reason)
       throws IOException {
     final var unfinished = unfinishedCopies(group);
-    if (unfinished.isEmpty()) {
-      return new ModeResult.NeedsHumanClean(reason);
+    if (!unfinished.isEmpty()) {
+      return new ModeResult.NeedsHumanUnclean(
+          reason + ", and an earlier run left unfinished copies of " + unfinished);
     }
-    return new ModeResult.NeedsHumanUnclean(
-        reason + ", and an earlier run left unfinished copies of " + unfinished);
+    if (group == Group.OC && !ilm.start()) {
+      return new ModeResult.NeedsHumanUnclean(
+          ReasonCode.ILM_NOT_STARTED.with(reason + ", and ILM could not be started again"));
+    }
+    if (group == Group.OPTIMIZE && systemFeatures.isRunning()) {
+      return new ModeResult.NeedsHumanUnclean(
+          reason + ", and a migration of the system features is still running");
+    }
+    return new ModeResult.NeedsHumanClean(reason);
   }
 
   /**
