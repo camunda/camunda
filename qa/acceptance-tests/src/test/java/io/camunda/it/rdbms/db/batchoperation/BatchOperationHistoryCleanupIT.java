@@ -10,6 +10,7 @@ package io.camunda.it.rdbms.db.batchoperation;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 
 import io.camunda.db.rdbms.write.RdbmsWriterConfig;
+import io.camunda.db.rdbms.write.RdbmsWriterConfig.HistoryConfig;
 import io.camunda.db.rdbms.write.service.HistoryCleanupService;
 import io.camunda.it.rdbms.db.fixtures.AuditLogFixtures;
 import io.camunda.it.rdbms.db.fixtures.BatchOperationFixtures;
@@ -20,6 +21,7 @@ import io.camunda.search.entities.BatchOperationType;
 import io.camunda.search.query.BatchOperationItemQuery;
 import io.camunda.security.core.authz.ResourceAccessChecks;
 import java.time.OffsetDateTime;
+import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -186,6 +188,69 @@ public class BatchOperationHistoryCleanupIT {
   }
 
   @TestTemplate
+  public void shouldDateAllLateBatchOperationAuditLogsWhenMoreThanCleanupBatchSize(
+      final CamundaRdbmsTestApplication testApplication) {
+    // GIVEN
+    // One cleanup dates at most one batch of late entries. The batch operation must outlive the
+    // cleanup, so the next cleanup can still copy its date to the remaining entries.
+    final var rdbmsService = testApplication.getRdbmsService();
+    final var config =
+        new RdbmsWriterConfig.Builder()
+            .partitionId(0)
+            .history(HistoryConfig.builder().historyCleanupBatchSize(1).build())
+            .build();
+    final var rdbmsWriter = rdbmsService.createWriter(config);
+    final var historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriter, rdbmsService.getProcessInstanceReader());
+    final var batchOperationReader = rdbmsService.getBatchOperationReader();
+    final var auditLogReader = rdbmsService.getAuditLogReader();
+    final int partition = uniquePartitionId();
+
+    final var batchOperation =
+        BatchOperationFixtures.createAndSaveBatchOperation(rdbmsWriter, b -> b);
+    final var batchOperationKey = batchOperation.batchOperationKey();
+    final OffsetDateTime now = OffsetDateTime.now();
+    historyCleanupService.scheduleBatchOperationForHistoryCleanup(
+        batchOperationKey, batchOperation.operationType(), now);
+    rdbmsWriter.flush();
+    final var firstLateAuditLog =
+        AuditLogFixtures.createAndSaveAuditLog(
+            rdbmsWriter,
+            b ->
+                b.entityKey(batchOperationKey)
+                    .entityType(AuditLogEntityType.BATCH)
+                    .partitionId(partition));
+    final var secondLateAuditLog =
+        AuditLogFixtures.createAndSaveAuditLog(
+            rdbmsWriter,
+            b ->
+                b.entityKey(batchOperationKey)
+                    .entityType(AuditLogEntityType.BATCH)
+                    .partitionId(partition));
+    final OffsetDateTime cleanupDate =
+        now.plus(HistoryConfig.DEFAULT_BATCH_OPERATION_HISTORY_TTL).plusSeconds(1);
+
+    // WHEN the first cleanup dates only one of the entries
+    historyCleanupService.cleanupHistory(partition, cleanupDate);
+
+    // THEN the batch operation is kept for the other entry
+    assertThat(batchOperationReader.findOne(batchOperationKey)).isPresent();
+
+    // WHEN the next cleanup runs
+    historyCleanupService.cleanupHistory(partition, cleanupDate);
+
+    // THEN both entries were dated and deleted
+    assertThat(
+            auditLogReader.getById(
+                firstLateAuditLog.auditLogKey(), ResourceAccessChecks.disabled()))
+        .isNull();
+    assertThat(
+            auditLogReader.getById(
+                secondLateAuditLog.auditLogKey(), ResourceAccessChecks.disabled()))
+        .isNull();
+  }
+
+  @TestTemplate
   public void shouldNOTCleanupBatchOperations(final CamundaRdbmsTestApplication testApplication) {
     // GIVEN
     final var rdbmsService = testApplication.getRdbmsService();
@@ -224,5 +289,10 @@ public class BatchOperationHistoryCleanupIT {
     assertThat(batchOperationItemReader.search(query).total()).isEqualTo(5);
     assertThat(auditLogReader.getById(auditLog.auditLogKey(), ResourceAccessChecks.disabled()))
         .isNotNull();
+  }
+
+  /** Keeps the audit log entries of a test apart from those other tests write to the database. */
+  private static int uniquePartitionId() {
+    return ThreadLocalRandom.current().nextInt(1_000, 1_000_000);
   }
 }
