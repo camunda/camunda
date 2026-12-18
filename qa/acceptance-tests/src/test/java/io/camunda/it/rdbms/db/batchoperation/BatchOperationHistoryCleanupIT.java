@@ -135,6 +135,57 @@ public class BatchOperationHistoryCleanupIT {
   }
 
   @TestTemplate
+  public void shouldKeepBatchOperationUntilOtherPartitionReconcilesItsAuditLogs(
+      final CamundaRdbmsTestApplication testApplication) {
+    // GIVEN
+    // Partition 1 writes the audit log entries of a batch operation, and its history cleanup sets
+    // their dates. When partition 0 cleans up first, the batch operation must survive until
+    // partition 1 has set those dates, or the entries stay undated forever (#72027).
+    final var rdbmsService = testApplication.getRdbmsService();
+    final var config = new RdbmsWriterConfig.Builder().partitionId(0).build();
+    final var rdbmsWriter = rdbmsService.createWriter(config);
+    final var historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriter, rdbmsService.getProcessInstanceReader());
+    final var batchOperationReader = rdbmsService.getBatchOperationReader();
+    final var auditLogReader = rdbmsService.getAuditLogReader();
+
+    final var batchOperation =
+        BatchOperationFixtures.createAndSaveBatchOperation(rdbmsWriter, b -> b);
+    final var batchOperationKey = batchOperation.batchOperationKey();
+    final OffsetDateTime now = OffsetDateTime.now();
+    historyCleanupService.scheduleBatchOperationForHistoryCleanup(
+        batchOperationKey, batchOperation.operationType(), now);
+    rdbmsWriter.flush();
+
+    // AND an audit log entry of partition 1 that is still undated
+    final var partitionOneAuditLog =
+        AuditLogFixtures.createAndSaveAuditLog(
+            rdbmsWriter,
+            b ->
+                b.entityKey(batchOperationKey).entityType(AuditLogEntityType.BATCH).partitionId(1));
+
+    final OffsetDateTime cleanupDate =
+        now.plus(RdbmsWriterConfig.HistoryConfig.DEFAULT_BATCH_OPERATION_HISTORY_TTL)
+            .plusSeconds(1);
+
+    // WHEN partition 0 cleans up before partition 1
+    historyCleanupService.cleanupHistory(0, cleanupDate);
+
+    // THEN the batch operation is kept, because the entry of partition 1 has no cleanup date
+    assertThat(batchOperationReader.findOne(batchOperationKey)).isPresent();
+
+    // WHEN partition 1 cleans up
+    historyCleanupService.cleanupHistory(1, cleanupDate);
+
+    // THEN its entry gets the cleanup date, and the batch operation is deleted
+    assertThat(batchOperationReader.findOne(batchOperationKey)).isEmpty();
+    assertThat(
+            auditLogReader.getById(
+                partitionOneAuditLog.auditLogKey(), ResourceAccessChecks.disabled()))
+        .isNull();
+  }
+
+  @TestTemplate
   public void shouldNOTCleanupBatchOperations(final CamundaRdbmsTestApplication testApplication) {
     // GIVEN
     final var rdbmsService = testApplication.getRdbmsService();
