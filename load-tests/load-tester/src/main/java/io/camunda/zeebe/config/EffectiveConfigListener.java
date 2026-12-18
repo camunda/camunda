@@ -47,6 +47,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   private static final List<String> PREFIXES = List.of("camundaclient", "loadtester");
   private static final Pattern NOT_ALPHANUMERIC = Pattern.compile("[^a-z0-9]");
+  private static final Pattern IGNORED_IN_NAMES = Pattern.compile("[-_]");
   private static final Pattern SECRET =
       Pattern.compile(
           "password|passphrase|secret|token|credential|private[-_.]?key|api[-_.]?key"
@@ -103,8 +104,13 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     return NOT_ALPHANUMERIC.matcher(key.toLowerCase(Locale.ROOT)).replaceAll("");
   }
 
+  private static boolean isSecret(final String key) {
+    return SECRET.matcher(key).find()
+        || SECRET.matcher(IGNORED_IN_NAMES.matcher(key).replaceAll("")).find();
+  }
+
   private static String printable(final ConfigurableEnvironment environment, final String key) {
-    if (SECRET.matcher(key).find()) {
+    if (isSecret(key)) {
       return MASKED;
     }
     final var value = String.valueOf(environment.getProperty(key));

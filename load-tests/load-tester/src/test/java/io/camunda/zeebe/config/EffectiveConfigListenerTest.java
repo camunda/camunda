@@ -357,6 +357,32 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldMaskCredentialsWrittenWithRelaxedBindingSpellings() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("load-tester.optimize.client-se-cret", SECRET)
+            .withProperty("camunda.client.m-tls.key", SECRET)
+            .withProperty("camunda.client.m_tls.key-pass_phrase", SECRET)
+            .withProperty("camunda.client.au-th.method", SECRET)
+            .withProperty("camunda.clients.main.cluster-var-iables.global.value", SECRET)
+            .withProperty("camunda.client.worker.defaults.na-me", "benchmark-worker");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .doesNotContain(SECRET)
+        .contains("load-tester.optimize.client-se-cret=****")
+        .contains("camunda.client.m-tls.key=****")
+        .contains("camunda.client.m_tls.key-pass_phrase=****")
+        .contains("camunda.client.au-th.method=****")
+        .contains("camunda.clients.main.cluster-var-iables.global.value=****")
+        .contains("camunda.client.worker.defaults.na-me=benchmark-worker");
+  }
+
+  @Test
   void shouldMaskAddressesWithAPortThatIsOutOfRange() {
     // given
     final var environment =
