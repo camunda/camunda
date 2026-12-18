@@ -407,7 +407,8 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
             .includes(
                 PostImporterQueueTemplate.KEY,
                 PostImporterQueueTemplate.POSITION,
-                PostImporterQueueTemplate.INTENT)
+                PostImporterQueueTemplate.INTENT,
+                PostImporterQueueTemplate.STORAGE_ORDINAL)
             .build();
 
     return new SearchRequest.Builder()

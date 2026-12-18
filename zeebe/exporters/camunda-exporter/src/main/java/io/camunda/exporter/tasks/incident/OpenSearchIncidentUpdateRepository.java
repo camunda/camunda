@@ -457,7 +457,8 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
             .includes(
                 PostImporterQueueTemplate.KEY,
                 PostImporterQueueTemplate.POSITION,
-                PostImporterQueueTemplate.INTENT)
+                PostImporterQueueTemplate.INTENT,
+                PostImporterQueueTemplate.STORAGE_ORDINAL)
             .build();
 
     return new SearchRequest.Builder()

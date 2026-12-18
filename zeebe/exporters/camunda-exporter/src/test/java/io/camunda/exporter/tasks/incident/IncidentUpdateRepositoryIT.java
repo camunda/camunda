@@ -594,9 +594,51 @@ abstract class IncidentUpdateRepositoryIT {
       // then
       assertThat(batch)
           .succeedsWithin(REQUEST_TIMEOUT)
+          .returns(6L, PendingIncidentUpdateBatch::highestPosition)
+          .returns(Map.of(), PendingIncidentUpdateBatch::highestStorageOrdinalPositions)
           .extracting(b -> b.newIncidentStates().keySet())
           .asInstanceOf(InstanceOfAssertFactories.collection(Long.class))
           .containsExactly(3L);
+    }
+
+    @Test
+    void shouldReturnHighestPositionPerOrdinal() throws PersistenceException {
+      // given - the storage ordinal of each entry has to be read back for its position to be
+      // tracked separately from the main index
+      final var repository = createRepository();
+      indexPendingUpdates(
+          pendingUpdate(NO_ORDINAL, 1L, 2L),
+          pendingUpdate(ORDINAL, 31L, 3L),
+          pendingUpdate(OTHER_ORDINAL, 71L, 4L),
+          pendingUpdate(ORDINAL, 32L, 5L),
+          pendingUpdate(NO_ORDINAL, 2L, 6L));
+
+      // when
+      final var batch = repository.getPendingIncidentsBatch(IncidentQueueState.none(), 10);
+
+      // then
+      assertThat(batch)
+          .succeedsWithin(REQUEST_TIMEOUT)
+          .returns(6L, PendingIncidentUpdateBatch::highestPosition)
+          .returns(
+              Map.of(ORDINAL, 5L, OTHER_ORDINAL, 4L),
+              PendingIncidentUpdateBatch::highestStorageOrdinalPositions);
+    }
+
+    @Test
+    void shouldNotReturnMainPositionWhenOnlyOrdinalEntriesArePending() throws PersistenceException {
+      // given
+      final var repository = createRepository();
+      indexPendingUpdates(pendingUpdate(ORDINAL, 31L, 3L), pendingUpdate(ORDINAL, 32L, 5L));
+
+      // when
+      final var batch = repository.getPendingIncidentsBatch(IncidentQueueState.none(), 10);
+
+      // then
+      assertThat(batch)
+          .succeedsWithin(REQUEST_TIMEOUT)
+          .returns(null, PendingIncidentUpdateBatch::highestPosition)
+          .returns(Map.of(ORDINAL, 5L), PendingIncidentUpdateBatch::highestStorageOrdinalPositions);
     }
 
     @Test
@@ -619,6 +661,9 @@ abstract class IncidentUpdateRepositoryIT {
       assertThat(batch)
           .succeedsWithin(REQUEST_TIMEOUT)
           .returns(11L, PendingIncidentUpdateBatch::highestPosition)
+          .returns(
+              Map.of(ORDINAL, 5L, OTHER_ORDINAL, 2L),
+              PendingIncidentUpdateBatch::highestStorageOrdinalPositions)
           .extracting(b -> b.newIncidentStates().keySet())
           .asInstanceOf(InstanceOfAssertFactories.collection(Long.class))
           .containsExactlyInAnyOrder(2L, 32L, 71L);

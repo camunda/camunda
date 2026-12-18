@@ -78,7 +78,8 @@ final class IncidentUpdateTaskTest {
     when(repository.getPendingIncidentsBatch(any(), anyInt()))
         .thenReturn(
             CompletableFuture.completedFuture(
-                new PendingIncidentUpdateBatch(-1, Collections.emptyMap())));
+                new PendingIncidentUpdateBatch(
+                    -1, Collections.emptyMap(), Collections.emptyMap())));
   }
 
   @Test
@@ -109,7 +110,7 @@ final class IncidentUpdateTaskTest {
         .thenAnswer(
             invocation -> {
               executor.schedule(
-                  () -> pending.complete(new PendingIncidentUpdateBatch(-1, Map.of())),
+                  () -> pending.complete(new PendingIncidentUpdateBatch(-1, Map.of(), Map.of())),
                   1,
                   TimeUnit.DAYS);
               submitted.complete(null);
@@ -236,6 +237,7 @@ final class IncidentUpdateTaskTest {
               CompletableFuture.completedFuture(
                   new PendingIncidentUpdateBatch(
                       highestPosition,
+                      Map.of(),
                       Map.of(incident.incident().getKey(), IncidentState.ACTIVE))));
       when(repository.getIncidentDocuments(any()))
           .thenReturn(CompletableFuture.completedFuture(List.of(incident)));
@@ -736,6 +738,7 @@ final class IncidentUpdateTaskTest {
               CompletableFuture.completedFuture(
                   new PendingIncidentUpdateBatch(
                       highestPosition,
+                      Map.of(),
                       Map.of(incident.incident().getKey(), IncidentState.RESOLVED))));
 
       // when
@@ -799,6 +802,7 @@ final class IncidentUpdateTaskTest {
               CompletableFuture.completedFuture(
                   new PendingIncidentUpdateBatch(
                       highestPosition,
+                      Map.of(),
                       Map.of(incident.incident().getKey(), IncidentState.RESOLVED))));
 
       // when
@@ -895,7 +899,7 @@ final class IncidentUpdateTaskTest {
           .thenReturn(
               CompletableFuture.completedFuture(
                   new PendingIncidentUpdateBatch(
-                      10, Map.of(incident.incident().getKey(), IncidentState.ACTIVE))));
+                      10, Map.of(), Map.of(incident.incident().getKey(), IncidentState.ACTIVE))));
       when(repository.getIncidentDocuments(any()))
           .thenReturn(CompletableFuture.completedFuture(List.of(incident)));
       when(repository.getProcessInstances(any()))

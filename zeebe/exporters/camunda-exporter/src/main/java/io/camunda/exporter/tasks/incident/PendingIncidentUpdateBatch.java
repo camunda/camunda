@@ -8,6 +8,7 @@
 package io.camunda.exporter.tasks.incident;
 
 import io.camunda.webapps.schema.entities.incident.IncidentState;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -15,17 +16,21 @@ import java.util.Map;
 
 /**
  * A batch of pending incident updates fetched from the post importer queue. The {@code
- * highestPosition} returns the greatest position of the updates fetched, and the states are keyed
+ * highestPosition} returns the greatest position of the updates fetched (for the main index),
+ * {@code highestStorageOrdinalPositions} returns the per-ordinal positions and the states are keyed
  * by incident key.
  */
 public record PendingIncidentUpdateBatch(
-    long highestPosition, Map<Long, IncidentState> newIncidentStates) {
+    long highestPosition,
+    Map<Integer, Long> highestStorageOrdinalPositions,
+    Map<Long, IncidentState> newIncidentStates) {
   static PendingIncidentUpdateBatch from(final List<PendingIncidentUpdate> updates) {
     // if there are multiple updates for a given incident, keep the latest one only; assuming no
     // bugs in the engine, this means it can only be CREATED -> RESOLVED. Since our search results
     // are sorted by position, we know the latest will necessarily be the actual "latest" (as in,
     // wall clock) result
     final Map<Long, IncidentState> newIncidentStates = new HashMap<>();
+    final Map<Integer, Long> highestStorageOrdinalPositions = new HashMap<>();
     var highestPosition = -1L;
     for (final var update : updates) {
       final var newState = IncidentState.createFrom(update.intent());
@@ -37,10 +42,14 @@ public record PendingIncidentUpdateBatch(
         throw new IllegalStateException(errMsg);
       }
       newIncidentStates.put(update.key(), IncidentState.createFrom(update.intent()));
-      if (update.position() > highestPosition) {
+      final var storageOrdinal = update.storageOrdinal();
+      if (storageOrdinal != null && storageOrdinal != StorageOrdinalRelated.MAIN_INDEX) {
+        highestStorageOrdinalPositions.merge(storageOrdinal, update.position(), Math::max);
+      } else if (update.position() > highestPosition) {
         highestPosition = update.position();
       }
     }
-    return new PendingIncidentUpdateBatch(highestPosition, newIncidentStates);
+    return new PendingIncidentUpdateBatch(
+        highestPosition, highestStorageOrdinalPositions, newIncidentStates);
   }
 }

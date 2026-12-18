@@ -7,4 +7,4 @@
  */
 package io.camunda.exporter.tasks.incident;
 
-record PendingIncidentUpdate(long key, long position, String intent) {}
+record PendingIncidentUpdate(long key, long position, Integer storageOrdinal, String intent) {}

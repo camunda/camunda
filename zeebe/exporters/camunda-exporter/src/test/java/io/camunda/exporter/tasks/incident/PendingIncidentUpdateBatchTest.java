@@ -16,6 +16,10 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class PendingIncidentUpdateBatchTest {
+  private static final Integer NO_ORDINAL = null;
+  private static final Integer ORDINAL = 1001;
+  private static final Integer OTHER_ORDINAL = 1002;
+
   @Test
   void shouldCreateEmptyBatchWhenNoUpdates() {
     // given
@@ -25,7 +29,7 @@ class PendingIncidentUpdateBatchTest {
     final var batch = PendingIncidentUpdateBatch.from(updates);
 
     // then
-    assertThat(batch).isEqualTo(new PendingIncidentUpdateBatch(-1L, Map.of()));
+    assertThat(batch).isEqualTo(new PendingIncidentUpdateBatch(-1L, Map.of(), Map.of()));
   }
 
   @Test
@@ -33,11 +37,11 @@ class PendingIncidentUpdateBatchTest {
     // given
     final var updates =
         List.of(
-            new PendingIncidentUpdate(1L, 100L, "CREATED"),
-            new PendingIncidentUpdate(2L, 110L, "RESOLVE"),
-            new PendingIncidentUpdate(1L, 200L, "RESOLVED"),
-            new PendingIncidentUpdate(3L, 205L, "MIGRATED"),
-            new PendingIncidentUpdate(4L, 210L, "CREATED"));
+            new PendingIncidentUpdate(1L, 100L, NO_ORDINAL, "CREATED"),
+            new PendingIncidentUpdate(2L, 110L, NO_ORDINAL, "RESOLVE"),
+            new PendingIncidentUpdate(1L, 200L, NO_ORDINAL, "RESOLVED"),
+            new PendingIncidentUpdate(3L, 205L, NO_ORDINAL, "MIGRATED"),
+            new PendingIncidentUpdate(4L, 210L, NO_ORDINAL, "CREATED"));
 
     // when
     final var batch = PendingIncidentUpdateBatch.from(updates);
@@ -47,6 +51,7 @@ class PendingIncidentUpdateBatchTest {
         .isEqualTo(
             new PendingIncidentUpdateBatch(
                 210L,
+                Map.of(),
                 Map.of(
                     1L,
                     IncidentState.RESOLVED,
@@ -61,12 +66,43 @@ class PendingIncidentUpdateBatchTest {
   @Test
   void shouldThrowExceptionIfIntentIsNotKnown() {
     // given
-    final var updates = List.of(new PendingIncidentUpdate(1L, 100L, "CREATE"));
+    final var updates = List.of(new PendingIncidentUpdate(1L, 100L, NO_ORDINAL, "CREATE"));
 
     // when/then
     assertThatThrownBy(() -> PendingIncidentUpdateBatch.from(updates))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining(
             "Pending incident has a new state of [CREATE], which is not a valid IncidentState");
+  }
+
+  @Test
+  void shouldCreateBatchFromUpdatesWhenStorageOrdinalsPresent() {
+    // given
+    final var updates =
+        List.of(
+            new PendingIncidentUpdate(1L, 100L, ORDINAL, "CREATED"),
+            new PendingIncidentUpdate(2L, 110L, NO_ORDINAL, "RESOLVE"),
+            new PendingIncidentUpdate(1L, 200L, ORDINAL, "RESOLVED"),
+            new PendingIncidentUpdate(3L, 205L, NO_ORDINAL, "MIGRATED"),
+            new PendingIncidentUpdate(4L, 210L, OTHER_ORDINAL, "CREATED"));
+
+    // when
+    final var batch = PendingIncidentUpdateBatch.from(updates);
+
+    // then
+    assertThat(batch)
+        .isEqualTo(
+            new PendingIncidentUpdateBatch(
+                205L,
+                Map.of(ORDINAL, 200L, OTHER_ORDINAL, 210L),
+                Map.of(
+                    1L,
+                    IncidentState.RESOLVED,
+                    2L,
+                    IncidentState.ACTIVE,
+                    3L,
+                    IncidentState.MIGRATED,
+                    4L,
+                    IncidentState.ACTIVE)));
   }
 }
