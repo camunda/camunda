@@ -296,7 +296,8 @@ public final class IndexCopier {
       return false;
     }
 
-    ops.putSetting(tmp, "index.number_of_replicas", String.valueOf(original.replicas()));
+    ops.putSetting(
+        tmp, "index.number_of_replicas", String.valueOf(original.replicas()), fence::check);
     LOG.info("waiting for {} to be green with {} replicas", tmp, original.replicas());
     ops.awaitGreen(tmp);
 
@@ -318,7 +319,7 @@ public final class IndexCopier {
       throws IOException {
     final var source = complete.sourceName();
     final var tmp = TmpCopy.tmpName(source);
-    ops.putSetting(tmp, "index.blocks.write", "true");
+    ops.putSetting(tmp, "index.blocks.write", "true", fence::check);
     LOG.info("write-blocked {}, verifying it against {} again", tmp, source);
     // the source kept taking writes while the copy waited for its replicas, and the copy is all
     // that is left once the source is gone
