@@ -58,8 +58,11 @@ public class RecordGoldenFilesTest {
   // PROPERTY_CTOR_PATTERN matches constructor expressions such as:
   //     new StringProperty("name")
   //     new LongProperty(initialValues, 0)
+  //     new StringProperty("password", "").sanitized()
   private static final Pattern PROPERTY_CTOR_PATTERN =
-      Pattern.compile("new\\s+([\\w.]+Property)(?:\\s*<[^>]*>)?\\s*\\((.*?)\\)", Pattern.DOTALL);
+      Pattern.compile(
+          "new\\s+([\\w.]+Property)(?:\\s*<[^>]*>)?\\s*\\((.*?)\\)(?:\\.\\w+\\([^)]*\\))*",
+          Pattern.DOTALL);
 
   // Pattern to match individual top-level constructor arguments. It matches quoted strings,
   // simple angle-bracket generics, single-level parenthesis groups, or other tokens, each
@@ -245,11 +248,12 @@ public class RecordGoldenFilesTest {
       final var initGroup = matcher.group(3);
 
       final var hasInit = initGroup != null;
-      final var hasDefault =
-          (hasInit && initializerImpliesDefault(initGroup)) || hasDefaultFor(src, name);
-
       final var existingProp = existing.get(name);
       final var initializer = hasInit ? initGroup : constructorAssignment(src, name);
+      final var hasDefault =
+          isPropertyInitializer(initializer)
+              ? initializerImpliesDefault(initializer)
+              : hasInit || hasDefaultFor(src, name);
       // a nested class may declare a field with the same name, e.g. versionProp in ProcessRecord
       // and ProcessRecord.TransformerVersion; number the later ones so that both are compared
       var id = name;
@@ -364,6 +368,11 @@ public class RecordGoldenFilesTest {
   // Helpers
   // --------------------------------------------------------------------------
 
+  private static boolean isPropertyInitializer(final String initGroup) {
+    return initGroup != null
+        && PROPERTY_CTOR_PATTERN.matcher(initGroup.replaceFirst("^=\\s*", "").trim()).matches();
+  }
+
   private static boolean initializerImpliesDefault(final String initGroup) {
     final var rhs = initGroup.replaceFirst("^=\\s*", "").trim();
     final var matcher = PROPERTY_CTOR_PATTERN.matcher(rhs);
@@ -374,13 +383,20 @@ public class RecordGoldenFilesTest {
         return false;
       }
 
+      final var propType = matcher.group(1);
+      final var simpleType = propType.substring(propType.lastIndexOf('.') + 1);
+      if ("DocumentProperty".equals(simpleType) || "AuthInfoProperty".equals(simpleType)) {
+        return true;
+      }
+
+      final int requiredArgs = "EnumProperty".equals(simpleType) ? 3 : 2;
       final var argMatcher = CTOR_ARG_PATTERN.matcher(args);
       int count = 0;
       while (argMatcher.find()) {
         final var token = argMatcher.group().trim();
         if (!token.isEmpty()) {
           count++;
-          if (count >= 2) {
+          if (count >= requiredArgs) {
             return true;
           }
         }
@@ -710,6 +726,98 @@ public class RecordGoldenFilesTest {
 
     // when - then
     assertThatCode(() -> validate(golden, source)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldDetectPropertyDefaultsAccurately() {
+    // given
+    final var source =
+        """
+        private final EnumProperty<ValueType> enumNoDefault =
+            new EnumProperty<>("enumNoDefault", ValueType.class);
+        private final EnumProperty<ValueType> enumWithDefault =
+            new EnumProperty<>("enumWithDefault", ValueType.class, ValueType.NULL_VAL);
+        private final DocumentProperty docProp = new DocumentProperty("doc");
+        private final AuthInfoProperty authInfoProp = new AuthInfoProperty("authInfo");
+        private final StringProperty sanitizedWithDefault =
+            new StringProperty("password", "").sanitized();
+        private final StringProperty sanitizedNoDefault =
+            new StringProperty("token").sanitized();
+        private final LongProperty ctorNoDefaultThis;
+        private final LongProperty ctorNoDefaultBare;
+        private final LongProperty ctorWithDefaultThis;
+        private final LongProperty ctorWithDefaultBare;
+        private final EnumProperty<ValueType> ctorEnumNoDefault;
+        private final DocumentProperty ctorDoc;
+        public TestRecord() {
+          this.ctorNoDefaultThis = new LongProperty("a");
+          ctorNoDefaultBare = new LongProperty("b");
+          this.ctorWithDefaultThis = new LongProperty("c", -1L);
+          ctorWithDefaultBare = new LongProperty("d", -1L);
+          this.ctorEnumNoDefault = new EnumProperty<>("e", ValueType.class);
+          this.ctorDoc = new DocumentProperty("f");
+        }
+        public String unrelatedHelper() {
+          return Optional.ofNullable("x").orElse("");
+        }
+        """;
+
+    // when
+    final var props = extractProperties(source, "TestRecord", name -> null);
+
+    // then
+    assertThat(props.get("enumNoDefault").hasDefault()).isFalse();
+    assertThat(props.get("enumWithDefault").hasDefault()).isTrue();
+    assertThat(props.get("docProp").hasDefault()).isTrue();
+    assertThat(props.get("authInfoProp").hasDefault()).isTrue();
+    assertThat(props.get("sanitizedWithDefault").hasDefault()).isTrue();
+    assertThat(props.get("sanitizedNoDefault").hasDefault()).isFalse();
+    assertThat(props.get("ctorNoDefaultThis").hasDefault()).isFalse();
+    assertThat(props.get("ctorNoDefaultBare").hasDefault()).isFalse();
+    assertThat(props.get("ctorWithDefaultThis").hasDefault()).isTrue();
+    assertThat(props.get("ctorWithDefaultBare").hasDefault()).isTrue();
+    assertThat(props.get("ctorEnumNoDefault").hasDefault()).isFalse();
+    assertThat(props.get("ctorDoc").hasDefault()).isTrue();
+  }
+
+  @Test
+  void shouldValidateNewEnumAndDocumentPropertyDefaults() {
+    // given
+    final var golden =
+        """
+        private final LongProperty keyProp = new LongProperty("key", -1L);
+        """;
+    final var enumWithoutDefault =
+        golden
+            + """
+            private final EnumProperty<ValueType> typeProp =
+                new EnumProperty<>("type", ValueType.class);
+            """;
+    final var documentWithImplicitDefault =
+        golden
+            + """
+            private final DocumentProperty variablesProp = new DocumentProperty("variables");
+            """;
+    final var record = new RegisteredRecord(Path.of("TestRecord.java"), "TestRecord");
+
+    // when - then
+    assertThatThrownBy(
+            () ->
+                validateNewProperties(
+                    record,
+                    extractProperties(golden, "TestRecord", name -> null),
+                    extractProperties(enumWithoutDefault, "TestRecord", name -> null),
+                    Path.of("TestRecord.golden")))
+        .hasMessageContaining("does not have a default value");
+    assertThatThrownBy(
+            () ->
+                validateNewProperties(
+                    record,
+                    extractProperties(golden, "TestRecord", name -> null),
+                    extractProperties(documentWithImplicitDefault, "TestRecord", name -> null),
+                    Path.of("TestRecord.golden")))
+        .hasMessageContaining("Update the golden file")
+        .hasMessageNotContaining("does not have a default value");
   }
 
   private static void validate(final String golden, final String source) {
