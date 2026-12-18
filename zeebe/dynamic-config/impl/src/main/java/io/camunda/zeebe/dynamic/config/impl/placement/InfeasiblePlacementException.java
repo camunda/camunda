@@ -7,8 +7,6 @@
  */
 package io.camunda.zeebe.dynamic.config.impl.placement;
 
-import java.util.Objects;
-
 /**
  * Thrown when a placement strategy cannot produce a valid {@link ZonePlacement}, distinguishing
  * mathematically proven infeasibility, heuristic failure, and search budget exhaustion.
@@ -19,7 +17,7 @@ final class InfeasiblePlacementException extends RuntimeException {
 
   private InfeasiblePlacementException(final Reason reason, final String message) {
     super(message);
-    this.reason = Objects.requireNonNull(reason, "reason must not be null");
+    this.reason = reason;
   }
 
   static InfeasiblePlacementException provenInfeasible(final String detail) {

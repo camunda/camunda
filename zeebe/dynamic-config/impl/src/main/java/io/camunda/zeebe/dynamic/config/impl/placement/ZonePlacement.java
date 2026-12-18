@@ -12,7 +12,6 @@ import io.camunda.cluster.PartitionId;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -25,18 +24,11 @@ record ZonePlacement(Map<PartitionId, Set<MemberId>> assignments) {
   private static final ZonePlacement EMPTY = new ZonePlacement(Map.of());
 
   ZonePlacement {
-    Objects.requireNonNull(assignments, "assignments must not be null");
     final var normalized = new TreeMap<PartitionId, Set<MemberId>>();
     for (final var entry : assignments.entrySet()) {
-      final PartitionId partitionId =
-          Objects.requireNonNull(entry.getKey(), "partitionId must not be null");
-      final Set<MemberId> hosts =
-          Objects.requireNonNull(entry.getValue(), "hosts must not be null");
-      final var sortedHosts =
-          hosts.stream()
-              .map(host -> Objects.requireNonNull(host, "host must not be null"))
-              .sorted(MemberId.ID_COMPARATOR)
-              .toList();
+      final PartitionId partitionId = entry.getKey();
+      final Set<MemberId> hosts = entry.getValue();
+      final var sortedHosts = hosts.stream().sorted(MemberId.ID_COMPARATOR).toList();
       normalized.put(partitionId, Collections.unmodifiableSet(new LinkedHashSet<>(sortedHosts)));
     }
     assignments = Collections.unmodifiableMap(normalized);
@@ -47,12 +39,10 @@ record ZonePlacement(Map<PartitionId, Set<MemberId>> assignments) {
   }
 
   Set<MemberId> hostsOf(final PartitionId partitionId) {
-    Objects.requireNonNull(partitionId, "partitionId must not be null");
     return assignments.getOrDefault(partitionId, Set.of());
   }
 
   int copiedReplicasFrom(final ZonePlacement previous) {
-    Objects.requireNonNull(previous, "previous must not be null");
     int copies = 0;
     for (final var entry : assignments.entrySet()) {
       final Set<MemberId> previousHosts = previous.hostsOf(entry.getKey());

@@ -12,7 +12,6 @@ import io.camunda.cluster.PartitionId;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -25,21 +24,14 @@ record ZoneState(Set<MemberId> brokers, Map<String, Long> tenantShares, ZonePlac
   private static final ZoneState EMPTY = new ZoneState(Set.of(), Map.of(), ZonePlacement.empty());
 
   ZoneState {
-    Objects.requireNonNull(brokers, "brokers must not be null");
-    Objects.requireNonNull(tenantShares, "tenantShares must not be null");
-    Objects.requireNonNull(placement, "placement must not be null");
 
-    final var sortedBrokers =
-        brokers.stream()
-            .map(broker -> Objects.requireNonNull(broker, "broker must not be null"))
-            .sorted(MemberId.ID_COMPARATOR)
-            .toList();
+    final var sortedBrokers = brokers.stream().sorted(MemberId.ID_COMPARATOR).toList();
     brokers = Collections.unmodifiableSet(new LinkedHashSet<>(sortedBrokers));
 
     final var normalizedShares = new TreeMap<String, Long>();
     for (final var entry : tenantShares.entrySet()) {
-      final String tenant = Objects.requireNonNull(entry.getKey(), "tenant must not be null");
-      final Long share = Objects.requireNonNull(entry.getValue(), "share must not be null");
+      final String tenant = entry.getKey();
+      final Long share = entry.getValue();
       if (share <= 0L) {
         throw new IllegalArgumentException(
             "Tenant '" + tenant + "' share must be > 0, but was " + share);

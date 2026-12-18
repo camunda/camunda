@@ -25,6 +25,11 @@ final class PlacementSupport {
 
   private PlacementSupport() {}
 
+  enum CapacityPolicy {
+    ENFORCE,
+    ALLOW_OVERLOAD
+  }
+
   static void validateFeasibilityLowerBounds(final DesiredZone desired) {
     if (desired.partitions().isEmpty()) {
       return;
@@ -64,10 +69,6 @@ final class PlacementSupport {
     }
   }
 
-  static List<MemberId> sortedBrokers(final Set<MemberId> brokers) {
-    return brokers.stream().sorted(MemberId.ID_COMPARATOR).toList();
-  }
-
   static List<PartitionId> sortPartitionsByShareDescending(
       final Collection<PartitionId> partitions, final DesiredZone desired) {
     return partitions.stream()
@@ -100,10 +101,9 @@ final class PlacementSupport {
   }
 
   static Map<PartitionId, Set<MemberId>> greedyDescendingShareLayout(
-      final DesiredZone desired, final boolean enforceCapacity) {
-    final List<MemberId> brokers = sortedBrokers(desired.brokers());
-    final var loads = new LinkedHashMap<MemberId, Long>(brokers.size());
-    for (final MemberId broker : brokers) {
+      final DesiredZone desired, final CapacityPolicy capacityPolicy) {
+    final var loads = new LinkedHashMap<MemberId, Long>(desired.brokers().size());
+    for (final MemberId broker : desired.brokers()) {
       loads.put(broker, 0L);
     }
 
@@ -112,7 +112,7 @@ final class PlacementSupport {
     final List<PartitionId> orderedPartitions =
         sortPartitionsByShareDescending(desired.partitions(), desired);
     final var layout = new LinkedHashMap<PartitionId, Set<MemberId>>(orderedPartitions.size());
-    final var brokerOrder = new ArrayList<>(brokers);
+    final var brokerOrder = new ArrayList<>(desired.brokers());
     final Comparator<MemberId> byLoadThenId =
         Comparator.<MemberId>comparingLong(broker -> loadOf(loads, broker))
             .thenComparing(MemberId.ID_COMPARATOR);
@@ -124,7 +124,7 @@ final class PlacementSupport {
       for (int i = 0; i < rf; i++) {
         final MemberId broker = brokerOrder.get(i);
         final long currentLoad = loadOf(loads, broker);
-        if (enforceCapacity && currentLoad > capacity - share) {
+        if (capacityPolicy == CapacityPolicy.ENFORCE && currentLoad > capacity - share) {
           throw InfeasiblePlacementException.noPlanFound(
               "full greedy descending-share placement could not fit partition "
                   + partitionId

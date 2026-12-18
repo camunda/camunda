@@ -9,6 +9,7 @@ package io.camunda.zeebe.dynamic.config.impl.placement;
 
 import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
+import io.camunda.zeebe.dynamic.config.impl.placement.PlacementSupport.CapacityPolicy;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -20,19 +21,17 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Incremental zone-local placement strategy: keeps existing replicas, places missing replicas,
- * repairs capacity overloads (local-first on share increases, then unrestricted from the original
- * state), and balances on scale-out with positive squared-load gain moves under a deterministic
- * candidate-evaluation budget.
+ * Incremental zone-local placement strategy: retains existing replicas, places missing replicas,
+ * repairs capacity overloads (changed tenants first, then unrestricted from the original state),
+ * and improves balance after broker changes with positive squared-load gain moves under a
+ * deterministic candidate-evaluation budget.
  */
 final class IncrementalPlacementStrategy implements PlacementStrategy {
 
   static final long DEFAULT_MAX_CANDIDATE_EVALUATIONS = 500_000L;
 
-  private static final double PEAK_ABSOLUTE_TOLERANCE_PP = 2.0;
-  private static final double PEAK_RELATIVE_TOLERANCE = 0.05;
-  private static final double VARIANCE_ABSOLUTE_TOLERANCE_PP_SQ = 2.0;
-  private static final double VARIANCE_RELATIVE_TOLERANCE = 0.50;
+  private static final Tolerance PEAK_TOLERANCE = new Tolerance(2.0, 0.05);
+  private static final Tolerance VARIANCE_TOLERANCE = new Tolerance(2.0, 0.50);
 
   private final FullGreedyPlacementStrategy fullGreedy = new FullGreedyPlacementStrategy();
   private final long maxCandidateEvaluations;
@@ -55,69 +54,32 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
   }
 
   PlanResult planWithStats(final ZoneState current, final DesiredZone desired) {
-    Objects.requireNonNull(current, "current must not be null");
-    Objects.requireNonNull(desired, "desired must not be null");
     if (desired.partitions().isEmpty()) {
-      return new PlanResult(ZonePlacement.empty(), 0L, false, false);
+      return new PlanResult(ZonePlacement.empty(), 0L, false, PlanSource.INCREMENTAL);
     }
     PlacementSupport.validateFeasibilityLowerBounds(desired);
 
-    final List<MemberId> brokers = PlacementSupport.sortedBrokers(desired.brokers());
-    final Set<MemberId> addedBrokers = computeAddedBrokers(current, desired);
-    final boolean hasBrokerChanges = !desired.brokers().equals(current.brokers());
-    final Set<String> increasedShareTenants = computeIncreasedShareTenants(current, desired);
+    final var planner = new ZonePlanner(current, desired);
 
-    // Phase 1: keep existing replicas still present in desired brokers.
-    WorkingState state = WorkingState.fromKept(current, desired, brokers);
+    WorkingState state = WorkingState.retainExisting(current, desired);
+    planner.placeMissingReplicas(state);
 
-    // Phase 2: place missing replicas (new partitions or replicas displaced by broker removal).
-    final boolean isPureTenantAdd =
-        !hasBrokerChanges
-            && increasedShareTenants.isEmpty()
-            && state.maxLoad() <= desired.brokerCapacity();
-    placeMissing(state, brokers, addedBrokers, desired, isPureTenantAdd);
-
-    final var budget = new SearchBudget(maxCandidateEvaluations);
-
-    // Phase 3: repair capacity overloads (changed tenants alone first, else unrestricted from
-    // original).
     if (state.maxLoad() > desired.brokerCapacity()) {
-      final RepairOutcome repairOutcome =
-          repairOverloads(state, brokers, addedBrokers, desired, increasedShareTenants, budget);
-      if (!repairOutcome.succeeded()) {
-        return handleRepairFailure(current, desired, hasBrokerChanges, budget, repairOutcome);
+      final WorkingState repaired = planner.repairOverloads(state);
+      if (repaired == null) {
+        return planner.handleRepairFailure();
       }
-      state = Objects.requireNonNull(repairOutcome.state());
+      state = repaired;
     }
 
-    // Phase 4: stop as soon as the remaining imbalance is within tolerance.
-    if (hasBrokerChanges) {
-      final BalanceOutcome balanceOutcome =
-          balanceAfterBrokerChange(state, brokers, addedBrokers, desired, budget);
-      if (balanceOutcome.needsFallback()) {
-        return fallbackToFullGreedyOrThrow(
-            current,
-            desired,
-            budget,
-            balanceOutcome.exhausted(),
-            "could not achieve mandatory broker coverage after broker change");
-      }
+    if (planner.hasBrokerChanges && !planner.improveAfterBrokerChange(state)) {
+      return planner.fallbackToFullGreedyOrThrow(
+          "could not achieve mandatory broker coverage after broker change");
     }
 
     final ZonePlacement target = state.toPlacement();
     PlacementSupport.verifyTargetInvariants(target, desired);
-    return new PlanResult(target, budget.evaluations(), budget.isExhausted(), false);
-  }
-
-  private static Set<MemberId> computeAddedBrokers(
-      final ZoneState current, final DesiredZone desired) {
-    final var added = new LinkedHashSet<MemberId>();
-    for (final MemberId broker : desired.brokers()) {
-      if (!current.brokers().contains(broker)) {
-        added.add(broker);
-      }
-    }
-    return added;
+    return planner.finish(target);
   }
 
   private static Set<String> computeIncreasedShareTenants(
@@ -132,355 +94,6 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
     return increased;
   }
 
-  private static void placeMissing(
-      final WorkingState state,
-      final List<MemberId> brokers,
-      final Set<MemberId> addedBrokers,
-      final DesiredZone desired,
-      final boolean isPureTenantAdd) {
-    final int rf = desired.replicationFactor();
-    final long capacity = desired.brokerCapacity();
-    final var missing = new ArrayList<PartitionId>();
-    for (final PartitionId partitionId : desired.partitions()) {
-      if (state.hostsOf(partitionId).size() < rf) {
-        missing.add(partitionId);
-      }
-    }
-    if (missing.isEmpty()) {
-      return;
-    }
-
-    final List<PartitionId> orderedMissing =
-        PlacementSupport.sortPartitionsByShareDescending(missing, desired);
-    final var sortedBrokers = new ArrayList<>(brokers);
-    final Comparator<MemberId> destinationOrder = destinationComparator(state, addedBrokers);
-
-    for (final PartitionId partitionId : orderedMissing) {
-      final long share = desired.shareOf(partitionId);
-      final Set<MemberId> hosts = state.hostsOf(partitionId);
-      while (hosts.size() < rf) {
-        sortedBrokers.sort(destinationOrder);
-        final MemberId chosen =
-            selectPlacementBroker(
-                sortedBrokers, hosts, state, partitionId, share, capacity, isPureTenantAdd);
-        state.addReplica(partitionId, chosen, share);
-      }
-    }
-  }
-
-  private static MemberId selectPlacementBroker(
-      final List<MemberId> brokersAscending,
-      final Set<MemberId> hosts,
-      final WorkingState state,
-      final PartitionId partitionId,
-      final long share,
-      final long capacity,
-      final boolean isPureTenantAdd) {
-    MemberId fallbackLowest = null;
-    for (final MemberId broker : brokersAscending) {
-      if (hosts.contains(broker)) {
-        continue;
-      }
-      if (fallbackLowest == null) {
-        fallbackLowest = broker;
-      }
-      if (state.loadOf(broker) <= capacity - share) {
-        return broker;
-      }
-    }
-    if (isPureTenantAdd) {
-      throw InfeasiblePlacementException.noPlanFound(
-          "could not place partition "
-              + partitionId
-              + " without moving existing replicas or exceeding broker capacity "
-              + capacity);
-    }
-    return Objects.requireNonNull(
-        fallbackLowest, "No eligible broker left for partition " + partitionId);
-  }
-
-  private static RepairOutcome repairOverloads(
-      final WorkingState initialState,
-      final List<MemberId> brokers,
-      final Set<MemberId> addedBrokers,
-      final DesiredZone desired,
-      final Set<String> increasedShareTenants,
-      final SearchBudget budget) {
-    final WorkingState original = initialState.copy();
-
-    if (!increasedShareTenants.isEmpty()) {
-      final List<PartitionId> localPartitions =
-          filterPartitionsByTenants(desired.partitions(), increasedShareTenants);
-      final RepairOutcome localOutcome =
-          runRepairLoop(original.copy(), brokers, addedBrokers, desired, localPartitions, budget);
-      if (localOutcome.succeeded() || localOutcome.exhausted()) {
-        return localOutcome;
-      }
-    }
-
-    final List<PartitionId> allPartitions = List.copyOf(desired.partitions());
-    return runRepairLoop(original.copy(), brokers, addedBrokers, desired, allPartitions, budget);
-  }
-
-  private static List<PartitionId> filterPartitionsByTenants(
-      final Set<PartitionId> partitions, final Set<String> allowedTenants) {
-    final var filtered = new ArrayList<PartitionId>();
-    for (final PartitionId partitionId : partitions) {
-      if (allowedTenants.contains(partitionId.group())) {
-        filtered.add(partitionId);
-      }
-    }
-    return filtered;
-  }
-
-  private static RepairOutcome runRepairLoop(
-      final WorkingState state,
-      final List<MemberId> brokers,
-      final Set<MemberId> addedBrokers,
-      final DesiredZone desired,
-      final List<PartitionId> candidatePartitions,
-      final SearchBudget budget) {
-    final long capacity = desired.brokerCapacity();
-    final var brokersAscending = new ArrayList<>(brokers);
-    final Comparator<MemberId> destinationOrder = destinationComparator(state, addedBrokers);
-
-    while (state.maxLoad() > capacity) {
-      brokersAscending.sort(destinationOrder);
-      final RepairMoveSearch moveSearch =
-          findBestRepairMove(
-              state, brokersAscending, addedBrokers, desired, candidatePartitions, budget);
-      if (moveSearch.exhausted()) {
-        return RepairOutcome.exhaustedOutcome();
-      }
-      final RepairCandidate best = moveSearch.candidate();
-      if (best == null) {
-        return RepairOutcome.failedOutcome();
-      }
-      state.moveReplica(best.partitionId(), best.source(), best.destination(), best.share());
-    }
-    return RepairOutcome.succeededOutcome(state);
-  }
-
-  private static RepairMoveSearch findBestRepairMove(
-      final WorkingState state,
-      final List<MemberId> brokersAscending,
-      final Set<MemberId> addedBrokers,
-      final DesiredZone desired,
-      final List<PartitionId> candidatePartitions,
-      final SearchBudget budget) {
-    final long capacity = desired.brokerCapacity();
-    RepairCandidate best = null;
-
-    for (final PartitionId partitionId : candidatePartitions) {
-      if (!budget.tryConsume()) {
-        return RepairMoveSearch.exhaustedSearch();
-      }
-      final RepairCandidate candidate =
-          evaluateRepairCandidate(state, brokersAscending, desired, partitionId, capacity);
-      if (candidate != null && isBetterRepairCandidate(candidate, best, state, addedBrokers)) {
-        best = candidate;
-      }
-    }
-    return RepairMoveSearch.completed(best);
-  }
-
-  private static @Nullable RepairCandidate evaluateRepairCandidate(
-      final WorkingState state,
-      final List<MemberId> brokersAscending,
-      final DesiredZone desired,
-      final PartitionId partitionId,
-      final long capacity) {
-    final Set<MemberId> hosts = state.hostsOf(partitionId);
-    final MemberId source = findHighestOverloadedHost(hosts, state, capacity);
-    if (source == null) {
-      return null;
-    }
-    final MemberId destination = findFirstNonHost(brokersAscending, hosts);
-    final long share = desired.shareOf(partitionId);
-    if (destination == null || state.loadOf(destination) > capacity - share) {
-      return null;
-    }
-    final long sourceLoad = state.loadOf(source);
-    final long destinationLoad = state.loadOf(destination);
-    final long relief = Math.min(sourceLoad - capacity, share);
-    final double gain = (double) share * (sourceLoad - share - destinationLoad);
-    return new RepairCandidate(partitionId, source, destination, share, sourceLoad, relief, gain);
-  }
-
-  private static @Nullable MemberId findHighestOverloadedHost(
-      final Set<MemberId> hosts, final WorkingState state, final long capacity) {
-    MemberId best = null;
-    long bestLoad = capacity;
-    for (final MemberId host : hosts) {
-      final long load = state.loadOf(host);
-      if (load <= capacity) {
-        continue;
-      }
-      if (best == null
-          || load > bestLoad
-          || (load == bestLoad && MemberId.ID_COMPARATOR.compare(host, best) < 0)) {
-        best = host;
-        bestLoad = load;
-      }
-    }
-    return best;
-  }
-
-  private static boolean isBetterRepairCandidate(
-      final RepairCandidate candidate,
-      final @Nullable RepairCandidate currentBest,
-      final WorkingState state,
-      final Set<MemberId> addedBrokers) {
-    if (currentBest == null) {
-      return true;
-    }
-    if (candidate.sourceLoad() != currentBest.sourceLoad()) {
-      return candidate.sourceLoad() > currentBest.sourceLoad();
-    }
-    if (candidate.relief() != currentBest.relief()) {
-      return candidate.relief() > currentBest.relief();
-    }
-    final int gainCompare = Double.compare(candidate.gain(), currentBest.gain());
-    if (gainCompare != 0) {
-      return gainCompare > 0;
-    }
-    final int partitionCompare = candidate.partitionId().compareTo(currentBest.partitionId());
-    if (partitionCompare != 0) {
-      return partitionCompare < 0;
-    }
-    final int sourceCompare =
-        MemberId.ID_COMPARATOR.compare(candidate.source(), currentBest.source());
-    if (sourceCompare != 0) {
-      return sourceCompare < 0;
-    }
-    return compareDestinationTie(
-            candidate.destination(), currentBest.destination(), state, addedBrokers)
-        < 0;
-  }
-
-  private PlanResult handleRepairFailure(
-      final ZoneState current,
-      final DesiredZone desired,
-      final boolean hasBrokerChanges,
-      final SearchBudget budget,
-      final RepairOutcome repairOutcome) {
-    final String detail =
-        "could not reduce peak broker load to broker capacity " + desired.brokerCapacity();
-    if (hasBrokerChanges) {
-      return fallbackToFullGreedyOrThrow(
-          current, desired, budget, repairOutcome.exhausted(), detail);
-    }
-    if (repairOutcome.exhausted()) {
-      throw InfeasiblePlacementException.searchExhausted(
-          detail + " within " + maxCandidateEvaluations + " candidate evaluations");
-    }
-    throw InfeasiblePlacementException.noPlanFound("single-move repair " + detail);
-  }
-
-  private BalanceOutcome balanceAfterBrokerChange(
-      final WorkingState state,
-      final List<MemberId> brokers,
-      final Set<MemberId> addedBrokers,
-      final DesiredZone desired,
-      final SearchBudget budget) {
-    final long capacity = desired.brokerCapacity();
-    final var referenceLayout = PlacementSupport.greedyDescendingShareLayout(desired, false);
-    final var referenceLoads = PlacementSupport.computeLoads(brokers, referenceLayout, desired);
-    final double refPeakPct = PlacementSupport.peakUtilizationPct(referenceLoads, capacity);
-    final double refVariancePctSq =
-        PlacementSupport.utilizationVariancePctSq(referenceLoads, capacity);
-
-    final int requiredPopulated = PlacementSupport.requiredPopulatedBrokers(desired);
-    final List<PartitionId> orderedPartitions = List.copyOf(desired.partitions());
-    final var brokersAscending = new ArrayList<>(brokers);
-    final Comparator<MemberId> destinationOrder = destinationComparator(state, addedBrokers);
-
-    while (true) {
-      final boolean hasCoverage = state.nonEmptyBrokerCount() >= requiredPopulated;
-      final boolean peakGoodEnough =
-          closeEnough(
-              state.peakUtilizationPct(capacity),
-              refPeakPct,
-              PEAK_ABSOLUTE_TOLERANCE_PP,
-              PEAK_RELATIVE_TOLERANCE);
-      final boolean spreadGoodEnough =
-          closeEnough(
-              state.utilizationVariancePctSq(capacity),
-              refVariancePctSq,
-              VARIANCE_ABSOLUTE_TOLERANCE_PP_SQ,
-              VARIANCE_RELATIVE_TOLERANCE);
-      if (hasCoverage && peakGoodEnough && spreadGoodEnough) {
-        return BalanceOutcome.completed();
-      }
-
-      brokersAscending.sort(destinationOrder);
-      final BalanceMoveSearch moveSearch =
-          findBestBalanceMove(
-              state, brokersAscending, addedBrokers, desired, orderedPartitions, budget);
-      if (moveSearch.exhausted()) {
-        return hasCoverage ? BalanceOutcome.completed() : BalanceOutcome.needsFallbackOutcome(true);
-      }
-      final BalanceCandidate best = moveSearch.candidate();
-      if (best == null) {
-        return hasCoverage
-            ? BalanceOutcome.completed()
-            : BalanceOutcome.needsFallbackOutcome(false);
-      }
-      state.moveReplica(best.partitionId(), best.source(), best.destination(), best.share());
-    }
-  }
-
-  private static BalanceMoveSearch findBestBalanceMove(
-      final WorkingState state,
-      final List<MemberId> brokersAscending,
-      final Set<MemberId> addedBrokers,
-      final DesiredZone desired,
-      final List<PartitionId> orderedPartitions,
-      final SearchBudget budget) {
-    BalanceCandidate best = null;
-    for (final PartitionId partitionId : orderedPartitions) {
-      if (!budget.tryConsume()) {
-        return BalanceMoveSearch.exhaustedSearch();
-      }
-      final var hosts = state.hostsOf(partitionId);
-      final var source = findHighestLoadedHost(hosts, state);
-      final var destination = findFirstNonHost(brokersAscending, hosts);
-      if (destination == null) {
-        continue;
-      }
-      final long share = desired.shareOf(partitionId);
-      final long difference = state.loadOf(source) - share - state.loadOf(destination);
-      if (difference <= 0) {
-        continue;
-      }
-      final double gain = (double) share * difference;
-      // Partitions are scanned in ID order, so keep the first otherwise equal candidate.
-      if (best == null
-          || gain > best.gain()
-          || (gain == best.gain()
-              && compareDestinationTie(destination, best.destination(), state, addedBrokers) < 0)) {
-        best = new BalanceCandidate(partitionId, source, destination, share, gain);
-      }
-    }
-    return BalanceMoveSearch.completed(best);
-  }
-
-  private static MemberId findHighestLoadedHost(
-      final Set<MemberId> hosts, final WorkingState state) {
-    MemberId best = null;
-    long bestLoad = -1L;
-    for (final MemberId host : hosts) {
-      final long load = state.loadOf(host);
-      if (best == null
-          || load > bestLoad
-          || (load == bestLoad && MemberId.ID_COMPARATOR.compare(host, best) < 0)) {
-        best = host;
-        bestLoad = load;
-      }
-    }
-    return Objects.requireNonNull(best, "Partition must have at least one host");
-  }
-
   private static @Nullable MemberId findFirstNonHost(
       final List<MemberId> brokersAscending, final Set<MemberId> hosts) {
     for (final MemberId broker : brokersAscending) {
@@ -491,96 +104,364 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
     return null;
   }
 
-  private static Comparator<MemberId> destinationComparator(
-      final WorkingState state, final Set<MemberId> addedBrokers) {
-    return (left, right) -> {
-      final long leftLoad = state.loadOf(left);
-      final long rightLoad = state.loadOf(right);
-      if (leftLoad != rightLoad) {
-        return Long.compare(leftLoad, rightLoad);
-      }
-      return compareDestinationTie(left, right, state, addedBrokers);
-    };
-  }
-
-  private static int compareDestinationTie(
-      final MemberId left,
-      final MemberId right,
-      final WorkingState state,
-      final Set<MemberId> addedBrokers) {
-    final boolean leftEmptyNew = state.loadOf(left) == 0L && addedBrokers.contains(left);
-    final boolean rightEmptyNew = state.loadOf(right) == 0L && addedBrokers.contains(right);
-    if (leftEmptyNew != rightEmptyNew) {
-      return leftEmptyNew ? -1 : 1;
+  private static boolean isBetterRepairScore(
+      final long sourceLoad,
+      final long relief,
+      final double gain,
+      final long bestSourceLoad,
+      final long bestRelief,
+      final double bestGain) {
+    if (sourceLoad != bestSourceLoad) {
+      return sourceLoad > bestSourceLoad;
     }
-    return MemberId.ID_COMPARATOR.compare(left, right);
-  }
-
-  private static boolean closeEnough(
-      final double value,
-      final double reference,
-      final double absoluteTolerance,
-      final double relativeTolerance) {
-    return value <= reference + Math.max(absoluteTolerance, relativeTolerance * reference);
-  }
-
-  private PlanResult fallbackToFullGreedyOrThrow(
-      final ZoneState current,
-      final DesiredZone desired,
-      final SearchBudget budget,
-      final boolean exhausted,
-      final String detail) {
-    try {
-      final ZonePlacement fallbackTarget = fullGreedy.plan(current, desired);
-      return new PlanResult(fallbackTarget, budget.evaluations(), exhausted, true);
-    } catch (final InfeasiblePlacementException fallbackFailure) {
-      if (exhausted) {
-        throw InfeasiblePlacementException.searchExhausted(
-            detail
-                + " within "
-                + maxCandidateEvaluations
-                + " candidate evaluations; full greedy fallback also found no valid plan");
-      }
-      throw InfeasiblePlacementException.noPlanFound(
-          detail + "; full greedy fallback also found no valid plan");
+    if (relief != bestRelief) {
+      return relief > bestRelief;
     }
+    return Double.compare(gain, bestGain) > 0;
+  }
+
+  private record Tolerance(double absolute, double relative) {
+    double upperBound(final double reference) {
+      return reference + Math.max(absolute, relative * reference);
+    }
+  }
+
+  private enum PlanSource {
+    INCREMENTAL,
+    FULL_GREEDY_FALLBACK
   }
 
   record PlanResult(
       ZonePlacement placement,
       long candidateEvaluations,
       boolean budgetExhausted,
-      boolean usedFullFallback) {}
+      PlanSource source) {
+    boolean usedFullFallback() {
+      return source == PlanSource.FULL_GREEDY_FALLBACK;
+    }
+  }
 
-  private static final class SearchBudget {
+  private final class ZonePlanner {
 
-    private final long maxEvaluations;
-    private long evaluations;
-    private boolean exhausted;
+    private final ZoneState current;
+    private final DesiredZone desired;
+    private final boolean hasBrokerChanges;
+    private final Set<String> increasedShareTenants;
+    private final List<MemberId> brokersAscending;
+    private long candidateEvaluations;
+    private boolean budgetExhausted;
 
-    private SearchBudget(final long maxEvaluations) {
-      this.maxEvaluations = maxEvaluations;
+    private ZonePlanner(final ZoneState current, final DesiredZone desired) {
+      this.current = current;
+      this.desired = desired;
+      hasBrokerChanges = !desired.brokers().equals(current.brokers());
+      increasedShareTenants = computeIncreasedShareTenants(current, desired);
+      brokersAscending = new ArrayList<>(desired.brokers());
     }
 
-    private boolean tryConsume() {
-      if (evaluations >= maxEvaluations) {
-        exhausted = true;
-        return false;
+    private void placeMissingReplicas(final WorkingState state) {
+      final int rf = desired.replicationFactor();
+      final var missing = new ArrayList<PartitionId>();
+      for (final PartitionId partitionId : desired.partitions()) {
+        if (state.hostsOf(partitionId).size() < rf) {
+          missing.add(partitionId);
+        }
       }
-      evaluations++;
+      if (missing.isEmpty()) {
+        return;
+      }
+
+      // Pure tenant additions must fit without moving existing replicas or exceeding capacity.
+      final CapacityPolicy capacityPolicy =
+          !hasBrokerChanges
+                  && increasedShareTenants.isEmpty()
+                  && state.maxLoad() <= desired.brokerCapacity()
+              ? CapacityPolicy.ENFORCE
+              : CapacityPolicy.ALLOW_OVERLOAD;
+      final List<PartitionId> orderedMissing =
+          PlacementSupport.sortPartitionsByShareDescending(missing, desired);
+
+      for (final PartitionId partitionId : orderedMissing) {
+        final long share = desired.shareOf(partitionId);
+        final Set<MemberId> hosts = state.hostsOf(partitionId);
+        while (hosts.size() < rf) {
+          sortDestinations(state);
+          final MemberId chosen =
+              selectPlacementBroker(hosts, state, partitionId, share, capacityPolicy);
+          state.addReplica(partitionId, chosen, share);
+        }
+      }
+    }
+
+    private MemberId selectPlacementBroker(
+        final Set<MemberId> hosts,
+        final WorkingState state,
+        final PartitionId partitionId,
+        final long share,
+        final CapacityPolicy capacityPolicy) {
+      final long capacity = desired.brokerCapacity();
+      MemberId fallbackLowest = null;
+      for (final MemberId broker : brokersAscending) {
+        if (hosts.contains(broker)) {
+          continue;
+        }
+        if (fallbackLowest == null) {
+          fallbackLowest = broker;
+        }
+        if (state.loadOf(broker) <= capacity - share) {
+          return broker;
+        }
+      }
+      if (capacityPolicy == CapacityPolicy.ENFORCE) {
+        throw InfeasiblePlacementException.noPlanFound(
+            "could not place partition "
+                + partitionId
+                + " without moving existing replicas or exceeding broker capacity "
+                + capacity);
+      }
+      return Objects.requireNonNull(
+          fallbackLowest, "No eligible broker left for partition " + partitionId);
+    }
+
+    private @Nullable WorkingState repairOverloads(final WorkingState original) {
+      if (!increasedShareTenants.isEmpty()) {
+        final var tenantPartitions = new ArrayList<PartitionId>();
+        for (final PartitionId partitionId : desired.partitions()) {
+          if (increasedShareTenants.contains(partitionId.group())) {
+            tenantPartitions.add(partitionId);
+          }
+        }
+        final WorkingState tenantOnly = original.copy();
+        if (repairWithPartitions(tenantOnly, tenantPartitions)) {
+          return tenantOnly;
+        }
+        if (budgetExhausted) {
+          return null;
+        }
+      }
+
+      final List<PartitionId> allPartitions = List.copyOf(desired.partitions());
+      return repairWithPartitions(original, allPartitions) ? original : null;
+    }
+
+    private boolean repairWithPartitions(
+        final WorkingState state, final List<PartitionId> candidatePartitions) {
+      final long capacity = desired.brokerCapacity();
+      while (state.maxLoad() > capacity) {
+        sortDestinations(state);
+        if (!applyBestRepairMove(state, candidatePartitions, capacity)) {
+          return false;
+        }
+      }
       return true;
     }
 
-    private long evaluations() {
-      return evaluations;
+    private boolean applyBestRepairMove(
+        final WorkingState state,
+        final List<PartitionId> candidatePartitions,
+        final long capacity) {
+      PartitionId bestPartition = null;
+      MemberId bestSource = null;
+      MemberId bestDestination = null;
+      long bestShare = 0L;
+      long bestSourceLoad = 0L;
+      long bestRelief = 0L;
+      double bestGain = 0.0;
+
+      for (final PartitionId partitionId : candidatePartitions) {
+        if (!consumeEvaluation()) {
+          return false;
+        }
+        final Set<MemberId> hosts = state.hostsOf(partitionId);
+        final MemberId source = state.heaviestHost(hosts);
+        final long sourceLoad = state.loadOf(source);
+        if (sourceLoad <= capacity) {
+          continue;
+        }
+        final MemberId destination = findFirstNonHost(brokersAscending, hosts);
+        if (destination == null) {
+          continue;
+        }
+        final long share = desired.shareOf(partitionId);
+        final long destinationLoad = state.loadOf(destination);
+        if (destinationLoad > capacity - share) {
+          continue;
+        }
+        final long relief = Math.min(sourceLoad - capacity, share);
+        final double gain = (double) share * (sourceLoad - share - destinationLoad);
+
+        // Candidate partitions are ordered by PartitionId, so equal scores keep the first one.
+        if (bestPartition == null
+            || isBetterRepairScore(
+                sourceLoad, relief, gain, bestSourceLoad, bestRelief, bestGain)) {
+          bestPartition = partitionId;
+          bestSource = source;
+          bestDestination = destination;
+          bestShare = share;
+          bestSourceLoad = sourceLoad;
+          bestRelief = relief;
+          bestGain = gain;
+        }
+      }
+
+      if (bestPartition == null || bestSource == null || bestDestination == null) {
+        return false;
+      }
+      state.moveReplica(bestPartition, bestSource, bestDestination, bestShare);
+      return true;
     }
 
-    private boolean isExhausted() {
-      return exhausted;
+    private PlanResult handleRepairFailure() {
+      final String detail =
+          "could not reduce peak broker load to broker capacity " + desired.brokerCapacity();
+      if (hasBrokerChanges) {
+        return fallbackToFullGreedyOrThrow(detail);
+      }
+      if (budgetExhausted) {
+        throw InfeasiblePlacementException.searchExhausted(
+            detail + " within " + maxCandidateEvaluations + " candidate evaluations");
+      }
+      throw InfeasiblePlacementException.noPlanFound("single-move repair " + detail);
+    }
+
+    private boolean improveAfterBrokerChange(final WorkingState state) {
+      final long capacity = desired.brokerCapacity();
+      final var referenceLayout =
+          PlacementSupport.greedyDescendingShareLayout(desired, CapacityPolicy.ALLOW_OVERLOAD);
+      final var referenceLoads =
+          PlacementSupport.computeLoads(desired.brokers(), referenceLayout, desired);
+      final double maxPeakPct =
+          PEAK_TOLERANCE.upperBound(PlacementSupport.peakUtilizationPct(referenceLoads, capacity));
+      final double maxVariancePctSq =
+          VARIANCE_TOLERANCE.upperBound(
+              PlacementSupport.utilizationVariancePctSq(referenceLoads, capacity));
+
+      final int requiredPopulated = PlacementSupport.requiredPopulatedBrokers(desired);
+      final List<PartitionId> orderedPartitions = List.copyOf(desired.partitions());
+
+      while (true) {
+        final boolean hasCoverage = state.nonEmptyBrokerCount() >= requiredPopulated;
+        if (hasCoverage
+            && state.peakUtilizationPct(capacity) <= maxPeakPct
+            && state.utilizationVariancePctSq(capacity) <= maxVariancePctSq) {
+          return true;
+        }
+
+        sortDestinations(state);
+        if (!applyBestBalanceMove(state, orderedPartitions)) {
+          return hasCoverage;
+        }
+      }
+    }
+
+    private boolean applyBestBalanceMove(
+        final WorkingState state, final List<PartitionId> orderedPartitions) {
+      PartitionId bestPartition = null;
+      MemberId bestSource = null;
+      MemberId bestDestination = null;
+      long bestShare = 0L;
+      double bestGain = 0.0;
+
+      for (final PartitionId partitionId : orderedPartitions) {
+        if (!consumeEvaluation()) {
+          return false;
+        }
+        final Set<MemberId> hosts = state.hostsOf(partitionId);
+        final MemberId destination = findFirstNonHost(brokersAscending, hosts);
+        if (destination == null) {
+          continue;
+        }
+        final MemberId source = state.heaviestHost(hosts);
+        final long share = desired.shareOf(partitionId);
+        final long difference = state.loadOf(source) - share - state.loadOf(destination);
+        if (difference <= 0L) {
+          continue;
+        }
+        final double gain = (double) share * difference;
+
+        // Partitions are scanned in ID order, so equal gain and destination keeps the first one.
+        if (bestDestination == null
+            || gain > bestGain
+            || (gain == bestGain
+                && compareDestinationTie(destination, bestDestination, state) < 0)) {
+          bestPartition = partitionId;
+          bestSource = source;
+          bestDestination = destination;
+          bestShare = share;
+          bestGain = gain;
+        }
+      }
+
+      if (bestPartition == null || bestSource == null || bestDestination == null) {
+        return false;
+      }
+      state.moveReplica(bestPartition, bestSource, bestDestination, bestShare);
+      return true;
+    }
+
+    private void sortDestinations(final WorkingState state) {
+      brokersAscending.sort((left, right) -> compareDestinations(left, right, state));
+    }
+
+    private int compareDestinations(
+        final MemberId left, final MemberId right, final WorkingState state) {
+      final long leftLoad = state.loadOf(left);
+      final long rightLoad = state.loadOf(right);
+      if (leftLoad != rightLoad) {
+        return Long.compare(leftLoad, rightLoad);
+      }
+      return compareDestinationTie(left, right, state);
+    }
+
+    private int compareDestinationTie(
+        final MemberId left, final MemberId right, final WorkingState state) {
+      final boolean leftEmptyNew = isNewEmptyBroker(left, state);
+      final boolean rightEmptyNew = isNewEmptyBroker(right, state);
+      if (leftEmptyNew != rightEmptyNew) {
+        return leftEmptyNew ? -1 : 1;
+      }
+      return MemberId.ID_COMPARATOR.compare(left, right);
+    }
+
+    private boolean isNewEmptyBroker(final MemberId broker, final WorkingState state) {
+      return state.loadOf(broker) == 0L && !current.brokers().contains(broker);
+    }
+
+    private boolean consumeEvaluation() {
+      if (candidateEvaluations >= maxCandidateEvaluations) {
+        budgetExhausted = true;
+        return false;
+      }
+      candidateEvaluations++;
+      return true;
+    }
+
+    private PlanResult fallbackToFullGreedyOrThrow(final String detail) {
+      try {
+        final ZonePlacement fallbackTarget = fullGreedy.plan(current, desired);
+        return new PlanResult(
+            fallbackTarget, candidateEvaluations, budgetExhausted, PlanSource.FULL_GREEDY_FALLBACK);
+      } catch (final InfeasiblePlacementException fallbackFailure) {
+        if (budgetExhausted) {
+          throw InfeasiblePlacementException.searchExhausted(
+              detail
+                  + " within "
+                  + maxCandidateEvaluations
+                  + " candidate evaluations; full greedy fallback also found no valid plan");
+        }
+        throw InfeasiblePlacementException.noPlanFound(
+            detail + "; full greedy fallback also found no valid plan");
+      }
+    }
+
+    private PlanResult finish(final ZonePlacement target) {
+      return new PlanResult(target, candidateEvaluations, budgetExhausted, PlanSource.INCREMENTAL);
     }
   }
 
   private static final class WorkingState {
+
+    private static final Comparator<MemberId> HIGHEST_ID_FIRST = MemberId.ID_COMPARATOR.reversed();
 
     private final Map<PartitionId, Set<MemberId>> layout;
     private final Map<MemberId, Long> loads;
@@ -591,10 +472,9 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
       this.loads = loads;
     }
 
-    private static WorkingState fromKept(
-        final ZoneState current, final DesiredZone desired, final List<MemberId> brokers) {
-      final var loads = new LinkedHashMap<MemberId, Long>(brokers.size());
-      for (final MemberId broker : brokers) {
+    private static WorkingState retainExisting(final ZoneState current, final DesiredZone desired) {
+      final var loads = new LinkedHashMap<MemberId, Long>(desired.brokers().size());
+      for (final MemberId broker : desired.brokers()) {
         loads.put(broker, 0L);
       }
 
@@ -622,26 +502,31 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
         final Set<MemberId> hosts = hostsOf(partitionId);
         final long share = desired.shareOf(partitionId);
         while (hosts.size() > rf) {
-          final MemberId heaviest = findHostToTrim(hosts);
+          final MemberId heaviest = heaviestHost(hosts, HIGHEST_ID_FIRST);
           hosts.remove(heaviest);
           loads.put(heaviest, loadOf(heaviest) - share);
         }
       }
     }
 
-    private MemberId findHostToTrim(final Set<MemberId> hosts) {
+    private MemberId heaviestHost(final Set<MemberId> hosts) {
+      return heaviestHost(hosts, MemberId.ID_COMPARATOR);
+    }
+
+    private MemberId heaviestHost(
+        final Set<MemberId> hosts, final Comparator<MemberId> tieBreaker) {
       MemberId best = null;
       long bestLoad = -1L;
       for (final MemberId host : hosts) {
         final long load = loadOf(host);
         if (best == null
             || load > bestLoad
-            || (load == bestLoad && MemberId.ID_COMPARATOR.compare(host, best) > 0)) {
+            || (load == bestLoad && tieBreaker.compare(host, best) < 0)) {
           best = host;
           bestLoad = load;
         }
       }
-      return Objects.requireNonNull(best, "Hosts set must not be empty");
+      return Objects.requireNonNull(best, "Partition must have at least one host");
     }
 
     private WorkingState copy() {
@@ -696,70 +581,6 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
 
     private ZonePlacement toPlacement() {
       return new ZonePlacement(layout);
-    }
-  }
-
-  private record RepairCandidate(
-      PartitionId partitionId,
-      MemberId source,
-      MemberId destination,
-      long share,
-      long sourceLoad,
-      long relief,
-      double gain) {}
-
-  private record RepairMoveSearch(@Nullable RepairCandidate candidate, boolean exhausted) {
-
-    private static RepairMoveSearch completed(final @Nullable RepairCandidate candidate) {
-      return new RepairMoveSearch(candidate, false);
-    }
-
-    private static RepairMoveSearch exhaustedSearch() {
-      return new RepairMoveSearch(null, true);
-    }
-  }
-
-  private record RepairOutcome(@Nullable WorkingState state, boolean exhausted) {
-
-    private static RepairOutcome succeededOutcome(final WorkingState state) {
-      return new RepairOutcome(state, false);
-    }
-
-    private static RepairOutcome failedOutcome() {
-      return new RepairOutcome(null, false);
-    }
-
-    private static RepairOutcome exhaustedOutcome() {
-      return new RepairOutcome(null, true);
-    }
-
-    private boolean succeeded() {
-      return state != null;
-    }
-  }
-
-  private record BalanceCandidate(
-      PartitionId partitionId, MemberId source, MemberId destination, long share, double gain) {}
-
-  private record BalanceMoveSearch(@Nullable BalanceCandidate candidate, boolean exhausted) {
-
-    private static BalanceMoveSearch completed(final @Nullable BalanceCandidate candidate) {
-      return new BalanceMoveSearch(candidate, false);
-    }
-
-    private static BalanceMoveSearch exhaustedSearch() {
-      return new BalanceMoveSearch(null, true);
-    }
-  }
-
-  private record BalanceOutcome(boolean needsFallback, boolean exhausted) {
-
-    private static BalanceOutcome completed() {
-      return new BalanceOutcome(false, false);
-    }
-
-    private static BalanceOutcome needsFallbackOutcome(final boolean exhausted) {
-      return new BalanceOutcome(true, exhausted);
     }
   }
 }
