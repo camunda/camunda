@@ -9,6 +9,7 @@ package io.camunda.migration.es9.es;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch.migration.GetFeatureUpgradeStatusResponse;
+import co.elastic.clients.elasticsearch.migration.PostFeatureUpgradeResponse;
 import co.elastic.clients.elasticsearch.migration.get_feature_upgrade_status.MigrationStatus;
 import io.camunda.migration.es9.MigratorSettings;
 import java.io.IOException;
@@ -67,10 +68,20 @@ public final class SystemFeatureMigrator {
       return Outcome.DONE;
     }
 
-    final var response =
-        retrier.callNonIdempotent(
-            "start the migration of the system features",
-            () -> client.migration().postFeatureUpgrade());
+    final PostFeatureUpgradeResponse response;
+    try {
+      response =
+          retrier.callNonIdempotent(
+              "start the migration of the system features",
+              () -> client.migration().postFeatureUpgrade());
+    } catch (final IOException | RuntimeException e) {
+      if (!Retrier.isNonRetryableClientError(e)) {
+        throw e;
+      }
+      // a retry of the Job would fail the same way, after the indices of the group were copied
+      LOG.error("Elasticsearch rejected the migration of the system features", e);
+      return Outcome.ERROR;
+    }
     if (!response.accepted()) {
       LOG.error("Elasticsearch did not accept the migration of the system features: {}", response);
       return Outcome.ERROR;

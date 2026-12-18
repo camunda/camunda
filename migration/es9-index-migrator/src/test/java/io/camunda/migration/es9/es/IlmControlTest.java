@@ -8,14 +8,18 @@
 package io.camunda.migration.es9.es;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.ErrorResponse;
 import co.elastic.clients.elasticsearch._types.LifecycleOperationMode;
 import co.elastic.clients.elasticsearch.ilm.ElasticsearchIlmClient;
 import co.elastic.clients.elasticsearch.ilm.GetIlmStatusResponse;
@@ -36,6 +40,12 @@ final class IlmControlTest {
           new Retrier(),
           Duration.ofSeconds(3),
           new Waiter(Duration.ofSeconds(1), time, time));
+
+  private static ElasticsearchException failure(final int status) {
+    final var response =
+        ErrorResponse.of(r -> r.status(status).error(e -> e.type("some_exception").reason("x")));
+    return new ElasticsearchException("endpoint", response);
+  }
 
   /** The modes that consecutive reads of the status return; the last one repeats. */
   private void statuses(final LifecycleOperationMode first, final LifecycleOperationMode... more)
@@ -109,6 +119,28 @@ final class IlmControlTest {
     assertThat(started).isTrue();
     verify(ilmClient).start();
     verify(ilmClient, times(2)).getStatus();
+  }
+
+  @Test
+  void shouldReportThatIlmDidNotStartOnANonRetryableClientError() throws IOException {
+    // given: for example a missing privilege
+    when(ilmClient.start()).thenThrow(failure(403));
+
+    // when
+    final var started = ilm.start();
+
+    // then: no poll for a status that will not change
+    assertThat(started).isFalse();
+    verify(ilmClient, never()).getStatus();
+  }
+
+  @Test
+  void shouldNotHideAnUnexpectedFailureOfTheStartRequest() throws IOException {
+    // given
+    when(ilmClient.start()).thenThrow(failure(500));
+
+    // when / then
+    assertThatThrownBy(ilm::start).isInstanceOf(ElasticsearchException.class);
   }
 
   @Test

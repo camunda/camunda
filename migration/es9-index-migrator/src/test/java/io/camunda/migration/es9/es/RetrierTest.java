@@ -57,6 +57,20 @@ final class RetrierTest {
   }
 
   @Test
+  void shouldBeANonRetryableClientErrorWhenNoRetryCanChangeIt() {
+    assertThat(Retrier.isNonRetryableClientError(failure(403))).isTrue();
+    assertThat(Retrier.isNonRetryableClientError(failure(400))).isTrue();
+  }
+
+  @Test
+  void shouldNotBeANonRetryableClientErrorOnTooManyRequestsAnOverloadOrAnUnexpectedError() {
+    assertThat(Retrier.isNonRetryableClientError(failure(429))).isFalse();
+    assertThat(Retrier.isNonRetryableClientError(failure(503))).isFalse();
+    assertThat(Retrier.isNonRetryableClientError(failure(500))).isFalse();
+    assertThat(Retrier.isNonRetryableClientError(new IOException("broken"))).isFalse();
+  }
+
+  @Test
   void shouldRetryAnIoFailureUntilItSucceeds() throws IOException {
     // given
     final var calls = new AtomicInteger();
