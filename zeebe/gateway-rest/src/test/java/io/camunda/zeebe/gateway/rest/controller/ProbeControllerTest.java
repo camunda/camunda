@@ -653,25 +653,15 @@ class ProbeControllerTest extends RestControllerTest {
   // ---------------------------------------------------------------------------------------------
 
   private ResponseSpec createProbe(final String prefix, final String body) {
-    return post(prefix + "/probes", body);
+    return postJson(prefix + "/probes", body);
   }
 
   private ResponseSpec activateProbes(final String prefix, final String body) {
-    return post(prefix + "/probes/activation", body);
+    return postJson(prefix + "/probes/activation", body);
   }
 
   private ResponseSpec answerProbe(final String prefix, final String body) {
-    return post(prefix + "/probes/" + PROBE_KEY + "/answer", body);
-  }
-
-  private ResponseSpec post(final String uri, final String body) {
-    return webClient
-        .post()
-        .uri(uri)
-        .accept(MediaType.APPLICATION_JSON, MediaType.APPLICATION_PROBLEM_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(body)
-        .exchange();
+    return postJson(prefix + "/probes/" + PROBE_KEY + "/answer", body);
   }
 
   private static void expectProblem(
