@@ -7,7 +7,8 @@
  */
 package io.camunda.exporter.tasks;
 
-import static io.camunda.zeebe.exporter.common.tasks.BackgroundTaskManager.buildExecutor;
+import static io.camunda.zeebe.exporter.common.tasks.BackgroundTaskManager.buildThreadFactory;
+import static io.camunda.zeebe.exporter.common.tasks.BackgroundTaskManager.configureExecutor;
 import static io.camunda.zeebe.protocol.Protocol.START_PARTITION_ID;
 
 import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
@@ -38,6 +39,10 @@ import io.camunda.exporter.tasks.batchoperations.BatchOperationUpdateRepository;
 import io.camunda.exporter.tasks.batchoperations.BatchOperationUpdateTask;
 import io.camunda.exporter.tasks.batchoperations.ElasticsearchBatchOperationUpdateRepository;
 import io.camunda.exporter.tasks.batchoperations.OpensearchBatchOperationUpdateRepository;
+import io.camunda.exporter.tasks.deletion.DeletionRepository;
+import io.camunda.exporter.tasks.deletion.ElasticsearchDeletionRepository;
+import io.camunda.exporter.tasks.deletion.OpensearchDeletionRepository;
+import io.camunda.exporter.tasks.deletion.ProcessInstanceDeleterJob;
 import io.camunda.exporter.tasks.historydeletion.ElasticsearchHistoryDeletionRepository;
 import io.camunda.exporter.tasks.historydeletion.HistoryDeletionJob;
 import io.camunda.exporter.tasks.historydeletion.HistoryDeletionRepository;
@@ -64,6 +69,7 @@ import io.camunda.webapps.schema.descriptors.template.OperationTemplate;
 import io.camunda.webapps.schema.descriptors.template.PostImporterQueueTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTUTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTemplate;
+import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.exporter.common.cache.ExporterEntityCacheImpl;
 import io.camunda.zeebe.exporter.common.cache.process.CachedProcessEntity;
 import io.camunda.zeebe.exporter.common.tasks.BackgroundTask;
@@ -74,6 +80,7 @@ import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
+import org.jspecify.annotations.NonNull;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
 import org.opensearch.client.opensearch.generic.OpenSearchGenericClient;
 import org.slf4j.Logger;
@@ -86,6 +93,7 @@ public final class CamundaBackgroundTaskManagerFactory {
   private final String exporterId;
   private final ExporterConfiguration config;
   private final ExporterResourceProvider resourceProvider;
+  private final TargetIndexLocator targetIndexLocator;
   private final CamundaExporterMetrics metrics;
   private final Logger logger;
   private final ExporterMetadata metadata;
@@ -93,41 +101,47 @@ public final class CamundaBackgroundTaskManagerFactory {
 
   private ScheduledThreadPoolExecutor executor;
   private ArchiverRepository archiverRepository;
+  private DeletionRepository deletionRepository;
   private IncidentUpdateRepository incidentRepository;
   private BatchOperationUpdateRepository batchOperationUpdateRepository;
   private HistoryDeletionRepository historyDeletionRepository;
   private AuditLogArchiverRepository auditLogArchiverRepository;
   private final ExporterEntityCacheImpl<Long, CachedProcessEntity> processCache;
   private final InstantSource clock;
-  private final TargetIndexLocator indexLocator;
+  private final Context context;
 
   public CamundaBackgroundTaskManagerFactory(
       final int partitionId,
       final String exporterId,
       final ExporterConfiguration config,
       final ExporterResourceProvider resourceProvider,
+      final TargetIndexLocator targetIndexLocator,
       final CamundaExporterMetrics metrics,
       final Logger logger,
       final ExporterMetadata metadata,
       final ObjectMapper objectMapper,
       final ExporterEntityCacheImpl<Long, CachedProcessEntity> processCache,
       final InstantSource clock,
-      final TargetIndexLocator indexLocator) {
+      final Context context) {
     this.partitionId = partitionId;
     this.exporterId = exporterId;
     this.config = config;
     this.resourceProvider = resourceProvider;
+    this.targetIndexLocator = targetIndexLocator;
     this.metrics = metrics;
     this.logger = logger;
     this.metadata = metadata;
     this.objectMapper = objectMapper;
     this.processCache = processCache;
     this.clock = clock;
-    this.indexLocator = indexLocator;
+    this.context = context;
   }
 
   public CamundaBackgroundTaskManager build() {
-    executor = buildExecutor("CamundaExporter", partitionId, logger);
+    executor =
+        configureExecutor(
+            context.createScheduledExecutor(
+                0, buildThreadFactory("CamundaExporter", partitionId, logger), null));
 
     // initialize all repositories based on connection type to reuse clients
     if (config.getConnect().getTypeEnum().isOpenSearch()) {
@@ -137,6 +151,7 @@ public final class CamundaBackgroundTaskManagerFactory {
           new OpenSearchGenericClient(asyncClient._transport(), asyncClient._transportOptions());
 
       archiverRepository = createArchiverRepository(asyncClient, genericClient);
+      deletionRepository = createDeletionRepository(asyncClient);
       incidentRepository = createIncidentUpdateRepository(asyncClient);
       batchOperationUpdateRepository = createBatchOperationRepository(asyncClient);
       historyDeletionRepository = createHistoryDeletionRepository(asyncClient);
@@ -146,17 +161,20 @@ public final class CamundaBackgroundTaskManagerFactory {
       final ElasticsearchAsyncClient asyncClient = connector.createAsyncClient();
 
       archiverRepository = createArchiverRepository(asyncClient);
+      deletionRepository = createDeletionRepository(asyncClient);
       incidentRepository = createIncidentUpdateRepository(asyncClient);
       batchOperationUpdateRepository = createBatchOperationRepository(asyncClient);
       historyDeletionRepository = createHistoryDeletionRepository(asyncClient);
       auditLogArchiverRepository = createAuditLogArchiverRepository(asyncClient);
     }
 
-    final List<RunnableTask> tasks = buildTasks();
+    final var tasks = buildTasks();
+    executor.setCorePoolSize(tasks.size());
 
     return new CamundaBackgroundTaskManager(
         partitionId,
         archiverRepository,
+        deletionRepository,
         auditLogArchiverRepository,
         incidentRepository,
         batchOperationUpdateRepository,
@@ -221,6 +239,12 @@ public final class CamundaBackgroundTaskManagerFactory {
         logger);
   }
 
+  private OpensearchDeletionRepository createDeletionRepository(
+      final OpenSearchAsyncClient asyncClient) {
+    return new OpensearchDeletionRepository(
+        partitionId, config.getHistory(), resourceProvider, asyncClient, executor, metrics, logger);
+  }
+
   private ElasticsearchBatchOperationUpdateRepository createBatchOperationRepository(
       final ElasticsearchAsyncClient asyncClient) {
     final var operationTemplate =
@@ -268,16 +292,31 @@ public final class CamundaBackgroundTaskManagerFactory {
         partitionId, config.getHistory(), resourceProvider, asyncClient, executor, metrics, logger);
   }
 
+  private ElasticsearchDeletionRepository createDeletionRepository(
+      final ElasticsearchAsyncClient asyncClient) {
+    return new ElasticsearchDeletionRepository(
+        partitionId, config.getHistory(), resourceProvider, asyncClient, executor, metrics, logger);
+  }
+
   private List<RunnableTask> buildTasks() {
     final List<RunnableTask> tasks = new ArrayList<>();
 
     tasks.add(buildIncidentMarkerTask());
     tasks.add(buildPendingIncidentCountTask());
-    if (config.getHistory().isProcessInstanceEnabled()) {
+    final var history = config.getHistory();
+    if (history.isProcessInstanceEnabled()) {
       tasks.add(buildProcessInstanceArchiverJob());
-      if (config.getHistory().isTrackArchivalMetricsForProcessInstance()) {
+      if (history.isTrackArchivalMetricsForProcessInstance()) {
         tasks.add(buildProcessInstanceToBeArchivedCountJob());
       }
+    }
+    // for backwards compatibility we will only enable the PI deleter it PI history is also enabled
+    // this may change in the future (once the archiver is removed), but clients may be relying on
+    // this behavior (which would effectively exempt PIs from any retention policy when using the
+    // archiver)
+    // see https://github.com/camunda/camunda/issues/73850
+    if (history.getRetention().isEnabled() && history.isProcessInstanceEnabled()) {
+      tasks.add(buildProcessInstanceDeleterJob());
     }
     tasks.add(buildUsageMetricsArchiverJob());
     tasks.add(buildUsageMetricsTUArchiverJob());
@@ -286,7 +325,7 @@ public final class CamundaBackgroundTaskManagerFactory {
     if (partitionId == START_PARTITION_ID) {
       tasks.add(buildBatchOperationArchiverJob());
       tasks.add(buildBatchOperationUpdateTask());
-      if (config.getHistory().getRetention().isEnabled()) {
+      if (history.getRetention().isEnabled()) {
         tasks.add(buildRolloverPeriodJob());
       }
     }
@@ -294,7 +333,6 @@ public final class CamundaBackgroundTaskManagerFactory {
     tasks.add(buildHistoryDeletionJob());
     tasks.add(buildAuditLogArchiverJob());
 
-    executor.setCorePoolSize(tasks.size());
     return tasks;
   }
 
@@ -308,7 +346,7 @@ public final class CamundaBackgroundTaskManagerFactory {
         partitionId,
         config.getHistoryDeletion(),
         clock,
-        indexLocator);
+        targetIndexLocator);
   }
 
   private ElasticsearchHistoryDeletionRepository createHistoryDeletionRepository(
@@ -321,7 +359,7 @@ public final class CamundaBackgroundTaskManagerFactory {
         partitionId,
         config.getHistoryDeletion(),
         clock,
-        indexLocator);
+        targetIndexLocator);
   }
 
   private OpensearchAuditLogArchiverRepository createAuditLogArchiverRepository(
@@ -427,12 +465,40 @@ public final class CamundaBackgroundTaskManagerFactory {
         logger);
   }
 
-  private ReschedulingTask buildProcessInstanceArchiverJob() {
+  private ReschedulingTask buildProcessInstanceDeleterJob() {
+    final var deleter = config.getHistory().getRetention().getDeleter();
+    final var dependantTemplates = findProcessInstanceDependantTemplates();
+
+    final var task =
+        new ProcessInstanceDeleterJob(
+            targetIndexLocator,
+            deletionRepository,
+            resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class),
+            dependantTemplates,
+            metrics,
+            logger,
+            executor);
+
+    return new ReschedulingTask(
+        task,
+        deleter.getEntityBatchSize(),
+        deleter.getDelayBetweenRuns(),
+        deleter.getMaxDelayBetweenRuns(),
+        executor,
+        logger);
+  }
+
+  private @NonNull ArrayList<ProcessInstanceDependant> findProcessInstanceDependantTemplates() {
     final var dependantTemplates = new ArrayList<ProcessInstanceDependant>();
     resourceProvider.getIndexTemplateDescriptors().stream()
         .filter(ProcessInstanceDependant.class::isInstance)
         .map(ProcessInstanceDependant.class::cast)
         .forEach(dependantTemplates::add);
+    return dependantTemplates;
+  }
+
+  private ReschedulingTask buildProcessInstanceArchiverJob() {
+    final var dependantTemplates = findProcessInstanceDependantTemplates();
 
     final HistoryConfiguration history = config.getHistory();
     if (history.getRolloverBatchSize() < DEFAULT_HISTORY_ROLLOVER_BATCH_SIZE) {
@@ -530,11 +596,7 @@ public final class CamundaBackgroundTaskManagerFactory {
   }
 
   private ReschedulingTask buildHistoryDeletionJob() {
-    final var dependantTemplates = new ArrayList<ProcessInstanceDependant>();
-    resourceProvider.getIndexTemplateDescriptors().stream()
-        .filter(ProcessInstanceDependant.class::isInstance)
-        .map(ProcessInstanceDependant.class::cast)
-        .forEach(dependantTemplates::add);
+    final var dependantTemplates = findProcessInstanceDependantTemplates();
 
     return buildHistoryDeletionTask(
         new HistoryDeletionJob(

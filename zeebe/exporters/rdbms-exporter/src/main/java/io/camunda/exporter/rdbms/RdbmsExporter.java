@@ -23,7 +23,9 @@ import io.camunda.exporter.rdbms.replication.ReplicationController;
 import io.camunda.exporter.rdbms.replication.ReplicationControllerFactory;
 import io.camunda.exporter.rdbms.tasks.RdbmsBackgroundTaskManager;
 import io.camunda.zeebe.exporter.api.ExporterException;
+import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.exporter.api.context.Controller;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.exporter.api.context.ScheduledTask;
 import io.camunda.zeebe.exporter.common.utils.RecordSizes;
 import io.camunda.zeebe.protocol.Protocol;
@@ -71,6 +73,7 @@ public final class RdbmsExporter {
   private long lastFlushedPosition = -1;
   private ScheduledTask currentFlushTask = null;
   private RdbmsBackgroundTaskManager backgroundTaskManager = null;
+  private final ScheduledExecutorFactory scheduledExecutorFactory;
 
   // Track the oldest record timestamp in the current batch for exporting latency calculation
   private long oldestRecordTimestampInBatch = -1;
@@ -92,7 +95,9 @@ public final class RdbmsExporter {
       final HistoryCleanupService historyCleanupService,
       final HistoryDeletionService historyDeletionService,
       final ReplicationControllerFactory replicationControllerFactory,
-      final LongSupplier nanoClock) {
+      final LongSupplier nanoClock,
+      final ScheduledExecutorFactory scheduledExecutorFactory) {
+    this.scheduledExecutorFactory = scheduledExecutorFactory;
     this.historyCleanupService = historyCleanupService;
     this.nanoClock = nanoClock;
     this.rdbmsWriters = rdbmsWriters;
@@ -218,7 +223,11 @@ public final class RdbmsExporter {
     // decoupled from the main export thread
     backgroundTaskManager =
         new RdbmsBackgroundTaskManager(
-            partitionId, historyCleanupService, historyDeletionService, LOG);
+            partitionId,
+            historyCleanupService,
+            historyDeletionService,
+            LOG,
+            scheduledExecutorFactory);
     backgroundTaskManager.start();
 
     log(INFO, "Exporter opened with last exported position {}", lastPosition);
@@ -526,6 +535,12 @@ public final class RdbmsExporter {
     private HistoryDeletionService historyDeletionService;
     private ReplicationControllerFactory replicationControllerFactory;
     private LongSupplier nanoClock = System::nanoTime;
+    private ScheduledExecutorFactory scheduledExecutorFactory = ScheduledExecutorFactory.UNGATED;
+
+    Builder context(final Context context) {
+      scheduledExecutorFactory = context::createScheduledExecutor;
+      return this;
+    }
 
     public Builder partitionId(final int value) {
       partitionId = value;
@@ -605,7 +620,8 @@ public final class RdbmsExporter {
           historyCleanupService,
           historyDeletionService,
           replicationControllerFactory,
-          nanoClock);
+          nanoClock,
+          scheduledExecutorFactory);
     }
   }
 }

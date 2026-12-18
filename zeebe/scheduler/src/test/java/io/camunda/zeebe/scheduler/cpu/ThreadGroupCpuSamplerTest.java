@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import com.sun.management.ThreadMXBean;
 import io.camunda.zeebe.scheduler.CpuBudgetGate;
+import io.camunda.zeebe.scheduler.CpuBudgetScheduledThreadPoolExecutor;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Target;
 import java.lang.management.ManagementFactory;
@@ -28,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
@@ -82,6 +84,51 @@ final class ThreadGroupCpuSamplerTest {
     assertThat(withDebt).isTrue();
     assertThat(whileRepaying).isTrue();
     assertThat(gate.isExhausted()).isFalse();
+  }
+
+  @Test
+  void shouldChargeBackgroundOvershootAndDelayTheNextTaskUntilDebtRepaid() throws Exception {
+    final var group = new ThreadGroup(GROUP_ID);
+    final var gate = new CpuBudgetGate();
+    final var worker = new CompletableFuture<Thread>();
+    final var executor =
+        new CpuBudgetScheduledThreadPoolExecutor(
+            group,
+            gate,
+            1,
+            runnable -> {
+              final var thread = new Thread(group, runnable, "background");
+              worker.complete(thread);
+              return thread;
+            },
+            new ScheduledThreadPoolExecutor.AbortPolicy());
+    try {
+      executor.prestartCoreThread();
+      final var thread = worker.get(5, TimeUnit.SECONDS);
+      sampler.publishRegistrations(
+          Map.of(GROUP_ID, new Registration(new Target(group, 1, gate), 1)));
+      sampler.sampleAndApplyRegistrations();
+
+      // Simulate 250 ms of CPU consumed by a single task in a 100 ms period.
+      executor.submit(() -> setCpu(Thread.currentThread(), millis(250))).get(5, TimeUnit.SECONDS);
+      sampleAfter(PERIOD);
+      assertThat(sampler.usage(GROUP_ID).orElseThrow().debtNanos()).isEqualTo(millis(150));
+      final var next = executor.submit(() -> 42);
+      Awaitility.await()
+          .until(
+              () ->
+                  Arrays.stream(thread.getStackTrace())
+                      .anyMatch(frame -> frame.getMethodName().equals("awaitOpen")));
+      sampleAfter(PERIOD);
+      assertThat(sampler.usage(GROUP_ID).orElseThrow().debtNanos()).isEqualTo(millis(50));
+      assertThat(next.isDone()).isFalse();
+
+      sampleAfter(PERIOD);
+      assertThat(next.get(5, TimeUnit.SECONDS)).isEqualTo(42);
+    } finally {
+      executor.shutdownNow();
+      assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+    }
   }
 
   @Test

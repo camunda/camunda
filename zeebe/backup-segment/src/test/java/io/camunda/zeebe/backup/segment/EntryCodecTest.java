@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -71,7 +72,7 @@ final class EntryCodecTest {
   @Test
   void shouldRejectUndersizedRecordDataBlockLength() throws IOException {
     // given - >=28-byte RecordData whose acting blockLength is 0 (< 16)
-    final var raftPayload = TestJournals.initialEntry();
+    final var raftPayload = "private-record-payload".getBytes(StandardCharsets.UTF_8);
     final var undersized =
         ByteBuffer.allocate(8 + 4 + raftPayload.length).order(ByteOrder.LITTLE_ENDIAN);
     undersized
@@ -90,7 +91,10 @@ final class EntryCodecTest {
         .hasMessageContaining("block");
     assertThatThrownBy(() -> EntryCodec.read(new ByteArrayInputStream(encoded)))
         .isInstanceOf(BackupSegmentException.Corrupt.class)
-        .hasMessageContaining("Malformed journal RecordData");
+        .hasMessageContaining("Malformed journal RecordData")
+        .hasMessageNotContaining("private-record-payload")
+        .cause()
+        .hasMessageNotContaining("private-record-payload");
   }
 
   @Test

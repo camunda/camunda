@@ -10,6 +10,7 @@ package io.camunda.exporter.tasks.retention;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
 import io.camunda.webapps.schema.descriptors.template.FlowNodeInstanceTemplate;
@@ -29,16 +30,17 @@ class ProcessInstanceRetentionBatchTest {
     final var batch = new TestBatch(List.of(1L, 2L), List.of(3L));
 
     // when
-    final var idsByField = batch.createIdsByFieldMap(new ListViewTemplate(INDEX_PREFIX, true));
+    final var filter = batch.createFilterForBatch(new ListViewTemplate(INDEX_PREFIX, true));
 
     // then
-    assertThat(idsByField)
-        .containsExactlyInAnyOrderEntriesOf(
-            Map.of(
-                ListViewTemplate.PROCESS_INSTANCE_KEY,
-                List.of("1", "2"),
-                ListViewTemplate.ROOT_PROCESS_INSTANCE_KEY,
-                List.of("3")));
+    assertThat(filter)
+        .isEqualTo(
+            FilterByKeysQuery.of(
+                Map.of(
+                    ListViewTemplate.PROCESS_INSTANCE_KEY,
+                    List.of("1", "2"),
+                    ListViewTemplate.ROOT_PROCESS_INSTANCE_KEY,
+                    List.of("3"))));
   }
 
   @Test
@@ -47,17 +49,17 @@ class ProcessInstanceRetentionBatchTest {
     final var batch = new TestBatch(List.of(1L), List.of(2L, 3L));
 
     // when
-    final var idsByField =
-        batch.createIdsByFieldMap(new FlowNodeInstanceTemplate(INDEX_PREFIX, true));
+    final var filter = batch.createFilterForBatch(new FlowNodeInstanceTemplate(INDEX_PREFIX, true));
 
     // then
-    assertThat(idsByField)
-        .containsExactlyInAnyOrderEntriesOf(
-            Map.of(
-                ProcessInstanceDependant.PROCESS_INSTANCE_KEY,
-                List.of("1"),
-                ProcessInstanceDependant.ROOT_PROCESS_INSTANCE_KEY,
-                List.of("2", "3")));
+    assertThat(filter)
+        .isEqualTo(
+            FilterByKeysQuery.of(
+                Map.of(
+                    ProcessInstanceDependant.PROCESS_INSTANCE_KEY,
+                    List.of("1"),
+                    ProcessInstanceDependant.ROOT_PROCESS_INSTANCE_KEY,
+                    List.of("2", "3"))));
   }
 
   @Test
@@ -66,16 +68,17 @@ class ProcessInstanceRetentionBatchTest {
     final var batch = new TestBatch(List.of(1L), List.of(2L));
 
     // when
-    final var idsByField = batch.createIdsByFieldMap(new TaskTemplate(INDEX_PREFIX, true));
+    final var filter = batch.createFilterForBatch(new TaskTemplate(INDEX_PREFIX, true));
 
     // then
-    assertThat(idsByField)
-        .containsExactlyInAnyOrderEntriesOf(
-            Map.of(
-                TaskTemplate.PROCESS_INSTANCE_ID,
-                List.of("1"),
-                ProcessInstanceDependant.ROOT_PROCESS_INSTANCE_KEY,
-                List.of("2")));
+    assertThat(filter)
+        .isEqualTo(
+            FilterByKeysQuery.of(
+                Map.of(
+                    TaskTemplate.PROCESS_INSTANCE_ID,
+                    List.of("1"),
+                    ProcessInstanceDependant.ROOT_PROCESS_INSTANCE_KEY,
+                    List.of("2"))));
   }
 
   @Test
@@ -84,13 +87,12 @@ class ProcessInstanceRetentionBatchTest {
     final var batch = new TestBatch(List.of(), List.of(1L));
 
     // when
-    final var idsByField =
-        batch.createIdsByFieldMap(new FlowNodeInstanceTemplate(INDEX_PREFIX, true));
+    final var filter = batch.createFilterForBatch(new FlowNodeInstanceTemplate(INDEX_PREFIX, true));
 
     // then
-    assertThat(idsByField)
-        .containsExactlyEntriesOf(
-            Map.of(ProcessInstanceDependant.ROOT_PROCESS_INSTANCE_KEY, List.of("1")));
+    assertThat(filter)
+        .isEqualTo(
+            FilterByKeysQuery.of(ProcessInstanceDependant.ROOT_PROCESS_INSTANCE_KEY, List.of("1")));
   }
 
   @Test
@@ -99,13 +101,12 @@ class ProcessInstanceRetentionBatchTest {
     final var batch = new TestBatch(List.of(1L), List.of());
 
     // when
-    final var idsByField =
-        batch.createIdsByFieldMap(new FlowNodeInstanceTemplate(INDEX_PREFIX, true));
+    final var filter = batch.createFilterForBatch(new FlowNodeInstanceTemplate(INDEX_PREFIX, true));
 
     // then
-    assertThat(idsByField)
-        .containsExactlyEntriesOf(
-            Map.of(ProcessInstanceDependant.PROCESS_INSTANCE_KEY, List.of("1")));
+    assertThat(filter)
+        .isEqualTo(
+            FilterByKeysQuery.of(ProcessInstanceDependant.PROCESS_INSTANCE_KEY, List.of("1")));
   }
 
   @Test
@@ -114,10 +115,12 @@ class ProcessInstanceRetentionBatchTest {
     final var batch = new TestBatch(List.of(), List.of());
 
     // when
-    final var idsByField = batch.createIdsByFieldMap(new ListViewTemplate(INDEX_PREFIX, true));
+    final var filter = batch.createFilterForBatch(new ListViewTemplate(INDEX_PREFIX, true));
 
     // then
-    assertThat(idsByField).isEmpty();
+    assertThat(filter).isNotNull();
+    assertThat(filter.isEmpty()).isTrue();
+    assertThat(filter.keysByField()).isEmpty();
   }
 
   @Test
@@ -127,7 +130,7 @@ class ProcessInstanceRetentionBatchTest {
     final var template = new BatchOperationTemplate(INDEX_PREFIX, true);
 
     // when / then
-    assertThatThrownBy(() -> batch.createIdsByFieldMap(template))
+    assertThatThrownBy(() -> batch.createFilterForBatch(template))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining(BatchOperationTemplate.class.getName());
   }

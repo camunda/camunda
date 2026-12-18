@@ -89,6 +89,7 @@ import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.async.AsyncRequestBody;
 import software.amazon.awssdk.core.async.AsyncResponseTransformer;
 import software.amazon.awssdk.core.async.SdkPublisher;
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
 import software.amazon.awssdk.core.retry.RetryMode;
 import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient;
 import software.amazon.awssdk.regions.Region;
@@ -484,6 +485,10 @@ public final class S3BackupStore implements BackupStore {
         .addKeyValue("options", options)
         .setMessage("Listing backups")
         .log();
+    if (wildcard.checkpointPattern() instanceof CheckpointPattern.Exact exact
+        && options.selectCheckpointIds(List.of(exact.checkpointId())).isEmpty()) {
+      return CompletableFuture.completedFuture(List.of());
+    }
     return listManifestKeys(wildcard)
         .thenCompose(
             keys -> {
@@ -687,7 +692,8 @@ public final class S3BackupStore implements BackupStore {
   }
 
   private CompletableFuture<List<ObjectIdentifier>> listBackupObjects(final String prefix) {
-    final var aggregator = new AsyncAggregatingSubscriber<ObjectIdentifier>(SCAN_PARALLELISM);
+    final var aggregator =
+        new AsyncAggregatingSubscriber<ObjectIdentifier>(SCAN_PARALLELISM, executor);
     client
         .listObjectsV2Paginator(req -> req.bucket(config.bucketName()).prefix(prefix))
         .contents()
@@ -746,9 +752,12 @@ public final class S3BackupStore implements BackupStore {
   private CompletableFuture<ManifestKeys> listManifestKeys(
       final BackupIdentifierWildcard wildcard) {
     final var identifiers = new HashMap<Long, List<BackupIdentifier>>();
+    final Consumer<BackupIdentifier> addIdentifier =
+        id -> identifiers.computeIfAbsent(id.checkpointId(), ignored -> new ArrayList<>()).add(id);
     final var manifestPathPattern = manifestPathPattern(basePath, wildcard);
+    final var listing = new Listing();
     final var current =
-        forEachPage(
+        listing.forEachPage(
             manifestsPrefix(basePath, wildcard),
             Optional.empty(),
             page ->
@@ -757,28 +766,56 @@ public final class S3BackupStore implements BackupStore {
                     .map(key -> parseIdentifier(manifestPathPattern, key))
                     .flatMap(Optional::stream)
                     .filter(wildcard::matches)
-                    .forEach(
-                        id ->
-                            identifiers
-                                .computeIfAbsent(id.checkpointId(), ignored -> new ArrayList<>())
-                                .add(id)));
+                    .forEach(addIdentifier));
+    final var pattern = wildcard.checkpointPattern();
+    if (pattern instanceof CheckpointPattern.Exact exact) {
+      // SDK submission can block even before it returns a future. Keep it off the caller's thread.
+      final var legacy =
+          CompletableFuture.supplyAsync(
+                  () -> listExactLegacyMembers(wildcard, exact, listing), executor)
+              .thenCompose(Function.identity());
+      final var combined =
+          current.thenCombine(
+              legacy,
+              (ignored, members) -> {
+                members.forEach(ids -> ids.forEach(addIdentifier));
+                return new ManifestKeys(identifiers, Map.of());
+              });
+      // thenCombine alone waits for both listings even when the first one fails.
+      return CompletableFuture.anyOf(current, legacy)
+          .thenCompose(ignored -> combined)
+          .whenComplete(listing::stopOnFailure);
+    }
     final var legacy =
-        listLegacyPartitions(wildcard)
-            .thenCompose(
-                partitions -> listLegacyCheckpoints(partitions, wildcard.checkpointPattern()));
+        listLegacyPartitions(wildcard, listing)
+            .thenCompose(paths -> listLegacyCheckpoints(paths, pattern));
     return current.thenCombine(
         legacy, (ignored, prefixes) -> new ManifestKeys(identifiers, prefixes));
   }
 
+  private CompletableFuture<Collection<List<BackupIdentifier>>> listExactLegacyMembers(
+      final BackupIdentifierWildcard wildcard,
+      final CheckpointPattern.Exact exact,
+      final Listing listing) {
+    return listLegacyPartitions(wildcard, listing)
+        .thenCompose(
+            paths ->
+                listLegacyMembers(
+                    wildcard,
+                    paths.stream().map(path -> path + exact.checkpointId() + "/").toList(),
+                    listing));
+  }
+
   private CompletableFuture<List<String>> listLegacyPartitions(
-      final BackupIdentifierWildcard wildcard) {
+      final BackupIdentifierWildcard wildcard, final Listing listing) {
     if (wildcard.partitionId().isPresent()) {
       return CompletableFuture.completedFuture(
           List.of(basePath + wildcard.partitionId().get() + "/"));
     }
     // A flat listing here would also walk every streaming segment and archived snapshot.
     final var partitions = new ArrayList<String>();
-    return forEachCommonPrefix(
+    return listing
+        .forEachCommonPrefix(
             basePath,
             prefix ->
                 tryParseLegacyId(basePath, prefix)
@@ -792,13 +829,8 @@ public final class S3BackupStore implements BackupStore {
     if (partitions.isEmpty()) {
       return CompletableFuture.completedFuture(Map.of());
     }
-    if (pattern instanceof CheckpointPattern.Exact exact) {
-      final var prefixes =
-          partitions.stream().map(prefix -> prefix + exact.checkpointId() + "/").toList();
-      return CompletableFuture.completedFuture(Map.of(exact.checkpointId(), prefixes));
-    }
     final var checkpoints =
-        new AsyncAggregatingSubscriber<List<LegacyCheckpoint>>(SCAN_PARALLELISM);
+        new AsyncAggregatingSubscriber<List<LegacyCheckpoint>>(SCAN_PARALLELISM, executor);
     SdkPublisher.fromIterable(partitions)
         .map(prefix -> listLegacyCheckpoints(prefix, pattern))
         .subscribe(checkpoints);
@@ -817,7 +849,8 @@ public final class S3BackupStore implements BackupStore {
   private CompletableFuture<List<LegacyCheckpoint>> listLegacyCheckpoints(
       final String partitionPrefix, final CheckpointPattern pattern) {
     final var checkpoints = new ArrayList<LegacyCheckpoint>();
-    return forEachCommonPrefix(
+    return new Listing()
+        .forEachCommonPrefix(
             partitionPrefix + pattern.prefix(),
             prefix ->
                 tryParseLegacyId(partitionPrefix, prefix)
@@ -882,13 +915,7 @@ public final class S3BackupStore implements BackupStore {
             .filter(Objects::nonNull)
             .flatMap(List::stream)
             .toList();
-    final var legacyMembers =
-        new AsyncAggregatingSubscriber<List<BackupIdentifier>>(SCAN_PARALLELISM);
-    SdkPublisher.fromIterable(selectedLegacy)
-        .map(prefix -> listLegacyMembers(wildcard, prefix))
-        .subscribe(legacyMembers);
-    return legacyMembers
-        .result()
+    return listLegacyMembers(wildcard, selectedLegacy, new Listing())
         .thenApply(
             members -> {
               final var current =
@@ -902,10 +929,21 @@ public final class S3BackupStore implements BackupStore {
             });
   }
 
+  private CompletableFuture<Collection<List<BackupIdentifier>>> listLegacyMembers(
+      final BackupIdentifierWildcard wildcard, final List<String> prefixes, final Listing listing) {
+    final var members =
+        new AsyncAggregatingSubscriber<List<BackupIdentifier>>(SCAN_PARALLELISM, executor);
+    SdkPublisher.fromIterable(prefixes)
+        .map(prefix -> listLegacyMembers(wildcard, prefix, listing))
+        .subscribe(members);
+    return members.result();
+  }
+
   private CompletableFuture<List<BackupIdentifier>> listLegacyMembers(
-      final BackupIdentifierWildcard wildcard, final String prefix) {
+      final BackupIdentifierWildcard wildcard, final String prefix, final Listing listing) {
     final var members = new ArrayList<BackupIdentifier>();
-    return forEachCommonPrefix(
+    return listing
+        .forEachCommonPrefix(
             prefix,
             member ->
                 parseIdentifier(legacyMemberPrefixPattern, member)
@@ -915,48 +953,9 @@ public final class S3BackupStore implements BackupStore {
   }
 
   private CompletableFuture<List<BackupStatus>> readStatuses(final List<BackupIdentifier> ids) {
-    final var statuses = new AsyncAggregatingSubscriber<BackupStatus>(SCAN_PARALLELISM);
+    final var statuses = new AsyncAggregatingSubscriber<BackupStatus>(SCAN_PARALLELISM, executor);
     SdkPublisher.fromIterable(ids).map(this::readStatus).subscribe(statuses);
     return statuses.result().thenApply(List::copyOf);
-  }
-
-  private CompletableFuture<Void> forEachCommonPrefix(
-      final String prefix, final Consumer<String> onPrefix) {
-    return forEachPage(
-        prefix,
-        Optional.of("/"),
-        page -> page.commonPrefixes().stream().map(CommonPrefix::prefix).forEach(onPrefix));
-  }
-
-  /** Requests the pages of a listing one after another and hands each page to the consumer. */
-  private CompletableFuture<Void> forEachPage(
-      final String prefix,
-      final Optional<String> delimiter,
-      final Consumer<ListObjectsV2Response> onPage) {
-    return forEachPage(prefix, delimiter, Optional.empty(), onPage);
-  }
-
-  private CompletableFuture<Void> forEachPage(
-      final String prefix,
-      final Optional<String> delimiter,
-      final Optional<String> continuationToken,
-      final Consumer<ListObjectsV2Response> onPage) {
-    return client
-        .listObjectsV2(
-            request -> {
-              request.bucket(config.bucketName()).prefix(prefix).maxKeys(LIST_PAGE_SIZE);
-              delimiter.ifPresent(request::delimiter);
-              continuationToken.ifPresent(request::continuationToken);
-            })
-        .thenCompose(
-            response -> {
-              onPage.accept(response);
-              final var next = Optional.ofNullable(response.nextContinuationToken());
-              if (next.isEmpty()) {
-                return CompletableFuture.<Void>completedFuture(null);
-              }
-              return forEachPage(prefix, delimiter, next, onPage);
-            });
   }
 
   private static Optional<Long> tryParseLegacyId(final String parent, final String commonPrefix) {
@@ -1137,6 +1136,11 @@ public final class S3BackupStore implements BackupStore {
   }
 
   public static S3AsyncClient buildClient(final S3BackupConfig config) {
+    return buildClient(config, List.of());
+  }
+
+  static S3AsyncClient buildClient(
+      final S3BackupConfig config, final List<ExecutionInterceptor> interceptors) {
     final var builder = S3AsyncClient.builder();
 
     // Enable auto-tuning of various parameters based on the environment
@@ -1165,6 +1169,7 @@ public final class S3BackupStore implements BackupStore {
           config
               .ssecKey()
               .ifPresent(key -> cfg.addExecutionInterceptor(new SseCKeyInterceptor(key)));
+          interceptors.forEach(cfg::addExecutionInterceptor);
         });
     builder.forcePathStyle(config.forcePathStyleAccess());
     config.endpoint().ifPresent(endpoint -> builder.endpointOverride(URI.create(endpoint)));
@@ -1180,12 +1185,82 @@ public final class S3BackupStore implements BackupStore {
     return builder.build();
   }
 
+  /** One lookup shares a stop signal across layouts, partitions and continuation pages. */
+  private final class Listing {
+    private volatile @Nullable Throwable failure;
+
+    private synchronized void stopOnFailure(
+        final @Nullable Object ignored, final @Nullable Throwable error) {
+      if (error != null && failure == null) {
+        failure = error;
+      }
+    }
+
+    private CompletableFuture<ListObjectsV2Response> requestPage(
+        final String prefix,
+        final Optional<String> delimiter,
+        final Optional<String> continuationToken) {
+      // Admit on the volatile read: SDK submission can block and must not delay stopOnFailure.
+      final var stopped = failure;
+      if (stopped != null) {
+        return CompletableFuture.failedFuture(stopped);
+      }
+      try {
+        return client.listObjectsV2(
+            request -> {
+              request.bucket(config.bucketName()).prefix(prefix).maxKeys(LIST_PAGE_SIZE);
+              delimiter.ifPresent(request::delimiter);
+              continuationToken.ifPresent(request::continuationToken);
+            });
+      } catch (final RuntimeException e) {
+        return CompletableFuture.failedFuture(e);
+      }
+    }
+
+    private CompletableFuture<Void> forEachCommonPrefix(
+        final String prefix, final Consumer<String> onPrefix) {
+      return forEachPage(
+          prefix,
+          Optional.of("/"),
+          page -> page.commonPrefixes().stream().map(CommonPrefix::prefix).forEach(onPrefix));
+    }
+
+    /** Requests the pages of a listing one after another and hands each page to the consumer. */
+    private CompletableFuture<Void> forEachPage(
+        final String prefix,
+        final Optional<String> delimiter,
+        final Consumer<ListObjectsV2Response> onPage) {
+      return forEachPage(prefix, delimiter, Optional.empty(), onPage)
+          .whenComplete(this::stopOnFailure);
+    }
+
+    private CompletableFuture<Void> forEachPage(
+        final String prefix,
+        final Optional<String> delimiter,
+        final Optional<String> continuationToken,
+        final Consumer<ListObjectsV2Response> onPage) {
+      return requestPage(prefix, delimiter, continuationToken)
+          .thenCompose(
+              response -> {
+                final var stopped = failure;
+                if (stopped != null) {
+                  return CompletableFuture.failedFuture(stopped);
+                }
+                onPage.accept(response);
+                final var next = Optional.ofNullable(response.nextContinuationToken());
+                if (next.isEmpty()) {
+                  return CompletableFuture.<Void>completedFuture(null);
+                }
+                return forEachPage(prefix, delimiter, next, onPage);
+              });
+    }
+  }
+
   private record LegacyCheckpoint(long id, String prefix) {}
 
   /**
-   * Manifest keys matching a wildcard: complete identifiers from the current layout, and legacy
-   * prefixes grouped by checkpoint id across partitions. Only selected prefixes need member
-   * listings.
+   * Manifest keys matching a wildcard: resolved identifiers and any legacy prefixes that still need
+   * member listings, grouped by checkpoint id across partitions.
    */
   private record ManifestKeys(
       Map<Long, List<BackupIdentifier>> identifiersByCheckpointId,

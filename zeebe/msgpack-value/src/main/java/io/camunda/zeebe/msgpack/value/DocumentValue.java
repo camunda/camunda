@@ -23,28 +23,34 @@ public final class DocumentValue extends BinaryValue {
     super(initialValue, offset, length);
   }
 
+  /**
+   * Returns the map unchanged, or the shared empty document for empty or nil input.
+   *
+   * @throws IllegalArgumentException if the root is not a map and the input is neither empty nor
+   *     nil
+   */
+  public static DirectBuffer normalize(final DirectBuffer value) {
+    return hasMap(value, 0, value.capacity()) ? value : EMPTY_DOCUMENT;
+  }
+
   @Override
-  public void wrap(DirectBuffer buff, int offset, int length) {
-    final boolean documentIsNil =
-        length == 0 || (length == 1 && buff.getByte(offset) == MsgPackCodes.NIL);
-
-    if (documentIsNil) {
-      buff = EMPTY_DOCUMENT;
-      offset = 0;
-      length = EMPTY_DOCUMENT.capacity();
+  public void wrap(final DirectBuffer buff, final int offset, final int length) {
+    if (hasMap(buff, offset, length)) {
+      super.wrap(buff, offset, length);
+    } else {
+      super.wrap(EMPTY_DOCUMENT, 0, EMPTY_DOCUMENT.capacity());
     }
+  }
 
-    final byte firstByte = buff.getByte(offset);
-    final MsgPackFormat format = MsgPackFormat.valueOf(firstByte);
-    final boolean isValid = format.getType() == MsgPackType.MAP;
-
-    if (!isValid) {
+  private static boolean hasMap(final DirectBuffer buffer, final int offset, final int length) {
+    if (length == 0 || (length == 1 && buffer.getByte(offset) == MsgPackCodes.NIL)) {
+      return false;
+    }
+    final var type = MsgPackFormat.valueOf(buffer.getByte(offset)).getType();
+    if (type != MsgPackType.MAP) {
       throw new IllegalArgumentException(
-          String.format(
-              "Expected document to be a root level object, but was '%s'",
-              format.getType().name()));
+          "Expected document to be a root level object, but was '%s'".formatted(type.name()));
     }
-
-    super.wrap(buff, offset, length);
+    return true;
   }
 }

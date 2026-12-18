@@ -39,6 +39,9 @@
             },
             "numberOfPartitions": {
               "type": "integer"
+            },
+            "checkpointTimestamp": {
+              "type": "long"
             }
           }
         }

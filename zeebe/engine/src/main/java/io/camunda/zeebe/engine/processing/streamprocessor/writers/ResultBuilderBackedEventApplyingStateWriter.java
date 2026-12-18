@@ -66,6 +66,24 @@ final class ResultBuilderBackedEventApplyingStateWriter extends AbstractResultBu
       final RecordValue value,
       final FollowUpEventMetadata metadata) {
     validateKey(key);
+    appendValidatedEvent(key, intent, value, metadata);
+  }
+
+  @Override
+  public void appendFollowUpEvent(
+      final long key,
+      final Intent intent,
+      final RecordValue value,
+      final Consumer<Builder> builderConsumer) {
+    validateKey(key);
+    appendValidatedEvent(key, intent, value, FollowUpEventMetadata.of(builderConsumer));
+  }
+
+  private void appendValidatedEvent(
+      final long key,
+      final Intent intent,
+      final RecordValue value,
+      final FollowUpEventMetadata metadata) {
     final int recordVersion =
         metadata.getRecordVersion() == FollowUpEventMetadata.VERSION_NOT_SET
             ? eventApplier.getLatestVersion(intent)
@@ -84,16 +102,6 @@ final class ResultBuilderBackedEventApplyingStateWriter extends AbstractResultBu
 
     resultBuilder().appendRecord(key, value, recordMetadata);
     eventApplier.applyState(key, intent, value, recordVersion);
-  }
-
-  @Override
-  public void appendFollowUpEvent(
-      final long key,
-      final Intent intent,
-      final RecordValue value,
-      final Consumer<Builder> builderConsumer) {
-    validateKey(key);
-    StateWriter.super.appendFollowUpEvent(key, intent, value, builderConsumer);
   }
 
   @Override
