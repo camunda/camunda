@@ -34,7 +34,8 @@ Properties that are not set anywhere do not appear, which is why the HTTP connec
 the Camunda client is set in `application.yaml`. The job poll interval is not: setting it there
 would disable its deprecated aliases, so it only appears when it is set. The maximum number of
 in-flight requests of the starter is derived from `load-tester.starter.workload-model` and
-`load-tester.starter.rate`, which are both listed.
+`load-tester.starter.rate`, which are both listed. Two properties whose names differ only in where
+the dots are, like `camunda.clients.ab.c` and `camunda.clients.a.bc`, are listed once.
 
 Every value under the `auth`, `mtls` and `cluster-variables` settings of a client is masked, so a
 new credential setting there is masked too. So are the values of other properties whose name
@@ -44,9 +45,11 @@ a property, so `client-se-cret` is masked like `client-secret`. A masked propert
 to the part of its name that makes it a credential, as a name below it can be data, like the name of
 a cluster variable, so all of `auth` is one entry `camunda.client.auth=****`. Any other value is
 printed as it is only when it is plain text. An address (a value that contains `://` or starts with
-a scheme like `https:` or with `//`) is printed without user info, query and fragment. It is masked
-when it has no host or a port above 65535, and so is an address with an `@` that is not its single
-user info separator. A value that is neither plain text nor an address that can be parsed is masked.
+a scheme like `https:` or with `//`) is printed without user info, query and fragment, and with its
+path as written, which is shown as `/****` when it has more than plain text and percent escapes. It
+is masked when it has no host or a port above 65535, and so is an address with an `@` that is not
+its single user info separator. A value that is neither plain text nor an address that can be parsed
+is masked.
 
 ## Camunda clients
 

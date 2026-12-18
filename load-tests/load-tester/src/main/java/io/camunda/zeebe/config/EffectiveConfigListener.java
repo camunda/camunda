@@ -55,6 +55,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
               + "|(^|[._-])(auth|mtls)([._-]|$)|cluster[-_.]?variables",
           Pattern.CASE_INSENSITIVE);
   private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._:/,+*-]*");
+  private static final Pattern PATH = Pattern.compile("[\\p{L}\\p{N} ._:/,+*%~-]*");
   private static final Pattern ADDRESS_LIKE =
       Pattern.compile("^\\s*(//|[A-Za-z][A-Za-z0-9+.-]*:)|://");
   private static final int MAX_PORT = 65_535;
@@ -146,7 +147,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
             + "://"
             + uri.getHost()
             + port
-            + (PLAIN.matcher(path).matches() ? path : "");
+            + (PATH.matcher(path).matches() ? path : "/" + MASKED);
       }
     } catch (final URISyntaxException ignored) {
       return MASKED;

@@ -367,6 +367,38 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldPrintThePathOfAnAddressWithItsEscaping() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.rest-address", "https://gateway:8080/base%2Fpart/api")
+            .withProperty("camunda.client.grpc-address", "https://gateway:26500/line%0Abreak");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .contains("camunda.client.rest-address=https://gateway:8080/base%2Fpart/api")
+        .contains("camunda.client.grpc-address=https://gateway:26500/line%0Abreak")
+        .doesNotContain("\n");
+  }
+
+  @Test
+  void shouldShowThatThePathOfAnAddressIsHiddenWhenItIsNotPlain() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.rest-address", "https://gateway:8080/a;b=c/d?e=f");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEqualTo("camunda.client.rest-address=https://gateway:8080/****");
+  }
+
+  @Test
   void shouldNotPrintTheNamesBelowACredentialSetting() {
     // given
     final var environment =
