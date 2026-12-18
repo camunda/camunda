@@ -98,6 +98,7 @@ public final class IndexCopier {
    */
   boolean copy(final String source) throws IOException {
     var copyWasGreen = false;
+    var holdRechecked = false;
     while (true) {
       final var state = inspector.copyState(source);
       final var resume = Resume.of(state.marker(), state.copyExists(), state.source());
@@ -150,16 +151,21 @@ public final class IndexCopier {
         }
         case DELETE_COPY -> deleter.deleteIndex(TmpCopy.tmpName(source));
         case HOLD -> {
-          if (!inspector.isRed(source)) {
+          if (inspector.isRed(source)) {
+            // a source that is red after a node restart is not evidence of a write or of a new
+            // index, and a HOLD outlives the Job: wait for it, then decide again
+            LOG.warn("{} is red, waiting for it before deciding that a human has to look", source);
+            ops.awaitGreen(source);
+            // the copy may have lost a replica in the same outage, and it must be green again
+            // before the source can go
+            copyWasGreen = false;
+            holdRechecked = false;
+          } else if (!holdRechecked) {
+            // an unreadable source is read as a changed one, and it may have recovered since
+            holdRechecked = true;
+          } else {
             throw hold(source, Objects.requireNonNull(resume.holdReason()));
           }
-          // a source that is red after a node restart is not evidence of a write or of a new
-          // index, and a HOLD outlives the Job: wait for it, then decide again
-          LOG.warn("{} is red, waiting for it before deciding that a human has to look", source);
-          ops.awaitGreen(source);
-          // the copy may have lost a replica in the same outage, and it must be green again
-          // before the source can go
-          copyWasGreen = false;
         }
         default -> throw new IllegalStateException("unhandled: " + resume);
       }
