@@ -279,6 +279,8 @@ public final class RaftLog implements Closeable {
 
   @Override
   public void close() {
+    // Journal close waits for in-flight forces under its write lock. Stopping the worker first
+    // could interrupt a metadata write and close the shared file channel before the final flush.
     CloseHelper.closeAll(
         error -> LOGGER.warn("Unexpected error while closing the Raft log", error),
         journal,
