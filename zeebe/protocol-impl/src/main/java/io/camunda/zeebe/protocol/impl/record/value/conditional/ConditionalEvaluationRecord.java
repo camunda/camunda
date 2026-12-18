@@ -21,10 +21,8 @@ import io.camunda.zeebe.protocol.record.value.ConditionalStartedProcessInstanceV
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.NullMarked;
 
@@ -112,7 +110,7 @@ public final class ConditionalEvaluationRecord
    */
   @JsonIgnore
   public ValueArray<ConditionalStartedProcessInstance> startedProcessInstances() {
-    return new StartedProcessInstances(startedProcessInstances);
+    return ValueArray.wrap(startedProcessInstances, ConditionalStartedProcessInstance::new);
   }
 
   /**
@@ -141,58 +139,5 @@ public final class ConditionalEvaluationRecord
   @Override
   protected MsgpackOps<ConditionalEvaluationRecord> ops() {
     return ConditionalEvaluationRecordOps.INSTANCE;
-  }
-
-  /**
-   * The mutable accessor of {@code startedProcessInstances}: it adds and removes the elements of
-   * the list, so that code written against the former {@code ArrayProperty} keeps working.
-   */
-  private static final class StartedProcessInstances
-      implements ValueArray<ConditionalStartedProcessInstance> {
-
-    final List<ConditionalStartedProcessInstance> instances;
-
-    private StartedProcessInstances(final List<ConditionalStartedProcessInstance> instances) {
-      this.instances = instances;
-    }
-
-    @Override
-    public ConditionalStartedProcessInstance add() {
-      final var instance = new ConditionalStartedProcessInstance();
-      instances.add(instance);
-      return instance;
-    }
-
-    @Override
-    public ConditionalStartedProcessInstance add(final int index) {
-      final var instance = new ConditionalStartedProcessInstance();
-      instances.add(index, instance);
-      return instance;
-    }
-
-    @Override
-    public ConditionalStartedProcessInstance get(final int index) {
-      return instances.get(index);
-    }
-
-    @Override
-    public ConditionalStartedProcessInstance remove(final int index) {
-      return instances.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return instances.size();
-    }
-
-    @Override
-    public Stream<ConditionalStartedProcessInstance> stream() {
-      return instances.stream();
-    }
-
-    @Override
-    public Iterator<ConditionalStartedProcessInstance> iterator() {
-      return instances.iterator();
-    }
   }
 }

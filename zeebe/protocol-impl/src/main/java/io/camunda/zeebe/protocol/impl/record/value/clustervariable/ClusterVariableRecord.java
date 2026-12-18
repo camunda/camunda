@@ -19,10 +19,8 @@ import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue.Cluster
 import io.camunda.zeebe.protocol.record.value.ClusterVariableScope;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
@@ -157,7 +155,7 @@ public final class ClusterVariableRecord extends MsgpackBufferValue<ClusterVaria
    */
   @JsonIgnore
   public ValueArray<ClusterVariableSecretReference> secretReferences() {
-    return new SecretReferences(secretReferences);
+    return ValueArray.wrap(secretReferences, ClusterVariableSecretReference::new);
   }
 
   @JsonIgnore
@@ -183,58 +181,5 @@ public final class ClusterVariableRecord extends MsgpackBufferValue<ClusterVaria
   @Override
   protected MsgpackOps<ClusterVariableRecord> ops() {
     return ClusterVariableRecordOps.INSTANCE;
-  }
-
-  /**
-   * The mutable accessor of {@code secretReferences}: it adds and removes the elements of the list,
-   * so that code written against the former {@code ArrayProperty} keeps working.
-   */
-  private static final class SecretReferences
-      implements ValueArray<ClusterVariableSecretReference> {
-
-    final List<ClusterVariableSecretReference> references;
-
-    private SecretReferences(final List<ClusterVariableSecretReference> references) {
-      this.references = references;
-    }
-
-    @Override
-    public ClusterVariableSecretReference add() {
-      final var reference = new ClusterVariableSecretReference();
-      references.add(reference);
-      return reference;
-    }
-
-    @Override
-    public ClusterVariableSecretReference add(final int index) {
-      final var reference = new ClusterVariableSecretReference();
-      references.add(index, reference);
-      return reference;
-    }
-
-    @Override
-    public ClusterVariableSecretReference get(final int index) {
-      return references.get(index);
-    }
-
-    @Override
-    public ClusterVariableSecretReference remove(final int index) {
-      return references.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return references.size();
-    }
-
-    @Override
-    public Stream<ClusterVariableSecretReference> stream() {
-      return references.stream();
-    }
-
-    @Override
-    public Iterator<ClusterVariableSecretReference> iterator() {
-      return references.iterator();
-    }
   }
 }

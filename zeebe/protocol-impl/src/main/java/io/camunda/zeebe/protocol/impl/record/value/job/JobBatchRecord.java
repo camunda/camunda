@@ -18,11 +18,8 @@ import io.camunda.zeebe.protocol.record.value.JobRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantFilter;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
@@ -56,15 +53,15 @@ public final class JobBatchRecord extends MsgpackBufferValue<JobBatchRecord>
   }
 
   public ValueArray<LongValue> jobKeys() {
-    return new ListValueArray<>(jobKeys, LongValue::new);
+    return ValueArray.wrap(jobKeys, LongValue::new);
   }
 
   public ValueArray<JobRecord> jobs() {
-    return new ListValueArray<>(jobs, JobRecord::new);
+    return ValueArray.wrap(jobs, JobRecord::new);
   }
 
   public ValueArray<StringValue> variables() {
-    return new ListValueArray<>(variables, StringValue::new);
+    return ValueArray.wrap(variables, StringValue::new);
   }
 
   public boolean getTruncated() {
@@ -181,7 +178,7 @@ public final class JobBatchRecord extends MsgpackBufferValue<JobBatchRecord>
   }
 
   public ValueArray<StringValue> tenantIds() {
-    return new ListValueArray<>(tenantIds, StringValue::new);
+    return ValueArray.wrap(tenantIds, StringValue::new);
   }
 
   @JsonIgnore
@@ -209,53 +206,5 @@ public final class JobBatchRecord extends MsgpackBufferValue<JobBatchRecord>
   @Override
   protected MsgpackOps<JobBatchRecord> ops() {
     return JobBatchRecordOps.INSTANCE;
-  }
-
-  private static final class ListValueArray<T> implements ValueArray<T> {
-
-    final List<T> elements;
-    final Supplier<T> factory;
-
-    private ListValueArray(final List<T> elements, final Supplier<T> factory) {
-      this.elements = elements;
-      this.factory = factory;
-    }
-
-    @Override
-    public T add() {
-      return add(elements.size());
-    }
-
-    @Override
-    public T add(final int index) {
-      final var element = factory.get();
-      elements.add(index, element);
-      return element;
-    }
-
-    @Override
-    public T get(final int index) {
-      return elements.get(index);
-    }
-
-    @Override
-    public T remove(final int index) {
-      return elements.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return elements.size();
-    }
-
-    @Override
-    public Stream<T> stream() {
-      return elements.stream();
-    }
-
-    @Override
-    public Iterator<T> iterator() {
-      return elements.iterator();
-    }
   }
 }

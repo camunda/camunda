@@ -21,10 +21,8 @@ import io.camunda.zeebe.protocol.record.value.EvaluatedDecisionValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.NullMarked;
 
@@ -296,7 +294,7 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
 
   @JsonIgnore
   public ValueArray<EvaluatedDecisionRecord> evaluatedDecisions() {
-    return new EvaluatedDecisions(evaluatedDecisions);
+    return ValueArray.wrap(evaluatedDecisions, EvaluatedDecisionRecord::new);
   }
 
   @JsonIgnore
@@ -357,57 +355,5 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
   @Override
   protected MsgpackOps<DecisionEvaluationRecord> ops() {
     return DecisionEvaluationRecordOps.INSTANCE;
-  }
-
-  /**
-   * The mutable accessor of {@code evaluatedDecisions}: it adds and removes the elements of the
-   * list, so that code written against the former {@code ArrayProperty} keeps working.
-   */
-  private static final class EvaluatedDecisions implements ValueArray<EvaluatedDecisionRecord> {
-
-    final List<EvaluatedDecisionRecord> decisions;
-
-    private EvaluatedDecisions(final List<EvaluatedDecisionRecord> decisions) {
-      this.decisions = decisions;
-    }
-
-    @Override
-    public EvaluatedDecisionRecord add() {
-      final var decision = new EvaluatedDecisionRecord();
-      decisions.add(decision);
-      return decision;
-    }
-
-    @Override
-    public EvaluatedDecisionRecord add(final int index) {
-      final var decision = new EvaluatedDecisionRecord();
-      decisions.add(index, decision);
-      return decision;
-    }
-
-    @Override
-    public EvaluatedDecisionRecord get(final int index) {
-      return decisions.get(index);
-    }
-
-    @Override
-    public EvaluatedDecisionRecord remove(final int index) {
-      return decisions.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return decisions.size();
-    }
-
-    @Override
-    public Stream<EvaluatedDecisionRecord> stream() {
-      return decisions.stream();
-    }
-
-    @Override
-    public Iterator<EvaluatedDecisionRecord> iterator() {
-      return decisions.iterator();
-    }
   }
 }

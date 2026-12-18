@@ -15,9 +15,7 @@ import io.camunda.zeebe.protocol.record.value.AdHocSubProcessInstructionRecordVa
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.NullMarked;
 
@@ -82,7 +80,7 @@ public final class AdHocSubProcessInstructionRecord
    */
   @JsonIgnore
   public ValueArray<AdHocSubProcessActivateElementInstruction> activateElements() {
-    return new ActivateElements(activateElements);
+    return ValueArray.wrap(activateElements, AdHocSubProcessActivateElementInstruction::new);
   }
 
   @Override
@@ -113,58 +111,5 @@ public final class AdHocSubProcessInstructionRecord
   @Override
   protected MsgpackOps<AdHocSubProcessInstructionRecord> ops() {
     return AdHocSubProcessInstructionRecordOps.INSTANCE;
-  }
-
-  /**
-   * The mutable accessor of {@code activateElements}: it adds and removes the elements of the list,
-   * so that code written against the former {@code ArrayProperty} keeps working.
-   */
-  private static final class ActivateElements
-      implements ValueArray<AdHocSubProcessActivateElementInstruction> {
-
-    final List<AdHocSubProcessActivateElementInstruction> elements;
-
-    private ActivateElements(final List<AdHocSubProcessActivateElementInstruction> elements) {
-      this.elements = elements;
-    }
-
-    @Override
-    public AdHocSubProcessActivateElementInstruction add() {
-      final var element = new AdHocSubProcessActivateElementInstruction();
-      elements.add(element);
-      return element;
-    }
-
-    @Override
-    public AdHocSubProcessActivateElementInstruction add(final int index) {
-      final var element = new AdHocSubProcessActivateElementInstruction();
-      elements.add(index, element);
-      return element;
-    }
-
-    @Override
-    public AdHocSubProcessActivateElementInstruction get(final int index) {
-      return elements.get(index);
-    }
-
-    @Override
-    public AdHocSubProcessActivateElementInstruction remove(final int index) {
-      return elements.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return elements.size();
-    }
-
-    @Override
-    public Stream<AdHocSubProcessActivateElementInstruction> stream() {
-      return elements.stream();
-    }
-
-    @Override
-    public Iterator<AdHocSubProcessActivateElementInstruction> iterator() {
-      return elements.iterator();
-    }
   }
 }

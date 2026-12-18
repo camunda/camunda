@@ -18,14 +18,10 @@ import io.camunda.zeebe.protocol.record.value.ProbeRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantFilter;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.function.Supplier;
-import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.agrona.collections.LongArrayList;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 
 @MsgpackObject
 @NullMarked
@@ -59,7 +55,7 @@ public final class ProbeBatchRecord extends MsgpackBufferValue<ProbeBatchRecord>
    */
   @JsonIgnore
   public ValueArray<StringValue> probeIds() {
-    return new ListValueArray<>(probeIds.stream().map(StringValue::new).toList(), null);
+    return ValueArray.wrap(probeIds.stream().map(StringValue::new).toList(), StringValue::new);
   }
 
   @Override
@@ -98,7 +94,7 @@ public final class ProbeBatchRecord extends MsgpackBufferValue<ProbeBatchRecord>
    */
   @JsonIgnore
   public ValueArray<LongValue> probeKeys() {
-    return new ListValueArray<>(probeKeys.stream().map(LongValue::new).toList(), null);
+    return ValueArray.wrap(probeKeys.stream().map(LongValue::new).toList(), LongValue::new);
   }
 
   @Override
@@ -116,7 +112,7 @@ public final class ProbeBatchRecord extends MsgpackBufferValue<ProbeBatchRecord>
 
   @JsonIgnore
   public ValueArray<ProbeRecord> probes() {
-    return new ListValueArray<>(probes, ProbeRecord::new);
+    return ValueArray.wrap(probes, ProbeRecord::new);
   }
 
   /** Adds a collected probe; its record is copied, so the caller may reuse its instance. */
@@ -167,56 +163,5 @@ public final class ProbeBatchRecord extends MsgpackBufferValue<ProbeBatchRecord>
   @Override
   protected MsgpackOps<ProbeBatchRecord> ops() {
     return ProbeBatchRecordOps.INSTANCE;
-  }
-
-  private static final class ListValueArray<T> implements ValueArray<T> {
-
-    final List<T> elements;
-    @Nullable final Supplier<T> factory;
-
-    private ListValueArray(final List<T> elements, @Nullable final Supplier<T> factory) {
-      this.elements = elements;
-      this.factory = factory;
-    }
-
-    @Override
-    public T add() {
-      return add(elements.size());
-    }
-
-    @Override
-    public T add(final int index) {
-      if (factory == null) {
-        throw new UnsupportedOperationException("This view is read-only");
-      }
-      final var element = factory.get();
-      elements.add(index, element);
-      return element;
-    }
-
-    @Override
-    public T get(final int index) {
-      return elements.get(index);
-    }
-
-    @Override
-    public T remove(final int index) {
-      return elements.remove(index);
-    }
-
-    @Override
-    public int size() {
-      return elements.size();
-    }
-
-    @Override
-    public Stream<T> stream() {
-      return elements.stream();
-    }
-
-    @Override
-    public Iterator<T> iterator() {
-      return elements.iterator();
-    }
   }
 }
