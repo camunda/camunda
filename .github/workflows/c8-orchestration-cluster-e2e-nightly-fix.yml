@@ -1485,6 +1485,8 @@ jobs:
             pbugs_json=$(jq -c '(.product_bugs // []) + (if .product_bug then [.product_bug] else [] end)' /tmp/fix-meta.slack.json 2>/dev/null || echo '[]')
           fi
           pr_count=$(echo "$prs_json" | jq 'length')
+          proposals_json=$( [ -f /tmp/fix-meta.slack.json ] && jq -c '.proposals // []' /tmp/fix-meta.slack.json 2>/dev/null || echo '[]')
+          proposal_count=$(echo "$proposals_json" | jq 'length')
           pb_count=$(echo "$pbugs_json" | jq 'length')
           unaddressed_count=$( [ -f /tmp/fix-meta.slack.json ] && jq '.unaddressed // [] | length' /tmp/fix-meta.slack.json 2>/dev/null || echo 0)
           # A nonzero pr_count does not prove the product-bug tests were skipped: a
@@ -1537,6 +1539,10 @@ jobs:
               | tr '\n' '  ')
             lines+=("• PR(s) opened: ${pr_links}")
           fi
+          # A fix that touches workflow files is filed as an issue with the patch.
+          while IFS= read -r url; do
+            [ -n "$url" ] && lines+=("• workflow change proposed → <${url}|issue> (a person applies the patch)")
+          done < <(echo "$proposals_json" | jq -r '.[].issue_url // empty')
 
           # The Copilot round already happened on that PR, so say what it left
           # behind: a thread the agent deliberately left open is the only part
@@ -1594,6 +1600,10 @@ jobs:
             icon=":white_check_mark:"
             summary="$(printf '%s\n' "${lines[@]}")"
             [ "$JOB_STATUS" = "failure" ] && summary="${summary} _(post-processing failed — see run)_"
+          elif [ "$proposal_count" -gt 0 ]; then
+            icon=":memo:"
+            summary="Fix needs a workflow change — filed for a person:"$'\n'"$(printf '%s\n' "${lines[@]}")"
+            [ "$JOB_STATUS" = "failure" ] && summary="${summary}"$'\n'"_(post-processing failed — see run)_"
           elif [ "$verify" = "not-reproduced" ]; then
             icon=":grey_question:"
             summary="Not reproduced against a live Docker environment — likely a flake, or already fixed"

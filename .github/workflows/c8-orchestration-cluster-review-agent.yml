@@ -250,6 +250,7 @@ jobs:
             "Edit(/${suite_dir}/fixtures.ts)" "Edit(/${suite_dir}/test-setup.ts)"
             "Write(/${suite_dir}/tests/**)" "Write(/${suite_dir}/pages/**)"
             "Write(/${suite_dir}/utils/**)" "Write(/${suite_dir}/resources/**)"
+            "Edit(/${suite_dir}/v2-stateless-tests/**)" "Write(/${suite_dir}/v2-stateless-tests/**)"
             "Write(//tmp/review-response.json)" "Edit(//tmp/review-response.json)"
             "Bash(agent-ro:*)" "Bash(agent-lint tsc)"
           )
@@ -260,6 +261,8 @@ jobs:
             "Edit(//**/.claude/**)" "Write(//**/.claude/**)" "Edit(//**/CLAUDE.md)" "Write(//**/CLAUDE.md)"
             "Edit(//**/CLAUDE.local.md)" "Write(//**/CLAUDE.local.md)"
             "Edit(//**/.git/**)" "Write(//**/.git/**)" "Edit(//**/.git)" "Write(//**/.git)"
+            "Edit(/${suite_dir}/v2-stateless-tests/request-validation-test-generator/**)"
+            "Write(/${suite_dir}/v2-stateless-tests/request-validation-test-generator/**)"
           )
           cd /etc/oc-agent/cwd
           claude_rc=0

@@ -513,7 +513,10 @@ jobs:
             exit 0
           fi
           cd pr
-          allowed="^${SUITE_PATH}/(tests|pages|utils|resources)/|^${SUITE_PATH}/(fixtures|test-setup)\.ts$"
+          allowed="^${SUITE_PATH}/(tests|pages|utils|resources|v2-stateless-tests)/|^${SUITE_PATH}/(fixtures|test-setup)\.ts$"
+          # Same as nightly-fix-check-patch.sh: the generator's known-failing list
+          # becomes test.skip on its next run.
+          generator="^${SUITE_PATH}/v2-stateless-tests/request-validation-test-generator/"
           # Tool configuration is looked up per directory, so a dotfile, a
           # package manifest in any form prettier reads (json, yaml, json5),
           # a *.config.* or a plain JavaScript file is refused even inside the
@@ -545,7 +548,7 @@ jobs:
           for entry in "${entries[@]}"; do
             entry=${entry//\{/}; entry=${entry//\}/}
             for f in ${entry//=>/ }; do
-              if ! [[ "$f" =~ $allowed ]] || [[ "$f" =~ $tool_config ]]; then
+              if ! [[ "$f" =~ $allowed ]] || [[ "$f" =~ $tool_config ]] || [[ "$f" =~ $generator ]]; then
                 fail "the round touches ${f}, which it may not change"
               fi
             done
@@ -874,6 +877,8 @@ jobs:
           repositories: camunda
 
       - name: Return the PR to draft
+        # Also when the checkout failed: the job's own token still works.
+        if: always()
         env:
           # The job's own token if the App token could not be minted: a PR left
           # ready would skip the person's review this draft waits for.
