@@ -2169,6 +2169,12 @@
 							"reference": "Metadata only",
 							"referenceTooltip": "The model got the name, type and size of the file, not its content."
 						},
+						"documentMark": {
+							"hint": "Click to preview or download",
+							"inputTitle": "Input document",
+							"outputTitle": "Output document",
+							"messageTitle": "Document"
+						},
 						"documents": "Documents",
 						"toolCalls": "Tool calls",
 						"moreDocuments": "{{count}} more",

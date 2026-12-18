@@ -86,6 +86,7 @@ const ToolResultMessage: React.FC<ToolResultMessageProps> = ({availableTools, to
 					toolName={toolCall.toolName}
 					description={description}
 					input={toolCall.arguments}
+					argumentDocuments={toolCall.argumentDocuments}
 					content={content}
 					onClose={() => {
 						setIsExpanded(false);

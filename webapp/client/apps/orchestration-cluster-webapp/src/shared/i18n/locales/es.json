@@ -2157,6 +2157,12 @@
 							"reference": "Solo metadatos",
 							"referenceTooltip": "El modelo recibió el nombre, el tipo y el tamaño del archivo, no su contenido."
 						},
+						"documentMark": {
+							"hint": "Haz clic para previsualizar o descargar",
+							"inputTitle": "Documento de entrada",
+							"outputTitle": "Documento de salida",
+							"messageTitle": "Documento"
+						},
 						"documents": "Documentos",
 						"toolCalls": "Llamadas a herramientas",
 						"moreDocuments": "{{count}} más",

@@ -10,7 +10,7 @@ import type {AgentInstanceDocumentContent} from '@camunda/camunda-api-zod-schema
 
 type DocumentDeliveryTag = 'CONTENT' | 'REFERENCE';
 
-function isNonBlankString(value: unknown): boolean {
+function isNonBlankString(value: unknown): value is string {
 	return typeof value === 'string' && value.trim() !== '';
 }
 
@@ -31,6 +31,21 @@ function isMalformedHandle(handle: unknown): boolean {
 	return Object.keys(handle).length > 0 && !(isNonBlankString(type) && isNonBlankString(id));
 }
 
+type DocumentHandle = {type: string; id: string};
+
+/**
+ * The `type` and `id` that identify the document in the arguments and results of tool calls.
+ * A missing, empty or malformed handle gives `null`.
+ */
+function getDocumentHandle({handle}: AgentInstanceDocumentContent): DocumentHandle | null {
+	if (typeof handle !== 'object' || handle === null || Array.isArray(handle)) {
+		return null;
+	}
+
+	const {type, id} = handle as Record<string, unknown>;
+	return isNonBlankString(type) && isNonBlankString(id) ? {type, id} : null;
+}
+
 /**
  * An absent or null delivery means `CONTENT`, the meaning of a document block before the field existed.
  * A block with an unknown delivery or a malformed handle gets no tag.
@@ -45,5 +60,5 @@ function getDocumentDeliveryTag(block: AgentInstanceDocumentContent): DocumentDe
 	return delivery === 'CONTENT' || delivery === 'REFERENCE' ? delivery : null;
 }
 
-export {getDocumentDeliveryTag};
-export type {DocumentDeliveryTag};
+export {getDocumentDeliveryTag, getDocumentHandle};
+export type {DocumentDeliveryTag, DocumentHandle};

@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useRef, useState} from 'react';
+import {useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {IconButton, Text} from '@camunda/design-system';
 import {Maximize2} from '@camunda/design-system/icons';
@@ -17,6 +17,7 @@ import type {
 	AgentInstanceToolCall,
 } from '@camunda/camunda-api-zod-schemas/8.11';
 import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
+import {collectDocumentHandles} from '../documentHandles';
 import {DocumentChip} from './DocumentChip';
 import {MarkdownMessage} from './MarkdownMessage';
 import {MessageDetailsModal} from './MessageDetailsModal';
@@ -109,6 +110,7 @@ const ConversationMessage: React.FC<ConversationMessageProps> = ({actor, content
 		setMessageDetails(details);
 	};
 	const title = t(TITLE_KEY_BY_ACTOR[actor]);
+	const documentHandles = useMemo(() => collectDocumentHandles(content), [content]);
 
 	return (
 		<article
@@ -164,6 +166,7 @@ const ConversationMessage: React.FC<ConversationMessageProps> = ({actor, content
 					title={title}
 					language={messageDetails.language}
 					content={messageDetails.content}
+					documentHandles={documentHandles}
 					onClose={() => {
 						setMessageDetails(null);
 						triggerRef.current?.focus();

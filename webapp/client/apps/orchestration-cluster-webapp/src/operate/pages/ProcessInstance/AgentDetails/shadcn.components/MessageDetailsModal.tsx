@@ -21,6 +21,8 @@ import {
 } from '@camunda/design-system';
 import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
 import {RichTextEditor} from '#/operate/shared/Editors/shadcn.components/RichTextEditor';
+import type {HandleDocument} from '../documentHandles';
+import {DocumentMarkEditor} from './DocumentMarkEditor';
 import {MarkdownMessage} from './MarkdownMessage';
 
 type ModalView = 'preview' | 'source';
@@ -29,12 +31,21 @@ type MessageDetailsModalProps = {
 	title: string;
 	language: 'markdown' | 'json';
 	content: string;
+	/** The documents of the history item that the message belongs to. */
+	documentHandles: HandleDocument[];
 	onClose: () => void;
 };
 
-const MessageDetailsModal: React.FC<MessageDetailsModalProps> = ({title, language, content, onClose}) => {
+const MessageDetailsModal: React.FC<MessageDetailsModalProps> = ({
+	title,
+	language,
+	content,
+	documentHandles,
+	onClose,
+}) => {
 	const {t} = useTranslation();
 	const [modalView, setModalView] = useState<ModalView>('preview');
+	const dialogTitle = t('operate.processInstance.details.agent.documentMark.messageTitle');
 
 	return (
 		<Dialog
@@ -71,7 +82,13 @@ const MessageDetailsModal: React.FC<MessageDetailsModalProps> = ({title, languag
 							<div className="mb-5 flex justify-end">
 								<CopyButton value={content} />
 							</div>
-							<RichTextEditor value={content} readOnly language={language} />
+							<DocumentMarkEditor
+								handles={documentHandles}
+								dialogTitle={dialogTitle}
+								value={content}
+								readOnly
+								language={language}
+							/>
 						</>
 					)}
 				</DialogBody>

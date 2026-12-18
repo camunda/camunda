@@ -2157,6 +2157,12 @@
 							"reference": "Nur Metadaten",
 							"referenceTooltip": "Das Modell hat Name, Typ und Größe der Datei erhalten, nicht ihren Inhalt."
 						},
+						"documentMark": {
+							"hint": "Zum Anzeigen oder Herunterladen klicken",
+							"inputTitle": "Eingabedokument",
+							"outputTitle": "Ausgabedokument",
+							"messageTitle": "Dokument"
+						},
 						"documents": "Dokumente",
 						"toolCalls": "Tool-Aufrufe",
 						"moreDocuments": "{{count}} weitere",

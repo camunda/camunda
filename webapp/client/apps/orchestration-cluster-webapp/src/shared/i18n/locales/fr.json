@@ -2160,6 +2160,12 @@
 							"reference": "Métadonnées uniquement",
 							"referenceTooltip": "Le modèle a reçu le nom, le type et la taille du fichier, pas son contenu."
 						},
+						"documentMark": {
+							"hint": "Cliquer pour afficher ou télécharger",
+							"inputTitle": "Document d’entrée",
+							"outputTitle": "Document de sortie",
+							"messageTitle": "Document"
+						},
 						"documents": "Documents",
 						"toolCalls": "Appels d’outils",
 						"moreDocuments": "{{count}} de plus",
