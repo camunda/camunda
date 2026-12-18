@@ -23,11 +23,13 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch.migration.ElasticsearchMigrationClient;
 import co.elastic.clients.elasticsearch.migration.GetFeatureUpgradeStatusResponse;
 import co.elastic.clients.elasticsearch.migration.PostFeatureUpgradeResponse;
+import co.elastic.clients.elasticsearch.migration.get_feature_upgrade_status.MigrationFeature;
 import co.elastic.clients.elasticsearch.migration.get_feature_upgrade_status.MigrationStatus;
 import io.camunda.migration.es9.es.SystemFeatureMigrator.Outcome;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
@@ -50,6 +52,10 @@ final class SystemFeatureMigratorTest {
     for (final var status : Stream.concat(Stream.of(first), Stream.of(more)).toList()) {
       final var response = mock(GetFeatureUpgradeStatusResponse.class);
       when(response.migrationStatus()).thenReturn(status);
+      final var feature = mock(MigrationFeature.class);
+      when(feature.featureName()).thenReturn("tasks");
+      when(feature.migrationStatus()).thenReturn(status);
+      when(response.features()).thenReturn(List.of(feature));
       responses.add(response);
     }
     when(migrationClient.getFeatureUpgradeStatus())

@@ -174,7 +174,7 @@ public final class MigrateExecutor {
       case TIMEOUT ->
           Optional.of(
               new ModeResult.NeedsHumanUnclean(
-                  ReasonCode.QUIESCENCE_TIMEOUT.with(
+                  ReasonCode.SYSTEM_FEATURES_TIMEOUT.with(
                       "the migration of the system features did not finish in time")));
     };
   }

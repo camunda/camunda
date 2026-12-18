@@ -189,7 +189,7 @@ final class MigrateExecutorTest {
     // then
     assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
     assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
-        .startsWith(ReasonCode.QUIESCENCE_TIMEOUT.code());
+        .startsWith(ReasonCode.SYSTEM_FEATURES_TIMEOUT.code());
   }
 
   @Test
