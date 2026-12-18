@@ -397,6 +397,35 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldMaskEnvironmentVariablesWhoseSectionNameHasCharactersThatBindingIgnores() {
+    // given
+    final var names =
+        List.of(
+            "CAMUNDA_CLIENTS_QUERY_M+TLS_KEY",
+            "CAMUNDA_CLIENTS_QUERY_AU+TH_USERNAME",
+            "CAMUNDA_CLIENT_AU~TH_METHOD",
+            "CAMUNDA_CLIENT_CLUSTER+VARIABLES_VARIABLES_0__VALUE");
+
+    // when
+    final var unmasked =
+        names.stream()
+            .filter(
+                name -> {
+                  final var environment = new MockEnvironment();
+                  environment
+                      .getPropertySources()
+                      .addFirst(
+                          new SystemEnvironmentPropertySource(
+                              "systemEnvironment", Map.of(name, SECRET)));
+                  return EffectiveConfigListener.describe(environment).contains(SECRET);
+                })
+            .toList();
+
+    // then
+    assertThat(unmasked).isEmpty();
+  }
+
+  @Test
   void shouldNotLetAPropertyNameBreakTheLine() {
     // given
     final var environment =
