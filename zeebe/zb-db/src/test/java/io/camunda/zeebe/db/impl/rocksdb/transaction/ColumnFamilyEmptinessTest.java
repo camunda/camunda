@@ -70,16 +70,21 @@ final class ColumnFamilyEmptinessTest {
   }
 
   @Test
-  void shouldNotTrustAFailedSeek() throws Exception {
+  void shouldNeitherTrustNorRepeatAFailedSeek() throws Exception {
     // given
     final var db = mock(RocksDB.class);
     final var handle = mock(ColumnFamilyHandle.class);
     final var iterator = mock(RocksIterator.class);
     when(db.newIterator(eq(handle), any(ReadOptions.class))).thenReturn(iterator);
     doThrow(new RocksDBException("seek failed")).when(iterator).status();
+    final var hints = new ColumnFamilyEmptiness();
 
-    // when / then
-    assertThat(new ColumnFamilyEmptiness().isKnownEmpty(db, handle, TIMERS.getValue())).isFalse();
+    // when
+    assertThat(hints.isKnownEmpty(db, handle, TIMERS.getValue())).isFalse();
+    assertThat(hints.isKnownEmpty(db, handle, TIMERS.getValue())).isFalse();
+
+    // then
+    verify(db).newIterator(eq(handle), any(ReadOptions.class));
   }
 
   @Test
@@ -152,6 +157,59 @@ final class ColumnFamilyEmptinessTest {
       assertThat(reader.get(new DbLong())).isNull();
       assertThat(reader.count()).isOne();
       assertThat(reader.get(key).getValue()).isEqualTo(42);
+    }
+  }
+
+  @Test
+  void shouldFallBackToPointReadsAfterReopeningFamiliesWithManyTombstones(@TempDir final Path dir)
+      throws Exception {
+    // given
+    final var factory =
+        DefaultZeebeDbFactory.<ZbColumnFamilies>getDefaultFactory(
+            MemoryAllocationStrategy.PARTITION, 64L * 1024 * 1024);
+    final var snapshot = dir.resolve("snapshot").toFile();
+    final var key = new DbLong();
+    final var value = new DbLong();
+    value.wrapLong(42);
+    final int deletedKeys = 1_000;
+    try (final var db =
+        (ZeebeTransactionDb<ZbColumnFamilies>) factory.createDb(dir.resolve("db").toFile())) {
+      final var context = db.createContext();
+      final var variables = db.createColumnFamily(VARIABLES, context, new DbLong(), new DbLong());
+      final var timers = db.createColumnFamily(TIMERS, context, new DbLong(), new DbLong());
+      final var writes = context.getCurrentTransaction();
+      for (int i = 0; i < deletedKeys; i++) {
+        key.wrapLong(i);
+        variables.upsert(key, value);
+        timers.upsert(key, value);
+      }
+      key.wrapLong(deletedKeys);
+      timers.upsert(key, value);
+      writes.commit();
+      // Keep the original values in a different SST so the deletes survive the checkpoint.
+      db.flush();
+      final var deletes = context.getCurrentTransaction();
+      for (int i = 0; i < deletedKeys; i++) {
+        key.wrapLong(i);
+        variables.deleteIfExists(key);
+        timers.deleteIfExists(key);
+      }
+      deletes.commit();
+      db.createSnapshot(snapshot);
+    }
+
+    // when
+    try (final var reopened = (ZeebeTransactionDb<ZbColumnFamilies>) factory.createDb(snapshot)) {
+      final var context = reopened.createContext();
+      final var variables =
+          reopened.createColumnFamily(VARIABLES, context, new DbLong(), new DbLong());
+      final var timers = reopened.createColumnFamily(TIMERS, context, new DbLong(), new DbLong());
+      key.wrapLong(deletedKeys);
+
+      // then
+      assertThat(variables.get(key)).isNull();
+      assertThat(reopened.isKnownEmpty(VARIABLES.getValue())).isFalse();
+      assertThat(timers.get(key).getValue()).isEqualTo(42);
     }
   }
 

@@ -52,7 +52,11 @@ final class ColumnFamilyEmptiness {
     // The exclusive bound keeps the seek from scanning tombstones in later families.
     try (final var upperBound = new Slice(prefix(id + 1L));
         final var options =
-            new ReadOptions().setTotalOrderSeek(true).setIterateUpperBound(upperBound);
+            new ReadOptions()
+                .setTotalOrderSeek(true)
+                .setIterateUpperBound(upperBound)
+                // Use the smallest nonzero budget: zero allows unlimited tombstone traversal.
+                .setMaxSkippableInternalKeys(1);
         final var iterator = db.newIterator(handle, options)) {
       iterator.seek(prefix(id));
       iterator.status();
@@ -60,7 +64,8 @@ final class ColumnFamilyEmptiness {
       states.compareAndSet(id, UNKNOWN, iterator.isValid() ? MAY_HAVE_DATA : EMPTY);
       return states.get(id) == EMPTY;
     } catch (final RocksDBException e) {
-      // An unsuccessful probe proves nothing. Fall back to the requested operation.
+      // An incomplete seek proves nothing. Don't repeat it on every read after a reopen.
+      states.set(id, MAY_HAVE_DATA);
       return false;
     }
   }
