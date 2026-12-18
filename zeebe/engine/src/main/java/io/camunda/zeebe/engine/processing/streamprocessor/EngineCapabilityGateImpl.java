@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.streamprocessor;
 
 import io.camunda.zeebe.clusterbehavior.CapabilityCatalog;
 import io.camunda.zeebe.engine.state.immutable.ClusterBehaviorState;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * The gate of the engine. It answers from the cluster behavior that the partition committed, read
@@ -21,6 +22,7 @@ import io.camunda.zeebe.engine.state.immutable.ClusterBehaviorState;
  * #isCapabilityEnabled(CapabilityCatalog)} returns {@code true}, and the answer from the state is
  * kept in {@link #isEnabledInState(CapabilityCatalog)}, which production code does not use yet.
  */
+@NullMarked
 public final class EngineCapabilityGateImpl implements EngineCapabilityGate {
 
   private final ClusterBehaviorState clusterBehaviorState;

@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.processing.streamprocessor;
 
 import io.camunda.zeebe.clusterbehavior.CapabilityCatalog;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * Answers whether a capability is enabled on this partition. Code that behaves differently once a
@@ -29,6 +30,7 @@ import io.camunda.zeebe.clusterbehavior.CapabilityCatalog;
  * <p>The behavior version commit (record, intents, applier and processor) is exempt from capability
  * checks, so the gate has no special case for it.
  */
+@NullMarked
 public interface EngineCapabilityGate {
 
   /** Whether the capability is enabled on this partition, as of its position in the log. */
