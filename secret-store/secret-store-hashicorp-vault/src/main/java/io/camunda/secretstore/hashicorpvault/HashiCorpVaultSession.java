@@ -61,6 +61,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
   // only touched by the scheduler thread
   private Duration retryDelay;
   private boolean failing;
+  private boolean refusalLogged;
 
   private volatile boolean closed;
   private volatile boolean refused;
@@ -144,11 +145,11 @@ final class HashiCorpVaultSession implements AutoCloseable {
       if (closed) {
         return;
       }
+      refused = e instanceof SignInRefusedException;
       failed(e);
       // Vault refusing the credential is not a passing outage: asking again soon only counts
       // towards its lockout of the role, which would then refuse the right credential too
       // (camunda/camunda#71200)
-      refused = e instanceof SignInRefusedException;
       if (refused) {
         retryDelay = maxRetryDelay;
       }
@@ -224,7 +225,10 @@ final class HashiCorpVaultSession implements AutoCloseable {
         e instanceof SecretStoreUnavailableException || e instanceof SignInRefusedException
             ? e.getMessage()
             : "unexpected " + e.getClass().getSimpleName();
-    if (failing) {
+    // a refusal that follows an outage is news the operator must act on: log it too, once
+    final var newRefusal = refused && !refusalLogged;
+    refusalLogged = refused;
+    if (failing && !newRefusal) {
       LOG.debug(
           "HashiCorp Vault store for '{}' failed to sign in with {} again: {}",
           config.address(),

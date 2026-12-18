@@ -202,6 +202,28 @@ final class HashiCorpVaultSessionTest {
   }
 
   @Test
+  void shouldWarnOnceWhenVaultStartsRefusingTheSignInAfterAnOutage() throws Exception {
+    // given: Vault is sealed first
+    try (final var vault = StubVault.http().answering(503, "{}");
+        final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.WARN)) {
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        await().atMost(PATIENCE).until(() -> log.messagesAt(Level.WARN).size() == 1);
+
+        // when: it is unsealed, but refuses the credential
+        vault.answering(403, "{\"errors\":[\"permission denied\"]}");
+
+        // then: the refusal is warned about, once
+        await().atMost(PATIENCE).until(() -> log.messagesAt(Level.WARN).size() == 2);
+        final var seen = vault.requests().size();
+        await().atMost(PATIENCE).until(() -> vault.requests().size() >= seen + 3);
+        assertThat(log.messagesAt(Level.WARN)).hasSize(2);
+        assertThat(log.messagesAt(Level.WARN).get(1)).contains("HTTP 403");
+      }
+    }
+  }
+
+  @Test
   void shouldSignInOnceTheCredentialFileAppears() throws Exception {
     // given: a service account token not projected yet
     final var jwt = tempDir.resolve("jwt");
