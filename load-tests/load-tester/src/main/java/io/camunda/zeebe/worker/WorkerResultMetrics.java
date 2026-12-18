@@ -47,10 +47,20 @@ final class WorkerResultMetrics {
     counter(WorkerMetricsDoc.MESSAGE_PUBLICATIONS, "failure", ErrorType.of(error)).increment();
   }
 
+  /**
+   * Marks a sent job completion request as pending. Call before registering the callback, since the
+   * future may already be complete.
+   */
   void recordJobCompletionSent() {
     pendingCompletions.incrementAndGet();
   }
 
+  /**
+   * Removes one pending request and records its outcome. Call exactly once per {@link
+   * #recordJobCompletionSent()} when the request's future completes.
+   *
+   * @param error the cause of failure, or {@code null} on success
+   */
   void recordJobCompletion(final Throwable error) {
     pendingCompletions.decrementAndGet();
     if (error == null) {
