@@ -489,6 +489,7 @@ public class ProcessInstanceMigrationMigrateProcessor
                     VariableIntent.MIGRATED,
                     variableRecord
                         .setScopeKey(elementInstance.getKey())
+                        .setScopeBpmnElementType(elementInstance.getValue().getBpmnElementType())
                         .setName(variable.name())
                         .setProcessInstanceKey(elementInstance.getValue().getProcessInstanceKey())
                         .setRootProcessInstanceKey(
@@ -762,6 +763,7 @@ public class ProcessInstanceMigrationMigrateProcessor
                       VariableIntent.UPDATED,
                       variableRecord
                           .setScopeKey(elementInstance.getKey())
+                          .setScopeBpmnElementType(elementInstance.getValue().getBpmnElementType())
                           .setName(variable.name())
                           .setValue(targetAhsp.getAdHocActivitiesMetadata())
                           .setSource(
