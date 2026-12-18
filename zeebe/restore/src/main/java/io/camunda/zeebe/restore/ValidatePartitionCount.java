@@ -15,9 +15,12 @@ import java.util.OptionalLong;
 /**
  * Validates that a backup was taken for the expected number of partitions.
  *
- * <p>A backup taken after the position the restored log ends at is not validated: it only provides
- * the log up to that position, and can have been taken after a scale up that the restored log does
- * not contain.
+ * <p>A range restore ends its log at a checkpoint, which the restore validator already checked to
+ * be taken with the expected partitions. A backup taken after that position only provides the log
+ * up to it, and can have been taken after a scale up the restored log does not contain, so it is
+ * not validated. A backup taken before it can have been taken before a scale up the restored log
+ * contains, so it may hold fewer partitions, but never more. The backup the log ends at must hold
+ * exactly the expected partitions. A restore of explicit backups requires all of them to.
  */
 public final class ValidatePartitionCount implements BackupValidator {
   private final int expectedPartitionCount;
@@ -44,15 +47,22 @@ public final class ValidatePartitionCount implements BackupValidator {
             .descriptor()
             .orElseThrow(
                 () -> new BackupNotValidException(status, "Backup does not have a descriptor"));
-    if (restoredLogEnd.isPresent()
-        && descriptor.checkpointPosition() > restoredLogEnd.getAsLong()) {
-      return status;
+    final int numberOfPartitions = descriptor.numberOfPartitions();
+    if (restoredLogEnd.isPresent()) {
+      final long checkpointPosition = descriptor.checkpointPosition();
+      if (checkpointPosition > restoredLogEnd.getAsLong()) {
+        return status;
+      }
+      if (checkpointPosition < restoredLogEnd.getAsLong()
+          && numberOfPartitions <= expectedPartitionCount) {
+        return status;
+      }
     }
-    if (descriptor.numberOfPartitions() != expectedPartitionCount) {
+    if (numberOfPartitions != expectedPartitionCount) {
       throw new BackupNotValidException(
           status,
           "Expected backup to have %d partitions, but has %d"
-              .formatted(expectedPartitionCount, descriptor.numberOfPartitions()));
+              .formatted(expectedPartitionCount, numberOfPartitions));
     }
     return status;
   }

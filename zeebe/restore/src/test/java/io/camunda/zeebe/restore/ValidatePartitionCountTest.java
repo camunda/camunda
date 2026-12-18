@@ -72,6 +72,43 @@ final class ValidatePartitionCountTest {
     assertThat(validated).isSameAs(backupAfterScaleUp);
   }
 
+  @Test
+  void shouldAcceptABackupWithFewerPartitionsTakenBeforeTheRestoredLogEnds()
+      throws BackupNotValidException {
+    // given - the log is restored up to a checkpoint at position 250, taken with 3 partitions
+    // after a scale up, and partitions 1 and 2 restore from a backup taken before the scale up
+    final var validator = new ValidatePartitionCount(3, OptionalLong.of(250));
+    final var backupBeforeScaleUp = backup(100, 2);
+
+    // when
+    final var validated = validator.validateStatus(backupBeforeScaleUp);
+
+    // then
+    assertThat(validated).isSameAs(backupBeforeScaleUp);
+  }
+
+  @Test
+  void shouldRejectABackupWithFewerPartitionsThatTheRestoredLogEndsAt() {
+    // given - the log ends at the backup's own checkpoint, so its partitions are restored
+    final var validator = new ValidatePartitionCount(3, OptionalLong.of(100));
+
+    // when / then
+    assertThatThrownBy(() -> validator.validateStatus(backup(100, 2)))
+        .isInstanceOf(BackupNotValidException.class)
+        .hasMessageContaining("Expected backup to have 3 partitions, but has 2");
+  }
+
+  @Test
+  void shouldRejectAnExplicitBackupWithFewerPartitions() {
+    // given - a restore of explicit backups, which do not end at a checkpoint after them
+    final var validator = new ValidatePartitionCount(3);
+
+    // when / then
+    assertThatThrownBy(() -> validator.validateStatus(backup(100, 2)))
+        .isInstanceOf(BackupNotValidException.class)
+        .hasMessageContaining("Expected backup to have 3 partitions, but has 2");
+  }
+
   private static BackupStatus backup(final long checkpointPosition, final int partitionCount) {
     return new BackupStatusImpl(
         new BackupIdentifierImpl(1, 1, 1),
