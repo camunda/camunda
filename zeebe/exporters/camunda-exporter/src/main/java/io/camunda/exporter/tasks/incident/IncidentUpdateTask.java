@@ -387,8 +387,7 @@ public final class IncidentUpdateTask implements BackgroundTask {
         });
   }
 
-  private int processIncidents(
-      final IncidentsState state, final IncidentUpdateRepository.PendingIncidentUpdateBatch batch) {
+  private int processIncidents(final IncidentsState state, final PendingIncidentUpdateBatch batch) {
     final var incidentBulkUpdate = new IncidentBulkUpdate();
     final var nonIncidentBulkUpdate = new NonIncidentBulkUpdate();
     final var updates =
@@ -474,7 +473,7 @@ public final class IncidentUpdateTask implements BackgroundTask {
   }
 
   private void seedResolvedIncidentsAsActive(
-      final IncidentsState state, final IncidentUpdateRepository.PendingIncidentUpdateBatch batch) {
+      final IncidentsState state, final PendingIncidentUpdateBatch batch) {
     for (final var incident : state.getIncidentDocuments()) {
       final var newState = batch.newIncidentStates().get(incident.incident().getKey());
       if (newState != IncidentState.RESOLVED) {
@@ -499,7 +498,7 @@ public final class IncidentUpdateTask implements BackgroundTask {
   private CompletableFuture<Void> processIncidentInBatch(
       final IncidentsState state,
       final IncidentDocument incident,
-      final IncidentUpdateRepository.PendingIncidentUpdateBatch batch,
+      final PendingIncidentUpdateBatch batch,
       final IncidentBulkUpdate incidentBulkUpdate,
       final NonIncidentBulkUpdate nonIncidentBulkUpdate) {
     final var processInstanceKey = incident.incident().getProcessInstanceKey();
@@ -829,9 +828,8 @@ public final class IncidentUpdateTask implements BackgroundTask {
             executor);
   }
 
-  private IncidentUpdateRepository.PendingIncidentUpdateBatch getPendingIncidentsBatch(
-      final IncidentsState state) {
-    final IncidentUpdateRepository.PendingIncidentUpdateBatch pendingIncidentsBatch =
+  private PendingIncidentUpdateBatch getPendingIncidentsBatch(final IncidentsState state) {
+    final PendingIncidentUpdateBatch pendingIncidentsBatch =
         await(
             repository.getPendingIncidentsBatch(
                 metadata.getIncidentQueueState(), batchSize.current()));
