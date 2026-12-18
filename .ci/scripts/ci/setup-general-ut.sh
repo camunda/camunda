@@ -9,8 +9,26 @@
 
 set -euxo pipefail
 
-#### Outputs a list of optimize, operate, tasklist, and zeebe modules that should be skipped in the general unit tests
-#### The skipped modules are run elsewhere. This script ensures that any new modules that are added will be run by general unit test
+#### Outputs the list of modules that the general unit tests skip, because other jobs run them:
+#### - the modules of the Zeebe UT shards, given as $1
+#### - the Optimize modules, which run in the Optimize unit test jobs
+#### - the Operate and Tasklist modules, which run in the Operate and Tasklist unit test jobs
+#### Any other module runs in the general unit tests, also a new module that is in no shard.
+#### Thus each module runs in exactly one unit test job.
+####
+#### $1: comma-separated Zeebe UT shard modules in Maven -pl format, e.g. "':zeebe-auth',':camunda-client-java'"
+
+shardModules="$1"
+
+# Operate and Tasklist modules, except their QA modules: -DskipQaBuild=true leaves the QA modules out
+# of the reactor, and Maven fails if -pl skips a module that is not in the reactor
+isWebappModule() {
+  case "$1" in
+    operate-qa*|tasklist-qa*|tasklist-it-tests|tasklist-test-coverage) return 1 ;;
+    operate*|tasklist*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 ### Get list of all modules in monorepo
 # shellcheck disable=SC2005,SC2046
@@ -20,44 +38,17 @@ echo "Raw module list: $rawModuleList"
 # Convert the module list string into an array
 IFS=' ' read -ra items <<< "$rawModuleList"
 
-# Initialize an empty array for filtered items
-filtered_items=()
+# Initialize an empty array for skipped modules, in the format '-:<moduleName>' that maven uses to skip modules with the -pl argument
+skipped_modules=()
 
-# Loop through each item and construct list of Operate, Optimize, Tasklist, and Zeebe modules. These modules will be removed
 for item in "${items[@]}"; do
-  if [[ $item == *optimize* || $item == tasklist* || $item == operate* || $item == zeebe* ]]; then
-    filtered_items+=("$item")
+  if [[ $item == *optimize* || ",$shardModules," == *",':$item',"* ]] || isWebappModule "$item"; then
+    skipped_modules+=("'-:$item'")
   fi
-done
-
-# these modules shouldn't be removed and need to be included for a successful run
-doNotSkip="$1"
-
-for i in "${!filtered_items[@]}"; do
-  word="${filtered_items[$i]}"
-  # shellcheck disable=SC1087
-  if [[ " $doNotSkip " =~ [[:space:]]$word[[:space:]] ]]; then
-    unset 'filtered_items[i]'  # Remove the module from the array
-  fi
-done
-
-# Join the filtered items back into a string
-IFS=' '; modules="${filtered_items[*]}"
-
-### Add Extra modules to skip, these are not Zeebe/Operate/Tasklist/Optimize modules
-modules+=" $2"
-
-### Format with '-:<moduleName>' This format is used by maven to skip modules with the -pl argument
-# Initialize an empty array for formatted words
-formatted_modules=()
-
-# Loop through each word and format it
-for module in $modules; do
-  formatted_modules+=("'-:$module'")
 done
 
 # Join the array into a comma-separated string
-ut_modules=$(IFS=','; echo "${formatted_modules[*]}")
+ut_modules=$(IFS=','; echo "${skipped_modules[*]}")
 
 # Print the result
 echo "Modules to be skipped: $ut_modules"
