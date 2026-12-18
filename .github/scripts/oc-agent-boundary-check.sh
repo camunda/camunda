@@ -107,7 +107,7 @@ else
 fi
 
 # 5. The git config copy agent-git checks against is in place.
-if [ -n "$repo" ] && ! "$bin/agent-git" --verify >/dev/null 2>&1; then
+if [ -n "$repo" ] && ! "$bin/agent-git" --verify >/dev/null; then
   problem "agent-git does not accept the workspace's git config"
 fi
 

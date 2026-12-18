@@ -101,6 +101,11 @@ jq -n '{hooks: {PreToolUse: [{matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
 # git config against this copy, taken before the agent starts.
 repo=$(git -C "$suite" rev-parse --show-toplevel)
 printf '%s\n' "$repo" | sudo tee /etc/oc-agent/repo >/dev/null
+# actions/checkout leaves its sparse settings in config.worktree after unsetting
+# extensions.worktreeConfig. Git then ignores the file, but agent-git refuses any.
+if [ "$(git -C "$repo" config --local --type=bool --get extensions.worktreeConfig || true)" != true ]; then
+  rm -f "${repo}/.git/config.worktree"
+fi
 sha256sum "${repo}/.git/config" | sudo tee /etc/oc-agent/git-config.sha256 >/dev/null
 
 # DNS is refused even on loopback: the local resolver would forward a query,
