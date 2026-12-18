@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.mapping.TypeMapping;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import co.elastic.clients.transport.rest5_client.low_level.ResponseException;
@@ -228,6 +229,21 @@ final class IndexOperationsTest {
             () -> operations(fastRetries()).reindex("source", "tmp", takenOverOnTheSecondAttempt))
         .hasMessageContaining("superseded");
     assertThat(elasticsearch.requests("POST /_reindex")).isEqualTo(1);
+  }
+
+  @Test
+  void shouldNotCreateTheIndexOnARetryAfterATakeover() {
+    // given: the first request is rejected, and the pod is superseded while it backs off
+    elasticsearch.answer("PUT /tmp", 503, error("unavailable_shards_exception"));
+    final var takenOverOnTheSecondAttempt = takenOverOnTheSecondAttempt();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                operations(fastRetries())
+                    .create("tmp", "{}", TypeMapping.of(m -> m), takenOverOnTheSecondAttempt))
+        .hasMessageContaining("superseded");
+    assertThat(elasticsearch.requests("PUT /tmp")).isEqualTo(1);
   }
 
   @Test
