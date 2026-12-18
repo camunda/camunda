@@ -298,6 +298,12 @@ if [ "${#fix_ids[@]}" -gt 0 ]; then
       :
     elif ! git -C "$repo" merge -q --ff-only "$BASE_SHA" >&2; then
       echo "::warning::${REUSE_BRANCH} and ${TARGET_REF} have diverged; opening a new PR instead"
+    # The branch rules keep an approval through later pushes, so new agent
+    # commits would sit under a person's earlier approval. A dismissed
+    # approval reads DISMISSED; reviews that cannot be read count as approved.
+    elif ! approvals=$(gh api --paginate "repos/${REPO}/pulls/${REUSE_PR}/reviews?per_page=100" \
+             --jq '.[] | select(.state == "APPROVED") | .id' 2>/dev/null) || [ -n "$approvals" ]; then
+      echo "::warning::#${REUSE_PR} has an approval, or its reviews could not be read; opening a new PR instead"
     # A reviewer may have marked the reused PR ready; new agent changes must
     # land on a draft, so a PR that cannot be returned to draft is not reused.
     elif [ "$(gh api "repos/${REPO}/pulls/${REUSE_PR}" --jq .draft 2>/dev/null)" = true ] \
