@@ -9,7 +9,7 @@
 #              - verify runs every fix on the unmodified base and with the change
 #                against a fresh environment, without secrets;
 #              - publish checks the agent's output, files or reuses product-bug
-#                issues and opens the PRs, ready for review, against stable/<version>
+#                issues and opens the PRs as drafts against stable/<version>
 #                (or main). A workflow-level fix touches files the agent may not push,
 #                so it is filed as an issue for a person instead;
 #              - review answers Copilot's review (c8-orchestration-cluster-review-round.yml);
