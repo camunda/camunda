@@ -73,7 +73,7 @@ final class ConcurrentCopyOutTest {
     for (int id = 0; id < KEYS; id++) {
       final var bytes = key(id).bytes();
       final var stored = new TestRecord();
-      Values.copyInto(new HeldValue(storage.get(bytes, bytes.length)), stored);
+      Values.copyInto(new HeldValue.Encoded(storage.get(bytes, bytes.length)), stored);
       assertWhole(stored);
       assertThat(stored.counter() % KEYS).isEqualTo(id);
     }

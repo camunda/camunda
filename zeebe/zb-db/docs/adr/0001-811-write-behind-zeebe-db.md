@@ -33,10 +33,10 @@ snapshot plus log replay. We want to skip the RocksDB writes for state that dies
 - **D3. Wrap RocksDB through a raw-access SPI.** `RawAccessibleDb` exposes committed bytes from
   the RocksDB implementation. `WriteBehindZeebeDb` wraps only the runtime DB. Snapshot restore and
   bulk copies stay on plain RocksDB, because a bulk copy is one huge transaction.
-- **D4. Hold committed values as encoded bytes.** The batches and the read cache hold the encoded
-  value. A reader wraps the bytes into its own instance. When `DbValue` gets a cheaper way to copy
-  an object, the store holds the Java object instead and encodes it only when the writer writes it
-  to RocksDB. This eliminates the encode and the parse from the commit and read paths.
+- **D4. Defer encoding for values with a safe deep copy.** For `CopyableDbValue` writes, the
+  batches and read cache hold a private object snapshot. A reader copies it into its own instance.
+  The writer encodes only surviving puts. A read into a different class also uses the encoded form
+  to preserve migration semantics. Other writes and values loaded from RocksDB stay in byte form.
 - **D5. Serve reads in layers.** The order is: transaction writes, active and sealed batch as of a
   commit sequence, read cache, RocksDB. The cache holds only values that exist. A lookup of an
   absent key is not cached (see ADR 2).
@@ -55,10 +55,10 @@ snapshot plus log replay. We want to skip the RocksDB writes for state that dies
 ## Consequences
 
 - Up to `flush-delay` or `max-pending` of commits exists only on the heap.
-- Memory use grows by about 96 MB for each partition with the defaults, on top of the RocksDB
-  limit.
+- The default pending and cache budgets total 96 MB per partition on top of the RocksDB limit.
 - A dead writer stops the partition until the DB reopens.
-- Each put encodes the value once, and each read parses it once, until D4 changes.
+- Object snapshots must support concurrent copying and encoding without mutation. Their encoded
+  length counts toward the memory budget but may underestimate retained heap.
 - A change to the write, read or flush path needs an update of the module `README.md`.
 
 ## Source

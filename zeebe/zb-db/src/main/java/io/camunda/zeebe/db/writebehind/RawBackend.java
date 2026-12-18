@@ -18,8 +18,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The {@link Backend} over a {@link RawDbAccess}, for example RocksDB: keys are the raw bytes, the
- * group of a key is its column family, and the store holds values with their encoded bytes, which
- * the writer writes as they are.
+ * group of a key is its column family, and the writer requests bytes only for surviving puts.
  */
 final class RawBackend implements Backend<RawKey, HeldValue, DbValue> {
 
@@ -73,7 +72,7 @@ final class RawBackend implements Backend<RawKey, HeldValue, DbValue> {
   @Override
   public @Nullable HeldValue get(final RawKey key) {
     final var bytes = storage.get(key.bytes(), key.bytes().length);
-    return bytes == null ? null : new HeldValue(bytes);
+    return bytes == null ? null : new HeldValue.Encoded(bytes);
   }
 
   @Override

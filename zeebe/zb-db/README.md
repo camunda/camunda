@@ -62,9 +62,10 @@ flowchart TD
 ### Write path
 
 1. `ColumnFamily.insert/update/upsert/deleteExisting` run the same precondition and foreign-key
-   checks as the RocksDB column family. The value is encoded once into an exact-size `byte[]`
-   ([`Values.hold`](src/main/java/io/camunda/zeebe/db/writebehind/Values.java)). The store holds
-   only these bytes, so it never shares an object with the caller.
+   checks as the RocksDB column family. [`Values.hold`](src/main/java/io/camunda/zeebe/db/writebehind/Values.java)
+   takes a private snapshot before the caller reuses the value. For [`CopyableDbValue`](src/main/java/io/camunda/zeebe/db/CopyableDbValue.java)
+   (`JobRecordValue` and `ElementInstance`), it computes the encoded length and deep-copies the
+   object without serializing it. Other values are encoded immediately into an exact-size `byte[]`.
 2. The write goes into the transaction's own writes (`ConcurrentSkipListMap<RawKey, HeldValue>`,
    `null` value = tombstone). Raw keys are the RocksDB format: 8-byte big-endian column family id
    followed by the key.
@@ -93,7 +94,9 @@ flowchart TD
 Step 5 reads `flushEpoch` (odd while a batch is being sealed or released) before the storage read and
 caches a value that it found only if the epoch was even and unchanged afterwards. A
 value loaded while a flush was in progress could otherwise overwrite a newer flushed value in the
-cache. A read copies into the caller's instance by wrapping the held bytes.
+cache. Point reads and scans copy an object snapshot directly into a target of the same class.
+For a different class (for example, during migration), they encode the snapshot and wrap the
+bytes in the target. Values loaded from RocksDB stay in byte form and reads wrap those bytes.
 
 ### Iteration
 
@@ -127,7 +130,9 @@ thread per DB. The thread name is `zb-db-write-behind-` and the name of the DB, 
    active batch into the sealed batch and starts a new active batch. Readers still see the sealed
    batch.
 4. **Write.** The latest version of each key in the sealed batch goes into one `RawBatch`, written
-   atomically. A tombstone becomes a RocksDB delete only if `keyMayExist` says the key may exist;
+   atomically. The writer encodes only surviving object snapshots, once per write attempt. It
+   never mutates them, so readers can still copy them while the writer runs. A tombstone becomes
+   a RocksDB delete only if `keyMayExist` says the key may exist;
    otherwise it is skipped (`flushed.deletes.skipped`).
 5. **Release.** Flushed values go into the read cache, tombstones invalidate cache entries, the
    sealed batch is dropped, `flushEpoch` becomes even, `flushedSeq` advances and waiting committers
@@ -230,8 +235,10 @@ All bounds are per partition and come on top of the RocksDB memory limit.
 | `cache-size` | Caffeine maximum weight; `0` disables the cache. |
 | `key-index-max-keys` | Keys per CF index. Bounded by count, not bytes (roughly 100 to 150 B per key measured). |
 
-Pending bytes and cache weight use `200 + key length + value length` per entry. With defaults, expect roughly 96 MB per partition
-(32 MB pending + 64 MB cache) plus key indexes.
+Pending bytes and cache weight use `200 + key length + encoded value length` per entry. The
+default budget is 96 MB per partition (32 MB pending + 64 MB cache) plus key indexes. This is
+not a heap limit: object snapshots can retain more memory than their encoded length, particularly
+for nested records and lists.
 
 ## Configuration
 
@@ -363,8 +370,8 @@ Useful signals: `pending.age` well above `flush-delay` means the writer is behin
 | [`WriteBehindStore`](src/main/java/io/camunda/zeebe/db/writebehind/WriteBehindStore.java) | Batches, versions, read cache, key indexes, views; the commit and read paths. |
 | [`AsyncFlusher`](src/main/java/io/camunda/zeebe/db/writebehind/AsyncFlusher.java) | Writer thread, queue, backpressure, retries, `awaitFlushed`. |
 | [`Version`](src/main/java/io/camunda/zeebe/db/writebehind/Version.java) | Versioned value or tombstone with its predecessor. |
-| [`HeldValue`](src/main/java/io/camunda/zeebe/db/writebehind/HeldValue.java) | The encoded bytes of a value. |
-| [`Values`](src/main/java/io/camunda/zeebe/db/writebehind/Values.java) | Encode-once and copy-out helpers. |
+| [`HeldValue`](src/main/java/io/camunda/zeebe/db/writebehind/HeldValue.java) | A private object snapshot or the encoded bytes of a value. |
+| [`Values`](src/main/java/io/camunda/zeebe/db/writebehind/Values.java) | Snapshot selection and copy-out helpers. |
 | [`RawKey`](src/main/java/io/camunda/zeebe/db/writebehind/RawKey.java) | Immutable key bytes, unsigned bytewise order, cached hash. |
 | [`KeyRange`](src/main/java/io/camunda/zeebe/db/writebehind/KeyRange.java) | Key range of a scan or view. |
 | [`Backend`](src/main/java/io/camunda/zeebe/db/writebehind/Backend.java) | SPI to the backing store: get, cursor, batch write, weigh, groups. |

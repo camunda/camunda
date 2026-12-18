@@ -7,14 +7,15 @@
  */
 package io.camunda.zeebe.engine.state.instance;
 
-import io.camunda.zeebe.db.DbValue;
+import io.camunda.zeebe.db.CopyableDbValue;
 import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
 @NullMarked
-public final class JobRecordValue extends MsgpackBufferValue<JobRecordValue> implements DbValue {
+public final class JobRecordValue extends MsgpackBufferValue<JobRecordValue>
+    implements CopyableDbValue<JobRecordValue> {
 
   final JobRecord jobRecord = new JobRecord();
   final UnknownProperties unknownProperties = new UnknownProperties();
@@ -25,6 +26,13 @@ public final class JobRecordValue extends MsgpackBufferValue<JobRecordValue> imp
 
   public void setRecordWithoutVariables(final JobRecord record) {
     jobRecord.wrapWithoutVariables(record);
+  }
+
+  @Override
+  public JobRecordValue copy() {
+    final var copy = new JobRecordValue();
+    copy.copyFrom(this);
+    return copy;
   }
 
   @Override

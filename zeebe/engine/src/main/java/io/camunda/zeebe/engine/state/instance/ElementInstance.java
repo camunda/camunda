@@ -7,7 +7,7 @@
  */
 package io.camunda.zeebe.engine.state.instance;
 
-import io.camunda.zeebe.db.DbValue;
+import io.camunda.zeebe.db.CopyableDbValue;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceLifecycle;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeTaskListenerEventType;
 import io.camunda.zeebe.msgpack.pojo.*;
@@ -23,7 +23,8 @@ import org.jspecify.annotations.Nullable;
 
 @MsgpackObject
 @NullMarked
-public final class ElementInstance extends MsgpackBufferValue<ElementInstance> implements DbValue {
+public final class ElementInstance extends MsgpackBufferValue<ElementInstance>
+    implements CopyableDbValue<ElementInstance> {
 
   long parentKey = -1L;
   int childCount = 0;
@@ -330,6 +331,13 @@ public final class ElementInstance extends MsgpackBufferValue<ElementInstance> i
 
   public void setAgentInstanceKey(final long agentInstanceKey) {
     this.agentInstanceKey = agentInstanceKey;
+  }
+
+  @Override
+  public ElementInstance copy() {
+    final var copy = new ElementInstance();
+    copy.copyFrom(this);
+    return copy;
   }
 
   @Override
