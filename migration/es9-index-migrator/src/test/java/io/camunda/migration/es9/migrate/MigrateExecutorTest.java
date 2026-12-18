@@ -99,13 +99,62 @@ final class MigrateExecutorTest {
     // when
     final var result = executor.run(Group.OC);
 
-    // then
+    // then: ILM is started first, an earlier pod may have stopped it and died
     assertThat(result)
         .isEqualTo(
             new ModeResult.NeedsHumanClean(
                 ReasonCode.QUIESCENCE_TIMEOUT.with("snapshots [repo/snap-1] still after PT5M")));
+    verify(ilm).start();
     verifyNoInteractions(deleter, copier);
     verify(fence, never()).write(any());
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheClusterIsNotQuietAndIlmCannotBeStartedAgain() throws IOException {
+    // given: an earlier pod stopped ILM and died without leaving an unfinished copy
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+    when(ilm.start()).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.ILM_NOT_STARTED.code());
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheClusterIsNotQuietAndASystemFeaturesMigrationIsRunning()
+      throws IOException {
+    // given: a pod that died in the wait left a migration of the system indices running
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+    when(systemFeatures.isRunning()).thenReturn(true);
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.QUIESCENCE_TIMEOUT.code())
+        .contains("system features");
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldExitCleanInTheOptimizeGroupWhenTheClusterIsNotQuietAndNothingIsRunning()
+      throws IOException {
+    // given
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then: ILM belongs to the oc group, the optimize run never touches it
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanClean.class);
+    verifyNoInteractions(ilm);
   }
 
   @Test
@@ -124,6 +173,7 @@ final class MigrateExecutorTest {
     assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
         .startsWith(ReasonCode.QUIESCENCE_TIMEOUT.code())
         .contains("operate-gone");
+    verify(ilm, never()).start();
     verifyNoInteractions(deleter, copier);
   }
 

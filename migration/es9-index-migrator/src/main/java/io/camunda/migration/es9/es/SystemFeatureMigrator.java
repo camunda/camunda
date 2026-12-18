@@ -56,6 +56,16 @@ public final class SystemFeatureMigrator {
   }
 
   /**
+   * Whether a migration of the system indices is running now, for example one a dead pod started.
+   */
+  public boolean isRunning() throws IOException {
+    return retrier
+            .call("read the system features", () -> client.migration().getFeatureUpgradeStatus())
+            .migrationStatus()
+        == MigrationStatus.InProgress;
+  }
+
+  /**
    * Waits for a running migration, starts one if anything is left to migrate (also after an {@code
    * ERROR} that a human may have fixed since), and waits until it is finished.
    */
