@@ -159,6 +159,11 @@ public class DefaultRaftServer implements RaftServer {
    */
   @Override
   public CompletableFuture<Void> shutdown() {
+    // a shutdown that has set stopped can still be closing the storage and holding the directory
+    final var running = shutdownFutureRef.get();
+    if (running != null) {
+      return running;
+    }
     if (stopped) {
       return CompletableFuture.completedFuture(null);
     }
