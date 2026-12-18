@@ -17,7 +17,6 @@ import io.camunda.migration.es9.es.ClusterInspector.TmpMarked;
 import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IlmControl;
 import io.camunda.migration.es9.es.IndexDeleter;
-import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.SupersededException;
 import io.camunda.migration.es9.es.SystemFeatureMigrator;
 import io.camunda.migration.es9.model.Group;
@@ -117,18 +116,45 @@ public final class MigrateExecutor {
       }
     }
     if (group == Group.OPTIMIZE) {
-      final var failure = migrateSystemFeatures();
+      final var failure = migrateSystemFeaturesOrAbort();
       if (failure.isPresent()) {
         return failure.get();
       }
+    }
+    final var leftover = scanForLeftoversOrAbort(group);
+    if (leftover.isPresent()) {
+      return leftover.get();
     }
     if (group == Group.OC && !ilm.start()) {
       final var reason = ReasonCode.ILM_NOT_STARTED.with("the copy is done, but ILM is stopped");
       fence.write(doc -> doc.withOutcome("failed:" + reason));
       return new ModeResult.NeedsHumanUnclean(reason);
     }
-    fence.write(doc -> doc.withOutcome(StateDoc.DONE));
+    // a leftover document is stale by its job, so a failed delete does not fail the run
+    fence.delete();
     return new ModeResult.Done();
+  }
+
+  /**
+   * Scans the cluster once more for what the run was meant to leave nothing of: a pre-8 index of
+   * the group, a temporary copy or a marker.
+   *
+   * @return empty when nothing is left, else the result the run ends with. The state is not clean
+   *     then.
+   */
+  private Optional<ModeResult> scanForLeftoversOrAbort(final Group group) throws IOException {
+    final var leftovers = new TreeSet<String>();
+    classify().stream()
+        .filter(c -> c.group() == group)
+        .forEach(c -> leftovers.add(c.index().name()));
+    leftovers.addAll(interrupted(group));
+    if (leftovers.isEmpty()) {
+      return Optional.empty();
+    }
+    LOG.error("group {} still has {}", group.id(), leftovers);
+    return Optional.of(
+        new ModeResult.NeedsHumanUnclean(
+            ReasonCode.LEFTOVER_STATE.with("the group still has " + leftovers)));
   }
 
   /**
@@ -137,7 +163,7 @@ public final class MigrateExecutor {
    * @return empty when nothing is left to migrate, else the result the run ends with. The state is
    *     not clean then, because the indices of the group are already copied.
    */
-  private Optional<ModeResult> migrateSystemFeatures() throws IOException {
+  private Optional<ModeResult> migrateSystemFeaturesOrAbort() throws IOException {
     return switch (systemFeatures.migrate()) {
       case DONE -> Optional.empty();
       case ERROR ->

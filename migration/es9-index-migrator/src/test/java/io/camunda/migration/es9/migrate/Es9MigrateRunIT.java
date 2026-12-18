@@ -10,7 +10,9 @@ package io.camunda.migration.es9.migrate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
+import co.elastic.clients.elasticsearch._types.LifecycleOperationMode;
 import co.elastic.clients.elasticsearch.indices.DataStream;
+import co.elastic.clients.elasticsearch.migration.get_feature_upgrade_status.MigrationStatus;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.classify.IndexClassifier;
 import io.camunda.migration.es9.command.ModeResult;
@@ -39,6 +41,9 @@ final class Es9MigrateRunIT extends Es7MigratedClusterIT {
 
   private static final String LISTED = "operate-user-1.2.0_";
   private static final String COPIED_OC = "zeebe-record-job_8.2.0_2023-01-01";
+  private static final String EMPTY_PROCESS_INSTANCE = "optimize-process-instance-empty_v8";
+  private static final String FULL_PROCESS_INSTANCE = "optimize-process-instance-full_v8";
+  private static final String SYSTEM_INDEX = ".tasks";
   private static final String ILM_STREAM = "ilm-history-5";
   private static final String UNKNOWN_STREAM = "unknown-stream";
 
@@ -48,11 +53,14 @@ final class Es9MigrateRunIT extends Es7MigratedClusterIT {
   private static final Map<String, String> FIXTURES =
       Map.of(
           LISTED, "{\"a\":1}",
-          COPIED_OC, "{\"a\":1}");
+          COPIED_OC, "{\"a\":1}",
+          EMPTY_PROCESS_INSTANCE, "",
+          FULL_PROCESS_INSTANCE, "{\"a\":1}",
+          SYSTEM_INDEX, "{}");
 
   @BeforeAll
   static void createPre8IndicesOnEs7ThenStartEs8(@TempDir final Path repository) throws Exception {
-    start(new Fixtures(FIXTURES, STREAMS, "*"), repository);
+    start(new Fixtures(FIXTURES, STREAMS, "*," + SYSTEM_INDEX), repository);
   }
 
   @AfterEach
@@ -66,6 +74,42 @@ final class Es9MigrateRunIT extends Es7MigratedClusterIT {
         url + "/" + String.join(",", FIXTURES.keySet()) + "?ignore_unavailable=true",
         null);
     http("DELETE", url + "/" + StateStore.INDEX + "?ignore_unavailable=true", null);
+  }
+
+  @Test
+  void shouldRewriteTheOcGroupLeaveIlmRunningAndDeleteTheStateDocument() throws Exception {
+    // given
+    restore(LISTED, COPIED_OC);
+
+    // when
+    final var result = executor().run(Group.OC);
+
+    // then: the listed index is deleted, the other one rewritten as an ES 8 index
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(existing()).containsExactly(COPIED_OC);
+    assertThat(client.count(c -> c.index(COPIED_OC)).count()).isEqualTo(1);
+    assertThat(client.ilm().getStatus().operationMode()).isEqualTo(LifecycleOperationMode.Running);
+    assertThat(stateDocumentExists()).isFalse();
+  }
+
+  @Test
+  void shouldRewriteTheOptimizeGroupMigrateItsSystemIndexAndDeleteTheStateDocument()
+      throws Exception {
+    // given
+    restore(EMPTY_PROCESS_INSTANCE, FULL_PROCESS_INSTANCE, SYSTEM_INDEX, ILM_STREAM);
+    assertThat(client.migration().getFeatureUpgradeStatus().migrationStatus())
+        .isEqualTo(MigrationStatus.MigrationNeeded);
+
+    // when
+    final var result = executor().run(Group.OPTIMIZE);
+
+    // then: the empty index and the old stream are deleted, the full index is rewritten
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(existing()).containsExactly(FULL_PROCESS_INSTANCE);
+    assertThat(streams()).isEmpty();
+    assertThat(client.migration().getFeatureUpgradeStatus().migrationStatus())
+        .isEqualTo(MigrationStatus.NoMigrationNeeded);
+    assertThat(stateDocumentExists()).isFalse();
   }
 
   @Test
@@ -182,5 +226,9 @@ final class Es9MigrateRunIT extends Es7MigratedClusterIT {
         .map(DataStream::name)
         .filter(STREAMS::contains)
         .toList();
+  }
+
+  private static boolean stateDocumentExists() throws IOException {
+    return client.exists(e -> e.index(StateStore.INDEX).id(StateStore.DOC_ID)).value();
   }
 }
