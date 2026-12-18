@@ -506,6 +506,4 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
 
     return new PendingIncidentUpdateBatch(highestPosition, incidents);
   }
-
-  private record PendingIncidentUpdate(long key, long position, String intent) {}
 }

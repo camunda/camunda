@@ -456,6 +456,4 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
 
     return new PendingIncidentUpdateBatch(highestPosition, incidents);
   }
-
-  private record PendingIncidentUpdate(long key, long position, String intent) {}
 }
