@@ -39,11 +39,22 @@ class CpuAllocationValidationTest {
     return camunda;
   }
 
+  @ParameterizedTest
+  @ValueSource(doubles = {-0.01, 1, 1.1, Double.NaN, Double.POSITIVE_INFINITY})
+  void shouldRejectInvalidReservedFraction(final double reserved) {
+    final var root = rootAllocation(CpuAllocationMode.FIXED, 0.1, 1.0);
+    root.setReservedFraction(reserved);
+    assertThatExceptionOfType(UnifiedConfigurationException.class)
+        .isThrownBy(() -> CpuAllocationValidation.validate(root, true, Map.of()))
+        .withMessageContaining("camunda.system.cpu-allocation.reserved-fraction");
+  }
+
   @Test
-  void shouldSkipAllValidationWhenModeIsNone() {
-    // given mode=none with pools off, non-positive minimum share, missing share, non-positive
-    // share, and share below minimum
+  void shouldIgnoreCpuAllocationSettingsWhenModeIsNone() {
+    // given mode=none with pools off, invalid reserved fraction, non-positive minimum share,
+    // missing share, non-positive share, and share below minimum
     final CpuAllocation root = rootAllocation(CpuAllocationMode.NONE, -1.0, null);
+    root.setReservedFraction(1.5);
     root.setSamplePeriod(Duration.ZERO);
     final Map<String, Camunda> tenants =
         Map.of(

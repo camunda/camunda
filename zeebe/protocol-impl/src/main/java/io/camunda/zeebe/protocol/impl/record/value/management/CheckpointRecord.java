@@ -20,8 +20,8 @@ import org.jspecify.annotations.Nullable;
 public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRecordValue {
 
   /**
-   * {@link #getContiguousWithBackupPosition()} of a backup whose log was verified not to continue
-   * the previous backup without a gap. It cannot name a checkpoint, as log positions start at 1.
+   * {@link #getContiguousWithBackupPosition()} of a backup that must start a new range. It cannot
+   * name a checkpoint, as log positions start at 1.
    */
   public static final long NOT_CONTIGUOUS = 0L;
 
@@ -46,16 +46,19 @@ public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRe
       new LongProperty("contiguousWithBackupPosition", -1L);
   private final IntegerProperty numberOfPartitionsProperty =
       new IntegerProperty("numberOfPartitions", UNKNOWN_NUMBER_OF_PARTITIONS);
+  private final LongProperty checkpointTimestampProperty =
+      new LongProperty("checkpointTimestamp", -1L);
 
   public CheckpointRecord() {
-    super(7);
+    super(8);
     declareProperty(checkpointIdProperty)
         .declareProperty(checkpointPositionProperty)
         .declareProperty(checkpointTypeProperty)
         .declareProperty(firstLogPositionProperty)
         .declareProperty(snapshotIdProperty)
         .declareProperty(contiguousWithBackupPositionProperty)
-        .declareProperty(numberOfPartitionsProperty);
+        .declareProperty(numberOfPartitionsProperty)
+        .declareProperty(checkpointTimestampProperty);
   }
 
   @Override
@@ -100,6 +103,22 @@ public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRe
 
   public CheckpointRecord setNumberOfPartitions(final int numberOfPartitions) {
     numberOfPartitionsProperty.setValue(numberOfPartitions);
+    return this;
+  }
+
+  @Override
+  public long getCheckpointTimestamp() {
+    return checkpointTimestampProperty.getValue();
+  }
+
+  /** Older records carry no creation time and must replay with their original timestamps. */
+  public long checkpointTimestampOr(final long recordTimestamp) {
+    final long timestamp = getCheckpointTimestamp();
+    return timestamp >= 0 ? timestamp : recordTimestamp;
+  }
+
+  public CheckpointRecord setCheckpointTimestamp(final long checkpointTimestamp) {
+    checkpointTimestampProperty.setValue(checkpointTimestamp);
     return this;
   }
 

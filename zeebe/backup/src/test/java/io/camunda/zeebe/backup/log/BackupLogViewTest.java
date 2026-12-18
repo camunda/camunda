@@ -28,6 +28,7 @@ import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.segment.ManifestCodec;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import java.io.FilterInputStream;
 import java.io.IOException;
@@ -192,6 +193,20 @@ final class BackupLogViewTest {
       final var manifest = SnapshotManifest.fromJson(untaggedPastFork.orElseThrow());
       assertThat(onFork.test(manifest)).isFalse();
       assertThat(onRoot.test(manifest)).isTrue();
+    }
+
+    @Test
+    void shouldBoundOversizedHistoryManifestRead() {
+      // given
+      final String key = LOG_ID.historyManifestKey(H0);
+      memory.put(key, new byte[ManifestCodec.MAX_JSON_BYTES + 2]);
+
+      // when / then
+      assertThatThrownBy(() -> view().resolveLineage(LOG_ID, H0, 200))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("Corrupt history manifest " + key)
+          .hasRootCauseMessage(
+              "HistoryManifest exceeds maximum size: " + (ManifestCodec.MAX_JSON_BYTES + 1));
     }
 
     @Test
@@ -1430,7 +1445,17 @@ final class BackupLogViewTest {
     }
 
     @Override
+    public Optional<byte[]> get(final String key) {
+      throw new AssertionError("Unexpected unbounded read of " + key);
+    }
+
+    @Override
     public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+      if (key.endsWith(".json")) {
+        assertThat(offset).isZero();
+        assertThat(length).isEqualTo(ManifestCodec.MAX_JSON_BYTES + 1);
+        return super.getRange(key, offset, length);
+      }
       getRanges.computeIfAbsent(key, ignored -> new AtomicInteger()).incrementAndGet();
       beforeGetRange.run();
       final var failures = getRangeFailures.get(key);

@@ -7,6 +7,7 @@
  */
 package io.camunda.exporter.index;
 
+import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.entities.HistoryDeletionEntity;
 import io.camunda.zeebe.protocol.record.value.HistoryDeletionRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
@@ -14,6 +15,11 @@ import org.jspecify.annotations.NullMarked;
 
 @NullMarked
 public class TargetIndexLocator {
+
+  public TargetIndex locateOrdinalIndex(
+      final IndexTemplateDescriptor template, final int storageOrdinal) {
+    return targetIndexForOrdinal(template.getFullQualifiedName(), storageOrdinal);
+  }
 
   public TargetIndex locateOrdinalIndex(
       final String indexName, final StorageOrdinalRelated ordinalRelated) {

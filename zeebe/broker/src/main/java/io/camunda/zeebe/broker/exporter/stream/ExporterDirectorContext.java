@@ -12,6 +12,7 @@ import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.stream.ExporterDirector.ExporterInitializationInfo;
 import io.camunda.zeebe.broker.system.partitions.PartitionMessagingService;
 import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.stream.api.EventFilter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -26,6 +27,7 @@ public final class ExporterDirectorContext {
   public static final int DEFAULT_MIGRATION_STATUS_SCAN_MAX_RECORDS = 100_000;
   public static final Duration DEFAULT_BACKED_UP_POSITION_POLL_INTERVAL = Duration.ofSeconds(5);
 
+  private ScheduledExecutorFactory scheduledExecutorFactory = ScheduledExecutorFactory.UNGATED;
   private int id;
   private PartitionId partitionId;
   private LogStream logStream;
@@ -44,6 +46,15 @@ public final class ExporterDirectorContext {
   private boolean receiveOnLegacySubject = true;
   private @Nullable BackedUpPositionSource backedUpPositionSource;
   private Duration backedUpPositionPollInterval = DEFAULT_BACKED_UP_POSITION_POLL_INTERVAL;
+
+  public ScheduledExecutorFactory getScheduledExecutorFactory() {
+    return scheduledExecutorFactory;
+  }
+
+  public ExporterDirectorContext scheduledExecutorFactory(final ScheduledExecutorFactory factory) {
+    scheduledExecutorFactory = factory;
+    return this;
+  }
 
   public int getId() {
     return id;

@@ -279,9 +279,17 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
   public static BackupFormatGate streamingBackupFormatGate(
       final PartitionTransitionContext context) {
     final Map<MemberId, String> observedVersions = new ConcurrentHashMap<>();
-    return () ->
-        context.getLogUploadService() != null
-            && clusterSupportsStreamingBackups(context, observedVersions);
+    return new BackupFormatGate() {
+      @Override
+      public boolean useNewLayout() {
+        return context.getLogUploadService() != null && allReplicasSupport811Records();
+      }
+
+      @Override
+      public boolean allReplicasSupport811Records() {
+        return clusterSupportsStreamingBackups(context, observedVersions);
+      }
+    };
   }
 
   /**
@@ -408,7 +416,8 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
             context.getPartitionTransitionMeterRegistry(),
             backupCfg.isContinuous(),
             context.getUploadProgress(),
-            syncMetadataOnMarker(backupCfg));
+            syncMetadataOnMarker(backupCfg),
+            context.getBackupFormatGate());
     context.setCheckpointProcessor(checkpointRecordsProcessor);
   }
 

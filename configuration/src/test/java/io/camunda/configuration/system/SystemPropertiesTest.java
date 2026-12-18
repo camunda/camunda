@@ -54,6 +54,7 @@ public class SystemPropertiesTest {
         "camunda.system.actor-pool.io-thread-count=5",
         "camunda.system.cpu-allocation.mode=fixed",
         "camunda.system.cpu-allocation.minimum-share=0.25",
+        "camunda.system.cpu-allocation.reserved-fraction=0.15",
         "camunda.system.cpu-allocation.share=1.5"
       })
   class WithOnlyUnifiedConfigSet {
@@ -132,6 +133,11 @@ public class SystemPropertiesTest {
     @Test
     void shouldSetCpuAllocationMinimumShare() {
       assertThat(camunda.getSystem().getCpuAllocation().getMinimumShare()).isEqualTo(0.25);
+    }
+
+    @Test
+    void shouldSetCpuAllocationReservedFraction() {
+      assertThat(camunda.getSystem().getCpuAllocation().getReservedFraction()).isEqualTo(0.15);
     }
 
     @Test
@@ -248,6 +254,11 @@ public class SystemPropertiesTest {
     @Test
     void shouldDefaultCpuAllocationMinimumShare() {
       assertThat(camunda.getSystem().getCpuAllocation().getMinimumShare()).isEqualTo(0.1);
+    }
+
+    @Test
+    void shouldReserveNoCpuByDefault() {
+      assertThat(camunda.getSystem().getCpuAllocation().getReservedFraction()).isZero();
     }
 
     @Test

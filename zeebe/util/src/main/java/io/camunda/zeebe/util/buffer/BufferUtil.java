@@ -17,6 +17,7 @@ import org.agrona.ExpandableArrayBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.agrona.sbe.MessageEncoderFlyweight;
+import org.jspecify.annotations.Nullable;
 
 public final class BufferUtil {
   public static final int NO_WRAP = 1;
@@ -59,13 +60,51 @@ public final class BufferUtil {
     }
   }
 
-  /** byte-by-byte comparison of two buffers */
-  public static boolean contentsEqual(final DirectBuffer buffer1, final DirectBuffer buffer2) {
-    boolean equal = buffer1.capacity() == buffer2.capacity();
-    for (int i = 0; equal && i < buffer1.capacity(); i++) {
-      equal = buffer1.getByte(i) == buffer2.getByte(i);
+  /**
+   * Compares the contents of two buffers, or null, like the {@code equals} of a value class: two
+   * nulls are equal, and null is unequal to any buffer.
+   */
+  public static boolean contentsEqual(
+      final @Nullable DirectBuffer buffer1, final @Nullable DirectBuffer buffer2) {
+    if (buffer1 == buffer2) {
+      return true;
     }
-    return equal;
+    if (buffer1 == null || buffer2 == null) {
+      return false;
+    }
+    return contentsEqual(buffer1, buffer2, 0, buffer2.capacity());
+  }
+
+  /**
+   * Compares {@code length} bytes of {@code buffer}, starting at {@code offset}, with the contents
+   * of {@code expected}.
+   */
+  public static boolean contentsEqual(
+      final DirectBuffer expected, final DirectBuffer buffer, final int offset, final int length) {
+    if (expected.capacity() != length) {
+      return false;
+    }
+    for (int i = 0; i < length; i++) {
+      if (expected.getByte(i) != buffer.getByte(offset + i)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Returns the hash code of the contents of a buffer, consistent with {@link #contentsEqual}: the
+   * hash code of its bytes, like {@link java.util.Arrays#hashCode(byte[])}, and 0 for null.
+   */
+  public static int contentsHash(final @Nullable DirectBuffer buffer) {
+    if (buffer == null) {
+      return 0;
+    }
+    int hash = 1;
+    for (int i = 0; i < buffer.capacity(); i++) {
+      hash = 31 * hash + buffer.getByte(i);
+    }
+    return hash;
   }
 
   public static DirectBuffer createCopy(final BufferWriter writer) {

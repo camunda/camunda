@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.cluster.PartitionId;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.exporter.test.ExporterTestConfiguration;
+import io.camunda.zeebe.exporter.test.ExporterTestContext;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -19,6 +20,7 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
@@ -39,6 +41,38 @@ public class ExporterContextTest {
         null,
         underlying,
         FIXED_INSTANT_SOURCE);
+  }
+
+  @Test
+  void shouldDefaultExecutorOptionsIndependently() throws Exception {
+    // given
+    final var factory = Thread.ofPlatform().name("exporter-worker").factory();
+    final var handler = new ThreadPoolExecutor.DiscardPolicy();
+    try (final var broker =
+        makeExporterContext(
+            new PartitionId("tenant-a", 1), "TestExporter", new SimpleMeterRegistry())) {
+      for (final var context : List.of(broker, new ExporterTestContext())) {
+        // when
+        try (final var defaults = context.createScheduledExecutor(1, null, null);
+            final var named = context.createScheduledExecutor(1, factory, null);
+            final var customPolicy = context.createScheduledExecutor(1, null, handler);
+            final var custom = context.createScheduledExecutor(1, factory, handler)) {
+          // then
+          assertThat(
+                  defaults.submit(() -> Thread.currentThread().isDaemon()).get(5, TimeUnit.SECONDS))
+              .isFalse();
+          assertThat(defaults.getRejectedExecutionHandler())
+              .isInstanceOf(ThreadPoolExecutor.AbortPolicy.class);
+          assertThat(named.submit(() -> Thread.currentThread().getName()).get(5, TimeUnit.SECONDS))
+              .isEqualTo("exporter-worker");
+          assertThat(named.getRejectedExecutionHandler())
+              .isInstanceOf(ThreadPoolExecutor.AbortPolicy.class);
+          assertThat(customPolicy.getRejectedExecutionHandler()).isSameAs(handler);
+          assertThat(custom.getThreadFactory()).isSameAs(factory);
+          assertThat(custom.getRejectedExecutionHandler()).isSameAs(handler);
+        }
+      }
+    }
   }
 
   @Test

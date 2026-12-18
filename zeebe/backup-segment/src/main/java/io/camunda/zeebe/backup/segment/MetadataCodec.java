@@ -28,6 +28,8 @@ import java.util.TreeMap;
  */
 final class MetadataCodec {
 
+  static final int MAX_BLOCK_LENGTH = 16 * 1024 * 1024;
+
   private static final long WIRE_NONE = -1L;
   private static final int DIRECTORY_ENTRY_LENGTH = 10;
   private static final int MAX_DIRECTORY_ENTRIES = 0x1_0000;
@@ -155,7 +157,7 @@ final class MetadataCodec {
       valuesLength += value.length;
     }
     final long total = directoryLength + valuesLength;
-    if (total > Integer.MAX_VALUE) {
+    if (total > MAX_BLOCK_LENGTH) {
       throw new IllegalStateException("Metadata block exceeds maximum size: " + total);
     }
     final var buffer = ByteBuffer.allocate((int) total).order(ByteOrder.LITTLE_ENDIAN);

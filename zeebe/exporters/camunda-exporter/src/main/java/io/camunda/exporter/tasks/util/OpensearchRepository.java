@@ -259,7 +259,7 @@ public class OpensearchRepository implements AutoCloseable {
                 return null;
               },
               executor)
-          .thenComposeAsync(ignored -> endResult);
+          .thenComposeAsync(ignored -> endResult, executor);
     } catch (final Exception e) {
       return CompletableFuture.failedFuture(e);
     }
@@ -283,7 +283,8 @@ public class OpensearchRepository implements AutoCloseable {
       return client
           .scroll(r -> r.scrollId(scrollId).scroll(SCROLL_KEEP_ALIVE), type)
           .thenComposeAsync(
-              r -> scrollDocuments(r.hits().hits(), r.scrollId(), accumulator, transformer, type));
+              r -> scrollDocuments(r.hits().hits(), r.scrollId(), accumulator, transformer, type),
+              executor);
     } catch (final Exception e) {
       return CompletableFuture.failedFuture(e);
     }

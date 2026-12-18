@@ -14,6 +14,7 @@ import io.camunda.zeebe.broker.exporter.stream.ExporterDirectorContext.ExporterM
 import io.camunda.zeebe.broker.system.partitions.PartitionMessagingService;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.exporter.api.context.Context;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.logstreams.log.LogRecordAwaiter;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.logstreams.log.LogStreamReader;
@@ -114,6 +115,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   // The actor is still running, but it is not actively doing any work.
   private boolean idle;
   private final InstantSource clock;
+  private final ScheduledExecutorFactory scheduledExecutorFactory;
   private final RecordMetadataBlock skipRecordDecoder = new RecordMetadataBlock();
   private final @Nullable BackedUpPositionGate backedUpPositionGate;
 
@@ -134,6 +136,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     licenseKey = context.getLicenseKey();
     meterRegistry = context.getMeterRegistry();
     clock = context.getClock();
+    scheduledExecutorFactory = context.getScheduledExecutorFactory();
     containers =
         context.getDescriptors().entrySet().stream()
             .map(
@@ -146,6 +149,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
                         descriptorEntry.getValue(),
                         meterRegistry,
                         clock,
+                        scheduledExecutorFactory,
                         this::onReplayRequested))
             .collect(Collectors.toCollection(ArrayList::new));
     metrics = new ExporterMetrics(meterRegistry);
@@ -381,6 +385,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
             initializationInfo,
             meterRegistry,
             clock,
+            scheduledExecutorFactory,
             this::onReplayRequested);
     container.initContainer(actor, metrics, state, exporterPhase);
     try {

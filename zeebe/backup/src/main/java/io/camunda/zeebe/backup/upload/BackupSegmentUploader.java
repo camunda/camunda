@@ -34,9 +34,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Stages the next committed journal entries as one {@code .seg} object and uploads it. The object
- * ends on an application entry once it reaches {@link Options#maxObjectBytes()} (or at twice that
- * size regardless); non-application entries after its last application entry are left to the next,
- * recordless object.
+ * ends on an application entry once it reaches {@link Options#maxObjectBytes()} (or unconditionally
+ * at twice that size or the frame index budget). Trailing non-application entries are left to the
+ * next, recordless object.
  *
  * <p>Each frame is compressed inside one {@link BackupCompressor#compress} call, never across
  * journal reads or store I/O, and staged objects spill to {@code scratchDirectory} above {@link
@@ -50,6 +50,10 @@ final class BackupSegmentUploader {
    * open after a {@link BackupCompressor#compress} call returns.
    */
   private static final int ENTRY_FRAME_OVERHEAD_BYTES = BackupSegmentWriter.ENTRY_HEADER_LENGTH;
+
+  // At 16 bytes per v1 frame, this leaves over 750 KiB of the 16 MiB metadata block for
+  // the directory, identity (two u16-length strings) and gap marker.
+  private static final long MAX_FRAMES_PER_OBJECT = 1_000_000L;
 
   private final ObjectStore objectStore;
   private final BackupCompressor compressor;
@@ -174,6 +178,8 @@ final class BackupSegmentUploader {
     private final long targetIndex;
     private long expectedIndex;
     private long rawBytes;
+    // Every frame except the last consumes at least maxFrameBytes of encoded entries.
+    private long remainingEncodedBytes = MAX_FRAMES_PER_OBJECT * options.maxFrameBytes();
     private boolean hasApplication;
     private long replayThrough = -1L;
 
@@ -187,7 +193,17 @@ final class BackupSegmentUploader {
     private boolean atEnd() {
       return replayThrough >= 0
           ? expectedIndex > replayThrough
-          : expectedIndex > targetIndex || rawBytes >= options.maxObjectBytes();
+          : expectedIndex > targetIndex || reachedLimit(options.maxObjectBytes());
+    }
+
+    private boolean reachedLimit(final long rawByteLimit) {
+      return rawBytes >= rawByteLimit || remainingEncodedBytes <= 0;
+    }
+
+    private void countBytes(final JournalRecord record) {
+      final int size = record.serializedRecord().capacity();
+      rawBytes += size;
+      remainingEncodedBytes -= (long) ENTRY_FRAME_OVERHEAD_BYTES + size;
     }
 
     private @Nullable JournalRecord next() {
@@ -203,7 +219,7 @@ final class BackupSegmentUploader {
         }
         final var record = nextExpected(reader, expectedIndex);
         if (replayThrough < 0) {
-          rawBytes += record.serializedRecord().capacity();
+          countBytes(record);
           if (raftEntryReader.read(record.data()) instanceof RaftEntry.Application) {
             hasApplication = true;
           } else if (hasApplication) {
@@ -222,9 +238,11 @@ final class BackupSegmentUploader {
     private long findLastApplication() {
       long lastApplication = expectedIndex - 1;
       long index = expectedIndex + 1;
-      while (rawBytes < options.maxObjectBytes() * 2L && index <= targetIndex && reader.hasNext()) {
+      while (!reachedLimit(options.maxObjectBytes() * 2L)
+          && index <= targetIndex
+          && reader.hasNext()) {
         final var record = nextExpected(reader, index);
-        rawBytes += record.serializedRecord().capacity();
+        countBytes(record);
         if (raftEntryReader.read(record.data()) instanceof RaftEntry.Application) {
           lastApplication = index;
           if (rawBytes >= options.maxObjectBytes()) {

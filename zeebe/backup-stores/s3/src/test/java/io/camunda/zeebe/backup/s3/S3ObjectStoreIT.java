@@ -12,12 +12,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.s3.S3BackupConfig.Builder;
+import io.camunda.zeebe.backup.s3.S3RequestRecorder.SentRequest;
 import io.camunda.zeebe.backup.testkit.ObjectStoreContractTest;
 import io.camunda.zeebe.test.testcontainers.S3MockTestContainer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.Executors;
@@ -45,22 +50,17 @@ final class S3ObjectStoreIT {
   private static final String S3MOCK_UTF16_ORDER =
       "S3Mock lists keys in UTF-16 code unit order, whereas S3 lists them in UTF-8 byte order";
 
-  private static S3BackupConfig configFor(final String bucket, final String basePath) {
-    final var builder =
-        new Builder()
-            .withBucketName(bucket)
-            .withEndpoint(S3.externalEndpoint())
-            .withRegion(S3.region())
-            .withCredentials(S3.accessKey(), S3.secretKey())
-            .forcePathStyleAccess(true);
-    if (basePath != null) {
-      builder.withBasePath(basePath);
-    }
-    return builder.build();
+  private static Builder configFor(final String bucket) {
+    return new Builder()
+        .withBucketName(bucket)
+        .withEndpoint(S3.externalEndpoint())
+        .withRegion(S3.region())
+        .withCredentials(S3.accessKey(), S3.secretKey())
+        .forcePathStyleAccess(true);
   }
 
   private static void createBucket(final String bucket) {
-    final var config = configFor(bucket, null);
+    final var config = configFor(bucket).build();
     try (final var client = S3BackupStore.buildClient(config)) {
       client.createBucket(CreateBucketRequest.builder().bucket(bucket).build()).join();
     }
@@ -74,15 +74,7 @@ final class S3ObjectStoreIT {
     final var basePath = "compressed-tenant";
     createBucket(bucket);
     final var config =
-        new Builder()
-            .withBucketName(bucket)
-            .withBasePath(basePath)
-            .withCompressionAlgorithm("zstd")
-            .withEndpoint(S3.externalEndpoint())
-            .withRegion(S3.region())
-            .withCredentials(S3.accessKey(), S3.secretKey())
-            .forcePathStyleAccess(true)
-            .build();
+        configFor(bucket).withBasePath(basePath).withCompressionAlgorithm("zstd").build();
     final var client = S3BackupStore.buildClient(config);
     final var store = new S3BackupStore(config, client);
     try {
@@ -122,6 +114,59 @@ final class S3ObjectStoreIT {
     }
   }
 
+  @Test
+  void shouldSendSseCHeadersThroughoutMultipartRoundTrip(@TempDir final Path tempDir)
+      throws Exception {
+    // given - S3Mock can accept requests without SSE-C, so inspect the outgoing HTTP headers
+    final var bucket = "ssec-multipart";
+    createBucket(bucket);
+    final var random = new Random(42L);
+    final var rawKey = new byte[32];
+    random.nextBytes(rawKey);
+    final var key = Base64.getEncoder().encodeToString(rawKey);
+    final var keyMd5 =
+        Base64.getEncoder().encodeToString(MessageDigest.getInstance("MD5").digest(rawKey));
+    final var config = configFor(bucket).withSsecKey(key).build();
+    final var observer = new S3RequestRecorder();
+    final var payload =
+        new byte[Math.toIntExact(S3ObjectUploader.DEFAULT_MULTIPART_THRESHOLD_BYTES) + 1];
+    random.nextBytes(payload);
+    final var source = Files.write(tempDir.resolve("multipart.bin"), payload);
+    final var downloaded = tempDir.resolve("downloaded.bin");
+    final int offset = Math.toIntExact(S3ObjectUploader.DEFAULT_MULTIPART_PART_SIZE_BYTES) - 32;
+    final var store =
+        new S3BackupStore(config, S3BackupStore.buildClient(config, List.of(observer)));
+    try {
+      // when
+      final var objects = store.objectStore();
+      objects.putFile("rollups/l1.seg", source);
+      final var head = objects.head("rollups/l1.seg").orElseThrow();
+      final var range = objects.getRange("rollups/l1.seg", offset, 64).orElseThrow();
+      final var found = objects.getToFile("rollups/l1.seg", downloaded);
+
+      // then
+      assertThat(head.size()).isEqualTo(payload.length);
+      assertThat(range).isEqualTo(Arrays.copyOfRange(payload, offset, offset + 64));
+      assertThat(found).isTrue();
+      assertThat(downloaded).hasSameBinaryContentAs(source);
+      assertThat(observer.requests)
+          .allSatisfy(sent -> assertSseCHeaders(sent, key, keyMd5))
+          .extracting(SentRequest::operation)
+          .containsSubsequence(
+              "CreateMultipartUpload",
+              "UploadPart",
+              "UploadPart",
+              "CompleteMultipartUpload",
+              "HeadObject");
+      assertThat(observer.requests)
+          .filteredOn(sent -> sent.operation().equals("GetObject"))
+          .extracting(sent -> sent.http().firstMatchingHeader("Range"))
+          .contains(Optional.of("bytes=%d-%d".formatted(offset, offset + 63)), Optional.empty());
+    } finally {
+      store.closeAsync().join();
+    }
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void shouldRoundTripMultipartUploadAgainstS3(
@@ -129,7 +174,7 @@ final class S3ObjectStoreIT {
     // given - 5 MiB threshold and parts on a ~5.5 MiB file
     final var bucket = RandomStringUtils.randomAlphabetic(10).toLowerCase();
     createBucket(bucket);
-    final var config = configFor(bucket, "mp-tenant");
+    final var config = configFor(bucket).withBasePath("mp-tenant").build();
     try (final var client = S3BackupStore.buildClient(config);
         final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       final long fiveMiB = 5L * 1024 * 1024;
@@ -160,6 +205,17 @@ final class S3ObjectStoreIT {
     }
   }
 
+  private static void assertSseCHeaders(
+      final SentRequest sent, final String key, final String keyMd5) {
+    final var prefix = "x-amz-server-side-encryption-customer-";
+    final var http = sent.http();
+    assertThat(http.firstMatchingHeader(prefix + "algorithm"))
+        .as(sent.operation())
+        .contains("AES256");
+    assertThat(http.firstMatchingHeader(prefix + "key")).as(sent.operation()).contains(key);
+    assertThat(http.firstMatchingHeader(prefix + "key-md5")).as(sent.operation()).contains(keyMd5);
+  }
+
   @Nested
   final class WithBasePath implements ObjectStoreContractTest {
 
@@ -174,7 +230,7 @@ final class S3ObjectStoreIT {
     @BeforeEach
     void setUp() {
       final var basePath = RandomStringUtils.randomAlphabetic(10).toLowerCase();
-      store = new S3BackupStore(configFor(BUCKET_NAME, basePath));
+      store = new S3BackupStore(configFor(BUCKET_NAME).withBasePath(basePath).build());
     }
 
     @AfterEach
@@ -202,7 +258,7 @@ final class S3ObjectStoreIT {
     void setUp() {
       final var bucketName = RandomStringUtils.randomAlphabetic(10).toLowerCase();
       createBucket(bucketName);
-      store = new S3BackupStore(configFor(bucketName, null));
+      store = new S3BackupStore(configFor(bucketName).build());
     }
 
     @AfterEach

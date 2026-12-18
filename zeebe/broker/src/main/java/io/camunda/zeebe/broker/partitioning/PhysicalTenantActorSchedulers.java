@@ -8,9 +8,11 @@
 package io.camunda.zeebe.broker.partitioning;
 
 import com.google.errorprone.annotations.concurrent.GuardedBy;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
+import io.camunda.zeebe.scheduler.CpuBudgetScheduledThreadPoolExecutor;
 import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.util.CloseableSilently;
@@ -78,6 +80,29 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
   /** Returns the active dedicated pool, if any. */
   Optional<TenantScheduler> activePool(final String physicalTenantId) {
     return Optional.ofNullable(dedicatedSchedulers.get(physicalTenantId));
+  }
+
+  /** Resolves the pool at executor creation time, after the partition actor is submitted. */
+  public ScheduledExecutorFactory scheduledExecutorFactory(final String physicalTenantId) {
+    if (sharedScheduler != null) {
+      return ScheduledExecutorFactory.UNGATED;
+    }
+
+    return (corePoolSize, threadFactory, handler) -> {
+      final var pool =
+          activePool(physicalTenantId)
+              .orElseThrow(
+                  () ->
+                      new IllegalStateException(
+                          "No active actor scheduler for physical tenant '%s'"
+                              .formatted(physicalTenantId)));
+      return new CpuBudgetScheduledThreadPoolExecutor(
+          pool.threadGroup(),
+          pool.scheduler().cpuBudgetGate(),
+          corePoolSize,
+          ScheduledExecutorFactory.threadFactoryOrDefault(threadFactory),
+          ScheduledExecutorFactory.rejectionHandlerOrDefault(handler));
+    };
   }
 
   /** Returns the group of an active dedicated pool, if any. */
@@ -215,7 +240,8 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
     }
   }
 
-  public record TenantScheduler(ActorScheduler scheduler, ThreadGroup threadGroup) {}
+  public record TenantScheduler(
+      ActorScheduler scheduler, ThreadGroup threadGroup, int workerCount) {}
 
   @FunctionalInterface
   public interface PoolListener {

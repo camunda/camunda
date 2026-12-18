@@ -10,10 +10,10 @@ package io.camunda.exporter.tasks.archiver;
 import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.archiver.ArchiveBatch.AuditLogCleanupBatch;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import org.slf4j.Logger;
@@ -82,13 +82,13 @@ public class AuditLogArchiverJob extends ArchiverJob<AuditLogCleanupBatch> {
   }
 
   @Override
-  protected Map<String, List<String>> createIdsByFieldMap(
+  protected FilterByKeysQuery<String> createFilterForBatch(
       final IndexTemplateDescriptor templateDescriptor, final AuditLogCleanupBatch batch) {
     final List<String> auditLogIds = batch.auditLogIds();
     if (auditLogIds.isEmpty()) {
-      return Map.of();
+      return FilterByKeysQuery.empty();
     }
-    return Map.of(AuditLogTemplate.ID, auditLogIds);
+    return FilterByKeysQuery.of(AuditLogTemplate.ID, auditLogIds);
   }
 
   private CompletableFuture<Integer> deleteAuditLogCleanupMetadata(
