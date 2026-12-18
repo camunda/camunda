@@ -39,13 +39,23 @@ import org.slf4j.Logger;
  * ordinal from each strategy that has no active one. If the scope of that strategy has an active
  * storage ordinal that no strategy manages, the new storage ordinal replaces it. Last, it appends a
  * {@code CLOSE} command for each other active storage ordinal that no strategy manages. It
- * reschedules itself after each run, at the earliest time at which a storage ordinal is due.
+ * reschedules itself after each run, at the earliest time at which a storage ordinal is due, but
+ * not earlier than {@link #MIN_ORDINAL_ROLLOVER_DURATION} after the run.
  *
  * <p>When archiverless is disabled it schedules nothing, also if the state holds storage ordinals.
  * While the stream processor is paused, a run does not schedule the next one. A resume starts a new
  * run and cancels the one that is still scheduled, so that only one chain of runs exists.
  */
 public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessorLifecycleAware {
+
+  /**
+   * The shortest time between two runs. Without this limit, a strategy that reports a due time in
+   * the past for a storage ordinal that it does not roll over makes each run schedule the next one
+   * at once, and the runs do not stop.
+   */
+  static final Duration MIN_ORDINAL_ROLLOVER_DURATION = Duration.ofMinutes(5);
+
+  /** The longest time between two runs, used when no storage ordinal is due before it. */
   static final Duration DEFAULT_ORDINAL_ROLLOVER_DURATION = Duration.ofHours(3);
 
   private static final Logger LOGGER = Loggers.ENGINE_PROCESSING_LOGGER;
@@ -180,7 +190,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
     closeActiveStorageOrdinalsWithoutStrategy(
         taskResultBuilder, pendingCloseOrdinalsByScope.values());
 
-    return Math.min(earliestDueOfActiveOrdinals, earliestDueOfNewOrdinals);
+    return getNextRolloverDueTime(earliestDueOfActiveOrdinals, earliestDueOfNewOrdinals);
   }
 
   /**
@@ -351,5 +361,17 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
       final StorageOrdinalManagementRecord storageOrdinal) {
     final long nextRolloverDue = strategy.getNextRolloverDue(storageOrdinal);
     return Math.min(currentEarliest, nextRolloverDue);
+  }
+
+  /**
+   * Returns the time of the next run. It is the earlier of the two due times, but not earlier than
+   * {@link #MIN_ORDINAL_ROLLOVER_DURATION} from now. Thus a due time in the past, or a due time
+   * that is very near, cannot make the scheduler run in a fast loop.
+   */
+  private long getNextRolloverDueTime(
+      final long earliestDueOfActiveOrdinals, final long earliestDueOfNewOrdinals) {
+    final long earliestDue = Math.min(earliestDueOfActiveOrdinals, earliestDueOfNewOrdinals);
+    final long earliestAllowed = clock.millis() + MIN_ORDINAL_ROLLOVER_DURATION.toMillis();
+    return Math.max(earliestDue, earliestAllowed);
   }
 }
