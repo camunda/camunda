@@ -14,6 +14,7 @@ import io.camunda.db.rdbms.write.RdbmsWriterConfig.HistoryConfig;
 import io.camunda.db.rdbms.write.service.HistoryCleanupService;
 import io.camunda.it.rdbms.db.fixtures.AuditLogFixtures;
 import io.camunda.it.rdbms.db.fixtures.BatchOperationFixtures;
+import io.camunda.it.rdbms.db.fixtures.CommonFixtures;
 import io.camunda.it.rdbms.db.util.CamundaRdbmsInvocationContextProviderExtension;
 import io.camunda.it.rdbms.db.util.CamundaRdbmsTestApplication;
 import io.camunda.search.entities.AuditLogEntity.AuditLogEntityType;
@@ -248,6 +249,65 @@ public class BatchOperationHistoryCleanupIT {
             auditLogReader.getById(
                 secondLateAuditLog.auditLogKey(), ResourceAccessChecks.disabled()))
         .isNull();
+  }
+
+  @TestTemplate
+  public void shouldCleanupBatchOperationAuditLogsInsertedAfterTheBatchOperationWasDeleted(
+      final CamundaRdbmsTestApplication testApplication) {
+    // GIVEN
+    // When partition 1's exporter is behind by more than the batch operation retention, the
+    // batch operation is deleted before partition 1 inserts its cancellation entry, so the history
+    // cleanup has no date to copy to the entry.
+    final var rdbmsService = testApplication.getRdbmsService();
+    final var config = new RdbmsWriterConfig.Builder().partitionId(0).build();
+    final var rdbmsWriter = rdbmsService.createWriter(config);
+    final var historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriter, rdbmsService.getProcessInstanceReader());
+    final var batchOperationReader = rdbmsService.getBatchOperationReader();
+    final var auditLogReader = rdbmsService.getAuditLogReader();
+    final int partition = uniquePartitionId();
+
+    final var batchOperation =
+        BatchOperationFixtures.createAndSaveBatchOperation(rdbmsWriter, b -> b);
+    final var batchOperationKey = batchOperation.batchOperationKey();
+    final OffsetDateTime endDate = OffsetDateTime.now();
+    historyCleanupService.scheduleBatchOperationForHistoryCleanup(
+        batchOperationKey, batchOperation.operationType(), endDate);
+    rdbmsWriter.flush();
+    final OffsetDateTime cleanupDate =
+        endDate.plus(HistoryConfig.DEFAULT_BATCH_OPERATION_HISTORY_TTL).plusSeconds(1);
+    historyCleanupService.cleanupHistory(partition, cleanupDate);
+    assertThat(batchOperationReader.findOne(batchOperationKey)).isEmpty();
+
+    // AND partition 1 inserts the cancellation entry, written when the batch operation ended
+    final var lateAuditLog =
+        AuditLogFixtures.createAndSaveAuditLog(
+            rdbmsWriter,
+            b ->
+                b.entityKey(batchOperationKey)
+                    .entityType(AuditLogEntityType.BATCH)
+                    .partitionId(partition)
+                    .timestamp(endDate));
+    // AND an entry of a batch operation the lead partition has not exported yet
+    final var recentAuditLog =
+        AuditLogFixtures.createAndSaveAuditLog(
+            rdbmsWriter,
+            b ->
+                b.entityKey(String.valueOf(CommonFixtures.nextKey()))
+                    .entityType(AuditLogEntityType.BATCH)
+                    .partitionId(partition)
+                    .timestamp(cleanupDate));
+
+    // WHEN two more cleanups run: the first dates the entry, the next deletes it
+    historyCleanupService.cleanupHistory(partition, cleanupDate);
+    historyCleanupService.cleanupHistory(partition, cleanupDate.plusSeconds(1));
+
+    // THEN
+    assertThat(auditLogReader.getById(lateAuditLog.auditLogKey(), ResourceAccessChecks.disabled()))
+        .isNull();
+    assertThat(
+            auditLogReader.getById(recentAuditLog.auditLogKey(), ResourceAccessChecks.disabled()))
+        .isNotNull();
   }
 
   @TestTemplate

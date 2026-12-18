@@ -542,6 +542,55 @@
     WHERE u.AUDIT_LOG_KEY = s.AUDIT_LOG_KEY
   </update>
 
+  <!--
+    Dates audit log entries of this partition whose batch operation was already deleted, because
+    partition 1 exported them after the batch operation expired. Only entries older than the
+    longest batch operation retention qualify: a newer entry without a batch operation can belong
+    to one the lead partition has not exported yet.
+  -->
+  <sql id="orphanedBatchOperationAuditLogFilter">
+    t.PARTITION_ID = #{partitionId}
+    AND t.ENTITY_TYPE = #{entityType}
+    AND t.HISTORY_CLEANUP_DATE IS NULL
+    AND t.TIMESTAMP &lt; #{createdBefore, jdbcType=TIMESTAMP}
+    AND NOT EXISTS (SELECT 1 FROM ${prefix}BATCH_OPERATION bo
+                    WHERE bo.BATCH_OPERATION_KEY = t.ENTITY_KEY)
+  </sql>
+
+  <update id="updateOrphanedBatchOperationAuditLogHistoryCleanupDates">
+    UPDATE ${prefix}AUDIT_LOG t SET
+    HISTORY_CLEANUP_DATE = #{historyCleanupDate, jdbcType=TIMESTAMP}
+    WHERE
+    <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.orphanedBatchOperationAuditLogFilter"/>
+    LIMIT #{limit}
+  </update>
+  <update id="updateOrphanedBatchOperationAuditLogHistoryCleanupDates" databaseId="mssql">
+    UPDATE TOP (#{limit}) t SET
+    t.HISTORY_CLEANUP_DATE = #{historyCleanupDate, jdbcType=TIMESTAMP}
+    FROM ${prefix}AUDIT_LOG t
+    WHERE
+    <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.orphanedBatchOperationAuditLogFilter"/>
+  </update>
+  <update id="updateOrphanedBatchOperationAuditLogHistoryCleanupDates" databaseId="oracle">
+    UPDATE ${prefix}AUDIT_LOG t SET
+    t.HISTORY_CLEANUP_DATE = #{historyCleanupDate, jdbcType=TIMESTAMP}
+    WHERE
+    <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.orphanedBatchOperationAuditLogFilter"/>
+    AND ROWNUM &lt;= #{limit}
+  </update>
+  <update id="updateOrphanedBatchOperationAuditLogHistoryCleanupDates" databaseId="postgresql">
+    UPDATE ${prefix}AUDIT_LOG u SET
+    HISTORY_CLEANUP_DATE = #{historyCleanupDate, jdbcType=TIMESTAMP}
+    FROM (
+      SELECT t.AUDIT_LOG_KEY
+      FROM ${prefix}AUDIT_LOG t
+      WHERE
+      <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.orphanedBatchOperationAuditLogFilter"/>
+      LIMIT #{limit}
+    ) s
+    WHERE u.AUDIT_LOG_KEY = s.AUDIT_LOG_KEY
+  </update>
+
   <sql id="updateUnsetAuditLogEntityHistoryCleanupDatesFilter">
     <choose>
       <when test="historyDeletionType != null and historyDeletionType.name() == 'PROCESS_INSTANCE'">

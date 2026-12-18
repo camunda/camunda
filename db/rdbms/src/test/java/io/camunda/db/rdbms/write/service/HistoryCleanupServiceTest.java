@@ -240,6 +240,22 @@ class HistoryCleanupServiceTest {
   }
 
   @Test
+  void shouldDateBatchOperationAuditLogsOlderThanLongestBatchOperationRetention() {
+    // given
+    // Partition 1 can insert audit log entries after their batch operation expired and was
+    // deleted, so there is no date to copy. An entry older than the longest batch operation
+    // retention (6 days here) can no longer belong to a batch operation that exists.
+
+    // when
+    historyCleanupService.cleanupHistory(PARTITION_ID, CLEANUP_DATE);
+
+    // then
+    verify(auditLogWriter)
+        .scheduleOrphanedBatchOperationAuditLogsHistoryCleanupTime(
+            PARTITION_ID, CLEANUP_DATE.minusDays(6), CLEANUP_DATE, CHILD_ENTITY_BATCH_SIZE);
+  }
+
+  @Test
   void shouldCleanUpEveryProcessInstanceDependantWriter() throws Exception {
     // given
     final var expiredProcessInstanceKeys = List.of(1L, 2L, 3L);

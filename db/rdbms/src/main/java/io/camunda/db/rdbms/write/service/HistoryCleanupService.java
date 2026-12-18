@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntSupplier;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -145,6 +146,18 @@ public class HistoryCleanupService {
         batchOperationKey, AuditLogEntityType.BATCH, historyCleanupDate);
   }
 
+  /** An audit log entry older than this can no longer belong to a batch operation that exists. */
+  private Duration maxBatchOperationHistoryTTL() {
+    return Stream.of(
+            defaultBatchOperationHistoryTTL,
+            batchOperationCancelProcessInstanceHistoryTTL,
+            batchOperationMigrateProcessInstanceHistoryTTL,
+            batchOperationModifyProcessInstanceHistoryTTL,
+            batchOperationResolveIncidentHistoryTTL)
+        .max(Duration::compareTo)
+        .orElseThrow();
+  }
+
   @VisibleForTesting
   public Duration resolveBatchOperationTTL(final BatchOperationType type) {
     return switch (type) {
@@ -218,11 +231,19 @@ public class HistoryCleanupService {
       final int reconciledBatchOperationAuditLogs =
           auditLogWriter.scheduleUnsetBatchOperationAuditLogsHistoryCleanupTime(
               partitionId, cleanupBatchSize);
-      if (reconciledBatchOperationAuditLogs > 0) {
+      final int orphanedBatchOperationAuditLogs =
+          auditLogWriter.scheduleOrphanedBatchOperationAuditLogsHistoryCleanupTime(
+              partitionId,
+              cleanupDate.minus(maxBatchOperationHistoryTTL()),
+              cleanupDate,
+              cleanupBatchSize);
+      if (reconciledBatchOperationAuditLogs > 0 || orphanedBatchOperationAuditLogs > 0) {
         LOG.debug(
-            "Set the cleanup date of {} batch operation audit log entries on partition {}",
-            reconciledBatchOperationAuditLogs,
-            partitionId);
+            "Set the cleanup date of {} batch operation audit log entries on partition {}, {} of"
+                + " them of batch operations that were already deleted",
+            reconciledBatchOperationAuditLogs + orphanedBatchOperationAuditLogs,
+            partitionId,
+            orphanedBatchOperationAuditLogs);
       }
 
       // Keep existing logic for batch operations (no change needed)
