@@ -89,13 +89,12 @@ public final class MigrateExecutor {
           "a HOLD is set, it has to be cleared manually before anything is migrated: {}", hold);
       return new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with(hold));
     }
-    // nothing is changed yet, so giving up here leaves the state clean
     final var busy = quiescence.await();
     if (busy.isPresent()) {
-      return new ModeResult.NeedsHumanClean(ReasonCode.QUIESCENCE_TIMEOUT.with(busy.get()));
+      return giveUpBeforeAnyChange(group, ReasonCode.QUIESCENCE_TIMEOUT.with(busy.get()));
     }
     if (group == Group.OC) {
-      final var abort = stopIlmOrAbort();
+      final var abort = stopIlmOrAbort(group);
       if (abort.isPresent()) {
         return abort.get();
       }
@@ -180,14 +179,39 @@ public final class MigrateExecutor {
   }
 
   /**
+   * The result of a run that gave up before it changed anything. The state is clean, and the apps
+   * may start, only if no earlier run left an interrupted copy: its temporary copy can be the only
+   * copy of an index whose source is gone, and an app that starts then can create an empty index
+   * under the source's name.
+   */
+  private ModeResult giveUpBeforeAnyChange(final Group group, final String reason)
+      throws IOException {
+    final var interrupted = interrupted(group);
+    if (interrupted.isEmpty()) {
+      return new ModeResult.NeedsHumanClean(reason);
+    }
+    return new ModeResult.NeedsHumanUnclean(
+        reason + ", and an earlier run left interrupted copies of " + interrupted);
+  }
+
+  /**
    * Stops ILM, so that it cannot delete an index in the middle of its copy. If ILM does not stop in
-   * time, it is started again, so that the cluster is not left in a state where ILM is stopped.
+   * time, it is started again, so that the cluster is not left in a state where ILM is stopped. If
+   * an earlier run left an interrupted copy, ILM is not started.
    *
    * @return empty when ILM is stopped, else the result the run ends with.
    */
-  private Optional<ModeResult> stopIlmOrAbort() throws IOException {
+  private Optional<ModeResult> stopIlmOrAbort(final Group group) throws IOException {
     if (ilm.stop()) {
       return Optional.empty();
+    }
+    final var interrupted = interrupted(group);
+    if (!interrupted.isEmpty()) {
+      return Optional.of(
+          new ModeResult.NeedsHumanUnclean(
+              ReasonCode.ILM_NOT_STOPPED.with(
+                  "ILM did not reach STOPPED in time, and an earlier run left interrupted copies of "
+                      + interrupted)));
     }
     if (ilm.start()) {
       return Optional.of(
