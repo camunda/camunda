@@ -54,6 +54,8 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
   private static final long ROLLOVER_INTERVAL =
       FixedStorageOrdinalRolloverStrategy.DEFAULT_ROLLOVER_DELAY.toMillis();
   // later than the oldest stored storage ordinal of the tests, so that no time is negative
+  private static final long MIN_INTERVAL =
+      StorageOrdinalRolloverExecutionScheduler.MIN_ORDINAL_ROLLOVER_DURATION.toMillis();
   private static final long NOW = 10 * ROLLOVER_INTERVAL;
 
   private final InstantSource clock = InstantSource.fixed(Instant.ofEpochMilli(NOW));
@@ -302,6 +304,42 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
   }
 
   @Test
+  void shouldNotScheduleNextRunEarlierThanTheMinimumInterval() {
+    // given an active storage ordinal that is not due now, but is due before the minimum interval
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    when(managementState.getActiveStorageOrdinals())
+        .thenReturn(List.of(activeStorageOrdinalDueAt(NOW + MIN_INTERVAL - 1)));
+    scheduler.onRecovered(context);
+
+    // when
+    scheduledRun().execute(taskResultBuilder);
+
+    // then
+    verify(taskResultBuilder, never()).appendCommandRecord(any(), any());
+    verify(scheduleService).runAtAsync(eq(NOW + MIN_INTERVAL), any(Task.class));
+    verify(scheduleService, times(2)).runAtAsync(anyLong(), any(Task.class));
+  }
+
+  @Test
+  void shouldScheduleNextRunAtDueTimeThatIsAfterTheMinimumInterval() {
+    // given an active storage ordinal that is due just after the minimum interval
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    when(managementState.getActiveStorageOrdinals())
+        .thenReturn(List.of(activeStorageOrdinalDueAt(NOW + MIN_INTERVAL + 1)));
+    scheduler.onRecovered(context);
+
+    // when
+    scheduledRun().execute(taskResultBuilder);
+
+    // then
+    verify(taskResultBuilder, never()).appendCommandRecord(any(), any());
+    verify(scheduleService).runAtAsync(eq(NOW + MIN_INTERVAL + 1), any(Task.class));
+    verify(scheduleService, times(2)).runAtAsync(anyLong(), any(Task.class));
+  }
+
+  @Test
   void shouldCancelScheduledRunWhenResumeSchedulesNewRun() {
     // given
     final var scheduler = scheduler(true);
@@ -404,6 +442,19 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
         List.of(new FixedStorageOrdinalRolloverStrategy(storageOrdinals, clock));
     return new StorageOrdinalRolloverExecutionScheduler(
         new StorageOrdinalManagementBehaviours(managementState, strategies, clock), config, clock);
+  }
+
+  /**
+   * An active storage ordinal of the fixed strategy that is due for a rollover at the given time.
+   */
+  private static PersistedStorageOrdinal activeStorageOrdinalDueAt(final long dueTime) {
+    return new PersistedStorageOrdinal()
+        .setStorageOrdinal(11)
+        .setCreatedAt(dueTime - ROLLOVER_INTERVAL)
+        .setTransitionedAt(dueTime - ROLLOVER_INTERVAL)
+        .setStatus(StorageOrdinalStatus.ACTIVE)
+        .setIssuedByStrategy("fixed")
+        .setIssuedByStrategyScope("global");
   }
 
   /** An active storage ordinal that the fixed strategy does not manage. */
