@@ -37,8 +37,9 @@ public final class Waiter {
   }
 
   /**
-   * Polls the probe, once more after each interval, until it reports nothing pending. The probe
-   * runs once more when the timeout is spent, so a condition that holds just in time is not missed.
+   * Polls the probe, once more after each interval, until it reports nothing pending. The last
+   * interval is cut short so that it ends at the timeout, and the probe runs once more then, so a
+   * condition that holds just in time is not missed.
    *
    * @return empty when the condition holds, else what was still pending at the timeout
    */
@@ -46,11 +47,13 @@ public final class Waiter {
     final var deadline = clock.instant().plus(timeout);
     while (true) {
       final var pending = probe.pending();
-      if (pending.isEmpty() || !clock.instant().isBefore(deadline)) {
+      final var remaining = Duration.between(clock.instant(), deadline);
+      if (pending.isEmpty() || !remaining.isPositive()) {
         return pending;
       }
       LOG.info("waiting: {}", pending.get());
-      sleeper.sleep(pollInterval);
+      // the last sleep ends at the deadline, so that the last probe runs at the bound
+      sleeper.sleep(remaining.compareTo(pollInterval) < 0 ? remaining : pollInterval);
     }
   }
 

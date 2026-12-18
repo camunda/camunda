@@ -66,6 +66,21 @@ final class WaiterTest {
   }
 
   @Test
+  void shouldCutTheLastSleepShortSoThatTheLastPollRunsAtTheTimeout() throws IOException {
+    // given: the interval does not divide the timeout
+    final var twoSeconds = new Waiter(Duration.ofSeconds(2), time, time);
+
+    // when
+    final var pending =
+        twoSeconds.await(
+            Duration.ofSeconds(3), () -> Optional.of("still busy " + polls.incrementAndGet()));
+
+    // then: polls at 0 s, 2 s and 3 s, and never after the timeout
+    assertThat(pending).contains("still busy 3");
+    assertThat(time.instant()).isEqualTo(Instant.EPOCH.plusSeconds(3));
+  }
+
+  @Test
   void shouldNotMissAConditionThatHoldsAtTheTimeout() throws IOException {
     // when
     final var pending =
