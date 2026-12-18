@@ -60,6 +60,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.reactive.server.WebTestClient.ResponseSpec;
 
 @WebMvcTest(JobController.class)
 public class JobControllerTest extends RestControllerTest {
@@ -773,6 +774,29 @@ public class JobControllerTest extends RestControllerTest {
         .contentType(MediaType.APPLICATION_PROBLEM_JSON)
         .expectBody()
         .json(expectedBody, JsonCompareMode.STRICT);
+
+    Mockito.verifyNoInteractions(jobServices);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[{}]}}",
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[{\"elementId\":null}]}}"
+      })
+  void shouldRejectCompleteJobWithAdHocSubProcessActivateElementWithoutElementId(
+      final String request) {
+    // when/then
+    post(JOBS_BASE_URL + "/1/completion", request)
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("INVALID_ARGUMENT")
+        .jsonPath("$.detail")
+        .isEqualTo("No elementId provided.");
 
     Mockito.verifyNoInteractions(jobServices);
   }
@@ -3034,5 +3058,15 @@ public class JobControllerTest extends RestControllerTest {
             JsonCompareMode.STRICT);
 
     verifyNoInteractions(jobServices);
+  }
+
+  private ResponseSpec post(final String uri, final String body) {
+    return webClient
+        .post()
+        .uri(uri)
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(body)
+        .exchange();
   }
 }
