@@ -143,8 +143,9 @@ public final class MigrateExecutor {
    */
   private Optional<ModeResult> scanForLeftoversOrAbort(final Group group) throws IOException {
     final var leftovers = new TreeSet<String>();
+    // an unreadable index has no group in its classification, so its name tells whose it is
     classify().stream()
-        .filter(c -> c.group() == group)
+        .filter(c -> c.group() == group || classifier.groupOf(c.index().name()) == group)
         .forEach(c -> leftovers.add(c.index().name()));
     leftovers.addAll(interrupted(group));
     if (leftovers.isEmpty()) {
