@@ -523,7 +523,9 @@ jobs:
           tool_config='(^|/)(\.[^/]*|package\.(json5?|ya?ml)|[^/]*\.config\.[cm]?[jt]s|[^/]*\.[cm]?js)$'
           fail() { echo "::error::$1"; echo "applied=false" >> "$GITHUB_OUTPUT"; echo "error=$1" >> "$GITHUB_OUTPUT"; exit 0; }
 
-          mapfile -t entries < <(git apply --numstat "$patch" | cut -f3)
+          # From /, outside any repository: inside one, git apply lists only the
+          # paths under the current directory.
+          mapfile -t entries < <(cd / && git apply --numstat "$patch" | cut -f3)
           # --numstat names only a rename's or copy's destination: judge its source too.
           mapfile -t -O "${#entries[@]}" entries < <(sed -nE 's/^(rename|copy) from //p' "$patch")
           [ "${#entries[@]}" -gt 0 ] || fail "the patch lists no files"
@@ -555,6 +557,11 @@ jobs:
           fi
           if grep -qE '^(new file|new|old) mode 120000' "$patch"; then
             fail "the round adds a symlink"
+          fi
+          # Only plain files: no submodule gitlink, no executable bit.
+          modes=$(grep -E '^((old|new) mode |(new file|deleted file) mode |index [0-9a-f]+\.\.[0-9a-f]+ [0-9]+$)' "$patch" || true)
+          if grep -qvE '^((new file|deleted file) mode|index \S+) 100644$' <<< "${modes:-new file mode 100644}"; then
+            fail "the round sets a file mode other than a plain file's"
           fi
           git apply --index "$patch" || fail "the round's patch does not apply"
           git diff --cached --name-only --diff-filter=d -- "$SUITE_PATH" \

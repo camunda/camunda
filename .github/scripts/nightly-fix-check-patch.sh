@@ -16,7 +16,7 @@
 # Mirrors the review round's guard in c8-orchestration-cluster-review-round.yml.
 set -uo pipefail
 
-patch="$1"
+patch=$(realpath -- "$1")
 kind="$2"
 meta="${3:-}"
 suite="qa/c8-orchestration-cluster-e2e-test-suite"
@@ -34,8 +34,13 @@ allowed="^${suite}/(tests|pages|utils|resources|v2-stateless-tests)/|^${suite}/(
 # manifest, a *.config.* or a plain JavaScript file is refused even inside the
 # allowed directories: a later lint or test run would load it.
 tool_config='(^|/)(\.[^/]*|package\.(json5?|ya?ml)|[^/]*\.config\.[cm]?[jt]s|[^/]*\.[cm]?js)$'
+# The request-validation generator writes tests, and its known-failing list
+# becomes test.skip on its next run: a change to it skips tests by proxy.
+generator="^${suite}/v2-stateless-tests/request-validation-test-generator/"
 
-mapfile -t entries < <(git apply --numstat "$patch" 2>/dev/null | cut -f3)
+# Run from /, outside any repository: inside one, git apply lists only the
+# paths under the current directory.
+mapfile -t entries < <(cd / && git apply --numstat "$patch" 2>/dev/null | cut -f3)
 # --numstat names only a rename's or copy's destination: judge its source too.
 mapfile -t -O "${#entries[@]}" entries < <(sed -nE 's/^(rename|copy) from //p' "$patch")
 [ "${#entries[@]}" -gt 0 ] || refuse "the patch does not parse or lists no files"
@@ -48,13 +53,19 @@ for entry in "${entries[@]}"; do
   entry=${entry//\{/}
   entry=${entry//\}/}
   for f in ${entry//=>/ }; do
-    if ! [[ "$f" =~ $allowed ]] || [[ "$f" =~ $tool_config ]]; then
+    if ! [[ "$f" =~ $allowed ]] || [[ "$f" =~ $tool_config ]] || [[ "$f" =~ $generator ]]; then
       refuse "the change touches ${f}, which it may not change"
     fi
   done
 done
 
 grep -qE '^(new file|new|old) mode 120000' "$patch" && refuse "the change adds a symlink"
+# Only plain files: no submodule (160000), which publish would stage as a
+# gitlink, and no executable bit or other mode change.
+modes=$(grep -E '^((old|new) mode |(new file|deleted file) mode |index [0-9a-f]+\.\.[0-9a-f]+ [0-9]+$)' "$patch" || true)
+if grep -qvE '^((new file|deleted file) mode|index \S+) 100644$' <<< "${modes:-new file mode 100644}"; then
+  refuse "the change sets a file mode other than a plain file's"
+fi
 grep -qE '^(GIT binary patch|Binary files .* differ$)' "$patch" && refuse "the change carries a binary file"
 
 # Added lines are read from the hunks: a header ends at the first @@, so a
