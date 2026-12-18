@@ -379,6 +379,10 @@ final class UploadProgressDistributionServiceTest {
     scheduler.workUntilDone();
     assertThat(followerProgress.verified()).contains(p2);
 
+    // The next term change must invalidate the new leader's broadcast too.
+    liveTerm.set(7L);
+    assertThat(followerProgress.verified()).isEmpty();
+
     follower.closeAsync();
     scheduler.workUntilDone();
   }
