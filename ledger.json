@@ -1137,5 +1137,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/49734431942",
     "updated_at": "2026-12-16T08:05:08Z",
     "cooldown_until": "2026-12-23T08:05:08Z"
+  },
+  "2d248a1c": {
+    "version": "main",
+    "file": "tests/operate/batchOperations.spec.ts",
+    "titlePath": [
+      "Batch Operations",
+      "Suspend state persists after page reload (BE command reaches engine)"
+    ],
+    "last_action": "delete_branch",
+    "last_reason": "the agent produced no fix",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/50306563434",
+    "updated_at": "2026-12-18T14:20:37Z",
+    "cooldown_until": "2026-12-25T14:20:37Z"
   }
 }
