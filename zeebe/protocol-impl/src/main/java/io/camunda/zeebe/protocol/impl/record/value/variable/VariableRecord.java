@@ -153,7 +153,7 @@ public final class VariableRecord extends MsgpackBufferValue<VariableRecord>
   }
 
   public VariableRecord setValue(final DirectBuffer value, final int offset, final int length) {
-    this.value.set(new UnsafeBuffer(value, offset, length));
+    this.value.set(value, offset, length);
     cachedJsonValue = null;
     return this;
   }
