@@ -25,7 +25,11 @@ dependencies {
   testImplementation(project(":zeebe-test-util"))
   testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
   testImplementation(project(":zeebe-cluster-gossip-testkit"))
+  testImplementation(project(":zeebe-cluster-gossip-swim"))
+  testImplementation(project(":zeebe-atomix-cluster"))
+  testImplementation(libs.io.micrometer.micrometer.core)
   testImplementation(libs.org.apache.logging.log4j.log4j.api)
+  testImplementation(libs.org.awaitility.awaitility)
 }
 
 description = "Zeebe Cluster Behavior Implementation"
