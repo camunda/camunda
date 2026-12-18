@@ -1,0 +1,6 @@
+{
+  "moveInstructions" : {
+    "type" : "list<object<ProcessInstanceModificationMoveInstruction>>",
+    "hasDefault" : true
+  }
+}

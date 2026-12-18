@@ -1,0 +1,14 @@
+{
+  "agentInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "historyItemIds" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

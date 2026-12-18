@@ -1,0 +1,58 @@
+{
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "catchEventId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "condition" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "elementType" : {
+    "type" : "enum<BpmnElementType>",
+    "hasDefault" : true
+  },
+  "interrupting" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "scopeKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "variableEvents" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "variableNames" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  }
+}

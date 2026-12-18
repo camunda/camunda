@@ -1,0 +1,62 @@
+{
+  "TransformerVersion.slotId" : {
+    "type" : "int",
+    "hasDefault" : false
+  },
+  "TransformerVersion.version" : {
+    "type" : "int",
+    "hasDefault" : false
+  },
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "checksum" : {
+    "type" : "binary",
+    "hasDefault" : true
+  },
+  "deleteHistory" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "deploymentKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "drainPartitions" : {
+    "type" : "list<int>",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "processName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "resource" : {
+    "type" : "binary",
+    "hasDefault" : true
+  },
+  "resourceName" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "transformerVersions" : {
+    "type" : "list<object<TransformerVersion>>",
+    "hasDefault" : true
+  },
+  "version" : {
+    "type" : "int",
+    "hasDefault" : false
+  },
+  "versionTag" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

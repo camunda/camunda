@@ -1,0 +1,18 @@
+{
+  "fetchVariables" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "lifecycleState" : {
+    "type" : "enum<UserTaskLifecycleState>",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "userTask" : {
+    "type" : "object<UserTaskRecord>",
+    "hasDefault" : true
+  }
+}

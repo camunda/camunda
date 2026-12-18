@@ -1,0 +1,30 @@
+{
+  "batchOperationKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "includeProcessInstances" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "resolvedVersions" : {
+    "type" : "list<object<ProcessDefinitionSuspensionResolvedVersion>>",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "version" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

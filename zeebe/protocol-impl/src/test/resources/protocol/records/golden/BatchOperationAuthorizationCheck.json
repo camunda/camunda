@@ -1,0 +1,22 @@
+{
+  "permission_type" : {
+    "type" : "PermissionType",
+    "hasDefault" : false
+  },
+  "resource_ids" : {
+    "type" : "list<string>",
+    "hasDefault" : false
+  },
+  "resource_property_names" : {
+    "type" : "set<string>",
+    "hasDefault" : false
+  },
+  "resource_type" : {
+    "type" : "AuthorizationResourceType",
+    "hasDefault" : false
+  },
+  "transitive" : {
+    "type" : "boolean",
+    "hasDefault" : false
+  }
+}

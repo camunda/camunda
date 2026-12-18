@@ -1,0 +1,38 @@
+{
+  "checksum" : {
+    "type" : "binary",
+    "hasDefault" : false
+  },
+  "deploymentKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "formId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "formKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "isDuplicate" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "resourceName" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "version" : {
+    "type" : "int",
+    "hasDefault" : false
+  },
+  "versionTag" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

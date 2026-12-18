@@ -1,0 +1,46 @@
+{
+  "authentication" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "authorizationCheck" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "batchOperationKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "batchOperationType" : {
+    "type" : "enum<BatchOperationType>",
+    "hasDefault" : false
+  },
+  "entityFilter" : {
+    "type" : "binary",
+    "hasDefault" : true
+  },
+  "followUpCommand" : {
+    "type" : "object<NestedRecord>",
+    "hasDefault" : true
+  },
+  "jobUpdatePlan" : {
+    "type" : "object<BatchOperationJobUpdatePlan>",
+    "hasDefault" : true
+  },
+  "migrationPlan" : {
+    "type" : "object<BatchOperationProcessInstanceMigrationPlan>",
+    "hasDefault" : true
+  },
+  "modificationPlan" : {
+    "type" : "object<BatchOperationProcessInstanceModificationPlan>",
+    "hasDefault" : true
+  },
+  "partitionIds" : {
+    "type" : "list<int>",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

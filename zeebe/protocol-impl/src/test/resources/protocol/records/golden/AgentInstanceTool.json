@@ -1,0 +1,14 @@
+{
+  "description" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

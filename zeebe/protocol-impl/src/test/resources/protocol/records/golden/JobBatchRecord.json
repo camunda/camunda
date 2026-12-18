@@ -1,0 +1,46 @@
+{
+  "jobKeys" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  },
+  "jobs" : {
+    "type" : "list<object<JobRecord>>",
+    "hasDefault" : true
+  },
+  "maxJobsToActivate" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantFilter" : {
+    "type" : "enum<TenantFilter>",
+    "hasDefault" : true
+  },
+  "tenantIds" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "timeout" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "truncated" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "type" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "variables" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "withLease" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "worker" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

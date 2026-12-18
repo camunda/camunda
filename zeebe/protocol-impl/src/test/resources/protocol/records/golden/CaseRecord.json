@@ -1,0 +1,38 @@
+{
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "businessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "caseKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "state" : {
+    "type" : "enum<CaseLifecycleState>",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "title" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

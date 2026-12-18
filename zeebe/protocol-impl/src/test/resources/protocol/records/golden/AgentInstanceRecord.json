@@ -1,0 +1,90 @@
+{
+  "agentDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "agentInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "changedAttributes" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "definition" : {
+    "type" : "object<AgentInstanceDefinition>",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "elementInstanceKeys" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  },
+  "history" : {
+    "type" : "list<object<AgentHistoryRecord>>",
+    "hasDefault" : true
+  },
+  "jobKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "jobLeaseToken" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "limits" : {
+    "type" : "object<AgentInstanceLimits>",
+    "hasDefault" : true
+  },
+  "metrics" : {
+    "type" : "object<AgentInstanceMetrics>",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionVersion" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "processDefinitionVersionTag" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "status" : {
+    "type" : "enum<AgentInstanceStatus>",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "tools" : {
+    "type" : "list<object<AgentInstanceTool>>",
+    "hasDefault" : true
+  }
+}

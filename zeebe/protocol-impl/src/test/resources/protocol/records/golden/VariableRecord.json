@@ -1,0 +1,42 @@
+{
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "scopeKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "source" : {
+    "type" : "object<VariableSourceRecord>",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "value" : {
+    "type" : "binary",
+    "hasDefault" : false
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "counterValues" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "endTime" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "eventType" : {
+    "type" : "enum<EventType>",
+    "hasDefault" : true
+  },
+  "intervalType" : {
+    "type" : "enum<IntervalType>",
+    "hasDefault" : true
+  },
+  "resetTime" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "setValues" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "startTime" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}
