@@ -11,6 +11,7 @@ dependencies {
   implementation(project(":zeebe-scheduler"))
   implementation(project(":zeebe-msgpack-value"))
   implementation(project(":zeebe-msgpack-core"))
+  implementation(project(":zeebe-msgpack-codegen"))
   implementation(libs.com.fasterxml.jackson.core.jackson.databind)
   implementation(libs.org.agrona.agrona)
   implementation(project(":zeebe-test-util"))
