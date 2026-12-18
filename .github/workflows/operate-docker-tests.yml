@@ -73,8 +73,8 @@ jobs:
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/github.com/organizations/camunda NEXUS_USR;
-            secret/data/github.com/organizations/camunda NEXUS_PSW;
+            secret/data/products/camunda/ci/nexus USER | NEXUS_MIRROR_USER;
+            secret/data/products/camunda/ci/nexus PASSWORD | NEXUS_MIRROR_PASSWORD;
             secret/data/products/camunda/ci/github-actions REGISTRY_MINIMUS_PSW | minimus-token
       - name: Login to Minimus
         uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
@@ -94,11 +94,11 @@ jobs:
           githubServer: false
           servers: |
             [{
-               "id": "camunda-nexus",
-               "username": "${{ steps.secrets.outputs.NEXUS_USR }}",
-               "password": "${{ steps.secrets.outputs.NEXUS_PSW }}"
+               "id": "nexus-mirror",
+               "username": "${{ steps.secrets.outputs.NEXUS_MIRROR_USER }}",
+               "password": "${{ steps.secrets.outputs.NEXUS_MIRROR_PASSWORD }}"
              }]
-          mirrors: '[{"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "camunda-nexus", "mirrorOf": "*", "name": "camunda Nexus"}]'
+          mirrors: '[{"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "nexus-mirror", "mirrorOf": "*", "name": "camunda Nexus"}]'
       - name: Build backend
         run: ./mvnw clean install -B -T1C -DskipChecks -P -docker,skipFrontendBuild -DskipTests=true -B -DskipRemoteStaging=true -Dmaven.deploy.skip=true
       - name: Set up Docker Buildx
