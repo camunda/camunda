@@ -80,19 +80,19 @@ class NonAdditiveSchemaChangesTest {
   @Test
   void shouldReportRemovedField() throws IOException {
     assertThat(changesTo("removed-field.json"))
-        .containsExactly("removed index/mappings/properties/key");
+        .containsExactly("removed index/mappings/properties/key/type");
   }
 
   @Test
   void shouldReportRemovedObjectField() throws IOException {
     assertThat(changesTo("removed-object-field.json"))
-        .containsExactly("removed index/mappings/properties/address/properties/city");
+        .containsExactly("removed index/mappings/properties/address/properties/city/type");
   }
 
   @Test
   void shouldReportRemovedMultiField() throws IOException {
     assertThat(changesTo("removed-multi-field.json"))
-        .containsExactly("removed index/mappings/properties/name/fields/text");
+        .containsExactly("removed index/mappings/properties/name/fields/text/type");
   }
 
   @Test

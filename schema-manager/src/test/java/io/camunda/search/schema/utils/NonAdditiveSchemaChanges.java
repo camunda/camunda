@@ -8,15 +8,22 @@
 package io.camunda.search.schema.utils;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.google.common.collect.Streams;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
 /**
  * Finds the changes between two schemas that a version running on the previous schema can't handle:
  * anything but new indices, fields and settings.
+ *
+ * <p>Each index is flattened into its leaf values by path, e.g. {@code
+ * index/mappings/properties/key/type = "long"}. Every previous leaf must still be there, unchanged.
+ * A new leaf is only allowed if it doesn't belong to an existing field: a new parameter changes how
+ * the field behaves for the previous version, e.g. {@code "index": false} makes it unsearchable.
  */
 public final class NonAdditiveSchemaChanges {
 
@@ -48,76 +55,63 @@ public final class NonAdditiveSchemaChanges {
     if (current == null) {
       return Stream.of(indexName + " removed, renamed or its version part changed");
     }
-    return COMPARED_PARTS.stream()
-        .filter(part -> !previous.at(part).isMissingNode())
-        .flatMap(part -> valueChanges(indexName + part, previous.at(part), current.at(part)));
+    final var previousLeaves = leaves(indexName, previous);
+    final var currentLeaves = leaves(indexName, current);
+
+    final var removedOrChanged =
+        previousLeaves.entrySet().stream()
+            .filter(leaf -> !leaf.getValue().equals(currentLeaves.get(leaf.getKey())))
+            .map(
+                leaf ->
+                    currentLeaves.containsKey(leaf.getKey())
+                        ? "changed %s from %s to %s"
+                            .formatted(
+                                leaf.getKey(), leaf.getValue(), currentLeaves.get(leaf.getKey()))
+                        : "removed " + leaf.getKey());
+
+    final var addedParameters =
+        currentLeaves.keySet().stream()
+            .filter(path -> !previousLeaves.containsKey(path))
+            .filter(
+                path ->
+                    owningField(path).filter(field -> existed(field, previousLeaves)).isPresent())
+            .map(path -> "added parameter %s to an existing field".formatted(path));
+
+    return Stream.concat(removedOrChanged, addedParameters);
   }
 
-  /**
-   * Compares a value the previous schema set, such as a mapping setting, a field parameter or an
-   * analysis setting. The previous version relies on it, so it must still be there, unchanged.
-   *
-   * <p>Example: {@code "dynamic": "strict"} becoming {@code "dynamic": "true"} is reported, while a
-   * new key next to it is not.
-   */
-  private static Stream<String> valueChanges(
-      final String path, final JsonNode previous, final JsonNode current) {
-    if (current.isMissingNode()) {
-      return Stream.of("removed " + path);
+  private static Map<String, JsonNode> leaves(final String indexName, final JsonNode index) {
+    final var leaves = new LinkedHashMap<String, JsonNode>();
+    COMPARED_PARTS.forEach(part -> collectLeaves(indexName + part, index.at(part), leaves));
+    return leaves;
+  }
+
+  private static void collectLeaves(
+      final String path, final JsonNode node, final Map<String, JsonNode> leaves) {
+    if (node.isObject()) {
+      node.fields()
+          .forEachRemaining(
+              child -> collectLeaves(path + "/" + child.getKey(), child.getValue(), leaves));
+    } else if (!node.isMissingNode()) {
+      leaves.put(path, node);
     }
-    if (previous.isObject() && current.isObject()) {
-      return keys(previous).flatMap(key -> childChanges(path + "/" + key, key, previous, current));
+  }
+
+  /** The field a leaf belongs to: its path up to the name after the last "properties"/"fields". */
+  private static Optional<String> owningField(final String path) {
+    final var segments = path.split("/");
+    var fieldEnd = -1;
+    for (var i = 1; i < segments.length - 1; i++) {
+      if (FIELD_CONTAINERS.contains(segments[i])) {
+        fieldEnd = ++i;
+      }
     }
-    if (!previous.equals(current)) {
-      return Stream.of("changed %s from %s to %s".formatted(path, previous, current));
-    }
-    return Stream.empty();
+    return fieldEnd < 0
+        ? Optional.empty()
+        : Optional.of(String.join("/", Arrays.copyOfRange(segments, 0, fieldEnd + 1)));
   }
 
-  /**
-   * Compares one key of an object. Most keys hold a value, but "properties" and "fields" hold
-   * fields, which have their own rules.
-   */
-  private static Stream<String> childChanges(
-      final String path, final String key, final JsonNode previous, final JsonNode current) {
-    if (FIELD_CONTAINERS.contains(key)) {
-      return fieldChanges(path, previous.path(key), current.path(key));
-    }
-    return valueChanges(path, previous.path(key), current.path(key));
-  }
-
-  /**
-   * Compares the fields under a "properties" or "fields" key. Every previous field must still be
-   * there with the same parameters, and without new ones: a new parameter changes how the field
-   * behaves for the previous version, e.g. {@code "index": false} makes it unsearchable. New fields
-   * are fine, also nested ones.
-   *
-   * <p>Example: {@code "key": {"type": "long"}} becoming {@code "key": {"type": "long", "index":
-   * false}} is reported as an added parameter.
-   */
-  private static Stream<String> fieldChanges(
-      final String path, final JsonNode previousFields, final JsonNode currentFields) {
-    return keys(previousFields)
-        .flatMap(
-            field -> {
-              final var fieldPath = path + "/" + field;
-              final var previousField = previousFields.path(field);
-              final var currentField = currentFields.path(field);
-              return Stream.concat(
-                  addedParameters(fieldPath, previousField, currentField),
-                  valueChanges(fieldPath, previousField, currentField));
-            });
-  }
-
-  /** The parameters the current field has and the previous one didn't, apart from new fields. */
-  private static Stream<String> addedParameters(
-      final String path, final JsonNode previousField, final JsonNode currentField) {
-    return keys(currentField)
-        .filter(key -> !previousField.has(key) && !FIELD_CONTAINERS.contains(key))
-        .map(key -> "added parameter %s/%s to an existing field".formatted(path, key));
-  }
-
-  private static Stream<String> keys(final JsonNode node) {
-    return Streams.stream(node.fieldNames());
+  private static boolean existed(final String field, final Map<String, JsonNode> previousLeaves) {
+    return previousLeaves.keySet().stream().anyMatch(path -> path.startsWith(field + "/"));
   }
 }
