@@ -10,11 +10,10 @@ package io.camunda.zeebe.regioncontroller;
 import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.Member;
 import io.atomix.cluster.MemberId;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -44,25 +43,33 @@ public final class ZoneLossDetector {
   }
 
   /**
-   * Returns the brokers of each zone, the control zone included, ordered by zone: the expected ones
-   * from the cluster configuration, and the alive ones from this broker's SWIM view.
+   * Returns the expected brokers of each zone, the control zone included, ordered by zone, with
+   * their health in this broker's SWIM view. Only the member id and the reachability count: the
+   * broker info is published only once the partitions have started.
    */
   public Map<String, ZoneBrokers> zones() {
-    final Set<MemberId> reachable =
-        membership.getMembers().stream()
-            .filter(Member::isReachable)
-            .map(Member::id)
-            .collect(Collectors.toCollection(HashSet::new));
-    reachable.add(membership.getLocalMember().id());
+    final var view = new HashMap<MemberId, BrokerHealth>();
+    for (final Member member : membership.getMembers()) {
+      view.put(member.id(), healthOf(member));
+    }
+    view.put(membership.getLocalMember().id(), BrokerHealth.ALIVE);
 
     final var zones = new TreeMap<String, ZoneBrokers>();
     expected.forEach(
         (zone, brokers) -> {
-          final var alive = new HashSet<>(brokers);
-          alive.retainAll(reachable);
-          zones.put(zone, new ZoneBrokers(zone, brokers, alive));
+          final var health = new HashMap<MemberId, BrokerHealth>();
+          brokers.forEach(
+              broker -> health.put(broker, view.getOrDefault(broker, BrokerHealth.DEAD)));
+          zones.put(zone, new ZoneBrokers(zone, health));
         });
     return zones;
+  }
+
+  private static BrokerHealth healthOf(final Member member) {
+    if (member.isReachable()) {
+      return BrokerHealth.ALIVE;
+    }
+    return member.isActive() ? BrokerHealth.SUSPECT : BrokerHealth.DEAD;
   }
 
   void onExpectedBrokers(final Map<String, Set<MemberId>> expected) {

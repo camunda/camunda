@@ -19,6 +19,7 @@ import io.camunda.zeebe.dynamic.config.state.BrokerState;
 import io.camunda.zeebe.dynamic.config.state.BrokerState.State;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -176,6 +177,65 @@ final class RegionControllerTest {
         .hasEntrySatisfying("control", zone -> assertThat(zone.alive()).containsOnly(CONTROL_0));
   }
 
+  @Test
+  void shouldClassifyTheExpectedBrokersFromTheSwimView() {
+    // given
+    final var view =
+        new Member[] {
+          member(CONTROL_0, true), member(A_0, true), member(A_1, false), member(B_1, false, false)
+        };
+    givenView(view);
+
+    // when
+    givenZones(A_0, A_1, B_0, B_1, CONTROL_0);
+
+    // then
+    assertThat(zones().get("a").brokers())
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of(A_0, BrokerHealth.ALIVE, A_1, BrokerHealth.SUSPECT));
+    assertThat(zones().get("b").brokers())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(B_0, BrokerHealth.DEAD, B_1, BrokerHealth.DEAD));
+  }
+
+  @Test
+  void shouldDeclareAZoneLostWhenAllItsBrokersAreDead() {
+    // given
+    givenView(member(CONTROL_0, true), member(A_0, true), member(A_1, true));
+
+    // when
+    givenZones(A_0, A_1, B_0, B_1, CONTROL_0);
+
+    // then
+    assertThat(zones().get("b").isLost()).isTrue();
+    assertThat(zones().get("a").isLost()).isFalse();
+    assertThat(zones().get("control").isLost()).isFalse();
+  }
+
+  @Test
+  void shouldNotDeclareAZoneLostWhileABrokerIsSuspect() {
+    // given
+    givenView(member(CONTROL_0, true), member(B_1, false));
+
+    // when
+    givenZones(B_0, B_1, CONTROL_0);
+
+    // then
+    assertThat(zones().get("b").isLost()).isFalse();
+  }
+
+  @Test
+  void shouldNotDeclareAZoneLostWhenOnlySomeOfItsBrokersAreDead() {
+    // given
+    givenView(member(CONTROL_0, true), member(B_1, true));
+
+    // when
+    givenZones(B_0, B_1, CONTROL_0);
+
+    // then the loss is visible, but the zone is not lost
+    assertThat(zones().get("b").alive()).containsOnly(B_1);
+    assertThat(zones().get("b").isLost()).isFalse();
+  }
+
   private Map<String, ZoneBrokers> zones() {
     return detector().orElseThrow().zones();
   }
@@ -194,10 +254,28 @@ final class RegionControllerTest {
   }
 
   private static Member member(final MemberId id, final boolean reachable) {
+    return member(id, reachable, true);
+  }
+
+  private static Member member(final MemberId id, final boolean reachable, final boolean active) {
     final var member = mock(Member.class);
     when(member.id()).thenReturn(id);
     when(member.isReachable()).thenReturn(reachable);
+    when(member.isActive()).thenReturn(active);
     return member;
+  }
+
+  private void givenView(final Member... members) {
+    when(membership.getMembers()).thenReturn(Set.of(members));
+  }
+
+  private void givenZones(final MemberId... brokers) {
+    final var states = new HashMap<MemberId, State>();
+    for (final var broker : brokers) {
+      states.put(broker, State.ACTIVE);
+    }
+    controller.onNewRole(Role.LEADER, 3);
+    controller.onClusterConfigurationUpdated(configuration(states));
   }
 
   private Optional<ZoneLossDetector> detector() {
