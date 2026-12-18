@@ -20,6 +20,7 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @SuppressWarnings("java:S2160")
@@ -138,7 +139,7 @@ public final class ProcessMessageSubscriptionRecord
   }
 
   public ProcessMessageSubscriptionRecord setBpmnProcessId(final DirectBuffer bpmnProcessId) {
-    this.bpmnProcessId = bpmnProcessId;
+    this.bpmnProcessId = new UnsafeBuffer(bpmnProcessId);
     return this;
   }
 
@@ -158,7 +159,7 @@ public final class ProcessMessageSubscriptionRecord
   }
 
   public ProcessMessageSubscriptionRecord setCorrelationKey(final DirectBuffer correlationKey) {
-    this.correlationKey = correlationKey;
+    this.correlationKey = new UnsafeBuffer(correlationKey);
     return this;
   }
 
@@ -198,7 +199,7 @@ public final class ProcessMessageSubscriptionRecord
   }
 
   public ProcessMessageSubscriptionRecord setBusinessId(final DirectBuffer businessId) {
-    this.businessId = businessId;
+    this.businessId = new UnsafeBuffer(businessId);
     return this;
   }
 
@@ -213,12 +214,12 @@ public final class ProcessMessageSubscriptionRecord
   }
 
   public ProcessMessageSubscriptionRecord setElementId(final DirectBuffer elementId) {
-    this.elementId = elementId;
+    this.elementId = new UnsafeBuffer(elementId);
     return this;
   }
 
   public ProcessMessageSubscriptionRecord setMessageName(final DirectBuffer messageName) {
-    this.messageName = messageName;
+    this.messageName = new UnsafeBuffer(messageName);
     return this;
   }
 

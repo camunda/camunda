@@ -13,6 +13,7 @@ import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceMigrationRecordValue.ProcessInstanceMigrationMappingInstructionValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @JsonIgnoreProperties({
@@ -45,7 +46,7 @@ public final class ProcessInstanceMigrationMappingInstruction
 
   public ProcessInstanceMigrationMappingInstruction setSourceElementId(
       final DirectBuffer sourceElementId) {
-    this.sourceElementId = sourceElementId;
+    this.sourceElementId = new UnsafeBuffer(sourceElementId);
     return this;
   }
 
@@ -62,7 +63,7 @@ public final class ProcessInstanceMigrationMappingInstruction
 
   public ProcessInstanceMigrationMappingInstruction setTargetElementId(
       final DirectBuffer targetElementId) {
-    this.targetElementId = targetElementId;
+    this.targetElementId = new UnsafeBuffer(targetElementId);
     return this;
   }
 

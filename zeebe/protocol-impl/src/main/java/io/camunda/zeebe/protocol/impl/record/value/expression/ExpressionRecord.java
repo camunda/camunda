@@ -72,7 +72,7 @@ public final class ExpressionRecord extends MsgpackBufferValue<ExpressionRecord>
   }
 
   public ExpressionRecord setResultValue(final DirectBuffer value) {
-    resultValue = value;
+    resultValue = new UnsafeBuffer(value);
     return this;
   }
 

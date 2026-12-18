@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -70,7 +71,7 @@ public final class ProcessInstanceResultRecord
   }
 
   public ProcessInstanceResultRecord setBpmnProcessId(final DirectBuffer bpmnProcessId) {
-    this.bpmnProcessId = bpmnProcessId;
+    this.bpmnProcessId = new UnsafeBuffer(bpmnProcessId);
     return this;
   }
 
@@ -123,7 +124,7 @@ public final class ProcessInstanceResultRecord
   }
 
   public ProcessInstanceResultRecord setBusinessId(final DirectBuffer businessId) {
-    this.businessId = businessId;
+    this.businessId = new UnsafeBuffer(businessId);
     return this;
   }
 
@@ -178,7 +179,7 @@ public final class ProcessInstanceResultRecord
   }
 
   public ProcessInstanceResultRecord setProcessName(final DirectBuffer processName) {
-    this.processName = processName;
+    this.processName = new UnsafeBuffer(processName);
     return this;
   }
 

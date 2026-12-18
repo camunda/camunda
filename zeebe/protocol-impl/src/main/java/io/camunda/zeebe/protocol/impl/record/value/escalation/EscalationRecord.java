@@ -13,6 +13,7 @@ import io.camunda.zeebe.protocol.record.value.EscalationRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -61,12 +62,12 @@ public final class EscalationRecord extends MsgpackBufferValue<EscalationRecord>
   }
 
   public EscalationRecord setCatchElementId(final DirectBuffer catchElementId) {
-    this.catchElementId = catchElementId;
+    this.catchElementId = new UnsafeBuffer(catchElementId);
     return this;
   }
 
   public EscalationRecord setThrowElementId(final DirectBuffer throwElementId) {
-    this.throwElementId = throwElementId;
+    this.throwElementId = new UnsafeBuffer(throwElementId);
     return this;
   }
 

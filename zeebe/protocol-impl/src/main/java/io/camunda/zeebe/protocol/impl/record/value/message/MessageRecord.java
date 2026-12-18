@@ -19,6 +19,7 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -104,7 +105,7 @@ public final class MessageRecord extends MsgpackBufferValue<MessageRecord>
   }
 
   public MessageRecord setMessageId(final DirectBuffer messageId) {
-    this.messageId = messageId;
+    this.messageId = new UnsafeBuffer(messageId);
     return this;
   }
 
@@ -174,7 +175,7 @@ public final class MessageRecord extends MsgpackBufferValue<MessageRecord>
   }
 
   public MessageRecord setBusinessId(final DirectBuffer businessId) {
-    this.businessId = businessId;
+    this.businessId = new UnsafeBuffer(businessId);
     return this;
   }
 

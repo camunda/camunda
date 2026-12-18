@@ -14,6 +14,7 @@ import io.camunda.zeebe.protocol.record.value.VariableSourceValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Objects;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -65,7 +66,7 @@ public final class VariableSourceRecord extends MsgpackBufferValue<VariableSourc
 
   /** Sets the element id. The record references the buffer, so it must not change afterwards. */
   public VariableSourceRecord setElementId(final DirectBuffer elementId) {
-    this.elementId = elementId;
+    this.elementId = new UnsafeBuffer(elementId);
     return this;
   }
 

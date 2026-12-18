@@ -17,6 +17,7 @@ import io.camunda.zeebe.protocol.record.value.SignalSubscriptionRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -85,7 +86,7 @@ public final class SignalSubscriptionRecord extends MsgpackBufferValue<SignalSub
   }
 
   public SignalSubscriptionRecord setSignalName(final DirectBuffer signalName) {
-    this.signalName = signalName;
+    this.signalName = new UnsafeBuffer(signalName);
     return this;
   }
 
@@ -95,12 +96,12 @@ public final class SignalSubscriptionRecord extends MsgpackBufferValue<SignalSub
   }
 
   public SignalSubscriptionRecord setCatchEventId(final DirectBuffer catchEventId) {
-    this.catchEventId = catchEventId;
+    this.catchEventId = new UnsafeBuffer(catchEventId);
     return this;
   }
 
   public SignalSubscriptionRecord setBpmnProcessId(final DirectBuffer bpmnProcessId) {
-    this.bpmnProcessId = bpmnProcessId;
+    this.bpmnProcessId = new UnsafeBuffer(bpmnProcessId);
     return this;
   }
 

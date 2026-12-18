@@ -19,6 +19,7 @@ import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
 import java.util.List;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -143,7 +144,7 @@ public final class ConditionalSubscriptionRecord
   }
 
   public ConditionalSubscriptionRecord setCondition(final DirectBuffer condition) {
-    this.condition = condition;
+    this.condition = new UnsafeBuffer(condition);
     return this;
   }
 
@@ -194,12 +195,12 @@ public final class ConditionalSubscriptionRecord
   }
 
   public ConditionalSubscriptionRecord setCatchEventId(final DirectBuffer catchEventId) {
-    this.catchEventId = catchEventId;
+    this.catchEventId = new UnsafeBuffer(catchEventId);
     return this;
   }
 
   public ConditionalSubscriptionRecord setBpmnProcessId(final DirectBuffer bpmnProcessId) {
-    this.bpmnProcessId = bpmnProcessId;
+    this.bpmnProcessId = new UnsafeBuffer(bpmnProcessId);
     return this;
   }
 

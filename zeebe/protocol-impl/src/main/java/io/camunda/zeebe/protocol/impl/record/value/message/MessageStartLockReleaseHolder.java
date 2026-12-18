@@ -15,6 +15,7 @@ import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -58,7 +59,7 @@ public final class MessageStartLockReleaseHolder
   }
 
   public MessageStartLockReleaseHolder setBpmnProcessId(final DirectBuffer bpmnProcessId) {
-    this.bpmnProcessId = bpmnProcessId;
+    this.bpmnProcessId = new UnsafeBuffer(bpmnProcessId);
     return this;
   }
 
@@ -78,7 +79,7 @@ public final class MessageStartLockReleaseHolder
   }
 
   public MessageStartLockReleaseHolder setCorrelationKey(final DirectBuffer correlationKey) {
-    this.correlationKey = correlationKey;
+    this.correlationKey = new UnsafeBuffer(correlationKey);
     return this;
   }
 
@@ -98,7 +99,7 @@ public final class MessageStartLockReleaseHolder
   }
 
   public MessageStartLockReleaseHolder setTenantId(final DirectBuffer tenantId) {
-    this.tenantId = tenantId;
+    this.tenantId = new UnsafeBuffer(tenantId);
     return this;
   }
 

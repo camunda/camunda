@@ -17,6 +17,7 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.deployment.DecisionRequirementsRecordValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -80,7 +81,7 @@ public final class DecisionRequirementsRecord extends MsgpackBufferValue<Decisio
   }
 
   public DecisionRequirementsRecord setChecksum(final DirectBuffer checksum) {
-    this.checksum = checksum;
+    this.checksum = new UnsafeBuffer(checksum);
     return this;
   }
 
@@ -122,7 +123,7 @@ public final class DecisionRequirementsRecord extends MsgpackBufferValue<Decisio
   }
 
   public DecisionRequirementsRecord setResource(final DirectBuffer resource) {
-    this.resource = resource;
+    this.resource = new UnsafeBuffer(resource);
     return this;
   }
 
