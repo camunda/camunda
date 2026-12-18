@@ -137,16 +137,17 @@ public final class MigrateExecutor {
 
   /**
    * Scans the cluster once more for what the run was meant to leave nothing of: a pre-8 index of
-   * the group, a temporary copy or a marker.
+   * the group or a blocked one, a temporary copy or a marker.
    *
    * @return empty when nothing is left, else the result the run ends with. The state is not clean
    *     then.
    */
   private Optional<ModeResult> scanForLeftoversOrAbort(final Group group) throws IOException {
     final var leftovers = new TreeSet<String>();
-    // an unreadable index has no group in its classification, so its name tells whose it is
+    // a blocked index, for example an unreadable one such as a red backing index of a data stream,
+    // has no group, but ES 9 would refuse to start on it all the same, so it ends any run
     classify().stream()
-        .filter(c -> c.group() == group || classifier.groupOf(c.index().name()) == group)
+        .filter(c -> c.group() == group || c.action() == Action.BLOCKED)
         .forEach(c -> leftovers.add(c.index().name()));
     leftovers.addAll(interrupted(group));
     leftovers.addAll(unreadableCopies(group));

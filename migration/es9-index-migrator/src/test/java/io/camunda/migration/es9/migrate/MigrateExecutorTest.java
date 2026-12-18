@@ -365,9 +365,8 @@ final class MigrateExecutorTest {
   @Test
   void shouldExitUncleanWhenAnUnreadablePre8IndexOfTheGroupIsLeftAfterTheCopies()
       throws IOException {
-    // given: an index that turned red has no group in its classification, only its name tells
+    // given: an index that turned red has no group in its classification
     classifiedAndLeftOver(classification("operate-red", 5, Action.BLOCKED, null));
-    inGroup(Group.OC, "operate-red");
 
     // when
     final var result = executor.run(Group.OC);
@@ -377,6 +376,22 @@ final class MigrateExecutorTest {
     assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
         .startsWith(ReasonCode.LEFTOVER_STATE.code())
         .contains("operate-red");
+    verify(fence, never()).delete();
+  }
+
+  @Test
+  void shouldExitUncleanWhenABlockedPre8IndexWithoutAGroupIsLeftInAnyRun() throws IOException {
+    // given: for example a red backing index of a data stream, which has no group
+    classifiedAndLeftOver(classification(".ds-stray-1", 5, Action.BLOCKED, null));
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.LEFTOVER_STATE.code())
+        .contains(".ds-stray-1");
     verify(fence, never()).delete();
   }
 
