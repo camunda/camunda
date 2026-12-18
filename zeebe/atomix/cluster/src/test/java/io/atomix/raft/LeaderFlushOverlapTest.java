@@ -86,6 +86,38 @@ final class LeaderFlushOverlapTest {
   }
 
   @Test
+  void shouldGroupLaterWritesUntilQuorumReachesTheEntireDurableBatch() throws Exception {
+    // given - the leader forces two entries together, the follower replies separately
+    startCluster(3);
+    final long first = append();
+    raft.runUntilDone(1);
+    assertThat(raft.getRaftContext(1).getLog().getLastIndex()).isEqualTo(first);
+    final var firstResponses = raft.holdResponses(leaderNumber);
+    final long second = append();
+    flushLeader();
+    raft.runUntilDone(1);
+    assertThat(raft.getRaftContext(1).getLog().getLastIndex()).isEqualTo(second);
+
+    // when - a partial acknowledgement commits the first entry but must not start a force
+    final long third = append();
+    firstResponses.run();
+    flushLeader();
+    assertCommitted(first);
+    assertThat(leader.getLog().getLastFlushedIndex()).isEqualTo(second);
+    final long fourth = append();
+    flushLeader();
+    assertThat(leader.getLog().getLastFlushedIndex()).isEqualTo(second);
+
+    // then - the second acknowledgement alone starts the next batch, before it replicates
+    raft.runUntilDone(leaderNumber);
+    flushLeader();
+    assertCommitted(first, second);
+    assertThat(leader.getLog().getLastFlushedIndex()).isEqualTo(fourth);
+    replicateToFollower(1, fourth);
+    assertCommitted(first, second, third, fourth);
+  }
+
+  @Test
   void shouldCommitInOrderWhenTheSecondAcknowledgementArrivesFirst() throws Exception {
     // given
     startCluster(3);
@@ -111,13 +143,19 @@ final class LeaderFlushOverlapTest {
     // given
     startCluster(1);
 
-    // when
-    final long index = append();
-
-    // then
-    assertPending(index);
+    // when - the second append runs after the first force but before its completion callback
+    final long first = append();
+    assertPending(first);
+    final long second = first + 1;
+    ((LeaderRole) leader.getRaftRole())
+        .appendEntry(second, second, ByteBuffer.allocate(Integer.BYTES), client);
     flushLeader();
-    assertCommitted(index);
+
+    // then - the completion must schedule the next force without a follower response
+    assertCommitted(first);
+    assertThat(leader.getLog().getLastIndex()).isEqualTo(second);
+    flushLeader();
+    assertCommitted(first, second);
   }
 
   @Test
@@ -188,6 +226,36 @@ final class LeaderFlushOverlapTest {
         .singleElement()
         .isInstanceOfSatisfying(
             AppendFailureException.class, error -> assertThat(error.getIndex()).isEqualTo(index));
+  }
+
+  @Test
+  void shouldFlushTheFinalConfigurationWithoutWaitingForTheRemovedVoter() throws Exception {
+    // given - the last remote voter receives just the joint entry
+    startCluster(2);
+    raft.leave(MemberId.from("1"));
+    raft.runUntilDone();
+    raft.runUntilDone(leaderNumber);
+    assertThat(leader.getCluster().inJointConsensus()).isTrue();
+    final long joint = leader.getLog().getLastIndex();
+    raft.runUntilDone(1);
+    raft.runUntilDone(leaderNumber);
+    raft.runUntilDone(1);
+    assertThat(raft.getRaftContext(1).getLog().getLastIndex()).isEqualTo(joint);
+
+    // when - the local force also covers a later write before the joint entry commits
+    final long write = append();
+    flushLeader();
+    assertPending(joint);
+    raft.runUntilDone(leaderNumber);
+    assertThat(leader.getCommitIndex()).isEqualTo(joint);
+    assertThat(leader.getCluster().isSingleMemberCluster()).isTrue();
+    final long removal = leader.getLog().getLastIndex();
+    assertThat(removal).isEqualTo(write + 1);
+
+    // then - no more messages are needed to commit both the write and the final configuration
+    flushLeader();
+    assertThat(leader.getCommitIndex()).isEqualTo(removal);
+    assertThat(client.getCommitted()).containsExactly(write);
   }
 
   @Test
@@ -312,7 +380,8 @@ final class LeaderFlushOverlapTest {
 
   private void startCluster(final int voters) throws Exception {
     raft = new ControllableRaftContexts(voters, cfg -> cfg.setMaxAppendsPerFollower(6));
-    leaderNumber = voters - 1;
+    // In a pair, member 0's bootstrap election wins before the priority election.
+    leaderNumber = voters == 2 ? 0 : voters - 1;
     final var leaderId = MemberId.from(String.valueOf(leaderNumber));
     flusher = new CoalescedFlusher(new DeterministicSingleThreadContext(disk, leaderId));
     raft.setFlusherFactory(leaderId, ignored -> flusher);

@@ -651,9 +651,7 @@ final class LeaderAppender {
     }
     final var result = new CompletableFuture<Long>();
     appendFutures.put(index, result);
-    if (overlapFlush && flushStartTime == 0 && index > localMatchIndex) {
-      flushLocal(index);
-    }
+    maybeFlushLocal();
 
     if (!singleVoter) {
       for (final RaftMemberContext member : raft.getCluster().getReplicationTargets()) {
@@ -663,9 +661,17 @@ final class LeaderAppender {
     return result;
   }
 
-  // Keep one local flush in flight. Entries appended meanwhile share the next force unless
-  // the current one already covered them. Never wait for disk on the Raft thread.
-  private void flushLocal(final long index) {
+  private void maybeFlushLocal() {
+    if (!overlapFlush || !open || flushStartTime != 0 || appendFutures.isEmpty()) {
+      return;
+    }
+    // If disk beats replication, group later writes until quorum catches up. Removing
+    // the last remote voter can leave a durable suffix with nobody left to acknowledge it.
+    if (localMatchIndex > raft.getCommitIndex() && !raft.getCluster().isSingleMemberCluster()) {
+      return;
+    }
+
+    final long index = appendFutures.lastKey();
     flushStartTime = System.currentTimeMillis();
     localFlush = raft.getLog().flush(index);
     whenCompleteOnRaftThread(localFlush, (ignored, error) -> onLocalFlush(index, error));
@@ -691,9 +697,6 @@ final class LeaderAppender {
 
     flushStartTime = 0;
     localMatchIndex = raft.getLog().getLastFlushedIndex();
-    if (!appendFutures.isEmpty() && appendFutures.lastKey() > localMatchIndex) {
-      flushLocal(appendFutures.lastKey());
-    }
     // Local durability and replication can finish in either order. Recompute the
     // quorum in the current configuration, including during joint consensus.
     commitEntries();
@@ -1256,6 +1259,7 @@ final class LeaderAppender {
       LOGGER.trace("Committed entries up to {}", commitIndex);
       raft.setCommitIndex(commitIndex);
       completeCommits(commitIndex);
+      maybeFlushLocal();
     }
   }
 
