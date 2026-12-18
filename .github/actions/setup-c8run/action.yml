@@ -107,7 +107,7 @@ runs:
       if: ${{ inputs.source-build == 'true' }}
       with:
         vault-address: ${{ inputs.vault-address }}
-        vault-jwt-role: smx-gha-c8run
+        vault-jwt-role: ${{ inputs.vault-jwt-role }}
         vault-jwt-path: ${{ inputs.vault-jwt-path }}
         vault-jwt-audience: ${{ inputs.vault-jwt-audience }}
 
