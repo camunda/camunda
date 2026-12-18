@@ -46,6 +46,7 @@ public final class SnapshotArchive {
 
   private static final Logger LOG = LoggerFactory.getLogger(SnapshotArchive.class);
   private static final int LIST_PAGE_SIZE = 1_000;
+  private static final int MAX_HINT_BYTES = 256;
 
   /**
    * Orders manifests like {@link io.camunda.zeebe.snapshots.SnapshotId#compareTo}: by index, then
@@ -140,7 +141,8 @@ public final class SnapshotArchive {
 
   private Optional<SnapshotManifest> readHint(final LogId logId) {
     return objectStore
-        .get(hintKey(logId))
+        .getRange(hintKey(logId), 0, MAX_HINT_BYTES + 1)
+        .filter(bytes -> bytes.length <= MAX_HINT_BYTES)
         .map(bytes -> new String(bytes, StandardCharsets.UTF_8))
         .flatMap(id -> getManifest(logId, id).filter(manifest -> id.equals(manifest.snapshotId())));
   }

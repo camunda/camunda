@@ -41,6 +41,7 @@ final class SnapshotArchiveTest {
 
   private static final LogId LOG_ID = new LogId("cluster", "tenant", 2);
   private static final String HINT = "cluster/tenant/2/snapshots.latest";
+  private static final int MAX_HINT_BYTES = 256;
   private static final UUID HISTORY_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
   private static final Instant NOW = Instant.parse("2026-04-01T12:00:00Z");
 
@@ -90,7 +91,7 @@ final class SnapshotArchiveTest {
             "put " + manifestKey,
             "awaitReplication "
                 + List.of(prefix + "000001.sst", checksumKey, prefix + "CURRENT", manifestKey),
-            "get " + HINT,
+            "getRange " + HINT,
             "put " + HINT);
     assertThat(result.uploadedBytes()).isGreaterThan(backing.get(manifestKey).orElseThrow().length);
 
@@ -331,9 +332,31 @@ final class SnapshotArchiveTest {
     // then
     assertThat(hinted).contains(result.manifest());
     assertThat(store.operations)
-        .containsExactly("get " + HINT, "getRange " + LOG_ID.snapshotManifestKey(newer.getId()));
+        .containsExactly(
+            "getRange " + HINT, "getRange " + LOG_ID.snapshotManifestKey(newer.getId()));
     backing.put(HINT, older.getId().getBytes(StandardCharsets.UTF_8));
     assertThat(archive.newestComplete(LOG_ID, ignored -> true)).contains(result.manifest());
+  }
+
+  @Test
+  void shouldIgnoreOversizedHintWithoutResolvingATruncatedId() {
+    // given
+    final String id = "a".repeat(MAX_HINT_BYTES);
+    final var manifest =
+        new SnapshotManifest(
+            id, 1, 1, 1, 1, 1, 1, Optional.empty(), NOW, List.of(new FileEntry("0.sst", 1)));
+    backing.put(LOG_ID.snapshotManifestKey(id), manifest.toJson());
+    backing.put(HINT, id.getBytes(StandardCharsets.UTF_8));
+    assertThat(archive.hintedSnapshot(LOG_ID)).contains(manifest);
+    store.operations.clear();
+
+    // when
+    backing.put(HINT, (id + "xx").getBytes(StandardCharsets.UTF_8));
+
+    // then
+    assertThat(archive.hintedSnapshot(LOG_ID)).isEmpty();
+    assertThat(store.operations).containsExactly("getRange " + HINT);
+    assertThat(archive.newestComplete(LOG_ID, ignored -> true)).contains(manifest);
   }
 
   @Test
@@ -346,11 +369,12 @@ final class SnapshotArchiveTest {
         new SnapshotArchive(
             new ForwardingObjectStore(store) {
               @Override
-              public Optional<byte[]> get(final String key) {
+              public Optional<byte[]> getRange(
+                  final String key, final long offset, final int length) {
                 if (HINT.equals(key)) {
                   throw new IllegalStateException("hint unavailable");
                 }
-                return super.get(key);
+                return super.getRange(key, offset, length);
               }
             });
 
@@ -358,6 +382,7 @@ final class SnapshotArchiveTest {
     broken.uploadIfAbsent(LOG_ID, older, Optional.of(HISTORY_ID));
 
     // then
+    assertThat(broken.hintedSnapshot(LOG_ID)).isEmpty();
     assertThat(archive.hintedSnapshot(LOG_ID)).contains(result.manifest());
   }
 
@@ -515,7 +540,9 @@ final class SnapshotArchiveTest {
     @Override
     public Optional<byte[]> getRange(final String key, final long offset, final int length) {
       assertThat(offset).isZero();
-      assertThat(length).isEqualTo(ManifestCodec.MAX_JSON_BYTES + 1);
+      final int maxBytes =
+          key.endsWith("/snapshots.latest") ? MAX_HINT_BYTES : ManifestCodec.MAX_JSON_BYTES;
+      assertThat(length).isEqualTo(maxBytes + 1);
       operations.add("getRange " + key);
       return super.getRange(key, offset, length);
     }
