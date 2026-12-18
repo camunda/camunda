@@ -63,6 +63,13 @@ final class RetrierTest {
   }
 
   @Test
+  void shouldBeANonRetryableClientErrorWhenAGatewayAnswersWithoutAnErrorBody() {
+    assertThat(Retrier.isNonRetryableClientError(gatewayFailure(403))).isTrue();
+    assertThat(Retrier.isNonRetryableClientError(gatewayFailure(429))).isFalse();
+    assertThat(Retrier.isNonRetryableClientError(gatewayFailure(502))).isFalse();
+  }
+
+  @Test
   void shouldNotBeANonRetryableClientErrorOnTooManyRequestsAnOverloadOrAnUnexpectedError() {
     assertThat(Retrier.isNonRetryableClientError(failure(429))).isFalse();
     assertThat(Retrier.isNonRetryableClientError(failure(503))).isFalse();
