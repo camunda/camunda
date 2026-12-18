@@ -21,6 +21,7 @@ import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.bulk.BulkOperation;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import co.elastic.clients.elasticsearch.core.bulk.UpdateOperation;
+import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.elasticsearch.core.search.SourceFilter;
 import co.elastic.clients.elasticsearch.indices.AnalyzeRequest;
 import co.elastic.clients.elasticsearch.indices.RefreshResponse;
@@ -36,9 +37,7 @@ import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEnt
 import io.camunda.webapps.schema.entities.operation.OperationState;
 import io.camunda.webapps.schema.entities.operation.OperationType;
 import io.camunda.zeebe.exporter.api.ExporterException;
-import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -432,28 +431,7 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
   private PendingIncidentUpdateBatch createPendingIncidentBatch(
       final SearchResponse<PendingIncidentUpdate> response) {
     final var hits = response.hits().hits();
-    final Map<Long, IncidentState> incidents = new HashMap<>();
-
-    // if there are multiple updates for a given incident, keep the latest one only; assuming no
-    // bugs in the engine, this means it can only be CREATED -> RESOLVED. Since our search results
-    // are sorted by position, we know the latest will necessarily be the actual "latest" (as in,
-    // wall clock) result
-    final var highestPosition = hits.isEmpty() ? -1L : hits.getLast().source().position();
-    for (final var hit : hits) {
-      final var entity = hit.source();
-      final var newState = IncidentState.createFrom(entity.intent());
-
-      if (newState == null) {
-        final var errMsg =
-            String.format(
-                "Pending incident has a new state of [%s], which is not a valid IncidentState, should be one of %s",
-                entity.intent(), Arrays.toString(IncidentState.values()));
-        throw new IllegalStateException(errMsg);
-      }
-
-      incidents.put(entity.key(), newState);
-    }
-
-    return new PendingIncidentUpdateBatch(highestPosition, incidents);
+    final var updates = hits.stream().map(Hit::source).toList();
+    return PendingIncidentUpdateBatch.from(updates);
   }
 }
