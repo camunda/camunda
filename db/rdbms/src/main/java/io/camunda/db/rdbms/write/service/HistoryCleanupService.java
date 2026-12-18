@@ -145,6 +145,19 @@ public class HistoryCleanupService {
         batchOperationKey, AuditLogEntityType.BATCH, historyCleanupDate);
   }
 
+  /**
+   * Sets the cleanup date of the audit log entry that the calling partition wrote for a batch
+   * operation's cancellation. The entry may be inserted after the lead partition has already set
+   * the cleanup date of all entries of the batch operation, so it needs its own date.
+   */
+  public void scheduleBatchOperationAuditLogForHistoryCleanup(
+      final String auditLogKey,
+      final BatchOperationType batchOperationType,
+      final OffsetDateTime endDate) {
+    auditLogWriter.scheduleAuditLogHistoryCleanupTime(
+        auditLogKey, endDate.plus(resolveBatchOperationTTL(batchOperationType)));
+  }
+
   @VisibleForTesting
   public Duration resolveBatchOperationTTL(final BatchOperationType type) {
     return switch (type) {

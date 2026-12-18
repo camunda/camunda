@@ -41,7 +41,7 @@ public class AuditLogExportHandler<R extends RecordValue> implements RdbmsExport
   }
 
   @VisibleForTesting
-  static String generateAuditLogKey(final Record<?> record) {
+  public static String generateAuditLogKey(final Record<?> record) {
     return record.getPartitionId() + "-" + record.getPosition();
   }
 

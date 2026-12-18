@@ -490,6 +490,13 @@
     AND ENTITY_TYPE = #{entityType}
   </update>
 
+  <update id="updateAuditLogHistoryCleanupDateByKey">
+    UPDATE ${prefix}AUDIT_LOG SET
+    HISTORY_CLEANUP_DATE = #{historyCleanupDate, jdbcType=TIMESTAMP}
+    WHERE AUDIT_LOG_KEY = #{auditLogKey}
+    AND HISTORY_CLEANUP_DATE IS NULL
+  </update>
+
   <sql id="updateUnsetAuditLogEntityHistoryCleanupDatesFilter">
     <choose>
       <when test="historyDeletionType != null and historyDeletionType.name() == 'PROCESS_INSTANCE'">
