@@ -13,6 +13,7 @@ dependencies {
   api(project(":zeebe-scheduler"))
   implementation(project(":zeebe-stream-platform"))
   implementation(project(":zeebe-msgpack-value"))
+  implementation(project(":zeebe-msgpack-codegen"))
   implementation(project(":zeebe-db"))
   implementation(project(":zeebe-logstreams"))
   implementation(project(":zeebe-protocol-impl"))
