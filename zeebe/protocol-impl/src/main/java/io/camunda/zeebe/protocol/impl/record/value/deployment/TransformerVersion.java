@@ -7,10 +7,12 @@
  */
 package io.camunda.zeebe.protocol.impl.record.value.deployment;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.camunda.zeebe.msgpack.pojo.*;
 import org.jspecify.annotations.NullMarked;
 
 /** A single (slotId, version) pair persisted inside the transformer-versions array. */
+@JsonIgnoreProperties("length")
 @MsgpackObject
 @NullMarked
 public final class TransformerVersion extends MsgpackBufferValue<TransformerVersion> {
