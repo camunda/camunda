@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 @Scope(value = ConfigurableBeanFactory.SCOPE_PROTOTYPE)
 public class ZeebeProcessInstanceImportIndexHandler extends PositionBasedImportIndexHandler {
 
-  private static final String ZEEBE_PROC_INST_IMPORT_INDEX_DOC_ID =
+  public static final String ZEEBE_PROC_INST_IMPORT_INDEX_DOC_ID =
       "zeebeProcessInstanceImportIndex";
 
   public ZeebeProcessInstanceImportIndexHandler(final ZeebeDataSourceDto dataSourceDto) {

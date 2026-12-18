@@ -415,6 +415,10 @@ class AgentInventoryReportIT extends AbstractBrokerlessZeebeCCSMIT {
     run.setTenantId(tenantId);
     run.setStartDate(OffsetDateTime.now().minusDays(90));
     run.setEndDate(endDate);
+    if (endDate != null) {
+      // the enrichment job has enriched the completed run, so the report shows it
+      run.setEnrichedAt(endDate.plusSeconds(10));
+    }
     run.setStatus("COMPLETED");
     run.setTotalTokens(totalTokens);
     return run;

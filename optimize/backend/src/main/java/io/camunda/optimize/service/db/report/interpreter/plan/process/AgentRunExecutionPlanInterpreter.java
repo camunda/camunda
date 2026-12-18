@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.service.db.report.interpreter.plan.process;
 
+import static io.camunda.optimize.service.db.DatabaseConstants.OPTIMIZE_DATE_FORMAT;
 import static java.util.stream.Collectors.toSet;
 
 import io.camunda.optimize.dto.optimize.query.agent.AgentDefinitionDto;
@@ -17,6 +18,8 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.view.Process
 import io.camunda.optimize.service.db.filter.AgentRunFilters;
 import io.camunda.optimize.service.db.reader.AgentDefinitionReader;
 import io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan;
+import io.camunda.optimize.service.importing.engine.service.zeebe.AgentRunEnrichment;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,8 +37,20 @@ import java.util.Set;
  * instance counts only when its process definition is imported. Definitions and runs are imported
  * from separate record streams, so a run can arrive first; until its definition follows, the run
  * has no name or agent type and is left out of every agentRun report.
+ *
+ * <p>A run also counts only once the enrichment job has enriched it, after its process instance
+ * ended in Optimize: until then it has no incidents. A run the job gave up on has an {@code
+ * enrichedAt} of {@link AgentRunEnrichment#ENRICHMENT_GAVE_UP} and is left out too.
  */
 public interface AgentRunExecutionPlanInterpreter extends ProcessExecutionPlanInterpreter {
+
+  /**
+   * The lower bound, exclusive and in the index's date format, of the {@code enrichedAt} of a run
+   * that counts.
+   */
+  String ENRICHED_AFTER =
+      DateTimeFormatter.ofPattern(OPTIMIZE_DATE_FORMAT)
+          .format(AgentRunEnrichment.ENRICHMENT_GAVE_UP);
 
   @Override
   default Set<ProcessExecutionPlan> getSupportedExecutionPlans() {

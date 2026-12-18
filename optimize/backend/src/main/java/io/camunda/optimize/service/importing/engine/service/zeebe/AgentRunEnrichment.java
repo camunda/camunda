@@ -13,6 +13,7 @@ import io.camunda.optimize.dto.optimize.query.agent.AgentRunDto;
 import io.camunda.optimize.dto.optimize.query.agent.AgentRunDto.FailureReasonDto;
 import io.camunda.optimize.dto.optimize.query.process.FlowNodeInstanceDto;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -42,6 +43,16 @@ public final class AgentRunEnrichment {
   public static final String KIND_LIMIT = "LIMIT";
   public static final String KIND_AGENT_INCIDENT = "AGENT_INCIDENT";
   public static final String KIND_TOOL_INCIDENT = "TOOL_INCIDENT";
+
+  /**
+   * The {@code enrichedAt} of a run the enrichment job gave up on, because its process instance did
+   * not end in Optimize. No enrichment happens this early, so the value cannot be mistaken for an
+   * enrichment time. The job reads only runs with no {@code enrichedAt}, so it does not read these
+   * runs again, and the dashboard shows only runs enriched after this time. A late incident removes
+   * {@code enrichedAt}, so the job tries such a run again.
+   */
+  public static final OffsetDateTime ENRICHMENT_GAVE_UP =
+      OffsetDateTime.of(1970, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
 
   /** Incident messages are kept to show an example per failure reason, not in full. */
   static final int MAX_MESSAGE_LENGTH = 500;
