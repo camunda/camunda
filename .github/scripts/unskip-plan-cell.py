@@ -17,8 +17,8 @@ Subcommands:
                 `run=false` when nothing executes here, so the cell can exit
                 before standing up an environment.
 
-An unreadable or empty `--list` result never prunes: the cell falls back to
-running every candidate path with no project filter.
+An unreadable or empty `--list` result, or one that reports load errors, never
+prunes: the cell falls back to running every candidate path with no project filter.
 """
 
 import argparse
@@ -121,7 +121,7 @@ def suite_relative(spec_file, root_dir, suite_dir):
         return spec_file
 
 
-def plan(scope, listing, category):
+def plan(scope, listing, category, suite_dir=None):
     """Return the cell plan: which paths run here, and under which projects.
 
     A candidate lands in one of three buckets: it runs here (listed under a
@@ -130,7 +130,10 @@ def plan(scope, listing, category):
     sees it — or it simply does not run in this dimension and is pruned.
     """
     candidates = candidate_paths(scope, category)
-    if listing is None:
+    # A spec that fails to load is missing from the suites and reported under
+    # "errors" instead, so a listing with errors cannot prune: every candidate
+    # runs and the broken spec fails there.
+    if not isinstance(listing, dict) or listing.get("errors"):
         return {
             "spec_paths": candidates,
             "projects": [],
@@ -142,7 +145,7 @@ def plan(scope, listing, category):
     walk_specs(listing.get("suites", []), found)
     allowed = set(candidates)
     root_dir = (listing.get("config") or {}).get("rootDir") or ""
-    suite_dir = os.getcwd()
+    suite_dir = suite_dir or os.getcwd()
     by_file = {}
     for spec_file, project in found:
         key = spec_file
@@ -191,7 +194,7 @@ def cmd_plan(args):
     scope = load_json(args.scope)
     if scope is None:
         sys.exit(f"::error::cannot read scope file {args.scope}")
-    result = plan(scope, load_json(args.list), args.category)
+    result = plan(scope, load_json(args.list), args.category, getattr(args, "suite_dir", None))
     spec_paths = result["spec_paths"]
 
     by_file = {s["file"]: s for s in scope.get("specs", [])}
@@ -259,6 +262,9 @@ def main():
     planner = sub.add_parser("plan")
     planner.add_argument("--scope", required=True)
     planner.add_argument("--list", required=True)
+    # The suite root the listing ran from, when not the current directory:
+    # oc-agent-playwright lists from its copy of the suite.
+    planner.add_argument("--suite-dir")
     planner.add_argument("--category", required=True, choices=["e2e", "api"])
     planner.add_argument("--cell", default="")
     planner.add_argument("--database", default="es")

@@ -871,6 +871,24 @@ def call_state_before(diff_line, start):
         _CALL_STATES[m.group(1)] = states
     return states[min(max(start - 1, 0), len(states) - 1)]
 
+_LEX_STATES = {}
+
+
+def lex_state_before(diff_line, start):
+    """lex_state() after the target file's lines before line `start`, all of
+    them unchanged by the hunk that starts there."""
+    m = re.match(r"diff --git a/(\S+) b/\S+", diff_line or "")
+    if not m:
+        return "code"
+    states = _LEX_STATES.get(m.group(1))
+    if states is None:
+        states, state = ["code"], "code"
+        for text in read_target(m.group(1)).split("\n"):
+            state = lex_state(text, state)
+            states.append(state)
+        _LEX_STATES[m.group(1)] = states
+    return states[min(max(start - 1, 0), len(states) - 1)]
+
 CONFIGURE = re.compile(r"\bconfigure\s*\(")
 # A key named retries: bare, quoted, or a literal computed key, which
 # normalise() has already turned into ".retries" after "{" or ",".
@@ -998,6 +1016,7 @@ def added_runs(patch):
     configure_files, path, prev_context = set(), None, ""
     modifier_arg_files, closed = set(), (None, False)
     old_call = new_call = closed
+    lexed = "code"
     # Only "\n" ends a diff line; splitlines() would also break on \v, \f
     # and others, cutting an added line before its modifier.
     for line in patch.split("\n"):
@@ -1015,6 +1034,7 @@ def added_runs(patch):
             # does not show, so the call's state is read from the file.
             m = re.match(r"@@ -(\d+)", line)
             old_call = new_call = call_state_before(path, int(m.group(1)) if m else 1)
+            lexed = lex_state_before(path, int(m.group(1)) if m else 1)
             if cur:
                 runs.append((path, cur))
                 cur = []
@@ -1033,15 +1053,25 @@ def added_runs(patch):
         if in_hunk and line.startswith("+"):
             if not cur and DANGLING.search(strip_comments(prev_context)):
                 cur.append(".")  # the added text continues a member access
+            if not cur or cur == ["."]:
+                if lexed == "comment":
+                    # The run starts inside a /* */ comment opened on an unchanged
+                    # line, so its text is comment until the comment closes.
+                    cur.append("/*")
+            lexed = lex_state(line[1:], lexed)
             cur.append(line[1:])
             continue
+        if in_hunk and line.startswith(" "):
+            # Unchanged text that starts inside a /* */ comment is read as one.
+            context = ("/*" if lexed == "comment" else "") + line[1:]
+            lexed = lex_state(line[1:], lexed)
         # A removed line is not in the new code, and a blank or comment-only
         # unchanged line adds nothing to it: neither ends a run of added text.
         if in_hunk and (line.startswith("-") or (
-                line.startswith(" ") and not strip_comments(line[1:]).strip())):
+                line.startswith(" ") and not strip_comments(context).strip())):
             continue
         if in_hunk and line.startswith(" "):
-            prev_context = line[1:]
+            prev_context = context
         if cur:
             runs.append((path, cur))
             cur = []
