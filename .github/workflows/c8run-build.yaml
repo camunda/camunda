@@ -127,7 +127,7 @@ jobs:
         with:
           dockerhub-readonly: true
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-jwt-role: smx-gha-c8run
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
@@ -188,7 +188,7 @@ jobs:
         uses: ./.github/actions/setup-c8run
         with:
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-jwt-role: smx-gha-c8run
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           os: ${{ matrix.os }}
