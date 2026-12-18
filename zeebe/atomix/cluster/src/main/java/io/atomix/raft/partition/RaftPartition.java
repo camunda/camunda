@@ -139,12 +139,8 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   }
 
   /**
-   * Starts the partition without a configuration, as an inactive member with an incarnation of its
-   * own that becomes passive when the leader sends it a configuration with it. See {@link
+   * Starts the partition without a configuration, see {@link
    * io.atomix.raft.RaftServer#startWithoutConfiguration()}.
-   *
-   * <p>Like {@link #join}, this fails while a server of this partition's directory exists that has
-   * not been closed, as a member without data must not run next to one that has it.
    */
   public CompletableFuture<RaftPartition> startWithoutConfiguration(
       final PartitionManagementService managementService,
