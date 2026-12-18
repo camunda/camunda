@@ -28,8 +28,9 @@ import org.springframework.core.env.EnumerablePropertySource;
  *
  * <p>The line lists every property under {@code camunda.client}, {@code camunda.clients} and {@code
  * load-tester}, with the value the application resolves, so nothing has to be added here when a
- * property is. Values of properties that look like secrets are masked, user info, query and
- * fragment are removed from addresses and line breaks are replaced.
+ * property is. Values of the {@code auth}, {@code mtls} and {@code cluster-variables} settings and
+ * of properties named like a secret are masked, user info, query and fragment are removed from
+ * addresses and line breaks are replaced.
  *
  * <p>It runs when the application is prepared, before any bean is created: the starter and the
  * worker wait for the cluster while their beans are created, so a later event would never be
@@ -44,11 +45,11 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static final Pattern NOT_ALPHANUMERIC = Pattern.compile("[^a-z0-9]");
   private static final Pattern SECRET =
       Pattern.compile(
-          "password|passphrase|secret|token|credential|private[-_.]?key|api[-_.]?key|mtls[-_.]key$",
+          "password|passphrase|secret|token|credential|private[-_.]?key|api[-_.]?key"
+              + "|(^|[._-])(auth|mtls)([._-]|$)|cluster[-_.]?variables",
           Pattern.CASE_INSENSITIVE);
-  private static final Pattern ADDRESS = Pattern.compile("^[a-zA-Z][a-zA-Z0-9+.-]*://");
+  private static final String SCHEME_SEPARATOR = "://";
   private static final Pattern QUERY_AND_FRAGMENT = Pattern.compile("[?#].*$", Pattern.DOTALL);
-  private static final Pattern USER_INFO = Pattern.compile("(?<=://)[^/@\\s]+@");
   private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
   @Override
@@ -56,8 +57,12 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     try {
       log(describe(event.getApplicationContext().getEnvironment()));
     } catch (final Exception e) {
-      LOGGER.warn("Could not describe the effective configuration", e);
+      logFailure(e.getClass().getName());
     }
+  }
+
+  void logFailure(final String errorType) {
+    LOGGER.warn("Could not describe the effective configuration: {}", errorType);
   }
 
   void log(final String description) {
@@ -96,13 +101,18 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     if (SECRET.matcher(key).find()) {
       return "****";
     }
-    final var value = withoutQueryAndFragment(String.valueOf(environment.getProperty(key)));
-    return LINE_BREAK.matcher(USER_INFO.matcher(value).replaceAll("")).replaceAll(" ");
+    final var value = String.valueOf(environment.getProperty(key));
+    return LINE_BREAK.matcher(withoutCredentials(value)).replaceAll(" ");
   }
 
-  private static String withoutQueryAndFragment(final String value) {
-    return ADDRESS.matcher(value).find()
-        ? QUERY_AND_FRAGMENT.matcher(value).replaceFirst("")
-        : value;
+  private static String withoutCredentials(final String value) {
+    final var addressStart = value.indexOf(SCHEME_SEPARATOR);
+    if (addressStart < 0) {
+      return value;
+    }
+    final var authorityStart = addressStart + SCHEME_SEPARATOR.length();
+    final var userInfoEnd = value.lastIndexOf('@');
+    final var rest = value.substring(Math.max(authorityStart, userInfoEnd + 1));
+    return value.substring(0, authorityStart) + QUERY_AND_FRAGMENT.matcher(rest).replaceFirst("");
   }
 }

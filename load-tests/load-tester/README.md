@@ -30,14 +30,16 @@ line `Effective config: ...` lists every property under `camunda.client`, `camun
 `load-tester` with the value the application resolves, so runs can be compared. The line shows up
 at the default `LOG_LEVEL`.
 
-Properties that are not set anywhere do not appear, which is why the HTTP connection pool size and
-the job poll interval of the Camunda client are set in `application.yaml`. The maximum number of
+Properties that are not set anywhere do not appear, which is why the HTTP connection pool size of
+the Camunda client is set in `application.yaml`. The job poll interval is not: setting it there
+would disable its deprecated aliases, so it only appears when it is set. The maximum number of
 in-flight requests of the starter is derived from `load-tester.starter.workload-model` and
 `load-tester.starter.rate`, which are both listed.
 
-Values of properties whose name contains `password`, `secret`, `token`, `passphrase`, `credential`,
-`private-key` or `api-key`, and the mTLS `key`, are masked. User info, query and fragment are
-removed from addresses.
+Every value under the `auth`, `mtls` and `cluster-variables` settings of a client is masked, so a
+new credential setting there is masked too. So are the values of other properties whose name
+contains `password`, `secret`, `token`, `passphrase`, `credential`, `private-key` or `api-key`.
+User info, query and fragment are removed from addresses.
 
 ## Camunda clients
 

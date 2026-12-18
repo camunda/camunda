@@ -25,6 +25,7 @@ import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.util.PlaceholderResolutionException;
 
 class EffectiveConfigListenerTest {
 
@@ -119,6 +120,13 @@ class EffectiveConfigListenerTest {
             "camunda.client.mtls.key-passphrase",
             "camunda.client.mtls.key",
             "camunda.clients.main.mtls.key",
+            "camunda.client.cluster-variables.variables[0].value",
+            "camunda.clients.main.cluster-variables.variables[0].value",
+            "camunda.client.auth.method",
+            "camunda.client.auth.a-field-added-later",
+            "camunda.clients.main.auth.audience",
+            "camunda.client.mtls.key-path",
+            "camunda.client.mtls.cert-path",
             "load-tester.optimize.client-secret",
             "load-tester.optimize.apiKey");
     final var environment = new MockEnvironment();
@@ -140,7 +148,9 @@ class EffectiveConfigListenerTest {
         List.of(
             "CAMUNDA_CLIENT_AUTH_CLIENT_SECRET",
             "CAMUNDA_CLIENT_MTLS_KEY",
-            "CAMUNDA_CLIENT_MTLS_KEY_PASSPHRASE");
+            "CAMUNDA_CLIENT_MTLS_KEY_PASSPHRASE",
+            "CAMUNDA_CLIENT_AUTH_METHOD",
+            "CAMUNDA_CLIENT_MTLS_CERT_PATH");
     final var environment = new MockEnvironment();
     environment
         .getPropertySources()
@@ -159,20 +169,26 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldNotMaskTheMtlsPathsOfTheKeyAndTheCertificate() {
+  void shouldNotMaskPropertiesOutsideTheCredentialSettings() {
     // given
     final var environment =
         new MockEnvironment()
-            .withProperty("camunda.client.mtls.key-path", "/certs/tls.key")
-            .withProperty("camunda.client.mtls.cert-path", "/certs/tls.crt");
+            .withProperty("camunda.client.mode", "self-managed")
+            .withProperty("camunda.client.worker.defaults.type", "benchmark-task")
+            .withProperty("camunda.client.max-http-connections", "100")
+            .withProperty("load-tester.optimize.audience", "optimize-api")
+            .withProperty("load-tester.worker.author-name", "me");
 
     // when
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
     assertThat(description)
-        .contains("camunda.client.mtls.key-path=/certs/tls.key")
-        .contains("camunda.client.mtls.cert-path=/certs/tls.crt");
+        .contains("camunda.client.mode=self-managed")
+        .contains("camunda.client.worker.defaults.type=benchmark-task")
+        .contains("camunda.client.max-http-connections=100")
+        .contains("load-tester.optimize.audience=optimize-api")
+        .contains("load-tester.worker.author-name=me");
   }
 
   @Test
@@ -274,6 +290,55 @@ class EffectiveConfigListenerTest {
     // when / then
     assertThatCode(() -> listener.onApplicationEvent(preparedEventOf(environment)))
         .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldRemoveCredentialsFromAddressesWithLeadingWhitespaceOrAmbiguousUserInfo() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty(
+                "camunda.client.rest-address", " https://gateway/api?access_token=" + SECRET)
+            .withProperty(
+                "camunda.client.grpc-address", "http://user:" + SECRET + "#tail@gateway:26500")
+            .withProperty(
+                "load-tester.optimize.base-url", "http://user:" + SECRET + "?tail@optimize:8080");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .doesNotContain(SECRET)
+        .doesNotContain("tail")
+        .contains("camunda.client.rest-address= https://gateway/api")
+        .contains("camunda.client.grpc-address=http://gateway:26500")
+        .contains("load-tester.optimize.base-url=http://optimize:8080");
+  }
+
+  @Test
+  void shouldReportAFailureWithoutItsMessage() {
+    // given
+    final var failures = new ArrayList<String>();
+    final var listener =
+        new EffectiveConfigListener() {
+          @Override
+          void logFailure(final String errorType) {
+            failures.add(errorType);
+          }
+        };
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.rest-address", "https://user:" + SECRET + "@${MISSING}");
+
+    // when
+    listener.onApplicationEvent(preparedEventOf(environment));
+
+    // then
+    assertThat(failures)
+        .singleElement()
+        .isEqualTo(PlaceholderResolutionException.class.getName())
+        .satisfies(failure -> assertThat(failure).doesNotContain(SECRET));
   }
 
   @Test
