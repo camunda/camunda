@@ -9,10 +9,10 @@ package io.camunda.microbenchmarks.msgpack;
 
 import io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue;
 import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
+import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
 import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
 import io.camunda.zeebe.msgpack.pojo.RequiredLong;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
-import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
 import java.util.ArrayList;
 import java.util.List;
 

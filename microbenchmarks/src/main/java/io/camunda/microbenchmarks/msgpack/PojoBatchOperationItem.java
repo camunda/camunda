@@ -8,8 +8,8 @@
 package io.camunda.microbenchmarks.msgpack;
 
 import io.camunda.zeebe.msgpack.Recyclable;
-import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
 import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
+import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
 
 @MsgpackObject
 public final class PojoBatchOperationItem implements Recyclable {
