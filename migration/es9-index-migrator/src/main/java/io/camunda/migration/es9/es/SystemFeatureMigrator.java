@@ -8,6 +8,7 @@
 package io.camunda.migration.es9.es;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch.migration.GetFeatureUpgradeStatusResponse;
 import co.elastic.clients.elasticsearch.migration.get_feature_upgrade_status.MigrationStatus;
 import io.camunda.migration.es9.MigratorSettings;
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -85,32 +87,43 @@ public final class SystemFeatureMigrator {
   }
 
   /**
-   * @return the first status that is not one of the pending ones, or empty at the timeout
+   * @return the first status that is not one of the pending ones, or empty at the timeout. The
+   *     status of each feature is logged when the wait ends in a timeout or in an error, so that a
+   *     human can see which one is stuck.
    */
   private Optional<MigrationStatus> awaitStatusOtherThan(final Set<MigrationStatus> pending)
       throws IOException {
-    final var last = new AtomicReference<@Nullable MigrationStatus>();
+    final var last = new AtomicReference<@Nullable GetFeatureUpgradeStatusResponse>();
     final var stillPending =
         waiter.await(
             timeout,
             () -> {
-              final var status =
-                  retrier
-                      .call(
-                          "read the system features",
-                          () -> client.migration().getFeatureUpgradeStatus())
-                      .migrationStatus();
-              last.set(status);
+              final var response =
+                  retrier.call(
+                      "read the system features",
+                      () -> client.migration().getFeatureUpgradeStatus());
+              last.set(response);
+              final var status = response.migrationStatus();
               return pending.contains(status)
                   ? Optional.of("the system features are " + status.jsonValue())
                   : Optional.empty();
             });
+    // the probe ran at least once, so a response was read
+    final var response = Objects.requireNonNull(last.get());
     if (stillPending.isPresent()) {
-      LOG.error("{} after {}", stillPending.get(), timeout);
+      LOG.error("{} after {}, {}", stillPending.get(), timeout, featureStatuses(response));
       return Optional.empty();
     }
-    // the probe ran at least once, so a status was read
-    return Optional.of(Objects.requireNonNull(last.get()));
+    if (response.migrationStatus() == MigrationStatus.Error) {
+      LOG.error("the migration of the system features failed, {}", featureStatuses(response));
+    }
+    return Optional.of(response.migrationStatus());
+  }
+
+  private static String featureStatuses(final GetFeatureUpgradeStatusResponse response) {
+    return response.features().stream()
+        .map(f -> f.featureName() + "=" + f.migrationStatus().jsonValue())
+        .collect(Collectors.joining(", ", "features: ", ""));
   }
 
   public enum Outcome {
