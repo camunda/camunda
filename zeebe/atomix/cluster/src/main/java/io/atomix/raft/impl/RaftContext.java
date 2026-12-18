@@ -138,6 +138,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private final RaftElectionConfig electionConfig;
   // An append can span a role transition (e.g. candidate to follower), but not deactivation.
   private final Set<CompletableFuture<AppendResponse>> pendingAppends = new HashSet<>();
+  private final CompletableFuture<Void> closing = new CompletableFuture<>();
   private final Set<RaftRoleChangeListener> roleChangeListeners = new CopyOnWriteArraySet<>();
   private final Set<Consumer<State>> stateChangeListeners = new CopyOnWriteArraySet<>();
   private final Set<Consumer<RaftMember>> electionListeners = new CopyOnWriteArraySet<>();
@@ -818,13 +819,22 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   /** Wait for the configured flush strategy before taking a snapshot. */
   public CompletableFuture<Void> flushLog() {
+    if (closing.isDone()) {
+      return closing.copy();
+    }
     // Direct flushing already covers the committed prefix.
     if (raftLog.flushesDirectly()) {
       return CompletableFuture.completedFuture(null);
     }
 
-    return CompletableFuture.supplyAsync(() -> raftLog.flush(raftLog.getLastIndex()), threadContext)
-        .thenCompose(Function.identity());
+    // Shutdown may discard the task before the flusher ever sees it. A task that does run
+    // after close must not access the journal.
+    final var flushed =
+        CompletableFuture.supplyAsync(
+                () -> closing.isDone() ? closing : raftLog.flush(raftLog.getLastIndex()),
+                threadContext)
+            .thenCompose(Function.identity());
+    return CompletableFuture.anyOf(closing, flushed).thenApply(ignored -> null);
   }
 
   /**
@@ -1075,6 +1085,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         raftLog.getLastIndex());
     raftRoleMetrics.becomingInactive();
     started = false;
+    closing.cancel(false);
     // Unregister protocol listeners.
     unregisterHandlers(protocol);
     cancelPendingAppends();
