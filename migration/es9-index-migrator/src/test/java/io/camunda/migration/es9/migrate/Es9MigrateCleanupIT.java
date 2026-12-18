@@ -36,7 +36,7 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
   private static final String LISTED_EMPTY = "tasklist-process-8.4.0_";
   private static final String OUT_OF_DATE_EMPTY = "operate-variable-8.2.0_";
   private static final String OUT_OF_DATE_NON_EMPTY = "operate-incident-8.2.0_";
-  private static final String COPIED_OC = "zeebe-record-job_8.2.0_2023-01-01";
+  private static final String COPIED_OC = "zeebe-record_job_8.2.0_2023-01-01";
   private static final String EMPTY_PROCESS_INSTANCE = "optimize-process-instance-empty_v8";
   private static final String FULL_PROCESS_INSTANCE = "optimize-process-instance-full_v8";
   private static final String ILM_STREAM = "ilm-history-5";

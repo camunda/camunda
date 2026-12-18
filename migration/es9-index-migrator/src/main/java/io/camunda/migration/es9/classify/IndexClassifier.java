@@ -73,7 +73,7 @@ public final class IndexClassifier {
   private static final String OPTIMIZE_PROCESS_INSTANCE_PREFIX = "optimize-process-instance-";
   private static final String OPERATE_PREFIX = "operate-";
   private static final String TASKLIST_PREFIX = "tasklist-";
-  private static final String ZEEBE_RECORD_PREFIX = "zeebe-record-";
+  private static final String ZEEBE_RECORD_PREFIX = "zeebe-record_";
   private static final String ANALYTICS_STATE = "analytics_state";
 
   public Classification classify(final IndexInfo index) {

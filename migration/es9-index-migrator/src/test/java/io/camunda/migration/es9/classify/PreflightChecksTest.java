@@ -145,13 +145,13 @@ final class PreflightChecksTest {
     // given
     final var unreadable =
         new Classification(
-            new IndexInfo("zeebe-record-job", false, true, false, -1, false), Action.BLOCKED, null);
+            new IndexInfo("zeebe-record_job", false, true, false, -1, false), Action.BLOCKED, null);
 
     // when / then
     assertThat(PreflightChecks.blockers(List.of(unreadable), 10, 1000, REQUIRED_FREE_SHARDS))
         .singleElement()
         .asString()
-        .contains(ReasonCode.UNKNOWN_INDEX.with("zeebe-record-job is unreadable"));
+        .contains(ReasonCode.UNKNOWN_INDEX.with("zeebe-record_job is unreadable"));
   }
 
   @Test

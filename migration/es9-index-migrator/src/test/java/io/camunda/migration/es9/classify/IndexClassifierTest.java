@@ -81,7 +81,7 @@ final class IndexClassifierTest {
   @Test
   void shouldCopyAnalyticsStateAndZeebeRecordsAsOc() {
     // when / then
-    for (final var name : new String[] {"analytics_state", "zeebe-record-job_8.2.0_2023-01-01"}) {
+    for (final var name : new String[] {"analytics_state", "zeebe-record_job_8.2.0_2023-01-01"}) {
       final var result = classifier.classify(index(name, 0, false));
       assertThat(result.action()).as(name).isEqualTo(Action.COPY);
       assertThat(result.group()).as(name).isEqualTo(Group.OC);
@@ -231,7 +231,7 @@ final class IndexClassifierTest {
     final var analytics = classifier.groupOf("analytics_state");
     final var operate = classifier.groupOf("operate-list-view-8.3.0_");
     final var tasklist = classifier.groupOf("tasklist-task-8.8.0_");
-    final var zeebe = classifier.groupOf("zeebe-record-job_8.2.0_2023-01-01");
+    final var zeebe = classifier.groupOf("zeebe-record_job_8.2.0_2023-01-01");
     final var stray = classifier.groupOf("stray-index");
 
     // then

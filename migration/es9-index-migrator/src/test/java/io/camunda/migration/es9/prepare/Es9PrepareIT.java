@@ -33,15 +33,15 @@ import org.junit.jupiter.api.io.TempDir;
 /** Runs {@code prepare} against Elasticsearch 8.19 with indices that an Elasticsearch 7 created. */
 final class Es9PrepareIT extends Es7MigratedClusterIT {
 
-  private static final String COPIED_OC = "zeebe-record-job_8.2.0_2023-01-01";
+  private static final String COPIED_OC = "zeebe-record_job_8.2.0_2023-01-01";
   private static final String COPIED_OPTIMIZE = "optimize-position-based-import-index_v3";
   private static final String DELETED_OC = "operate-user-1.2.0_";
   private static final String DELETED_OPTIMIZE = "optimize-process-instance-empty_v8";
   private static final String UNKNOWN_OUT_OF_DATE = "operate-variable-8.2.0_";
   private static final String UNKNOWN_NO_GROUP = "stray-index";
-  private static final String CLOSED = "zeebe-record-closed_8.2.0_2023-01-02";
+  private static final String CLOSED = "zeebe-record_closed_8.2.0_2023-01-02";
   private static final String LONG_NAME = "optimize-" + "x".repeat(240);
-  private static final String RED = "zeebe-record-red_8.2.0_2023-01-03";
+  private static final String RED = "zeebe-record_red_8.2.0_2023-01-03";
   private static final String SYSTEM_INDEX = ".tasks";
   private static final String UNKNOWN_STREAM = "unknown-stream";
   private static final String DELETABLE_STREAM = ".logs-deprecation.test";
