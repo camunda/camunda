@@ -7,6 +7,8 @@
  */
 package io.camunda.it.cases;
 
+import static io.camunda.it.cases.CaseTestHelper.stage;
+import static io.camunda.it.cases.CaseTestHelper.startCase;
 import static io.camunda.it.util.TestHelper.DEFAULT_TENANT_ID;
 import static io.camunda.it.util.TestHelper.deployProcessAndWaitForIt;
 import static io.camunda.it.util.TestHelper.startProcessInstance;
@@ -20,13 +22,11 @@ import io.camunda.client.api.search.enums.CaseStageState;
 import io.camunda.client.api.search.enums.CaseState;
 import io.camunda.client.api.search.filter.CaseFilter;
 import io.camunda.client.api.search.response.Case;
-import io.camunda.client.api.search.response.CaseStage;
 import io.camunda.client.api.search.response.SearchResponse;
 import io.camunda.client.api.search.sort.CaseSort;
 import io.camunda.qa.util.multidb.MultiDbTest;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.awaitility.Awaitility;
@@ -38,6 +38,7 @@ class CaseQueryIT {
 
   private static final String STAGE_ONE = "stageOne";
   private static final String STAGE_TWO = "stageTwo";
+  private static final String ALTERNATIVE = "withdrawn";
 
   private static CamundaClient client;
 
@@ -56,9 +57,18 @@ class CaseQueryIT {
     businessIdAlice = "LA-" + runId + "-1";
     businessIdBob = "LA-" + runId + "-2";
 
+    final var builder = Bpmn.createExecutableProcess(caseProcessId).zeebeCase("=caseTitle");
+    builder.eventSubProcess(
+        ALTERNATIVE,
+        e ->
+            e.name("Withdrawn")
+                .zeebeStage(true)
+                .startEvent()
+                .interrupting(true)
+                .signal("withdraw-" + runId)
+                .endEvent());
     final var caseProcess =
-        Bpmn.createExecutableProcess(caseProcessId)
-            .zeebeCase("=caseTitle")
+        builder
             .startEvent()
             .subProcess(
                 STAGE_ONE,
@@ -90,8 +100,8 @@ class CaseQueryIT {
     deployProcessAndWaitForIt(client, caseProcess, caseProcessId + ".bpmn");
     deployProcessAndWaitForIt(client, ordinaryProcess, ordinaryProcessId + ".bpmn");
 
-    processInstanceKeyAlice = startCase("Loan for Alice", businessIdAlice);
-    processInstanceKeyBob = startCase("Loan for Bob", businessIdBob);
+    processInstanceKeyAlice = startCase(client, caseProcessId, "Loan for Alice", businessIdAlice);
+    processInstanceKeyBob = startCase(client, caseProcessId, "Loan for Bob", businessIdBob);
     ordinaryProcessInstanceKey =
         startProcessInstance(client, ordinaryProcessId).getProcessInstanceKey();
 
@@ -110,7 +120,7 @@ class CaseQueryIT {
               assertThat(items).hasSize(2);
               items.forEach(
                   item -> {
-                    assertThat(item.getStages()).hasSize(2);
+                    assertThat(item.getStages()).hasSize(3);
                     assertThat(stage(item, STAGE_ONE).getState()).isEqualTo(CaseStageState.ACTIVE);
                   });
             });
@@ -128,17 +138,22 @@ class CaseQueryIT {
       assertThat(item.getTenantId()).isEqualTo(DEFAULT_TENANT_ID);
       assertThat(item.getState()).isEqualTo(CaseState.ACTIVE);
 
-      assertThat(item.getStages()).hasSize(2);
+      assertThat(item.getStages()).hasSize(3);
       final var stageOne = stage(item, STAGE_ONE);
       final var stageTwo = stage(item, STAGE_TWO);
-      // start and nextStageIds are not asserted because the engine does not write the stage graph
-      // yet. End-to-end coverage is tracked in https://github.com/camunda/camunda/issues/66838.
       assertThat(stageOne.getName()).isEqualTo("Stage one");
       assertThat(stageTwo.getName()).isEqualTo("Stage two");
       assertThat(stageOne.isAlternative()).isFalse();
       assertThat(stageTwo.isAlternative()).isFalse();
       assertThat(stageOne.getState()).isEqualTo(CaseStageState.ACTIVE);
       assertThat(stageTwo.getState()).isEqualTo(CaseStageState.NOT_STARTED);
+
+      final var withdrawn = stage(item, ALTERNATIVE);
+      assertThat(withdrawn.getName()).isEqualTo("Withdrawn");
+      assertThat(withdrawn.isAlternative()).isTrue();
+      assertThat(withdrawn.isStart()).isFalse();
+      assertThat(withdrawn.getNextStageIds()).isEmpty();
+      assertThat(withdrawn.getState()).isEqualTo(CaseStageState.NOT_STARTED);
     }
     assertThat(titles(response)).containsExactlyInAnyOrder("Loan for Alice", "Loan for Bob");
   }
@@ -282,17 +297,6 @@ class CaseQueryIT {
     assertThat(titles(descending)).containsExactly("Loan for Bob", "Loan for Alice");
   }
 
-  private static long startCase(final String title, final String businessId) {
-    return client
-        .newCreateInstanceCommand()
-        .bpmnProcessId(caseProcessId)
-        .latestVersion()
-        .businessId(businessId)
-        .variables(Map.of("caseTitle", title))
-        .execute()
-        .getProcessInstanceKey();
-  }
-
   private static SearchResponse<Case> searchCases(final Consumer<CaseFilter> filter) {
     return searchCases(filter, s -> {});
   }
@@ -309,12 +313,5 @@ class CaseQueryIT {
 
   private static List<String> titles(final SearchResponse<Case> response) {
     return response.items().stream().map(Case::getTitle).toList();
-  }
-
-  private static CaseStage stage(final Case item, final String elementId) {
-    return item.getStages().stream()
-        .filter(stage -> elementId.equals(stage.getElementId()))
-        .findFirst()
-        .orElseThrow(() -> new AssertionError("no stage " + elementId + " in " + item.getStages()));
   }
 }
