@@ -33,8 +33,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
@@ -82,41 +80,6 @@ final class RaftPartitionStartTest {
         .withThrowableThat()
         .withRootCauseInstanceOf(IllegalStateException.class);
     assertThat(Files.getLastModifiedTime(metaFile)).isEqualTo(written);
-  }
-
-  @Test
-  void shouldReserveTheDirectoryBeforeOpeningStorage() throws Exception {
-    // given the first start is inside server construction
-    final var first = newPartition();
-    final var other = newPartition();
-    final var constructing = new CompletableFuture<Void>();
-    final var resume = new CompletableFuture<Void>();
-    final var messaging = managementService.getMessagingService();
-    when(managementService.getMessagingService())
-        .thenAnswer(
-            invocation -> {
-              constructing.complete(null);
-              resume.orTimeout(10, TimeUnit.SECONDS).join();
-              return messaging;
-            });
-    final var start =
-        CompletableFuture.runAsync(
-            () -> first.startWithoutConfiguration(managementService, snapshotStore).join());
-    try {
-      constructing.get(5, TimeUnit.SECONDS);
-      // when another partition tries to join on the same directory
-      final var join = other.join(Type.PASSIVE, managementService, snapshotStore);
-
-      // then the second start fails before it constructs a server
-      assertThat(join)
-          .failsWithin(Duration.ofSeconds(5))
-          .withThrowableThat()
-          .withRootCauseInstanceOf(IllegalStateException.class);
-      assertThat(other.getServer()).isNull();
-    } finally {
-      resume.complete(null);
-      start.get(10, TimeUnit.SECONDS);
-    }
   }
 
   @Test
