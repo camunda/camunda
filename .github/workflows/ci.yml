@@ -726,6 +726,9 @@ jobs:
         run: |
           ./gradlew --profile --console=plain --parallel -Pskip.fe.build \
             testClasses
+      # Temporary migration gate. The task retires once the published distribution uses generated codecs.
+      - name: Check Zeebe MessagePack compatibility against the latest snapshot
+        run: ./gradlew --console=plain -Pskip.fe.build :camunda-qa-compatibility-test:msgpackCompatibility --continue
       # Strict compile check. Isolated projects works for building only, not for running tests,
       # so this runs the compile lifecycle task and never a test task.
       - name: Compile with isolated projects

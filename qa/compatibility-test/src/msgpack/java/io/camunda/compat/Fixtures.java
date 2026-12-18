@@ -24,7 +24,6 @@ import io.camunda.zeebe.msgpack.value.ObjectValue;
 import io.camunda.zeebe.msgpack.value.PackedValue;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
-import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.MessageIntent;
 import java.nio.file.Path;
@@ -36,7 +35,7 @@ import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.msgpack.jackson.dataformat.MessagePackMapper;
 
-// Runs only against the frozen distribution. Discover actual declared keys, including properties
+// Runs only against the published distribution. Discover actual declared keys, including properties
 // with no public setter. Neither implementation's encoder supplies the shared test inputs.
 final class Fixtures {
   private static final MessagePackMapper MSGPACK = new MessagePackMapper();
@@ -100,14 +99,7 @@ final class Fixtures {
                             || !p.hasValue()
                             || p instanceof ObjectProperty<?>)
                 .toList();
-    // 59d7608255a: the pinned snapshot predates checkpointTimestamp. Its reader must preserve
-    // this as the first unknown property, after all seven declared properties.
-    final boolean checkpoint = value instanceof CheckpointRecord;
-    writer.writeMapHeader(fields.size() + (extraKey == null ? 0 : 1) + (checkpoint ? 1 : 0));
-    if (checkpoint) {
-      writer.writeString("checkpointTimestamp");
-      writer.writeInteger(full ? 4294967296L + index : -1L);
-    }
+    writer.writeMapHeader(fields.size() + (extraKey == null ? 0 : 1));
     if (extraKey != null) {
       writer.writeString(extraKey);
       writer.writeArrayHeader(2);
