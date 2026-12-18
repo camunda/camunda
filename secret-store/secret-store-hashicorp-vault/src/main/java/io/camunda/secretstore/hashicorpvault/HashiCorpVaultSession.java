@@ -95,14 +95,16 @@ final class HashiCorpVaultSession implements AutoCloseable {
    * @throws SecretStoreUnavailableException if the store has not signed in yet, or is closed
    */
   Vault client() {
+    // checked first: a sign-in that ends after close() publishes its client before it notices
+    if (closed) {
+      throw new SecretStoreUnavailableException("HashiCorp Vault store is closed");
+    }
     final var vault = current.get();
     if (vault == null) {
       throw new SecretStoreUnavailableException(
-          closed
-              ? "HashiCorp Vault store is closed"
-              : refused
-                  ? "HashiCorp Vault is unavailable: it refused the store's sign-in, see the log"
-                  : "HashiCorp Vault is unavailable: the store has not signed in yet");
+          refused
+              ? "HashiCorp Vault is unavailable: it refused the store's sign-in, see the log"
+              : "HashiCorp Vault is unavailable: the store has not signed in yet");
     }
     return vault;
   }
