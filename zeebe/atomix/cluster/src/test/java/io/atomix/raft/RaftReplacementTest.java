@@ -26,8 +26,10 @@ import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
 import io.atomix.raft.storage.system.Configuration;
+import io.camunda.zeebe.util.FileUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -163,6 +165,56 @@ final class RaftReplacementTest {
             tuple(idOf(voters.getFirst()), Type.ACTIVE, 0L),
             tuple(replaced, Type.PASSIVE, 1L));
     assertThat(configuration.fenced()).containsExactly(new FencedMember(replaced, 0L));
+  }
+
+  @Test
+  void shouldReplaceAVoterThatLostItsDataAndPromoteItsNewIncarnation() throws IOException {
+    // given three voters, one of which lost its data and starts again without a configuration
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var staying =
+        member(idOf(votersOtherThan(cluster, leader, 1).getFirst()), Type.ACTIVE, 0L);
+    final var lost = votersOtherThan(cluster, leader, 2).getFirst();
+    final var lostId = idOf(lost);
+    final var local = member(idOf(leader), Type.ACTIVE, 0L);
+    stop(lost);
+    FileUtil.deleteFolder(tmp.resolve(lostId.id()));
+    final var replacement = createServer(lostId, true, idOf(leader), staying.memberId());
+    replacement.startWithoutConfiguration().join();
+    final long incarnation =
+        onRaftThread(replacement, replacement.getContext()::getLocalIncarnation);
+
+    // when a change replaces the voter with its new incarnation as a passive member
+    final var replaced =
+        reconfigure(
+            leader,
+            List.of(local, staying, member(lostId, Type.PASSIVE, incarnation)),
+            List.of(),
+            1L);
+
+    // then the new incarnation takes the configuration and catches up
+    assertThat(replaced.status()).isEqualTo(Status.OK);
+    assertThat(replaced.fenced()).containsExactly(new FencedMember(lostId, 0L));
+    final var index = appendEntry(leader).orTimeout(10, TimeUnit.SECONDS).join();
+    Awaitility.await("the new incarnation has the entries of the leader")
+        .atMost(Duration.ofSeconds(30))
+        .until(
+            () ->
+                replacement.getRole() == Role.PASSIVE
+                    && onRaftThread(replacement, replacement.getContext()::getCommitIndex)
+                        >= index);
+
+    // and it can be promoted to a voter
+    final var promoted =
+        reconfigure(
+            leader,
+            List.of(local, staying, member(lostId, Type.ACTIVE, incarnation)),
+            List.copyOf(replaced.fenced()),
+            2L);
+    assertThat(promoted.status()).isEqualTo(Status.OK);
+    Awaitility.await("the new incarnation is a voter")
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> replacement.getRole() == Role.FOLLOWER);
   }
 
   @Test
