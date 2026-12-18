@@ -8,6 +8,7 @@
 package io.camunda.microbenchmarks.msgpack;
 
 import io.camunda.microbenchmarks.msgpack.Pojo.POJOEnum;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.msgpack.pojo.Decoding;
 import io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue;
 import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
@@ -15,7 +16,6 @@ import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
 import io.camunda.zeebe.msgpack.pojo.RequiredInt;
 import io.camunda.zeebe.msgpack.pojo.RequiredLong;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
-import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
 
