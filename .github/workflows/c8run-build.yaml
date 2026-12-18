@@ -107,12 +107,12 @@ jobs:
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
-          role: ${{ secrets.VAULT_JWT_ROLE }}
+          role: smx-gha-c8run
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/products/distribution/ci NEXUS_USERNAME;
-            secret/data/products/distribution/ci NEXUS_PASSWORD;
+            secret/data/products/smx/ci/nexus-c8run USER | NEXUS_USERNAME;
+            secret/data/products/smx/ci/nexus-c8run PASSWORD | NEXUS_PASSWORD;
 
       - name: Download Camunda Core Dist
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -169,12 +169,12 @@ jobs:
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
-          role: ${{ secrets.VAULT_JWT_ROLE }}
+          role: smx-gha-c8run
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/products/distribution/ci NEXUS_USERNAME;
-            secret/data/products/distribution/ci NEXUS_PASSWORD;
+            secret/data/products/smx/ci/nexus-c8run USER | NEXUS_USERNAME;
+            secret/data/products/smx/ci/nexus-c8run PASSWORD | NEXUS_PASSWORD;
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
