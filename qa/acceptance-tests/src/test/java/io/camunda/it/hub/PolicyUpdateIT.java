@@ -30,9 +30,13 @@ import io.camunda.fanout.protocol.model.PolicyMembership;
 import io.camunda.fanout.protocol.model.PolicyRole;
 import io.camunda.fanout.protocol.model.PolicyTenant;
 import io.camunda.fanout.protocol.model.PolicyUpserts;
+import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.PolicyUpdateIntent;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
+import io.camunda.zeebe.test.util.record.RecordingExporter;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -63,6 +67,7 @@ final class PolicyUpdateIT {
       new TestStandaloneBroker()
           .withUnauthenticatedAccess()
           .withProperty(UNIFIED_CONFIG_PROPERTY_CAMUNDA_DATABASE_TYPE, "none")
+          .withRecordingExporter(true)
           .withProperty("camunda.hub.base-url", HUB.baseUrl())
           .withProperty("camunda.hub.managed", true)
           .withProperty("camunda.hub.target", target)
@@ -250,6 +255,26 @@ final class PolicyUpdateIT {
     awaitReports(tuple(1L, ApplyResult.REJECTED));
     assertThat(FanoutStubs.reports(HUB, target).getFirst().reason())
         .contains("only supported types", "ROBOT");
+  }
+
+  @Test
+  void shouldNotSetUpIdentityOnAHubManagedTenant() {
+    // given a fresh start that records everything from the first record on, as the extension
+    // clears the recorded records only after the broker started
+    broker.stop();
+    RecordingExporter.reset();
+    broker.start().awaitCompleteTopology();
+
+    // when the engine applies a change set
+    HUB.stubFor(feedEvent(1, delta(0, 1, upserts(), deletions())));
+    RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.VERSION_COMMITTED)
+        .filter(update -> update.getValue().getPolicyId().equals(policyId))
+        .getFirst();
+
+    // then no identity setup ran before it; the records are exported in order
+    assertThat(RecordingExporter.getRecords())
+        .extracting(Record::getValueType)
+        .doesNotContain(ValueType.IDENTITY_SETUP);
   }
 
   /** Waits until Hub received exactly these reports, as (sequence, result), in this order. */
