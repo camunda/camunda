@@ -444,8 +444,9 @@ abstract class IncidentUpdateRepositoryIT {
           .succeedsWithin(REQUEST_TIMEOUT)
           .extracting(
               PendingIncidentUpdateBatch::highestPosition,
+              PendingIncidentUpdateBatch::highestStorageOrdinalPositions,
               PendingIncidentUpdateBatch::newIncidentStates)
-          .containsExactly(-1L, Collections.emptyMap());
+          .containsExactly(null, Collections.emptyMap(), Collections.emptyMap());
     }
 
     @Test
@@ -492,7 +493,10 @@ abstract class IncidentUpdateRepositoryIT {
 
         // then
         Awaitility.await()
-            .until(() -> metadata.getIncidentQueueState().fromPosition() == incidentUpdatePosition);
+            .until(
+                () ->
+                    metadata.getIncidentQueueState().getFromPositionOrStart()
+                        == incidentUpdatePosition);
       }
     }
   }
@@ -793,7 +797,8 @@ abstract class IncidentUpdateRepositoryIT {
         // first, so the lagging lower entry is visible and processed alongside the higher one
         task.execute().toCompletableFuture().join();
         Awaitility.await()
-            .until(() -> metadata.getIncidentQueueState().fromPosition() == HIGHER_POSITION);
+            .until(
+                () -> metadata.getIncidentQueueState().getFromPositionOrStart() == HIGHER_POSITION);
 
         // then - both incidents transition out of PENDING; the lower one is not skipped
         final var incidents =
@@ -806,7 +811,8 @@ abstract class IncidentUpdateRepositoryIT {
             .hasSize(2)
             .allSatisfy(
                 incident -> assertThat(incident.getState()).isEqualTo(IncidentState.ACTIVE));
-        assertThat(metadata.getIncidentQueueState().fromPosition()).isEqualTo(HIGHER_POSITION);
+        assertThat(metadata.getIncidentQueueState().getFromPositionOrStart())
+            .isEqualTo(HIGHER_POSITION);
       }
     }
 

@@ -29,7 +29,7 @@ class PendingIncidentUpdateBatchTest {
     final var batch = PendingIncidentUpdateBatch.from(updates);
 
     // then
-    assertThat(batch).isEqualTo(new PendingIncidentUpdateBatch(-1L, Map.of(), Map.of()));
+    assertThat(batch).isEqualTo(new PendingIncidentUpdateBatch(null, Map.of(), Map.of()));
   }
 
   @Test
@@ -104,5 +104,20 @@ class PendingIncidentUpdateBatchTest {
                     IncidentState.MIGRATED,
                     4L,
                     IncidentState.ACTIVE)));
+  }
+
+  @Test
+  void shouldHaveNullHighestPositionWhenOnlyStorageOrdinalsPresent() {
+    // given
+    final var updates = List.of(new PendingIncidentUpdate(1L, 100L, ORDINAL, "CREATED"));
+
+    // when
+    final var batch = PendingIncidentUpdateBatch.from(updates);
+
+    // then
+    assertThat(batch)
+        .isEqualTo(
+            new PendingIncidentUpdateBatch(
+                null, Map.of(ORDINAL, 100L), Map.of(1L, IncidentState.ACTIVE)));
   }
 }

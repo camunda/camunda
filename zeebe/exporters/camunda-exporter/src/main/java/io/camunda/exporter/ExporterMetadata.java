@@ -84,11 +84,14 @@ public final class ExporterMetadata {
   @JsonIgnore
   public IncidentQueueState getIncidentQueueState() {
     return IncidentQueueState.of(
-        lastIncidentUpdatePosition, Map.copyOf(lastStorageOrdinalIncidentUpdatePositions));
+        lastIncidentUpdatePosition == UNSET_POSITION ? null : lastIncidentUpdatePosition,
+        Map.copyOf(lastStorageOrdinalIncidentUpdatePositions));
   }
 
   public void setIncidentQueueState(final IncidentQueueState queueState) {
-    setLastIncidentUpdatePosition(queueState.fromPosition());
+    if (queueState.fromPosition() != null) {
+      setLastIncidentUpdatePosition(queueState.fromPosition());
+    }
     setLastStorageOrdinalIncidentUpdatePositions(queueState.storageOrdinalFromPositions());
   }
 

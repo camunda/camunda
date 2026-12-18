@@ -51,7 +51,7 @@ final class IncidentUpdateTaskQueries {
             anyOf(
                 not(exists(PostImporterQueueTemplate.STORAGE_ORDINAL)),
                 term(PostImporterQueueTemplate.STORAGE_ORDINAL, StorageOrdinalRelated.MAIN_INDEX)),
-            positionRangeQuery(queueState.fromPosition(), exportedPosition)));
+            positionRangeQuery(queueState.getFromPositionOrStart(), exportedPosition)));
 
     // then build the clauses for each ordinal that we have seen before
     queueState.storageOrdinalFromPositions().entrySet().stream()

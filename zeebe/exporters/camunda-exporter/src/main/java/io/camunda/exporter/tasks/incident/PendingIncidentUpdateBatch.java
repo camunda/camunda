@@ -21,7 +21,7 @@ import java.util.Map;
  * by incident key.
  */
 public record PendingIncidentUpdateBatch(
-    long highestPosition,
+    Long highestPosition,
     Map<Integer, Long> highestStorageOrdinalPositions,
     Map<Long, IncidentState> newIncidentStates) {
   static PendingIncidentUpdateBatch from(final List<PendingIncidentUpdate> updates) {
@@ -31,7 +31,7 @@ public record PendingIncidentUpdateBatch(
     // wall clock) result
     final Map<Long, IncidentState> newIncidentStates = new HashMap<>();
     final Map<Integer, Long> highestStorageOrdinalPositions = new HashMap<>();
-    var highestPosition = -1L;
+    Long highestPosition = null;
     for (final var update : updates) {
       final var newState = IncidentState.createFrom(update.intent());
       if (newState == null) {
@@ -45,7 +45,7 @@ public record PendingIncidentUpdateBatch(
       final var storageOrdinal = update.storageOrdinal();
       if (storageOrdinal != null && storageOrdinal != StorageOrdinalRelated.MAIN_INDEX) {
         highestStorageOrdinalPositions.merge(storageOrdinal, update.position(), Math::max);
-      } else if (update.position() > highestPosition) {
+      } else if (highestPosition == null || update.position() > highestPosition) {
         highestPosition = update.position();
       }
     }

@@ -195,7 +195,7 @@ public interface IncidentUpdateRepository extends AutoCloseable {
     public CompletionStage<PendingIncidentUpdateBatch> getPendingIncidentsBatch(
         final IncidentQueueState queueState, final int size) {
       return CompletableFuture.completedFuture(
-          new PendingIncidentUpdateBatch(-1, Collections.emptyMap(), Collections.emptyMap()));
+          new PendingIncidentUpdateBatch(null, Collections.emptyMap(), Collections.emptyMap()));
     }
 
     @Override

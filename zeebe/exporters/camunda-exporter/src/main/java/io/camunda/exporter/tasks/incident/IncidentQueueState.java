@@ -10,17 +10,21 @@ package io.camunda.exporter.tasks.incident;
 import java.util.Map;
 
 public record IncidentQueueState(
-    long fromPosition, Map<Integer, Long> storageOrdinalFromPositions) {
-  public static IncidentQueueState of(final long position) {
-    return of(position, Map.of());
+    Long fromPosition, Map<Integer, Long> storageOrdinalFromPositions) {
+  public static IncidentQueueState of(final Long fromPosition) {
+    return of(fromPosition, Map.of());
   }
 
   public static IncidentQueueState of(
-      final long position, final Map<Integer, Long> storageOrdinalFromPositions) {
-    return new IncidentQueueState(position, storageOrdinalFromPositions);
+      final Long fromPosition, final Map<Integer, Long> storageOrdinalFromPositions) {
+    return new IncidentQueueState(fromPosition, storageOrdinalFromPositions);
   }
 
   public static IncidentQueueState none() {
-    return of(-1L);
+    return of(null);
+  }
+
+  public long getFromPositionOrStart() {
+    return fromPosition != null ? fromPosition : -1L;
   }
 }

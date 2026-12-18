@@ -79,7 +79,7 @@ final class IncidentUpdateTaskTest {
         .thenReturn(
             CompletableFuture.completedFuture(
                 new PendingIncidentUpdateBatch(
-                    -1, Collections.emptyMap(), Collections.emptyMap())));
+                    null, Collections.emptyMap(), Collections.emptyMap())));
   }
 
   @Test
@@ -110,7 +110,7 @@ final class IncidentUpdateTaskTest {
         .thenAnswer(
             invocation -> {
               executor.schedule(
-                  () -> pending.complete(new PendingIncidentUpdateBatch(-1, Map.of(), Map.of())),
+                  () -> pending.complete(new PendingIncidentUpdateBatch(null, Map.of(), Map.of())),
                   1,
                   TimeUnit.DAYS);
               submitted.complete(null);
@@ -146,7 +146,7 @@ final class IncidentUpdateTaskTest {
     final var task =
         new IncidentUpdateTask(
             metadata, repository, false, 10, EXECUTOR, incidentNotifier, metrics, LOGGER);
-    metadata.setIncidentQueueState(IncidentQueueState.of(5));
+    metadata.setIncidentQueueState(IncidentQueueState.of(5L));
 
     // when
     task.execute().toCompletableFuture().join();
@@ -194,7 +194,7 @@ final class IncidentUpdateTaskTest {
    */
   @Nested
   final class IncidentTreePathTest {
-    private final int highestPosition = 10;
+    private final long highestPosition = 10;
 
     private final ProcessInstanceDocument parentProcessInstance =
         new ProcessInstanceDocument(
@@ -899,7 +899,7 @@ final class IncidentUpdateTaskTest {
           .thenReturn(
               CompletableFuture.completedFuture(
                   new PendingIncidentUpdateBatch(
-                      10, Map.of(), Map.of(incident.incident().getKey(), IncidentState.ACTIVE))));
+                      10L, Map.of(), Map.of(incident.incident().getKey(), IncidentState.ACTIVE))));
       when(repository.getIncidentDocuments(any()))
           .thenReturn(CompletableFuture.completedFuture(List.of(incident)));
       when(repository.getProcessInstances(any()))

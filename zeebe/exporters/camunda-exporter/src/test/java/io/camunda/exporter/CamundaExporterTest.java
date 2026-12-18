@@ -216,7 +216,7 @@ final class CamundaExporterTest {
       final var expected = new ExporterMetadata(TestObjectMapper.objectMapper());
       final var metadata = new ExporterMetadata(TestObjectMapper.objectMapper());
       exporter = new CamundaExporter(targetIndexLocator, resourceProvider, metadata);
-      expected.setIncidentQueueState(IncidentQueueState.of(3));
+      expected.setIncidentQueueState(IncidentQueueState.of(3L));
       expected.setFirstUserTaskKey(TaskImplementation.JOB_WORKER, 5);
       expected.setFirstUserTaskKey(TaskImplementation.ZEEBE_USER_TASK, 5);
       metadata.setIncidentQueueState(IncidentQueueState.none());
@@ -229,7 +229,7 @@ final class CamundaExporterTest {
       exporter.open(testController);
 
       // then
-      assertThat(metadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(3));
+      assertThat(metadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(3L));
       assertThat(metadata.getFirstUserTaskKey(TaskImplementation.JOB_WORKER)).isEqualTo(5);
       assertThat(metadata.getFirstUserTaskKey(TaskImplementation.ZEEBE_USER_TASK)).isEqualTo(5);
     }
@@ -247,7 +247,7 @@ final class CamundaExporterTest {
       final var expected = new ExporterMetadata(TestObjectMapper.objectMapper());
       exporter = new CamundaExporter(targetIndexLocator, resourceProvider, expected);
 
-      expected.setIncidentQueueState(IncidentQueueState.of(5));
+      expected.setIncidentQueueState(IncidentQueueState.of(5L));
       expected.setFirstUserTaskKey(TaskImplementation.JOB_WORKER, 10);
       expected.setFirstUserTaskKey(TaskImplementation.ZEEBE_USER_TASK, 10);
 
@@ -261,7 +261,7 @@ final class CamundaExporterTest {
       // then
       final var actual = new ExporterMetadata(TestObjectMapper.objectMapper());
       testController.readMetadata().ifPresent(actual::deserialize);
-      assertThat(actual.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(5));
+      assertThat(actual.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(5L));
       assertThat(actual.getFirstUserTaskKey(TaskImplementation.JOB_WORKER)).isEqualTo(10);
       assertThat(actual.getFirstUserTaskKey(TaskImplementation.ZEEBE_USER_TASK)).isEqualTo(10);
     }
