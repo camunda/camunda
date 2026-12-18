@@ -9,6 +9,11 @@
 # --no-network it also gets a network namespace with no interface up; test runs
 # go without it, since the environment they test listens on the host's loopback.
 #
+# /usr, /opt and /etc are read-only in that namespace. Hosted images leave
+# directories there writable by everyone, some behind symlinks (the cached JDK
+# links into /usr/lib/jvm, mvn into /usr/share), and the runner later executes
+# them.
+#
 # Usage: sudo -n oc-agent-exec [--no-network] -- <command> [args]...
 set -euo pipefail
 
@@ -23,6 +28,11 @@ fi
 
 # shellcheck disable=SC2016 # expanded by the inner shell
 exec unshare "${unshare_args[@]}" -- /bin/bash -c '
+  for dir in /usr /opt /etc; do
+    if [ -d "$dir" ] && [ ! -L "$dir" ]; then
+      mount --bind "$dir" "$dir" && mount -o remount,bind,ro "$dir" || exit 1
+    fi
+  done
   for dir in /run/systemd/resolve /run/dbus /run/nscd; do
     if [ -d "$dir" ] && [ ! -L "$dir" ]; then
       mount -t tmpfs -o mode=000,size=4k oc-agent-hidden "$dir" || exit 1

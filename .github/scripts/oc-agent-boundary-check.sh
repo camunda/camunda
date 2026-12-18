@@ -88,9 +88,12 @@ else
   done
   # Nothing this user runs may sit where the sandbox user can write: not the
   # wrappers and hook, nor node, npx or Claude Code (oc-agent-sandbox-setup.sh).
+  # -L follows symlinks to their targets, such as the cached JDK in /usr/lib/jvm;
+  # sticky directories such as /tmp are allowed, as for the parents below.
   while read -r dir; do
     [ -n "$dir" ] && [ -e "$dir" ] || continue
-    found=$(as_agent find "$dir" -xdev ! -type l -writable -print -quit 2>/dev/null)
+    found=$(as_agent find -L "$dir" -xdev \( -type f -o -type d \) -writable \
+      ! \( -type d -perm -1000 \) -print -quit 2>/dev/null)
     parent=$dir
     while [ -z "$found" ] && [ "$parent" != / ]; do
       parent=$(dirname "$parent")
