@@ -63,7 +63,43 @@ final class ConfigurationSecretReferenceValidationTest {
   }
 
   @Test
-  void shouldRejectAReferenceInAnExporterArgument() {
+  void shouldAcceptAReferenceInTheCredentialsOfAnExporterThatComesWithCamunda() {
+    // given
+    final var properties =
+        Map.<String, Object>of(
+            STORE,
+            "/etc/secrets",
+            "camunda.data.exporters.optimize.class-name",
+            "io.camunda.zeebe.exporter.ElasticsearchExporter",
+            "camunda.data.exporters.optimize.args.authentication.username",
+            "secret:optimize-username",
+            "camunda.data.exporters.optimize.args.authentication.password",
+            "secret:optimize-password");
+
+    // when / then
+    assertThatCode(() -> resolve(properties)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldRejectAReferenceInAnotherArgumentOfAnExporterThatComesWithCamunda() {
+    // given
+    final var properties =
+        Map.<String, Object>of(
+            STORE,
+            "/etc/secrets",
+            "camunda.data.exporters.optimize.class-name",
+            "io.camunda.zeebe.exporter.ElasticsearchExporter",
+            "camunda.data.exporters.optimize.args.url",
+            "secret:optimize-url");
+
+    // when / then
+    assertThatThrownBy(() -> resolve(properties))
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining("data.exporters.optimize.args.url doesn't accept");
+  }
+
+  @Test
+  void shouldAcceptAReferenceInAnyArgumentOfAnotherExporter() {
     // given
     final var properties =
         Map.<String, Object>of(
@@ -71,13 +107,13 @@ final class ConfigurationSecretReferenceValidationTest {
             "/etc/secrets",
             "camunda.data.exporters.custom.class-name",
             "com.acme.Exporter",
-            "camunda.data.exporters.custom.args.password",
-            "secret:custom");
+            "camunda.data.exporters.custom.args.url",
+            "secret:custom-url",
+            "camunda.data.exporters.custom.args.auth.tokens[0]",
+            "secret:custom-token");
 
     // when / then
-    assertThatThrownBy(() -> resolve(properties))
-        .isInstanceOf(UnifiedConfigurationException.class)
-        .hasMessageContaining("data.exporters.custom.args.password doesn't accept");
+    assertThatCode(() -> resolve(properties)).doesNotThrowAnyException();
   }
 
   @Test

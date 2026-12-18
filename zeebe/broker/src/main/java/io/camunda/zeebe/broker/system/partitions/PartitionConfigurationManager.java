@@ -206,6 +206,32 @@ final class PartitionConfigurationManager {
     return exporterEnabled;
   }
 
+  /**
+   * Restarts the exporter with its current descriptor, preserving its position. If the director
+   * isn't running, the next role transition picks up the descriptor.
+   *
+   * <p>Call from the ZeebePartition actor because this accesses PartitionContext.
+   *
+   * @return a future that completes when the old exporter closes
+   */
+  ActorFuture<Void> restartExporter(final String exporterId) {
+    final var exporterRestarted = executor.<Void>createFuture();
+    getExporterDescriptor(exporterId)
+        .ifRightOrLeft(
+            descriptor -> {
+              final var exporterDirector = context.getExporterDirector();
+              if (exporterDirector != null) {
+                exporterDirector
+                    .restartExporter(exporterId, descriptor)
+                    .onComplete(exporterRestarted);
+              } else {
+                exporterRestarted.complete(null);
+              }
+            },
+            exporterRestarted::completeExceptionally);
+    return exporterRestarted;
+  }
+
   private Either<Exception, ExporterDescriptor> validateAndGetDescriptor(
       final String exporterId, final String initializeFrom) {
     if (initializeFrom == null) {

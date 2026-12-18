@@ -242,8 +242,8 @@ final class StateStoreIT {
               return withOutcome(doc, "failed:stale");
             });
 
-    // then the write is refused without even building the change
-    assertThat(result).isInstanceOf(WriteResult.Superseded.class);
+    // then the write is refused without even building the change, and names the new owner
+    assertThat(result).isEqualTo(new WriteResult.Superseded(owned));
     assertThat(applied).hasValue(0);
     assertThat(readState()).isEqualTo(owned);
   }
@@ -277,7 +277,7 @@ final class StateStoreIT {
     final var result = first.write(doc -> withOutcome(doc, "done"));
 
     // then the first instance could not recreate it
-    assertThat(result).isInstanceOf(WriteResult.Superseded.class);
+    assertThat(result).isEqualTo(new WriteResult.Superseded(null));
     assertThat(new StateStore(client, new Retrier()).read()).isEmpty();
   }
 
@@ -290,7 +290,7 @@ final class StateStoreIT {
     first.acquire(job);
     final var owned = second.acquire(job);
     assertThat(first.write(doc -> withOutcome(doc, "failed:first")))
-        .isInstanceOf(WriteResult.Superseded.class);
+        .isEqualTo(new WriteResult.Superseded(owned));
 
     // when it reads the new owner's document and tries again
     first.read();

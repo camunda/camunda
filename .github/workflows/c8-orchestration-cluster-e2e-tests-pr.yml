@@ -48,6 +48,13 @@ permissions: {}
 
 jobs:
   suite:
+    # Agent-written branches hold code no person has read yet, and this job
+    # runs it with Vault access. Their reviewer starts the on-demand run once
+    # the diff looks safe.
+    if: >-
+      !startsWith(github.head_ref, 'fix/nightly-')
+      && !startsWith(github.head_ref, 'auto/unskip-')
+      && !startsWith(github.head_ref, 'flaky-fix/')
     uses: ./.github/workflows/c8-orchestration-cluster-e2e-tests-pr-reusable.yml
     secrets: inherit
     permissions:

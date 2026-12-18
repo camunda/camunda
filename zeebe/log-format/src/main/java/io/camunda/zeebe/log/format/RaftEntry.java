@@ -34,8 +34,8 @@ public sealed interface RaftEntry {
   }
 
   /**
-   * Opens a {@link RawLogRecordCursor} over the encoded log records carried by this entry.
-   * Configuration and initial entries return an empty cursor.
+   * Opens a {@link RawLogRecordCursor} over the encoded log records carried by this entry. Only
+   * application entries yield records.
    */
   default RawLogRecordCursor<RuntimeException> records() {
     return RawLogRecordScanner.EMPTY_CURSOR;
@@ -134,9 +134,15 @@ public sealed interface RaftEntry {
 
   /**
    * A Raft entry type introduced by a newer schema version (mirrors {@link MemberType#UNKNOWN}).
-   * Its body is not decoded and it holds no application records.
+   * Its body is not decoded and its record cursor is empty.
    *
    * @param rawType the entry type value as written in the log
+   * @param data a zero-copy view of the entry body after the RaftLogEntry block, possibly empty
    */
-  record Unknown(long term, short rawType) implements RaftEntry {}
+  record Unknown(long term, short rawType, DirectBuffer data) implements RaftEntry {
+
+    public Unknown {
+      Objects.requireNonNull(data, "data");
+    }
+  }
 }

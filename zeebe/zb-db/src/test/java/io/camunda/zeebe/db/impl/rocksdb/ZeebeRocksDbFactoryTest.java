@@ -174,6 +174,7 @@ final class ZeebeRocksDbFactoryTest {
         .isEqualTo(DataBlockIndexType.kDataBlockBinaryAndHash);
     assertThat(tableConfig.dataBlockHashTableUtilRatio()).isEqualTo(0.75);
     assertThat(tableConfig.wholeKeyFiltering()).isTrue();
+    assertThat(tableConfig.uniformCvThreshold()).isEqualTo(-1);
   }
 
   @Test

@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.management;
 
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 public interface BrokerAdminService {
 
@@ -43,6 +44,15 @@ public interface BrokerAdminService {
    * snapshot interval.
    */
   void takeSnapshot();
+
+  /**
+   * Restarts the exporter with new arguments, preserving its position on each partition.
+   *
+   * @return a future that completes when all partitions close the old exporter, or fails if the
+   *     partitions haven't started or the exporter rejects the arguments
+   * @see io.camunda.zeebe.broker.partitioning.PartitionManager#restartExporter(String, Map)
+   */
+  CompletableFuture<Void> restartExporter(String exporterId, Map<String, Object> args);
 
   /**
    * Returns {@link PartitionStatus} of all partitions running on this broker.

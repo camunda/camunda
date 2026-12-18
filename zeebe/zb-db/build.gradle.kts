@@ -1,5 +1,6 @@
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.test-jar-conventions")
 }
 
@@ -22,3 +23,7 @@ dependencies {
 }
 
 description = "Zeebe DB"
+
+// ZeebeRocksDbPreviousMinorIT needs the previous minor's classpath. Only
+// src/previous-minor/check.sh runs it, also in CI.
+tasks.named<Test>("it") { exclude("**/ZeebeRocksDbPreviousMinorIT.class") }

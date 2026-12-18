@@ -8,10 +8,12 @@
 package io.camunda.zeebe.engine.processing.hub;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
+import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -48,9 +50,15 @@ final class HubUpdateSchedulerRegistrationTest {
         .hasSize(1);
   }
 
+  @SuppressWarnings("unchecked")
   private static TypedRecordProcessors addHubProcessors(final EngineConfiguration config) {
     final var processors = TypedRecordProcessors.processors();
-    HubProcessors.addHubProcessors(processors, FanoutFactories.NOT_CONNECTED, config);
+    HubProcessors.addHubProcessors(
+        processors,
+        () -> mock(ScheduledTaskState.class),
+        state -> mock(HubEventHandler.class),
+        FanoutFactories.NOT_CONNECTED,
+        config);
     return processors;
   }
 }

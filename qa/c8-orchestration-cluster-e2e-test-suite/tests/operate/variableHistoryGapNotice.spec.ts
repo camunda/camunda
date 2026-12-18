@@ -82,7 +82,7 @@ test.describe('Variable History - earlier changes not recorded', () => {
       await operateVariableHistoryPage.openHistory('total');
       await expect(operateVariableHistoryPage.changeRows).toHaveCount(1);
       expect(await operateVariableHistoryPage.gapNoticePosition()).toBe(
-        'below',
+        'above',
       );
       await operateVariableHistoryPage.toggleSort();
       await expect(operateVariableHistoryPage.sortButton).toHaveAccessibleName(

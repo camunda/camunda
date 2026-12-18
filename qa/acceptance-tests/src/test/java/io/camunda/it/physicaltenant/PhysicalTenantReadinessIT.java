@@ -122,6 +122,7 @@ final class PhysicalTenantReadinessIT {
     final var tenants = tenants(healthyStorage(), healthyStorage());
     try (final var broker = startBroker(tenants, workingDirectory)) {
       awaitReadiness(broker, 200, "UP");
+      final var since = awaitRunningTenant(broker, "UP");
 
       // when - tenant A enters recovery, without a restart
       changeMode(broker, TENANT_A, "RECOVERING");
@@ -129,6 +130,12 @@ final class PhysicalTenantReadinessIT {
 
       // then - its schema stays initialized, but the node is DEGRADED and its searches are rejected
       awaitReadiness(broker, 200, "DEGRADED");
+      assertThat(awaitRunningTenant(broker, "DEGRADED")).isEqualTo(since);
+      for (final var group : List.of("startup", "liveness", "readiness")) {
+        final var probe = send(HttpRequest.newBuilder(broker.actuatorUri("health", group)).GET());
+        assertThat(probe.statusCode()).as(group).isEqualTo(200);
+        assertThat(probe.body()).as(group).doesNotContain("physicalTenants");
+      }
       assertThat(tenantStates(broker)).containsExactly("INITIALIZED", "INITIALIZED");
       assertThat(searchStatus(broker, TENANT_A)).isEqualTo(503);
       assertThat(searchStatus(broker, DEFAULT_TENANT)).isEqualTo(200);
@@ -144,6 +151,7 @@ final class PhysicalTenantReadinessIT {
 
       // then
       awaitReadiness(broker, 200, "UP");
+      assertThat(awaitRunningTenant(broker, "UP")).isEqualTo(since);
       assertThat(searchStatus(broker, TENANT_A)).isEqualTo(200);
     }
   }
@@ -240,12 +248,32 @@ final class PhysicalTenantReadinessIT {
                 assertThat(tenantStates(broker)).containsExactly(defaultTenantState, tenantAState));
   }
 
+  private static String awaitRunningTenant(final TestStandaloneBroker broker, final String status) {
+    final var tenants =
+        Awaitility.await("default tenant reports UP and tenant A reports " + status)
+            .atMost(TIMEOUT)
+            .until(
+                () -> health(broker).at("/components/physicalTenants/details"),
+                details ->
+                    "UP".equals(details.path(DEFAULT_TENANT).path("status").asText())
+                        && status.equals(details.path(TENANT_A).path("status").asText()));
+    final var tenant = tenants.path(TENANT_A);
+    assertThat(tenant.path("state").asText()).isEqualTo("RUNNING");
+    final var since = tenant.path("since").asText("");
+    assertThat(since).isNotBlank();
+    return since;
+  }
+
+  private static JsonNode health(final TestStandaloneBroker broker)
+      throws IOException, InterruptedException {
+    return OBJECT_MAPPER.readTree(
+        send(HttpRequest.newBuilder(broker.actuatorUri("health")).GET()).body());
+  }
+
   private static List<String> tenantStates(final TestStandaloneBroker broker)
       throws IOException, InterruptedException {
     final JsonNode details =
-        OBJECT_MAPPER
-            .readTree(send(HttpRequest.newBuilder(broker.actuatorUri("health")).GET()).body())
-            .at("/components/physicalTenantSchemaInitialization/details");
+        health(broker).at("/components/physicalTenantSchemaInitialization/details");
     return List.of(
         details.at("/" + DEFAULT_TENANT + "/state").asText(),
         details.at("/" + TENANT_A + "/state").asText());

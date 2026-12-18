@@ -17,6 +17,7 @@ import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.db.impl.DefaultColumnFamily;
 import io.camunda.zeebe.db.impl.DefaultZeebeDbFactory;
 import java.io.File;
+import java.util.ArrayList;
 import org.agrona.collections.MutableBoolean;
 import org.agrona.collections.MutableInteger;
 import org.agrona.collections.MutableReference;
@@ -173,6 +174,23 @@ final class ZeebeTransactionIsolationTest {
           readCf.forEach((k, v) -> found.set(found.get() || k.toString().equals("key")));
           assertThat(found.get()).isTrue();
         });
+  }
+
+  @Test
+  void shouldCountCommittedKeysOfDifferentLengthsDuringIteration() {
+    // given - the reader has never serialized the long key into its own key buffer
+    final var longKey = new DbString();
+    longKey.wrapString("x".repeat(512));
+    writeCf.upsert(longKey, value);
+    writeCf.upsert(key, value);
+
+    // when
+    final var counts = new ArrayList<Long>();
+    readCf.forEach((k, v) -> counts.add(readCf.countEqualPrefix(k)));
+
+    // then
+    assertThat(counts).containsExactly(1L, 1L);
+    assertThat(readCf.countEqualPrefix(key)).isOne();
   }
 
   @Test

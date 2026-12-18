@@ -57,6 +57,11 @@ public class ColumnFamilyContext {
     return keyBuffer.byteArray();
   }
 
+  byte[] keyScratch(final int length) {
+    keyBuffer.checkLimit(length);
+    return keyBuffer.byteArray();
+  }
+
   public int writeValue(final DbValue value) {
     return value.write(valueBuffer, 0);
   }

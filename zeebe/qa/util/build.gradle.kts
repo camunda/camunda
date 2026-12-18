@@ -1,4 +1,10 @@
-plugins { id("buildlogic.server-conventions") }
+// zeebe/qa/pom.xml skips Surefire and runs every test class through Failsafe. The classes are named
+// *Test but start a broker, and CI runs this module in IT_DISTRIBUTED, so keep them on `it`
+// (`test` is a no-op) rather than routing them through `test`.
+plugins {
+  id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-module-conventions")
+}
 
 dependencies {
   implementation(project(":configuration"))

@@ -168,6 +168,7 @@ public class ReportService implements CollectionReferencingService {
     Optional.ofNullable(definitionDto.getData())
         .ifPresent(
             data -> {
+              validateNotAgentRunReport(data);
               ValidationHelper.validateProcessFilters(data.getFilter());
               Optional.ofNullable(data.getConfiguration())
                   .ifPresent(
@@ -426,6 +427,7 @@ public class ReportService implements CollectionReferencingService {
     if (isSystemGeneratedReport(currentReportVersion)) {
       throw new OptimizeValidationException("System-generated reports cannot be updated");
     }
+    validateNotAgentRunReport(updatedReport.getData());
     getReportWithEditAuthorization(userId, currentReportVersion);
     ensureCompliesWithCollectionScope(
         userId, currentReportVersion.getCollectionId(), updatedReport);
@@ -673,6 +675,21 @@ public class ReportService implements CollectionReferencingService {
       } else if (reportDescription.isEmpty()) {
         throw new OptimizeValidationException("Report descriptions cannot be non-null and empty");
       }
+    }
+  }
+
+  /**
+   * The agent run report parts only serve the seeded agent insights reports that Hub reads, so a
+   * user cannot save a report of their own with them. The seeded reports are written through {@link
+   * ReportWriter} directly and never reach this check.
+   */
+  private void validateNotAgentRunReport(final ProcessReportDataDto data) {
+    final List<String> agentRunOnlyParts = data.getAgentRunOnlyParts();
+    if (!agentRunOnlyParts.isEmpty()) {
+      throw new BadRequestException(
+          "The report uses "
+              + String.join(", ", agentRunOnlyParts)
+              + ", which only the agent insights reports may use.");
     }
   }
 
