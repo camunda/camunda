@@ -30,8 +30,8 @@ jobs:
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/github.com/organizations/camunda NEXUS_USR;
-            secret/data/github.com/organizations/camunda NEXUS_PSW;
+            secret/data/products/camunda/ci/nexus USER | NEXUS_MIRROR_USER;
+            secret/data/products/camunda/ci/nexus PASSWORD | NEXUS_MIRROR_PASSWORD;
       - name: Setup Java
         uses: actions/setup-java@8df1039502a15bceb9433410b1a100fbe190c53b # v4
         with:
@@ -44,10 +44,10 @@ jobs:
           githubServer: false
           servers: |
             [{
-               "id": "camunda-nexus",
-               "username": "${{ steps.secrets.outputs.NEXUS_USR }}",
-               "password": "${{ steps.secrets.outputs.NEXUS_PSW }}"
+               "id": "nexus-mirror",
+               "username": "${{ steps.secrets.outputs.NEXUS_MIRROR_USER }}",
+               "password": "${{ steps.secrets.outputs.NEXUS_MIRROR_PASSWORD }}"
              }]
-          mirrors: '[{"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "camunda-nexus", "mirrorOf": "*", "name": "camunda Nexus"}]'
+          mirrors: '[{"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "nexus-mirror", "mirrorOf": "*", "name": "camunda Nexus"}]'
       - name: Run checks
         run: mvn -f optimize/pom.xml -T1 -B -D skipTests -P !autoFormat,checkFormat -PrunAssembly verify
