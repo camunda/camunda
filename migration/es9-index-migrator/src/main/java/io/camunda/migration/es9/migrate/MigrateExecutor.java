@@ -149,8 +149,7 @@ public final class MigrateExecutor {
     classify().stream()
         .filter(c -> c.group() == group || c.action() == Action.BLOCKED)
         .forEach(c -> leftovers.add(c.index().name()));
-    leftovers.addAll(interrupted(group));
-    leftovers.addAll(unreadableCopies(group));
+    leftovers.addAll(unfinishedCopies(group));
     if (leftovers.isEmpty()) {
       return Optional.empty();
     }
@@ -161,14 +160,14 @@ public final class MigrateExecutor {
   }
 
   /**
-   * The temporary copies of the group's indices whose marker cannot be read. They are ES 8 indices,
-   * so the scan of the pre-8 indices does not see them, and they are not interrupted copies to
-   * continue, but they are not allowed to stay either.
+   * The copies that an earlier run left unfinished: the interrupted ones, and every temporary copy
+   * of the group's indices, whatever its marker says. Such a copy may hold the only copy of the
+   * data, and the scan of the pre-8 indices does not see it, because it is an ES 8 index.
    */
-  private SortedSet<String> unreadableCopies(final Group group) throws IOException {
-    final var names = new TreeSet<String>();
+  private SortedSet<String> unfinishedCopies(final Group group) throws IOException {
+    final var names = interrupted(group);
     for (final var copy : inspector.markers().copies()) {
-      if (copy.marker() == null && classifier.groupOf(TmpCopy.sourceName(copy.name())) == group) {
+      if (classifier.groupOf(TmpCopy.sourceName(copy.name())) == group) {
         names.add(copy.name());
       }
     }
@@ -199,18 +198,18 @@ public final class MigrateExecutor {
 
   /**
    * The result of a run that gave up before it changed anything. The state is clean, and the apps
-   * may start, only if no earlier run left an interrupted copy: its temporary copy can be the only
+   * may start, only if no earlier run left an unfinished copy: its temporary copy can be the only
    * copy of an index whose source is gone, and an app that starts then can create an empty index
    * under the source's name.
    */
   private ModeResult giveUpBeforeAnyChange(final Group group, final String reason)
       throws IOException {
-    final var interrupted = interrupted(group);
-    if (interrupted.isEmpty()) {
+    final var unfinished = unfinishedCopies(group);
+    if (unfinished.isEmpty()) {
       return new ModeResult.NeedsHumanClean(reason);
     }
     return new ModeResult.NeedsHumanUnclean(
-        reason + ", and an earlier run left interrupted copies of " + interrupted);
+        reason + ", and an earlier run left unfinished copies of " + unfinished);
   }
 
   /**
@@ -224,13 +223,13 @@ public final class MigrateExecutor {
     if (ilm.stop()) {
       return Optional.empty();
     }
-    final var interrupted = interrupted(group);
-    if (!interrupted.isEmpty()) {
+    final var unfinished = unfinishedCopies(group);
+    if (!unfinished.isEmpty()) {
       return Optional.of(
           new ModeResult.NeedsHumanUnclean(
               ReasonCode.ILM_NOT_STOPPED.with(
-                  "ILM did not reach STOPPED in time, and an earlier run left interrupted copies of "
-                      + interrupted)));
+                  "ILM did not reach STOPPED in time, and an earlier run left unfinished copies of "
+                      + unfinished)));
     }
     if (ilm.start()) {
       return Optional.of(
