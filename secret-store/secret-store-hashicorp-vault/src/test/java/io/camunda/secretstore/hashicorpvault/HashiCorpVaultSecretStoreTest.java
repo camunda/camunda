@@ -122,9 +122,14 @@ final class HashiCorpVaultSecretStoreTest {
           .isInstanceOf(SecretStoreUnavailableException.class);
       assertThatThrownBy(store::list).isInstanceOf(SecretStoreUnavailableException.class);
 
-      // and once Vault is unsealed, the store recovers by itself
+      // and once Vault is unsealed, the store recovers by itself. Unsealing only after Vault has
+      // refused a sign-in, so the store really goes from unavailable to available
+      await().atMost(Duration.ofSeconds(10)).until(() -> !vault.requests().isEmpty());
       vault.answering(200, StubVault.OK_BODY);
-      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> store.resolve(Set.of("a")));
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .ignoreException(SecretStoreUnavailableException.class)
+          .untilAsserted(() -> store.resolve(Set.of("a")));
     }
   }
 

@@ -50,7 +50,7 @@ final class HashiCorpVaultSessionTest {
       try (final var session = started(config, Map.of())) {
 
         // then
-        await().atMost(PATIENCE).untilAsserted(session::client);
+        awaitSignedIn(session);
         final var login = vault.requests().get(0);
         assertThat(login.rawPath()).isEqualTo("/v1/auth/approle/login");
         assertThat(login.body())
@@ -69,7 +69,7 @@ final class HashiCorpVaultSessionTest {
       try (final var session = started(config, Map.of("SECRET", " env-secret-id "))) {
 
         // then
-        await().atMost(PATIENCE).untilAsserted(session::client);
+        awaitSignedIn(session);
         assertThat(vault.requests().get(0).body()).contains("\"secret_id\":\"env-secret-id\"");
       }
     }
@@ -88,7 +88,7 @@ final class HashiCorpVaultSessionTest {
       try (final var session = started(config, Map.of())) {
 
         // then
-        await().atMost(PATIENCE).untilAsserted(session::client);
+        awaitSignedIn(session);
         final var login = vault.requests().get(0);
         assertThat(login.rawPath()).isEqualTo("/v1/auth/k8s/login");
         assertThat(login.body()).contains("\"role\":\"the-role\"", "\"jwt\":\"the-jwt\"");
@@ -112,8 +112,8 @@ final class HashiCorpVaultSessionTest {
       // when
       try (final var first = started(fromFile, Map.of());
           final var second = started(fromEnvironment, Map.of("TOKEN", "env-token"))) {
-        await().atMost(PATIENCE).untilAsserted(first::client);
-        await().atMost(PATIENCE).untilAsserted(second::client);
+        awaitSignedIn(first);
+        awaitSignedIn(second);
         first.client().logical().read("secret/a");
         second.client().logical().read("secret/a");
 
@@ -143,7 +143,7 @@ final class HashiCorpVaultSessionTest {
 
         // and recovers once Vault answers
         vault.answering(200, StubVault.OK_BODY);
-        await().atMost(PATIENCE).untilAsserted(session::client);
+        awaitSignedIn(session);
       }
     }
   }
@@ -216,7 +216,7 @@ final class HashiCorpVaultSessionTest {
         Files.writeString(jwt, "the-jwt");
 
         // then
-        await().atMost(PATIENCE).untilAsserted(session::client);
+        awaitSignedIn(session);
       }
     }
   }
@@ -277,7 +277,7 @@ final class HashiCorpVaultSessionTest {
       try (final var session = started(config, environment, MIN_DELAY, MAX_DELAY)) {
 
         // then
-        await().atMost(PATIENCE).untilAsserted(session::client);
+        awaitSignedIn(session);
         assertThat(calls).hasValueGreaterThan(1);
       }
     }
@@ -339,14 +339,18 @@ final class HashiCorpVaultSessionTest {
 
         // when
         Files.writeString(tokenFile, "the-token");
-        await().atMost(PATIENCE).untilAsserted(session::client);
+        awaitSignedIn(session);
 
-        // then
-        assertThat(log.messagesAt(Level.INFO))
-            .singleElement()
-            .asString()
-            .contains("is using the token it read", "after failing to")
-            .doesNotContain("signed in");
+        // then: the session logs after it publishes the client, so wait for the line too
+        await()
+            .atMost(PATIENCE)
+            .untilAsserted(
+                () ->
+                    assertThat(log.messagesAt(Level.INFO))
+                        .singleElement()
+                        .asString()
+                        .contains("is using the token it read", "after failing to")
+                        .doesNotContain("signed in"));
         assertThat(vault.requests()).isEmpty();
       }
     }
@@ -416,9 +420,9 @@ final class HashiCorpVaultSessionTest {
           final var third = started(token, Map.of())) {
         await().atMost(PATIENCE).until(() -> vault.requests().size() >= 6);
         vault.answering(200, success);
-        await().atMost(PATIENCE).untilAsserted(first::client);
-        await().atMost(PATIENCE).untilAsserted(second::client);
-        await().atMost(PATIENCE).untilAsserted(third::client);
+        awaitSignedIn(first);
+        awaitSignedIn(second);
+        awaitSignedIn(third);
       }
 
       // then
@@ -437,8 +441,8 @@ final class HashiCorpVaultSessionTest {
     try (final var vault = StubVault.http();
         final var one = started(tokenFromEnvironment(vault), Map.of("TOKEN", "token-one"));
         final var two = started(tokenFromEnvironment(vault), Map.of("TOKEN", "token-two"))) {
-      await().atMost(PATIENCE).untilAsserted(one::client);
-      await().atMost(PATIENCE).untilAsserted(two::client);
+      awaitSignedIn(one);
+      awaitSignedIn(two);
 
       // when
       one.client().logical().read("secret/a");
@@ -456,6 +460,14 @@ final class HashiCorpVaultSessionTest {
     config.tokenFile = null;
     config.tokenEnv = "TOKEN";
     return config;
+  }
+
+  /** Waits until signed in: the client is unavailable until then, which is not an assertion. */
+  private static void awaitSignedIn(final Running session) {
+    await()
+        .atMost(PATIENCE)
+        .ignoreException(SecretStoreUnavailableException.class)
+        .untilAsserted(session::client);
   }
 
   private static Running started(final TestConfig config, final Map<String, String> environment) {
