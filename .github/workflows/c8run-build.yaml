@@ -212,7 +212,7 @@ jobs:
           path: ${{ env.C8RUN_E2E_DIR }}/log/*.log
           retention-days: 10
 
-      - name: Read failure notification webhook
+      - name: Read failure notification token
         if: ${{ failure() && github.event_name == 'schedule' }}
         id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
@@ -224,12 +224,12 @@ jobs:
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false
           secrets: |
-            secret/data/products/smx/ci/slack-webhooks SLACK_DISTRO_BOT_WEBHOOK;
+            secret/data/products/smx/ci/slack SLACK_BOT_TOKEN;
 
       - name: Upload message to Slack on failure
         if: ${{ failure() && github.event_name == 'schedule' }}
         env:
-          SLACK_WEBHOOK_URL: ${{ steps.secrets.outputs.SLACK_DISTRO_BOT_WEBHOOK }}
+          SLACK_BOT_TOKEN: ${{ steps.secrets.outputs.SLACK_BOT_TOKEN }}
           JOB_NAME: ${{ github.job }}
           WORKFLOW_NAME: ${{ github.workflow }}
           REPO: ${{ github.repository }}
@@ -239,11 +239,13 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         shell: bash
         run: |
-          curl -X POST -H 'Content-type: application/json' \
+          curl -fsS -X POST -H 'Content-type: application/json' -H "Authorization: Bearer ${SLACK_BOT_TOKEN}" \
           --data "{
+            \"channel\": \"C076N4G1162\",
             \"text\": \"Job *${JOB_NAME}* in workflow *${WORKFLOW_NAME}* failed for *${REPO}*!\nBranch: ${REF}\nCommit: ${SHA}\nRun: <${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}|View Run>\nLogs: <${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}/artifacts|View Artifacts>\"
           }" \
-          "$SLACK_WEBHOOK_URL"
+          https://slack.com/api/chat.postMessage \
+          | jq -e 'if .ok then true else error(.error) end'
       - name: Observe build status
         if: always()
         continue-on-error: true
@@ -284,7 +286,7 @@ jobs:
           secrets: |
             secret/data/products/smx/ci/nexus-c8run USER | NEXUS_USERNAME;
             secret/data/products/smx/ci/nexus-c8run PASSWORD | NEXUS_PASSWORD;
-            ${{ github.event_name == 'schedule' && 'secret/data/products/smx/ci/slack-webhooks SLACK_DISTRO_BOT_WEBHOOK;' || '' }}
+            ${{ github.event_name == 'schedule' && 'secret/data/products/smx/ci/slack SLACK_BOT_TOKEN;' || '' }}
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -394,7 +396,7 @@ jobs:
       - name: Upload message to Slack on failure
         if: ${{ failure() && github.event_name == 'schedule' }}
         env:
-          SLACK_WEBHOOK_URL: ${{ steps.secrets.outputs.SLACK_DISTRO_BOT_WEBHOOK }}
+          SLACK_BOT_TOKEN: ${{ steps.secrets.outputs.SLACK_BOT_TOKEN }}
           JOB_NAME: ${{ github.job }}
           WORKFLOW_NAME: ${{ github.workflow }}
           REPO: ${{ github.repository }}
@@ -404,11 +406,13 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         shell: bash
         run: |
-          curl -X POST -H 'Content-type: application/json' \
+          curl -fsS -X POST -H 'Content-type: application/json' -H "Authorization: Bearer ${SLACK_BOT_TOKEN}" \
           --data "{
+            \"channel\": \"C076N4G1162\",
             \"text\": \"Job *${JOB_NAME}* in workflow *${WORKFLOW_NAME}* failed for *${REPO}*!\nBranch: ${REF}\nCommit: ${SHA}\nRun: <${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}|View Run>\nLogs: <${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}/artifacts|View Artifacts>\"
           }" \
-          "$SLACK_WEBHOOK_URL"
+          https://slack.com/api/chat.postMessage \
+          | jq -e 'if .ok then true else error(.error) end'
       - name: Observe build status
         if: always()
         continue-on-error: true
