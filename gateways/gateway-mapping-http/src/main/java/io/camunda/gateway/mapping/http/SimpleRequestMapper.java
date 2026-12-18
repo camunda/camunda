@@ -15,7 +15,10 @@ import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstructionById;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstructionByKey;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstructionByVersionTag;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationStartInstruction;
+import io.camunda.gateway.protocol.model.ProcessInstanceCreationStubCallActivitiesInstruction;
+import io.camunda.gateway.protocol.model.ProcessInstanceCreationTerminateInstruction;
 import io.camunda.service.ProcessInstanceServices.ProcessInstanceCreateRequest;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.util.Either;
 import java.util.List;
 import java.util.function.Consumer;
@@ -96,23 +99,31 @@ public class SimpleRequestMapper {
         .toList();
   }
 
-  private static List<io.camunda.gateway.protocol.model.ProcessInstanceCreationTerminateInstruction>
+  private static List<io.camunda.gateway.protocol.model.ProcessInstanceCreationRuntimeInstruction>
       mapCreateProcessInstanceRuntimeInstructions(
           final List<
                   io.camunda.gateway.protocol.model.simple
-                      .ProcessInstanceCreationTerminateInstruction>
+                      .ProcessInstanceCreationRuntimeInstruction>
               instructions) {
     if (instructions == null) {
       return List.of();
     }
-    return instructions.stream()
-        .map(
-            instruction ->
-                io.camunda.gateway.protocol.model.ProcessInstanceCreationTerminateInstruction
-                    .Builder.create()
-                    .afterElementId(instruction.getAfterElementId())
-                    .type(instruction.getType())
-                    .build())
-        .toList();
+    return instructions.stream().map(SimpleRequestMapper::mapRuntimeInstruction).toList();
+  }
+
+  private static io.camunda.gateway.protocol.model.ProcessInstanceCreationRuntimeInstruction
+      mapRuntimeInstruction(
+          final io.camunda.gateway.protocol.model.simple.ProcessInstanceCreationRuntimeInstruction
+              instruction) {
+    if (RuntimeInstructionType.STUB_CALL_ACTIVITIES.name().equals(instruction.getType())) {
+      return ProcessInstanceCreationStubCallActivitiesInstruction.Builder.create()
+          .type(instruction.getType())
+          .processDefinitionIds(instruction.getProcessDefinitionIds())
+          .build();
+    }
+    return ProcessInstanceCreationTerminateInstruction.Builder.create()
+        .afterElementId(instruction.getAfterElementId())
+        .type(instruction.getType())
+        .build();
   }
 }

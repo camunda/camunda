@@ -15,8 +15,10 @@
  */
 package io.camunda.client.api.command;
 
+import io.camunda.client.api.ExperimentalApi;
 import io.camunda.client.api.response.ProcessInstanceEvent;
 import io.camunda.client.api.response.ProcessInstanceResult;
+import io.camunda.client.api.worker.CallActivityStubs;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
@@ -180,6 +182,31 @@ public interface CreateProcessInstanceCommandStep1
      *     it to the broker
      */
     CreateProcessInstanceCommandStep3 terminateAfterElement(final String elementId);
+
+    /**
+     * Adds a runtime instruction that stubs every call activity that calls one of the given
+     * processes, instead of starting the child process instance. The instruction applies to the
+     * whole process instance tree, including call activities in child instances. This method can be
+     * called more than once; the ids are combined into one instruction.
+     *
+     * <p>Each stubbed call activity creates a job of type {@code
+     * io.camunda.zeebe:callActivityStub:<called process id>}, see {@link
+     * CallActivityStubs#jobType(String)}. The call activity waits until a job worker completes it.
+     *
+     * <p>This instruction is only supported over REST. Sending the command over gRPC fails with an
+     * {@link IllegalStateException}; use {@link #useRest()} or enable {@code preferRestOverGrpc}.
+     * Combining it with {@link #withResult()} also fails with an {@link IllegalStateException}.
+     *
+     * <p>This method is an <strong>alpha</strong> feature: it is marked as
+     * <strong>experimental</strong> and may undergo changes in future releases.
+     *
+     * @param processDefinitionIds the BPMN process ids of the called processes whose call
+     *     activities should be stubbed
+     * @return the builder for this command. Call {@link #send()} to complete the command and send
+     *     it to the broker
+     */
+    @ExperimentalApi("https://github.com/camunda/camunda/issues/72018")
+    CreateProcessInstanceCommandStep3 stubCallActivities(final String... processDefinitionIds);
 
     /**
      * When this method is called, the response to the command will be received after the process is

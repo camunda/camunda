@@ -15,6 +15,7 @@
  */
 package io.camunda.client.impl.command;
 
+import static io.camunda.client.api.command.enums.ProcessInstanceCreationInstruction.STUB_CALL_ACTIVITIES;
 import static io.camunda.client.api.command.enums.ProcessInstanceCreationInstruction.TERMINATE_PROCESS_INSTANCE;
 
 import io.camunda.client.CamundaClientConfiguration;
@@ -34,6 +35,8 @@ import io.camunda.client.impl.util.ParseUtil;
 import io.camunda.client.impl.util.TagUtil;
 import io.camunda.client.protocol.rest.CreateProcessInstanceResult;
 import io.camunda.client.protocol.rest.ProcessInstanceCreationInstruction;
+import io.camunda.client.protocol.rest.ProcessInstanceCreationRuntimeInstruction;
+import io.camunda.client.protocol.rest.ProcessInstanceCreationStubCallActivitiesInstruction;
 import io.camunda.client.protocol.rest.ProcessInstanceCreationTerminateInstruction;
 import io.camunda.zeebe.gateway.protocol.GatewayGrpc.GatewayStub;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass;
@@ -44,8 +47,10 @@ import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ProcessInstanceCreati
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.TerminateProcessInstanceInstruction;
 import io.grpc.stub.StreamObserver;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -56,6 +61,9 @@ public final class CreateProcessInstanceCommandImpl
     implements CreateProcessInstanceCommandStep1,
         CreateProcessInstanceCommandStep2,
         CreateProcessInstanceCommandStep3 {
+
+  static final String REST_ONLY_INSTRUCTION_MESSAGE =
+      "stubCallActivities is only supported over REST; use useRest() or enable preferRestOverGrpc";
 
   private final GatewayStub asyncStub;
   private final Builder grpcRequestObjectBuilder;
@@ -119,6 +127,28 @@ public final class CreateProcessInstanceCommandImpl
         new ProcessInstanceCreationTerminateInstruction()
             .afterElementId(elementId)
             .type(TERMINATE_PROCESS_INSTANCE.name()));
+    return this;
+  }
+
+  @Override
+  public CreateProcessInstanceCommandStep3 stubCallActivities(
+      final String... processDefinitionIds) {
+    final List<ProcessInstanceCreationRuntimeInstruction> instructions =
+        httpRequestObject.getRuntimeInstructions();
+    if (instructions != null) {
+      for (final ProcessInstanceCreationRuntimeInstruction instruction : instructions) {
+        if (instruction instanceof ProcessInstanceCreationStubCallActivitiesInstruction) {
+          ((ProcessInstanceCreationStubCallActivitiesInstruction) instruction)
+              .getProcessDefinitionIds()
+              .addAll(Arrays.asList(processDefinitionIds));
+          return this;
+        }
+      }
+    }
+    httpRequestObject.addRuntimeInstructionsItem(
+        new ProcessInstanceCreationStubCallActivitiesInstruction()
+            .type(STUB_CALL_ACTIVITIES.name())
+            .processDefinitionIds(new ArrayList<>(Arrays.asList(processDefinitionIds))));
     return this;
   }
 
@@ -215,9 +245,19 @@ public final class CreateProcessInstanceCommandImpl
   public CamundaFuture<ProcessInstanceEvent> send() {
     if (useRest) {
       return sendRestRequest();
-    } else {
-      return sendGrpcRequest();
     }
+    if (hasRestOnlyInstruction(httpRequestObject)) {
+      throw new IllegalStateException(REST_ONLY_INSTRUCTION_MESSAGE);
+    }
+    return sendGrpcRequest();
+  }
+
+  static boolean hasRestOnlyInstruction(final ProcessInstanceCreationInstruction request) {
+    final List<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions =
+        request.getRuntimeInstructions();
+    return runtimeInstructions != null
+        && runtimeInstructions.stream()
+            .anyMatch(ProcessInstanceCreationStubCallActivitiesInstruction.class::isInstance);
   }
 
   private CamundaFuture<ProcessInstanceEvent> sendRestRequest() {

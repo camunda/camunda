@@ -10,9 +10,13 @@ package io.camunda.gateway.mapping.http.validator;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_ALL_REQUIRED_FIELD;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_AT_LEAST_ONE_FIELD;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_EMPTY_ATTRIBUTE;
+import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_ILLEGAL_CHARACTER;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_ONLY_ONE_FIELD;
+import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_ONLY_ONE_RUNTIME_INSTRUCTION_OF_TYPE;
+import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_RUNTIME_INSTRUCTION_WITH_AWAIT_COMPLETION;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_VERSION_TAG_REQUIRES_ID;
+import static io.camunda.gateway.mapping.http.validator.RequestValidator.XML_ID_PATTERN;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.validate;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.validateBusinessId;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.validateKeyFormat;
@@ -28,6 +32,8 @@ import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstructionById;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstructionByKey;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstructionByVersionTag;
+import io.camunda.gateway.protocol.model.ProcessInstanceCreationRuntimeInstruction;
+import io.camunda.gateway.protocol.model.ProcessInstanceCreationStubCallActivitiesInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceMigrationBatchOperationRequest;
 import io.camunda.gateway.protocol.model.ProcessInstanceMigrationInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceModificationActivateInstruction;
@@ -46,6 +52,7 @@ import io.camunda.gateway.protocol.model.SuspendProcessInstanceRequest;
 import io.camunda.search.entities.ProcessInstanceEntity.ProcessInstanceState;
 import io.camunda.search.filter.Operator;
 import io.camunda.search.filter.ProcessInstanceFilter;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -57,6 +64,7 @@ import org.springframework.http.ProblemDetail;
 public class ProcessInstanceRequestValidator {
 
   private static final String PROCESS_DEFINITION_VERSION_TAG = "processDefinitionVersionTag";
+  private static final String PROCESS_DEFINITION_IDS = "processDefinitionIds";
 
   private static final List<String> CANCELLABLE_PROCESS_INSTANCE_STATES =
       List.of(ProcessInstanceState.ACTIVE.name(), ProcessInstanceState.SUSPENDED.name());
@@ -89,6 +97,8 @@ public class ProcessInstanceRequestValidator {
           validateOperationReference(request.getOperationReference(), violations);
           validateBusinessId(request.getBusinessId(), violations);
           validateTags(request.getTags(), violations);
+          validateRuntimeInstructions(
+              request.getRuntimeInstructions(), request.getAwaitCompletion(), violations);
         });
   }
 
@@ -105,6 +115,8 @@ public class ProcessInstanceRequestValidator {
           validateOperationReference(request.getOperationReference(), violations);
           validateBusinessId(request.getBusinessId(), violations);
           validateTags(request.getTags(), violations);
+          validateRuntimeInstructions(
+              request.getRuntimeInstructions(), request.getAwaitCompletion(), violations);
         });
   }
 
@@ -119,7 +131,48 @@ public class ProcessInstanceRequestValidator {
           validateOperationReference(request.getOperationReference(), violations);
           validateBusinessId(request.getBusinessId(), violations);
           validateTags(request.getTags(), violations);
+          validateRuntimeInstructions(
+              request.getRuntimeInstructions(), request.getAwaitCompletion(), violations);
         });
+  }
+
+  private static void validateRuntimeInstructions(
+      final @Nullable List<ProcessInstanceCreationRuntimeInstruction> instructions,
+      final @Nullable Boolean awaitCompletion,
+      final List<String> violations) {
+    if (instructions == null) {
+      return;
+    }
+    final var stubInstructions =
+        instructions.stream()
+            .filter(ProcessInstanceCreationStubCallActivitiesInstruction.class::isInstance)
+            .map(ProcessInstanceCreationStubCallActivitiesInstruction.class::cast)
+            .toList();
+    if (stubInstructions.size() > 1) {
+      violations.add(
+          ERROR_MESSAGE_ONLY_ONE_RUNTIME_INSTRUCTION_OF_TYPE.formatted(
+              RuntimeInstructionType.STUB_CALL_ACTIVITIES.name(), stubInstructions.size()));
+    }
+    if (Boolean.TRUE.equals(awaitCompletion) && !stubInstructions.isEmpty()) {
+      violations.add(
+          ERROR_MESSAGE_RUNTIME_INSTRUCTION_WITH_AWAIT_COMPLETION.formatted(
+              RuntimeInstructionType.STUB_CALL_ACTIVITIES.name()));
+    }
+    stubInstructions.forEach(stub -> validateStubCallActivities(stub, violations));
+  }
+
+  private static void validateStubCallActivities(
+      final ProcessInstanceCreationStubCallActivitiesInstruction stub,
+      final List<String> violations) {
+    final @Nullable List<String> processDefinitionIds = stub.getProcessDefinitionIds();
+    if (processDefinitionIds == null || processDefinitionIds.isEmpty()) {
+      violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted(PROCESS_DEFINITION_IDS));
+    } else if (processDefinitionIds.stream()
+        .anyMatch(id -> id == null || !XML_ID_PATTERN.matcher(id).matches())) {
+      violations.add(
+          ERROR_MESSAGE_ILLEGAL_CHARACTER.formatted(
+              PROCESS_DEFINITION_IDS, XML_ID_PATTERN.pattern()));
+    }
   }
 
   public static Optional<ProblemDetail> validateSimpleCreateProcessInstanceRequest(
