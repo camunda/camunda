@@ -13,12 +13,15 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.TenantDto;
+import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
 import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
@@ -206,6 +209,91 @@ final class InMemoryAccessStore {
                                   && memberIds.contains(member.memberId())))
           .map(Map.Entry::getKey)
           .collect(Collectors.toSet());
+    }
+  }
+
+  static final class InMemoryTenants implements TenantRepository {
+
+    private final Map<String, TenantDto> tenants = new HashMap<>();
+    private final Map<String, List<TenantMemberDto>> members = new HashMap<>();
+
+    @Override
+    public Optional<TenantDto> get(final String tenantId) {
+      return Optional.ofNullable(tenants.get(tenantId));
+    }
+
+    @Override
+    public List<TenantDto> getAll() {
+      return List.copyOf(tenants.values());
+    }
+
+    @Override
+    public void upsert(final TenantDto tenant) {
+      tenants.put(tenant.tenantId(), tenant);
+    }
+
+    @Override
+    public boolean insertIfAbsent(final TenantDto tenant) {
+      if (tenants.containsKey(tenant.tenantId())) {
+        return false;
+      }
+      members.remove(tenant.tenantId());
+      tenants.put(tenant.tenantId(), tenant);
+      return true;
+    }
+
+    @Override
+    public void delete(final String tenantId) {
+      tenants.remove(tenantId);
+      members.remove(tenantId);
+    }
+
+    @Override
+    public List<TenantMemberDto> getMembers(final String tenantId) {
+      return List.copyOf(members.getOrDefault(tenantId, List.of()));
+    }
+
+    @Override
+    public List<TenantMemberDto> getMembersIfExists(final String tenantId) {
+      return tenants.containsKey(tenantId) ? getMembers(tenantId) : List.of();
+    }
+
+    @Override
+    public boolean addMember(final String tenantId, final TenantMemberDto member) {
+      final List<TenantMemberDto> tenantMembers =
+          members.computeIfAbsent(tenantId, ignored -> new ArrayList<>());
+      return !tenantMembers.contains(member) && tenantMembers.add(member);
+    }
+
+    @Override
+    public boolean removeMember(final String tenantId, final TenantMemberDto member) {
+      return members.getOrDefault(tenantId, new ArrayList<>()).remove(member);
+    }
+
+    @Override
+    public Set<String> getTenantIdsOfMembers(
+        final EntityType memberType, final Collection<String> memberIds) {
+      return members.entrySet().stream()
+          .filter(
+              entry ->
+                  entry.getValue().stream()
+                      .anyMatch(
+                          member ->
+                              member.memberType() == memberType
+                                  && memberIds.contains(member.memberId())))
+          .map(Map.Entry::getKey)
+          .collect(Collectors.toSet());
+    }
+
+    @Override
+    public void removeMemberFromAllTenants(final EntityType memberType, final String memberId) {
+      members
+          .values()
+          .forEach(
+              tenantMembers ->
+                  tenantMembers.removeIf(
+                      member ->
+                          member.memberType() == memberType && member.memberId().equals(memberId)));
     }
   }
 

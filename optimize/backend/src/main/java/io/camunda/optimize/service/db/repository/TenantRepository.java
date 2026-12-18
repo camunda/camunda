@@ -1,0 +1,68 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.service.db.repository;
+
+import io.camunda.optimize.dto.optimize.access.TenantDto;
+import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
+import io.camunda.security.api.model.authz.EntityType;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+public interface TenantRepository {
+
+  Optional<TenantDto> get(String tenantId);
+
+  List<TenantDto> getAll();
+
+  /**
+   * Inserts the tenant, or replaces it when one with the same id exists; members are kept. A new
+   * tenant starts without members, even if a deleted tenant with the same id left some behind.
+   */
+  void upsert(TenantDto tenant);
+
+  /**
+   * Inserts the tenant only if none with the same id exists, atomically, so of two concurrent
+   * callers exactly one succeeds.
+   *
+   * @return whether the tenant was inserted
+   */
+  boolean insertIfAbsent(TenantDto tenant);
+
+  /** Deletes the tenant and all its members; a no-op when the tenant does not exist. */
+  void delete(String tenantId);
+
+  List<TenantMemberDto> getMembers(String tenantId);
+
+  /**
+   * The members of the tenant, or none when the tenant does not exist, so members left without
+   * their tenant are not returned. One search, where {@link #get} and {@link #getMembers} are two.
+   */
+  List<TenantMemberDto> getMembersIfExists(String tenantId);
+
+  /**
+   * Adds the member to the tenant.
+   *
+   * @return whether the member was added, false when it already was a member
+   */
+  boolean addMember(String tenantId, TenantMemberDto member);
+
+  /**
+   * Removes the member from the tenant.
+   *
+   * @return whether the member was removed, false when it was not a member
+   */
+  boolean removeMember(String tenantId, TenantMemberDto member);
+
+  /** Returns the ids of the tenants that any of the given members belongs to. */
+  Set<String> getTenantIdsOfMembers(EntityType memberType, Collection<String> memberIds);
+
+  /** Removes the member from every tenant it belongs to, in one request. */
+  void removeMemberFromAllTenants(EntityType memberType, String memberId);
+}
