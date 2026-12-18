@@ -393,7 +393,8 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   /**
    * Adds a listener that is called, on the Raft thread, with the configuration of this member each
    * time it changes: when a configuration is appended or received, when it is reverted, and when it
-   * commits. Consecutive notifications of the same view are suppressed.
+   * commits. Consecutive notifications of the same view are suppressed. It is called with null when
+   * the member drops the only configuration that it had.
    */
   public void addConfigurationListener(final Consumer<RaftConfigurationView> listener) {
     configurationListeners.add(listener);
@@ -443,12 +444,13 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   private void publishConfiguration() {
-    if (configuration == null || configurationListeners.isEmpty()) {
+    if (configurationListeners.isEmpty()) {
       lastPublished = null;
       return;
     }
-    final var view = configurationView();
-    if (view.equals(lastPublished)) {
+    // null once the member has no configuration any more, as a read gives it then
+    final var view = configuration == null ? null : configurationView();
+    if (Objects.equals(view, lastPublished)) {
       return;
     }
     lastPublished = view;

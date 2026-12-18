@@ -212,6 +212,10 @@ public interface RaftServer {
    * time it changes: when a configuration is appended or received, when it is reverted, and when it
    * commits. A listener that is added after the start does not get the configuration that the
    * member already has; read it with {@link #configuration()}.
+   *
+   * <p>The listener is called with null when the member has no configuration any more: a member
+   * that started without one drops the configuration that admitted it, if another entry than that
+   * configuration commits at its index. The member is inactive then, until it is admitted again.
    */
   void addConfigurationListener(Consumer<RaftConfigurationView> listener);
 
