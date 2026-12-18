@@ -256,21 +256,24 @@ public final class IndexOperations {
     return failures != null && !failures.isEmpty();
   }
 
-  public void putSetting(final String index, final String key, final String value)
+  public void putSetting(
+      final String index, final String key, final String value, final Precondition precondition)
       throws IOException {
     // the reader is consumed by a request, so each attempt needs its own
     retrier.call(
         "set " + key + " of " + index,
-        () ->
-            client
-                .indices()
-                .putSettings(
-                    p ->
-                        p.index(index)
-                            .settings(
-                                s ->
-                                    s.withJson(
-                                        new StringReader("{\"" + key + "\":\"" + value + "\"}")))));
+        () -> {
+          precondition.check();
+          return client
+              .indices()
+              .putSettings(
+                  p ->
+                      p.index(index)
+                          .settings(
+                              s ->
+                                  s.withJson(
+                                      new StringReader("{\"" + key + "\":\"" + value + "\"}"))));
+        });
   }
 
   /** Waits for the index to be green, slice by slice, until the timeout is spent. */

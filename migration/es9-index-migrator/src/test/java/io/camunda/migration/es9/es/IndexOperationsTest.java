@@ -260,13 +260,28 @@ final class IndexOperationsTest {
   }
 
   @Test
+  void shouldNotWriteASettingOnARetryAfterATakeover() {
+    // given: the first write is rejected, and the pod is superseded while it backs off
+    elasticsearch.answer("PUT /idx/_settings", 503, error("unavailable_shards_exception"));
+    final var takenOverOnTheSecondAttempt = takenOverOnTheSecondAttempt();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                operations(fastRetries())
+                    .putSetting("idx", "index.blocks.write", "true", takenOverOnTheSecondAttempt))
+        .hasMessageContaining("superseded");
+    assertThat(elasticsearch.requests("PUT /idx/_settings")).isEqualTo(1);
+  }
+
+  @Test
   void shouldRetryASettingThatWasAnsweredWithATransientError() throws IOException {
     // given
     elasticsearch.answer("PUT /idx/_settings", 503, error("unavailable_shards_exception"));
     elasticsearch.answer("PUT /idx/_settings", 200, "{\"acknowledged\":true}");
 
     // when
-    operations(fastRetries()).putSetting("idx", "index.blocks.write", "true");
+    operations(fastRetries()).putSetting("idx", "index.blocks.write", "true", NO_PRECONDITION);
 
     // then
     assertThat(elasticsearch.requests("PUT /idx/_settings")).isEqualTo(2);
