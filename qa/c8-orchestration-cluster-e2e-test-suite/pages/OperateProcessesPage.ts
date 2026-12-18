@@ -330,12 +330,34 @@ class OperateProcessesPage {
     });
   }
 
-  async clickProcessInstanceLink(): Promise<void> {
+  async clickProcessInstanceLink(
+    processInstanceKey?: string | number,
+  ): Promise<void> {
     const maxRetries = 3;
     let retryCount = 0;
     while (retryCount < maxRetries) {
       try {
-        await sleep(5_000);
+        if (processInstanceKey !== undefined) {
+          // The link names its instance, so this waits until the filtered
+          // results contain the expected one; stale rows can never match.
+          await this.page
+            .getByRole('link', {name: `View instance ${processInstanceKey}`})
+            .click({timeout: 30_000});
+          return;
+        }
+        // Without a key, click only once the list has settled, so the link
+        // belongs to the filtered results rather than the previous list. The
+        // table exposes no loading state to wait on (its overlay is
+        // aria-hidden), so require the same target on two consecutive reads.
+        let previousHref: string | null | undefined;
+        await expect(async () => {
+          const href = await this.processInstanceLink.getAttribute('href', {
+            timeout: 5_000,
+          });
+          const settled = href !== null && href === previousHref;
+          previousHref = href;
+          expect(settled, 'instance list still changing').toBe(true);
+        }).toPass({intervals: [1_000], timeout: 30_000});
         await this.processInstanceLink.click();
         return;
       } catch {
@@ -731,11 +753,10 @@ class OperateProcessesPage {
             .getByRole('checkbox');
 
           await checkbox.waitFor({state: 'attached'});
-          await sleep(200);
           if (!(await checkbox.isChecked())) {
             await checkbox.press('Space');
           }
-          await sleep(100);
+          await expect(checkbox).toBeChecked();
           break;
         } catch (error) {
           retryCount++;
