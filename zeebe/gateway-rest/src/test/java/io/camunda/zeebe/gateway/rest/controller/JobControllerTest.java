@@ -41,6 +41,7 @@ import io.camunda.zeebe.protocol.impl.record.value.job.JobResult;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobResultCorrections;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskRecord;
 import io.camunda.zeebe.protocol.record.value.BatchOperationType;
+import io.camunda.zeebe.protocol.record.value.JobResultType;
 import io.camunda.zeebe.protocol.record.value.TenantFilter;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -292,6 +293,30 @@ public class JobControllerTest extends RestControllerTest {
 
     Mockito.verify(jobServices)
         .completeJob(eq(1L), eq(Map.of()), any(JobResult.class), isNull(), isNull(), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"result\":{\"type\":\"adHocSubProcess\"}}",
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":null}}",
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[]}}"
+      })
+  void shouldCompleteJobWithAdHocSubProcessResultWithoutActivateElements(final String request) {
+    // given
+    when(jobServices.completeJob(anyLong(), any(), any(), any(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(new JobRecord()));
+
+    // when/then
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
+
+    final var jobResultArgumentCaptor = ArgumentCaptor.forClass(JobResult.class);
+    Mockito.verify(jobServices)
+        .completeJob(
+            eq(1L), eq(Map.of()), jobResultArgumentCaptor.capture(), isNull(), isNull(), any());
+    assertThat(jobResultArgumentCaptor.getValue().getType())
+        .isEqualTo(JobResultType.AD_HOC_SUB_PROCESS);
+    assertThat(jobResultArgumentCaptor.getValue().getActivateElements()).isEmpty();
   }
 
   @Test
