@@ -59,6 +59,9 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepo
  * camunda.security.session.persistent.enabled}, so without that property CSL keeps its in-memory
  * sessions and nothing here changes.
  *
+ * <p>{@link OptimizePrivateKeyJwtConfiguration} adds {@code private_key_jwt} support. CSL leaves
+ * the signing of the login code exchange and the token refresh to the host.
+ *
  * <p>Required application config (with {@code optimize.security.csl.enabled} left at its default of
  * {@code true}):
  *
@@ -74,7 +77,7 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepo
     havingValue = "true",
     matchIfMissing = true)
 @ImportAutoConfiguration(CamundaSecurityAutoConfiguration.class)
-@Import(WebSessionConfiguration.class)
+@Import({WebSessionConfiguration.class, OptimizePrivateKeyJwtConfiguration.class})
 public class OptimizeCamundaSecurityConfig {
 
   private static final Logger LOG = LoggerFactory.getLogger(OptimizeCamundaSecurityConfig.class);
