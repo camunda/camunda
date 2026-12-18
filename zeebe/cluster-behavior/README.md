@@ -23,7 +23,9 @@ Tests of the coordinator use it, through the `tests` classifier in Maven and
 `projectArtifact(":zeebe-cluster-behavior-api", ArtifactKind.TESTS)` in Gradle.
 
 A broker's tracker gives a reader the supported set and the broker's local view of the enabled set,
-and calls a listener when the enabled set grows. Tracking issue:
+and calls a listener when the enabled set grows. The supported set comes from
+`ClusterBehavior.supportedByThisBinary()`, which every place that needs the set of the binary uses.
+Tracking issue:
 [#68566](https://github.com/camunda/camunda/issues/68566).
 
 ## Ownership
