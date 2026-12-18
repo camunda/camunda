@@ -19,7 +19,6 @@ package io.atomix.raft.roles;
 import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
 import io.atomix.raft.RaftServer;
-import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.impl.ReconfigurationHelper;
 import io.atomix.raft.metrics.SnapshotReplicationMetrics;
@@ -524,18 +523,6 @@ public class PassiveRole extends InactiveRole {
 
   /** Returns a boolean value indicating whether the given candidate's log is up-to-date. */
   boolean isLogUpToDate(final long lastIndex, final long lastTerm, final RaftRequest request) {
-    final var forced = raft.getCluster().getConfiguration();
-    if (raft.isSystemPartition()
-        && forced != null
-        && forced.force()
-        && forced.newMembers().stream()
-            .noneMatch(
-                member ->
-                    member.memberId().equals(request.from())
-                        && member.getType() == RaftMember.Type.ACTIVE)) {
-      log.debug("Rejected {}: the candidate is not a voter of the forced configuration", request);
-      return false;
-    }
     // If the log is empty then vote for the candidate.
     if (raft.getLog().isEmpty()) {
       log.debug("Accepted {}: candidate's log is up-to-date", request);

@@ -112,13 +112,6 @@ public class InactiveRole extends AbstractRole {
     // appropriate state if its type has changed.
     raft.getCluster().configure(configuration);
 
-    // If the configuration is already committed, commit it to disk.
-    // Check against the actual cluster Configuration rather than the received configuration in
-    // case the received configuration was an older configuration that was not applied.
-    if (raft.getCommitIndex() >= raft.getCluster().getConfiguration().index()) {
-      raft.getCluster().commitCurrentConfiguration();
-    }
-
     return CompletableFuture.completedFuture(
         logResponse(ConfigureResponse.builder().withStatus(RaftResponse.Status.OK).build()));
   }

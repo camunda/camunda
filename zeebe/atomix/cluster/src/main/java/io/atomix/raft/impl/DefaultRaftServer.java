@@ -35,16 +35,22 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.RaftStorage;
+import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.zeebe.util.health.FailureListener;
 import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -72,6 +78,7 @@ public class DefaultRaftServer implements RaftServer {
   private volatile boolean started;
   private volatile boolean stopped = false;
   private volatile Path ownedDirectory;
+  private final Set<CompletableFuture<?>> pendingReads = ConcurrentHashMap.newKeySet();
 
   public DefaultRaftServer(final RaftContext context) {
     this.context = checkNotNull(context, "context cannot be null");
@@ -119,88 +126,92 @@ public class DefaultRaftServer implements RaftServer {
 
   @Override
   public CompletableFuture<RaftConfigurationView> configuration() {
-    if (stopped) {
-      return CompletableFuture.failedFuture(new IllegalStateException("The server is shut down"));
-    }
-    final var future = new CompletableFuture<RaftConfigurationView>();
-    context
-        .getThreadContext()
-        .execute(
-            () -> {
-              try {
-                future.complete(context.getCluster().configurationView());
-              } catch (final Exception e) {
-                future.completeExceptionally(e);
-              }
-            });
-    return future;
+    return readOnRaftThread(() -> context.getCluster().configurationView());
   }
 
   @Override
   public CompletableFuture<RaftConfigurationView> readLeaderConfiguration(final MemberId through) {
-    final var future = new CompletableFuture<RaftConfigurationView>();
-    context
-        .getThreadContext()
-        .execute(
-            () -> {
-              try {
-                final var request =
-                    ReadConfigurationRequest.builder()
-                        .withFrom(context.getCluster().getLocalMember().memberId())
-                        .build();
-                request.stampIncarnation(context.getLocalIncarnation());
-                context
-                    .getProtocol()
-                    .readConfiguration(through, request)
-                    .whenCompleteAsync(
-                        (response, error) -> {
-                          // a member that rejects this one as fenced fences it, as for any other
-                          // request, and an answer of a member that cannot take part is no answer
-                          // any member may relay the answer of the leader, also an incarnation
-                          // that this member does not know yet
-                          final var checked = context.responseError(through, response, error);
-                          final var failure =
-                              checked instanceof RaftContext.UnexpectedIncarnationException
-                                  ? null
-                                  : checked;
-                          if (failure != null) {
-                            future.completeExceptionally(failure);
-                          } else if (response.status() == RaftResponse.Status.OK) {
-                            future.complete(response.configuration());
-                          } else if (response.error().type() == RaftError.Type.NO_LEADER) {
-                            future.completeExceptionally(
-                                new RaftException.NoLeader(
-                                    "%s knows no leader: %s", through, response.error().message()));
-                          } else {
-                            future.completeExceptionally(response.error().createException());
-                          }
-                        },
-                        context.getThreadContext());
-              } catch (final Exception e) {
-                future.completeExceptionally(e);
-              }
-            });
-    return future;
+    if (!context.getCluster().isStarted()) {
+      return CompletableFuture.failedFuture(
+          new IllegalStateException("The server has not started"));
+    }
+    // Track the reply as well as dispatch: shutdown can discard either Raft-thread task.
+    return trackRead(
+        readOnRaftThread(
+                () -> {
+                  final var request =
+                      ReadConfigurationRequest.builder()
+                          .withFrom(context.getCluster().getLocalMember().memberId())
+                          .build();
+                  request.stampIncarnation(context.getLocalIncarnation());
+                  return context
+                      .getProtocol()
+                      .readConfiguration(through, request)
+                      .thenApplyAsync(
+                          response -> readResponse(through, response), context.getThreadContext());
+                })
+            .thenCompose(reply -> reply));
+  }
+
+  private RaftConfigurationView readResponse(
+      final MemberId through, final ReadConfigurationResponse response) {
+    final var failure = context.responseError(through, response, null);
+    // A lagging reader may not know a replacement relay yet. Trust its successful read, but
+    // never act on a fencing rejection from an unexpected incarnation.
+    if (failure != null
+        && !(failure instanceof RaftContext.UnexpectedIncarnationException
+            && response.status() == RaftResponse.Status.OK)) {
+      throw new CompletionException(failure);
+    }
+    if (response.status() == RaftResponse.Status.OK) {
+      return response.configuration();
+    }
+    if (response.error().type() == RaftError.Type.NO_LEADER) {
+      throw new RaftException.NoLeader(
+          "%s knows no leader: %s", through, response.error().message());
+    }
+    throw response.error().createException();
   }
 
   @Override
   public CompletableFuture<List<MemberReplicationState>> replicationState() {
+    return readOnRaftThread(
+        () ->
+            context.getRaftRole() instanceof LeaderRole
+                ? context.getCluster().replicationState()
+                : List.of());
+  }
+
+  private <T> CompletableFuture<T> readOnRaftThread(final Supplier<T> read) {
     if (stopped) {
       return CompletableFuture.failedFuture(new IllegalStateException("The server is shut down"));
     }
-    final var future = new CompletableFuture<List<MemberReplicationState>>();
-    context
-        .getThreadContext()
-        .execute(
-            () -> {
-              try {
-                future.complete(
-                    context.isLeader() ? context.getCluster().replicationState() : List.of());
-              } catch (final Exception e) {
-                future.completeExceptionally(e);
-              }
-            });
-    return future;
+    final var thread = context.getThreadContext();
+    if (ThreadContext.currentContext() == thread) {
+      try {
+        return CompletableFuture.completedFuture(read.get());
+      } catch (final RuntimeException error) {
+        return CompletableFuture.failedFuture(error);
+      }
+    }
+    return trackRead(CompletableFuture.supplyAsync(read, thread));
+  }
+
+  private <T> CompletableFuture<T> trackRead(final CompletableFuture<T> result) {
+    // The executor silently drops queued tasks on close. Register before rechecking stopped
+    // so either shutdown or the submitting thread always completes a racing read.
+    pendingReads.add(result);
+    result.whenComplete((ignored, error) -> pendingReads.remove(result));
+    if (stopped) {
+      result.completeExceptionally(new IllegalStateException("The server is shut down"));
+    }
+    return result;
+  }
+
+  private void stopReads() {
+    stopped = true;
+    pendingReads.forEach(
+        read -> read.completeExceptionally(new IllegalStateException("The server is shut down")));
   }
 
   @Override
@@ -230,7 +241,6 @@ public class DefaultRaftServer implements RaftServer {
 
   @Override
   public CompletableFuture<RaftServer> startWithoutConfiguration() {
-    // the start registers the handlers itself, once the server knows it has no configuration
     return start(() -> context.getCluster().startWithoutConfiguration(), true, false);
   }
 
@@ -282,7 +292,7 @@ public class DefaultRaftServer implements RaftServer {
 
     return CompletableFuture.runAsync(
         () -> {
-          stopped = true;
+          stopReads();
           started = false;
           context.transition(Role.INACTIVE);
           context.close();
@@ -385,7 +395,7 @@ public class DefaultRaftServer implements RaftServer {
                     .formatted(name(), context.getStorage().directory()));
         // it never took the requests of the server that runs, and releases what it opened
         // without writing over what the running server stored
-        stopped = true;
+        stopReads();
         CompletableFuture.runAsync(context::closeWithoutWritingStorage, context.getThreadContext())
             .whenComplete((closed, error) -> openFutureRef.get().completeExceptionally(rejection));
       } else {
@@ -459,7 +469,11 @@ public class DefaultRaftServer implements RaftServer {
   }
 
   private static Path normalized(final File directory) {
-    return directory.toPath().toAbsolutePath().normalize();
+    try {
+      return directory.getCanonicalFile().toPath();
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   /** Default Raft server builder. */
