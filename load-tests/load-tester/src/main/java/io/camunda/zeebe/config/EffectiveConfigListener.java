@@ -55,6 +55,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
               + "|(^|[._-])(auth|mtls)([._-]|$)|cluster[-_.]?variables",
           Pattern.CASE_INSENSITIVE);
   private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._:/,+*-]*");
+  private static final Pattern UNSAFE_IN_NAMES = Pattern.compile("[\\p{C}\\p{Zl}\\p{Zp}]");
   private static final Pattern PATH = Pattern.compile("[\\p{L}\\p{N} ._:/,+*%~-]*");
   private static final Pattern ADDRESS_LIKE =
       Pattern.compile("^\\s*(//|[A-Za-z][A-Za-z0-9+.-]*:)|://");
@@ -114,9 +115,13 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   private static String entry(final ConfigurableEnvironment environment, final String key) {
     if (isSecret(key)) {
-      return secretPrefix(key) + "=" + MASKED;
+      return printableName(secretPrefix(key)) + "=" + MASKED;
     }
-    return key + "=" + printable(environment, key);
+    return printableName(key) + "=" + printable(environment, key);
+  }
+
+  private static String printableName(final String name) {
+    return UNSAFE_IN_NAMES.matcher(name).replaceAll("?");
   }
 
   private static String secretPrefix(final String key) {

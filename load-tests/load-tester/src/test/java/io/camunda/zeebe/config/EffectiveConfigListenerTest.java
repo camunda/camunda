@@ -367,6 +367,26 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldNotLetAPropertyNameBreakTheLine() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.worker.override.a\nEffective config: forged", "x")
+            .withProperty("camunda.client.worker.override.b\r\u001b[31mred c‮flipped", "y")
+            .withProperty("camunda.client.auth.d\ne", "z");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .doesNotContain("\n", "\r", "\u001b", " ", "‮")
+        .contains("camunda.client.worker.override.a?Effective config: forged=x")
+        .contains("camunda.client.worker.override.b??[31mred?c?flipped=y")
+        .contains("camunda.client.auth=****");
+  }
+
+  @Test
   void shouldPrintThePathOfAnAddressWithItsEscaping() {
     // given
     final var environment =
