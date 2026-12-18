@@ -1792,6 +1792,7 @@ final class JsonSerializableToJsonTest {
                   "rootProcessInstanceKey": 5,
                   "storageOrdinal": 6,
                   "elementInstanceKey": 3,
+                  "scopeBpmnElementType": "UNSPECIFIED",
                   "source": {
                     "type":"API",
                     "elementInstanceKey": -1,
@@ -1841,6 +1842,7 @@ final class JsonSerializableToJsonTest {
                   "rootProcessInstanceKey": 5,
                   "storageOrdinal": 6,
                   "elementInstanceKey": 3,
+                  "scopeBpmnElementType": "UNSPECIFIED",
                   "source": {
                     "type":"API",
                     "elementInstanceKey": -1,
@@ -1879,7 +1881,8 @@ final class JsonSerializableToJsonTest {
                   .setBpmnProcessId(wrapString(bpmnProcessId))
                   .setSource(source)
                   .setRootProcessInstanceKey(rootProcessInstanceKey)
-                  .setStorageOrdinal(storageOrdinal);
+                  .setStorageOrdinal(storageOrdinal)
+                  .setScopeBpmnElementType(BpmnElementType.SUB_PROCESS);
             },
         """
                 {
@@ -1893,6 +1896,7 @@ final class JsonSerializableToJsonTest {
                   "rootProcessInstanceKey": 5,
                   "storageOrdinal": 6,
                   "elementInstanceKey": 3,
+                  "scopeBpmnElementType": "SUB_PROCESS",
                   "source": {
                     "type":"JOB_COMPLETION",
                     "elementInstanceKey": 7,
@@ -1946,6 +1950,7 @@ final class JsonSerializableToJsonTest {
                   "rootProcessInstanceKey": 5,
                   "storageOrdinal": 6,
                   "elementInstanceKey": 3,
+                  "scopeBpmnElementType": "UNSPECIFIED",
                   "source": {
                     "type":"MULTI_INSTANCE_OUTPUT_COLLECTION",
                     "elementInstanceKey": 7,
