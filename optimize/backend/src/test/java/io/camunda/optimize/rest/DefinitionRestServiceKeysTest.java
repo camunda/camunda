@@ -8,7 +8,6 @@
 package io.camunda.optimize.rest;
 
 import static io.camunda.optimize.service.DefinitionService.TENANT_NOT_DEFINED;
-import static org.hamcrest.Matchers.contains;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -62,7 +61,8 @@ class DefinitionRestServiceKeysTest {
     mvc.perform(get(KEYS_PATH, "process").param("onlyWithAgents", "true"))
         // then
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[*].key", contains("agentic")));
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].key").value("agentic"));
   }
 
   @Test
@@ -71,7 +71,9 @@ class DefinitionRestServiceKeysTest {
     mvc.perform(get(KEYS_PATH, "process"))
         // then
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[*].key", contains("agentic", "plain")));
+        .andExpect(jsonPath("$.length()").value(2))
+        .andExpect(jsonPath("$[0].key").value("agentic"))
+        .andExpect(jsonPath("$[1].key").value("plain"));
     verify(definitionService, never()).filterProcessDefinitionsWithAgents(any());
   }
 
@@ -81,7 +83,9 @@ class DefinitionRestServiceKeysTest {
     mvc.perform(get(KEYS_PATH, "decision").param("onlyWithAgents", "true"))
         // then
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[*].key", contains("agentic", "plain")));
+        .andExpect(jsonPath("$.length()").value(2))
+        .andExpect(jsonPath("$[0].key").value("agentic"))
+        .andExpect(jsonPath("$[1].key").value("plain"));
     verify(definitionService, never()).filterProcessDefinitionsWithAgents(any());
   }
 
