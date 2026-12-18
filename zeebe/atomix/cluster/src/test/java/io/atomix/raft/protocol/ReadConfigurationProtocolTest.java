@@ -8,6 +8,7 @@
 package io.atomix.raft.protocol;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.atomix.cluster.MemberId;
@@ -106,6 +107,21 @@ final class ReadConfigurationProtocolTest {
     assertThat(read.status()).isEqualTo(Status.ERROR);
     assertThat(read.error().type()).isEqualTo(RaftError.Type.NO_LEADER);
     assertThat(read.configuration()).isNull();
+  }
+
+  @Test
+  void shouldNotBuildARequestWithoutASender() {
+    // when - then
+    assertThatThrownBy(() -> ReadConfigurationRequest.builder().build())
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("from cannot be null");
+  }
+
+  @Test
+  void shouldNotBuildAnOkResponseWithoutAConfiguration() {
+    // when - then: a reader takes the configuration of an OK response without a null check
+    assertThatThrownBy(() -> ReadConfigurationResponse.builder().withStatus(Status.OK).build())
+        .isInstanceOf(IllegalStateException.class);
   }
 
   private static <T> T roundTrip(final T message) {
