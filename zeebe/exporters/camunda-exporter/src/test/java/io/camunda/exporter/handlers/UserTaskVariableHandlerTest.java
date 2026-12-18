@@ -359,6 +359,7 @@ public class UserTaskVariableHandlerTest {
             .withValue("v".repeat(underTest.variableSizeThreshold))
             .withProcessInstanceKey(processInstanceKey)
             .withScopeKey(processInstanceKey)
+            .withScopeBpmnElementType(BpmnElementType.PROCESS)
             .build();
 
     final Record<VariableRecordValue> variableRecord =
@@ -401,6 +402,7 @@ public class UserTaskVariableHandlerTest {
             .withValue("v".repeat(underTest.variableSizeThreshold + 1))
             .withScopeKey(123)
             .withProcessInstanceKey(123)
+            .withScopeBpmnElementType(BpmnElementType.PROCESS)
             .build();
 
     final Record<VariableRecordValue> variableRecord =
@@ -496,5 +498,33 @@ public class UserTaskVariableHandlerTest {
     assertThat(batch.getVariables())
         .extracting(v -> v.getJoin().getName())
         .containsExactly(TaskJoinRelationshipType.PROCESS_VARIABLE.getType());
+  }
+
+  @Test
+  void shouldFallBackToScopeKeyRuleWhenScopeTypeIsUnspecified() {
+    // given
+    final long processInstanceKey = 123;
+    final VariableRecordValue variableRecordValue =
+        ImmutableVariableRecordValue.builder()
+            .from(factory.generateObject(VariableRecordValue.class))
+            .withProcessInstanceKey(processInstanceKey)
+            .withScopeKey(456)
+            .withScopeBpmnElementType(BpmnElementType.UNSPECIFIED)
+            .build();
+    final Record<VariableRecordValue> variableRecord =
+        factory.generateRecord(
+            ValueType.VARIABLE,
+            r -> r.withIntent(VariableIntent.CREATED).withValue(variableRecordValue));
+
+    // when
+    final var batch = new UserTaskVariableBatch().setVariables(new ArrayList<>()).setId("id");
+    underTest.updateEntity(variableRecord, batch);
+
+    // then
+    assertThat(batch.getVariables())
+        .extracting(v -> v.getJoin().getName())
+        .containsExactlyInAnyOrder(
+            TaskJoinRelationshipType.PROCESS_VARIABLE.getType(),
+            TaskJoinRelationshipType.LOCAL_VARIABLE.getType());
   }
 }
