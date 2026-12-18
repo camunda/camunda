@@ -10,6 +10,7 @@ package io.camunda.migration.es9;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import com.github.dockerjava.api.command.CreateContainerCmd;
 import com.github.dockerjava.api.model.Bind;
 import com.github.dockerjava.api.model.Volume;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
@@ -20,6 +21,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -31,6 +35,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.utility.DockerImageName;
+import org.testcontainers.utility.ResourceReaper;
 
 /**
  * Base of the ITs that run the migrator against Elasticsearch 8.19 with indices that an
@@ -185,17 +190,22 @@ public abstract class Es7MigratedClusterIT {
    * Elasticsearch cannot write to.
    */
   private static String createRepositoryVolume() {
+    // labelled for the Testcontainers resource reaper, so a killed fork does not leave it behind
+    final var labels = new HashMap<>(DockerClientFactory.DEFAULT_LABELS);
+    labels.putAll(ResourceReaper.instance().getLabels());
     final var volume = "es9-it-snapshots-" + UUID.randomUUID();
-    DockerClientFactory.lazyClient().createVolumeCmd().withName(volume).exec();
+    try (final var create = DockerClientFactory.lazyClient().createVolumeCmd()) {
+      create.withName(volume).withLabels(labels).exec();
+    }
     // a new volume belongs to root, while Elasticsearch runs as another user
     try (final var init =
         new GenericContainer<>(image(ES7))
             .withCreateContainerCmdModifier(
                 cmd ->
-                    cmd.withUser("root")
-                        .withEntrypoint("chmod", "777", REPOSITORY_PATH)
-                        .getHostConfig()
-                        .withBinds(new Bind(volume, new Volume(REPOSITORY_PATH))))
+                    mountRepository(cmd, volume)
+                        .withUser("root")
+                        .withEntrypoint("chmod")
+                        .withCmd("777", REPOSITORY_PATH))
             .withStartupCheckStrategy(new OneShotStartupCheckStrategy())) {
       init.start();
     }
@@ -205,10 +215,17 @@ public abstract class Es7MigratedClusterIT {
   private static ElasticsearchContainer container(final String version) {
     return TestSearchContainers.createElasticsearchContainer(image(version))
         .withEnv("path.repo", REPOSITORY_PATH)
-        .withCreateContainerCmdModifier(
-            cmd ->
-                cmd.getHostConfig()
-                    .withBinds(new Bind(repositoryVolume, new Volume(REPOSITORY_PATH))));
+        .withCreateContainerCmdModifier(cmd -> mountRepository(cmd, repositoryVolume));
+  }
+
+  /** Adds the volume to the binds that the container already has, e.g. its startup options. */
+  private static CreateContainerCmd mountRepository(
+      final CreateContainerCmd cmd, final String volume) {
+    final var hostConfig = cmd.getHostConfig();
+    final var binds = new ArrayList<>(Arrays.asList(hostConfig.getBinds()));
+    binds.add(new Bind(volume, new Volume(REPOSITORY_PATH)));
+    hostConfig.withBinds(binds);
+    return cmd;
   }
 
   private static StandardEnvironment environment(final ElasticsearchContainer container) {
