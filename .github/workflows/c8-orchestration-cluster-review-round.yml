@@ -624,6 +624,15 @@ jobs:
           # This checkout is clean, but a hook would run with the token present,
           # so take it off the table explicitly.
           git -c core.hooksPath=/dev/null commit -qm "test: address the Copilot review on #${PR_NUMBER}"
+          # An approval survives a push, so a person may have approved the diff
+          # before this commit while the round ran. Reviews that cannot be read
+          # count as approved.
+          if ! approvals=$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" \
+                 --jq '.[] | select(.state == "APPROVED") | .id' 2>/dev/null) || [ -n "$approvals" ]; then
+            echo "::error::#${PR_NUMBER} has an approval, or its reviews could not be read; not pushing the round's changes"
+            { echo "pushed="; echo "error=the PR has an approval, so the change was not pushed"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
           if git push -q origin "HEAD:${BRANCH}"; then
             sha=$(git rev-parse HEAD)

@@ -298,6 +298,9 @@ if [ "${#fix_ids[@]}" -gt 0 ]; then
       :
     elif ! git -C "$repo" merge -q --ff-only "$BASE_SHA" >&2; then
       echo "::warning::${REUSE_BRANCH} and ${TARGET_REF} have diverged; opening a new PR instead"
+    # Read now, not when prepare found it: someone may have closed it since.
+    elif [ "$(gh api "repos/${REPO}/pulls/${REUSE_PR}" --jq .state 2>/dev/null)" != open ]; then
+      echo "::warning::#${REUSE_PR} is no longer open, or could not be read; opening a new PR instead"
     # The branch rules keep an approval through later pushes, so new agent
     # commits would sit under a person's earlier approval. A dismissed
     # approval reads DISMISSED; reviews that cannot be read count as approved.
