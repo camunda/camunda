@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.exporter.context;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.exporter.api.context.Configuration;
 import io.camunda.zeebe.exporter.api.context.Context;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.util.EnsureUtil;
@@ -19,6 +20,9 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.composite.CompositeMeterRegistry;
 import java.time.InstantSource;
+import java.util.concurrent.RejectedExecutionHandler;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
@@ -33,6 +37,7 @@ public final class ExporterContext implements Context, AutoCloseable {
   private final @Nullable String licenseKey;
   private final CompositeMeterRegistry meterRegistry;
   private final InstantSource clock;
+  private final ScheduledExecutorFactory scheduledExecutorFactory;
 
   private RecordFilter filter = DEFAULT_FILTER;
 
@@ -44,6 +49,26 @@ public final class ExporterContext implements Context, AutoCloseable {
       final @Nullable String licenseKey,
       final MeterRegistry meterRegistry,
       final InstantSource clock) {
+    this(
+        logger,
+        configuration,
+        partitionId,
+        clusterId,
+        licenseKey,
+        meterRegistry,
+        clock,
+        ScheduledExecutorFactory.UNGATED);
+  }
+
+  public ExporterContext(
+      final Logger logger,
+      final Configuration configuration,
+      final PartitionId partitionId,
+      final String clusterId,
+      final @Nullable String licenseKey,
+      final MeterRegistry meterRegistry,
+      final InstantSource clock,
+      final ScheduledExecutorFactory scheduledExecutorFactory) {
     this.logger = logger;
     this.configuration = configuration;
     this.partitionId = partitionId;
@@ -55,6 +80,15 @@ public final class ExporterContext implements Context, AutoCloseable {
             Tags.concat(
                 PartitionKeyNames.tags(partitionId), Tags.of("exporterId", configuration.getId())));
     this.clock = clock;
+    this.scheduledExecutorFactory = scheduledExecutorFactory;
+  }
+
+  @Override
+  public ScheduledThreadPoolExecutor createScheduledExecutor(
+      final int corePoolSize,
+      final @Nullable ThreadFactory threadFactory,
+      final @Nullable RejectedExecutionHandler handler) {
+    return scheduledExecutorFactory.create(corePoolSize, threadFactory, handler);
   }
 
   @Override

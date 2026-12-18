@@ -25,6 +25,10 @@
       <artifactId>agrona</artifactId>
     </dependency>
     <dependency>
+      <groupId>org.jspecify</groupId>
+      <artifactId>jspecify</artifactId>
+    </dependency>
+    <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-util</artifactId>
     </dependency>
@@ -46,6 +50,14 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-msgpack-value</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-msgpack-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-msgpack-codegen</artifactId>
     </dependency>
     <dependency>
       <groupId>io.camunda</groupId>
@@ -117,6 +129,11 @@
               <groupId>org.openjdk.jmh</groupId>
               <artifactId>jmh-generator-annprocess</artifactId>
               <version>${version.jmh}</version>
+            </path>
+            <path>
+              <groupId>io.camunda</groupId>
+              <artifactId>zeebe-msgpack-codegen</artifactId>
+              <version>${project.version}</version>
             </path>
           </annotationProcessorPaths>
         </configuration>

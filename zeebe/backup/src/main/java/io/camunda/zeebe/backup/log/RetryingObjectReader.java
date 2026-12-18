@@ -71,10 +71,6 @@ final class RetryingObjectReader {
     return retrying("list " + prefix, () -> store.list(prefix, startAfter, limit));
   }
 
-  Optional<byte[]> get(final String key) {
-    return retrying("read " + key, () -> store.get(key));
-  }
-
   Optional<byte[]> getRange(final String key, final long offset, final int length) {
     return retrying("read " + key, () -> store.getRange(key, offset, length));
   }

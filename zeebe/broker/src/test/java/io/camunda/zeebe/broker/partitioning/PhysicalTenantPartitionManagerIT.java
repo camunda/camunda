@@ -23,19 +23,24 @@ import io.camunda.security.configuration.EngineSecurityConfigurations;
 import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
+import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
+import io.camunda.zeebe.broker.exporter.util.ControlledTestExporter;
+import io.camunda.zeebe.broker.exporter.util.TestExporterFactory;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.TenantScheduler;
 import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.SystemContextTestFactory;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
+import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.broker.test.TestActorSchedulerFactory;
 import io.camunda.zeebe.broker.test.TestBrokerClientFactory;
 import io.camunda.zeebe.broker.test.TestClusterFactory;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.api.FanoutFactories;
+import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
@@ -96,16 +101,31 @@ final class PhysicalTenantPartitionManagerIT {
   }
 
   @Test
-  void shouldExhaustTheBudgetOfTheTenantThatBurnsCpu(@TempDir final Path tmp) throws Exception {
+  void shouldEnforceUnscaledBudgetsAndReportOvercommitAcrossRestart(@TempDir final Path tmp)
+      throws Exception {
+    startAndVerifyOvercommittedBroker(tmp);
+    startAndVerifyOvercommittedBroker(tmp);
+  }
+
+  private void startAndVerifyOvercommittedBroker(final Path tmp) throws Exception {
+    // Leave one usable CPU regardless of the host running the test.
+    final double reserved = 1.0 - 1.0 / Runtime.getRuntime().availableProcessors();
     final var cfg = new BrokerCfg();
     assignSocketAddresses(cfg);
     cfg.getCluster().setClusterSize(1);
     cfg.getCluster().setPartitionsCount(1);
     cfg.getCluster().setReplicationFactor(1);
+    cfg.setExporters(Map.of(TestExporterFactory.EXPORTER_ID, new ExporterCfg()));
     cfg.init(tmp.toAbsolutePath().toString());
 
     final var groupParent = new ThreadGroup("tenants");
-    final var tenants = Set.of(DEFAULT_PHYSICAL_TENANT_ID, "tenant2");
+    final var exporterContexts =
+        Map.of(
+            DEFAULT_PHYSICAL_TENANT_ID,
+            new CompletableFuture<Context>(),
+            "tenant2",
+            new CompletableFuture<Context>());
+    final var tenants = exporterContexts.keySet();
     final var meterRegistry = new SimpleMeterRegistry();
     final var cluster = TestClusterFactory.createAtomixCluster(cfg, meterRegistry);
     try (final var scheduler = TestActorSchedulerFactory.ofBrokerConfig(cfg);
@@ -122,7 +142,7 @@ final class PhysicalTenantPartitionManagerIT {
                               .setCpuBoundActorThreadCount(1)
                               .setIoBoundActorThreadCount(1)
                               .build();
-                      return new TenantScheduler(pool, group);
+                      return new TenantScheduler(pool, group, 2);
                     }))) {
       final var tenantContext =
           new PhysicalTenantContext(
@@ -130,7 +150,7 @@ final class PhysicalTenantPartitionManagerIT {
               null,
               FeatureFlags.createDefaultForTests(),
               cfg,
-              new ExporterRepository(),
+              exporterRepository(exporterContexts.get("tenant2")),
               new SecretStoreRegistry(Map.of()),
               TestEngineFactory.create(),
               0.01,
@@ -152,7 +172,7 @@ final class PhysicalTenantPartitionManagerIT {
                       null,
                       FeatureFlags.createDefaultForTests(),
                       cfg,
-                      new ExporterRepository(),
+                      exporterRepository(exporterContexts.get(DEFAULT_PHYSICAL_TENANT_ID)),
                       new SecretStoreRegistry(Map.of()),
                       TestEngineFactory.create(),
                       2.0,
@@ -167,7 +187,7 @@ final class PhysicalTenantPartitionManagerIT {
               Map.of(),
               NodeIdProvider.staticProvider(cfg.getCluster().getNodeId()),
               () -> tenants,
-              CpuAllocationConfiguration.enabled(Duration.ofMillis(100)));
+              CpuAllocationConfiguration.enabled(Duration.ofMillis(100), reserved));
 
       try (final var broker = new Broker(context, new SpringBrokerBridge(), List.of())) {
         broker.start().get(30, TimeUnit.SECONDS);
@@ -181,6 +201,24 @@ final class PhysicalTenantPartitionManagerIT {
                     assertThat(accounting.usage(tenant)).isPresent();
                   }
                 });
+
+        // Submit from the test thread so an ungated worker cannot inherit the tenant's group.
+        for (final var tenant : tenants) {
+          final var exporter = exporterContexts.get(tenant).get(30, TimeUnit.SECONDS);
+          final var executor = exporter.createScheduledExecutor(1, null, null);
+          try {
+            final var workerGroup = executor.submit(() -> Thread.currentThread().getThreadGroup());
+            assertThat(workerGroup.get(10, TimeUnit.SECONDS))
+                .as("exporter worker group for %s", tenant)
+                .isSameAs(pools.threadGroupOf(tenant).orElseThrow());
+          } finally {
+            executor.shutdownNow();
+          }
+        }
+        assertThat(meterRegistry.get(BrokerCpuMetricsDoc.ALLOCATED.getName()).gauge().value())
+            .isEqualTo(2.01);
+        assertThat(meterRegistry.get(BrokerCpuMetricsDoc.OVERCOMMITTED.getName()).gauge().value())
+            .isOne();
 
         final var childGroup = new CompletableFuture<ThreadGroup>();
         final var actor =
@@ -281,6 +319,17 @@ final class PhysicalTenantPartitionManagerIT {
     } finally {
       cluster.stop().join();
     }
+  }
+
+  private static ExporterRepository exporterRepository(final CompletableFuture<Context> context) {
+    final var factory =
+        new TestExporterFactory() {
+          @Override
+          public ControlledTestExporter newInstance() {
+            return new ControlledTestExporter().onConfigure(context::complete);
+          }
+        };
+    return new ExporterRepository(List.of(new ExporterDescriptor(factory.exporterId(), factory)));
   }
 
   private static CompletableFuture<Boolean> readBudgetExhausted(

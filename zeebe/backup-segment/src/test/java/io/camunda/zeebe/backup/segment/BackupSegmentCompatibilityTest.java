@@ -30,6 +30,30 @@ import org.junit.jupiter.params.provider.ValueSource;
 final class BackupSegmentCompatibilityTest {
 
   @Test
+  void shouldRejectOversizedMetadataBeforeFetchingIt() throws IOException {
+    // given - a valid footer but an object size implying 16 MiB + 1 byte of metadata
+    final var object =
+        TestJournals.write(TestJournals.journal(List.of(1), 1, 1), BackupSegmentLevel.BROKER, 1000);
+    final long bodyLength = BackupSegmentFooter.decode(object).bodyLength();
+    final long metadataLength = 16 * 1024 * 1024 + 1;
+    final long objectSize = bodyLength + metadataLength + BackupSegmentFooter.LENGTH;
+    final var tail = new byte[BackupSegment.TAIL_GUESS];
+    System.arraycopy(object, 0, tail, tail.length - object.length, object.length);
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                BackupSegment.open(
+                    objectSize,
+                    (offset, length) -> {
+                      assertThat(offset).isEqualTo(objectSize - tail.length);
+                      return tail;
+                    }))
+        .isInstanceOf(BackupSegmentException.Corrupt.class)
+        .hasMessageContaining(Long.toString(metadataLength));
+  }
+
+  @Test
   void shouldPreserveUnknownMetadataKeysWhenOpeningSegment() throws IOException {
     // given
     final var journal = TestJournals.journal(List.of(1, 2), 1, 1);
@@ -181,10 +205,11 @@ final class BackupSegmentCompatibilityTest {
   }
 
   @Test
-  void shouldFetchTwiceWhenMetadataExceedsTailGuess() throws IOException {
+  void shouldFetchTwiceAndRoundTripMetadataAtSizeLimit() throws IOException {
     // given
     final var journal = TestJournals.journal(List.of(1), 1, 1);
-    final var bigMeta = new byte[BackupSegment.TAIL_GUESS + 4096];
+    final int limit = 16 * 1024 * 1024;
+    final var bigMeta = new byte[limit - metadataOverhead(journal)];
     Arrays.fill(bigMeta, (byte) 0x5A);
     final var object =
         TestJournals.write(
@@ -192,6 +217,11 @@ final class BackupSegmentCompatibilityTest {
             BackupSegmentLevel.BROKER,
             BackupSegmentWriter.DEFAULT_MAX_FRAME_BYTES,
             Map.of(500, bigMeta));
+    assertThat(
+            object.length
+                - BackupSegmentFooter.decode(object).bodyLength()
+                - BackupSegmentFooter.LENGTH)
+        .isEqualTo(limit);
     final var fetches = new AtomicInteger();
 
     // when
@@ -406,16 +436,18 @@ final class BackupSegmentCompatibilityTest {
 
   private static int exactFitMetadataPayloadLength(final List<BackupSegmentEntry> journal)
       throws IOException {
+    return BackupSegment.TAIL_GUESS - BackupSegmentFooter.LENGTH - metadataOverhead(journal);
+  }
+
+  private static int metadataOverhead(final List<BackupSegmentEntry> journal) throws IOException {
     final var baselineObj =
         TestJournals.write(
             journal,
             BackupSegmentLevel.BROKER,
             BackupSegmentWriter.DEFAULT_MAX_FRAME_BYTES,
             Map.of(500, new byte[0]));
-    final int baselineMetaLen =
-        baselineObj.length
-            - BackupSegmentFooter.LENGTH
-            - (int) BackupSegmentFooter.decode(baselineObj).bodyLength();
-    return BackupSegment.TAIL_GUESS - BackupSegmentFooter.LENGTH - baselineMetaLen;
+    return baselineObj.length
+        - BackupSegmentFooter.LENGTH
+        - (int) BackupSegmentFooter.decode(baselineObj).bodyLength();
   }
 }

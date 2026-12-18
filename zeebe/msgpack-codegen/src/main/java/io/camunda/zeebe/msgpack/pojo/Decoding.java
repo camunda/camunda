@@ -1,0 +1,168 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.msgpack.pojo;
+
+import io.camunda.zeebe.msgpack.MsgpackPropertyException;
+import io.camunda.zeebe.msgpack.spec.MsgPackReader;
+import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+import io.camunda.zeebe.msgpack.value.BaseValue;
+import io.camunda.zeebe.msgpack.value.DocumentValue;
+import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.msgpack.value.UnknownEnumValueException;
+import io.camunda.zeebe.util.buffer.BufferUtil;
+import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
+
+/** Property handling shared by generated codecs. */
+public final class Decoding {
+  public static final DirectBuffer EMPTY = new UnsafeBuffer(new byte[0]);
+
+  private Decoding() {}
+
+  /**
+   * Returns the value of a property without a default, for the non-null getter of a
+   * {@code @Nullable} field: {@code return Decoding.required(field, "key");}. Fails like the {@code
+   * getValue()} of a legacy property that was never set.
+   *
+   * @throws MsgpackPropertyException if the value is null, which means that it is unset
+   */
+  public static <T> T required(final @Nullable T value, final String key) {
+    if (value == null) {
+      throw unset(key);
+    }
+    return value;
+  }
+
+  /** The exception of the {@code getValue()} of a legacy property that is unset. */
+  public static MsgpackPropertyException unset(final String key) {
+    return new MsgpackPropertyException(
+        new StringValue(key), "Expected a value or default value to be specified, but has nothing");
+  }
+
+  public static void verifyForWrite(final @Nullable String key) {
+    if (key != null) {
+      throw new MsgpackPropertyException(
+          new StringValue(key),
+          "Expected a value or default value to be set before writing, but has nothing");
+    }
+  }
+
+  public static void verifyForLength(final @Nullable String key) {
+    if (key != null) {
+      throw unset(key);
+    }
+  }
+
+  public static void verifyAfterRead(final @Nullable String key) {
+    if (key != null) {
+      throw new RuntimeException("Property '" + key + "' has no valid value");
+    }
+  }
+
+  /**
+   * Returns the encoded value of a raw property, to be written as it is.
+   *
+   * @throws IllegalStateException if the property holds no bytes, which are no msgpack value
+   */
+  public static DirectBuffer raw(final DirectBuffer value, final String key) {
+    if (value.capacity() == 0) {
+      throw new IllegalStateException("Property '" + key + "' holds no encoded value");
+    }
+    return value;
+  }
+
+  /** Reads a document as a new view on the source buffer. */
+  public static UnsafeBuffer readDocument(final MsgPackReader reader) {
+    return readDocument(reader, new UnsafeBuffer(0, 0));
+  }
+
+  /** Wraps {@code target} around a document of the source buffer, see {@link #readDocument}. */
+  public static UnsafeBuffer readDocument(final MsgPackReader reader, final UnsafeBuffer target) {
+    final DirectBuffer document = DocumentValue.normalize(reader.readBinary(target));
+    if (document != target) {
+      target.wrap(document);
+    }
+    return target;
+  }
+
+  /** Copies the bytes of a buffer view, or returns null for null. */
+  public static @Nullable UnsafeBuffer copy(final @Nullable DirectBuffer source) {
+    return source == null ? null : new UnsafeBuffer(BufferUtil.bufferAsArray(source));
+  }
+
+  /** Wraps {@code target} around a new array holding the bytes of {@code source}. */
+  public static void copyInto(final DirectBuffer source, final UnsafeBuffer target) {
+    target.wrap(BufferUtil.bufferAsArray(source));
+  }
+
+  /**
+   * Copies a nested value that is not a generated POJO and has no copy of its own: it is written to
+   * a new array and read from it. {@code target} is reset first and then references the array,
+   * which nothing else uses, so it is independent of {@code source}.
+   */
+  public static void copyValue(final BaseValue source, final BaseValue target) {
+    final int length = source.getEncodedLength();
+    final var buffer = new UnsafeBuffer(new byte[length]);
+    source.write(new MsgPackWriter().wrap(buffer, 0));
+    target.reset();
+    target.read(new MsgPackReader().wrap(buffer, 0, length));
+  }
+
+  /** Keys are written in declaration order, so try the expected index first. */
+  public static int indexOf(
+      final DirectBuffer[] names,
+      final DirectBuffer buffer,
+      final int offset,
+      final int length,
+      final int hint) {
+    final var view = new UnsafeBuffer(buffer, offset, length);
+    for (int k = 0; k < names.length; k++) {
+      final int index = (hint + k) % names.length;
+      if (BufferUtil.equals(view, names[index])) {
+        return index;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * Reads a string and resolves it to the constant with that {@code name()}, like {@code
+   * EnumValue}, without allocating. {@code names} are the names of {@code values}.
+   */
+  public static <E extends Enum<E>> E readEnum(
+      final MsgPackReader reader,
+      final Class<E> type,
+      final DirectBuffer[] names,
+      final E[] values) {
+    final int length = reader.readStringLength();
+    final int offset = reader.getOffset();
+    reader.skipBytes(length);
+    final DirectBuffer buffer = reader.getBuffer();
+    final int index = indexOf(names, buffer, offset, length, 0);
+    if (index >= 0) {
+      return values[index];
+    }
+    // LogRecordReader recognizes newer broker enums by the same cause as EnumValue.read.
+    final var rawName = buffer.getStringWithoutLengthUtf8(offset, length);
+    try {
+      return Enum.valueOf(type, rawName);
+    } catch (final IllegalArgumentException e) {
+      throw new UnknownEnumValueException(type, rawName, e);
+    }
+  }
+
+  /** Names the property whose value could not be read, like {@code ObjectValue} does. */
+  public static RuntimeException propertyFailure(
+      final DirectBuffer buffer, final int keyOffset, final int keyLength, final Throwable cause) {
+    return new RuntimeException(
+        "Could not read property '%s'"
+            .formatted(buffer.getStringWithoutLengthUtf8(keyOffset, keyLength)),
+        cause);
+  }
+}

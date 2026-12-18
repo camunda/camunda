@@ -317,11 +317,10 @@ public class RestorePointResolver {
   }
 
   /**
-   * Sanity check that the backups are actually contiguous. This should already be the case because
-   * they are all from the same range, but it doesn't hurt to double-check. Streaming-layout backups
-   * record explicit range contiguity independently of their standalone {@code firstLogPosition}
-   * snapshot boundary, so explicit contiguity is honored while legacy backups retain strict
-   * boundary checking.
+   * Checks for visible gaps within a recorded range. Streaming backups can explicitly confirm
+   * continuity independently of their standalone snapshot boundary. Ranges recorded by v1
+   * confirmations can include adjacent positions without overlap; {@link PartitionRestoreService}
+   * checks the actual Raft indexes before joining their logs.
    */
   private static void verifyBackupContiguity(
       @NonNull final CheckpointEntry checkpoint,

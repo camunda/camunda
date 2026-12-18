@@ -451,7 +451,7 @@ class PartitionManagerStepTest {
       when(tenantScheduler.stop()).thenReturn(CompletableFuture.completedFuture(null));
       final var schedulers =
           PhysicalTenantActorSchedulers.dedicated(
-              id -> new TenantScheduler(tenantScheduler, new ThreadGroup(id)));
+              id -> new TenantScheduler(tenantScheduler, new ThreadGroup(id), 2));
       schedulers.schedulingService(PHYSICAL_TENANT_ID).submitActor(mock(Actor.class));
       testBrokerStartupContext.setPhysicalTenantActorSchedulers(schedulers);
       when(mockPartitionManager.stop())

@@ -16,6 +16,7 @@ import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.protocol.AbstractRaftRequest;
 import io.atomix.raft.protocol.AbstractRaftResponse;
 import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ConfigureRequest;
@@ -26,6 +27,7 @@ import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.ReconfigureRequest;
+import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.protocol.TestRaftServerProtocol;
 import io.atomix.raft.protocol.VersionedAppendRequest;
@@ -79,6 +81,13 @@ final class RaftFencingTest {
   @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
   @TempDir private Path tmp;
 
+  @AfterEach
+  void cleanup() {
+    for (final var server : servers) {
+      server.shutdown().join();
+    }
+  }
+
   @Test
   void shouldRejectAnInstallRequestOfAFencedIncarnationWithoutUpdatingTheTerm() {
     // given a cluster whose committed configuration fences member 9 with incarnation 5
@@ -116,7 +125,7 @@ final class RaftFencingTest {
             .build();
     final var answer =
         sender
-            .install(leaderId(follower), stamped(install, 5L))
+            .install(idOf(follower), stamped(install, 5L))
             .orTimeout(5, TimeUnit.SECONDS)
             .exceptionally(e -> null)
             .join();
@@ -136,12 +145,12 @@ final class RaftFencingTest {
     try (final var meta = storage(id9).openMetaStore()) {
       meta.storeIncarnation(5L);
     }
-    final var joiner = createServer(id9, true, List.of(leaderId(leader)));
+    final var joiner = createServer(id9, true, List.of(idOf(leader)));
     final var called = new AtomicInteger();
     joiner.addFencedListener(called::incrementAndGet);
 
     // when member 9 of the fenced incarnation asks to join as a voter
-    final var join = joiner.join(Type.ACTIVE, List.of(leaderId(leader)));
+    final var join = joiner.join(Type.ACTIVE, List.of(idOf(leader)));
 
     // then the joiner acts on the rejection of its own request
     assertThat(join).failsWithin(Duration.ofSeconds(5));
@@ -164,7 +173,7 @@ final class RaftFencingTest {
     // when the follower is removed, the old quorum still needs its vote
     final var fenced = onRaftThread(leader, () -> List.copyOf(configurationOf(leader).fenced()));
     final var premature = new ArrayList<>(fenced);
-    premature.add(new FencedMember(leaderId(kept), 0L));
+    premature.add(new FencedMember(idOf(kept), 0L));
     assertThat(errorTypeOf(reconfigureAsync(leader, List.of(leader), premature, 2L)))
         .isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
     final var removal = reconfigureAsync(leader, List.of(leader), fenced, 2L);
@@ -179,13 +188,6 @@ final class RaftFencingTest {
             });
   }
 
-  @AfterEach
-  void cleanup() {
-    for (final var server : servers) {
-      server.shutdown().join();
-    }
-  }
-
   @Test
   void shouldRejectPollVoteAppendAndConfigureOfAFencedIncarnationWithoutUpdatingTheTerm() {
     // given a leader whose committed configuration fences member 9 with incarnation 5
@@ -198,10 +200,10 @@ final class RaftFencingTest {
     final var higherTerm = termBefore + 10;
 
     // when member 9 of the fenced incarnation sends each kind of request with a higher term
-    final var poll = sender.poll(leaderId(leader), stamped(poll(higherTerm), 5L));
-    final var vote = sender.vote(leaderId(leader), stamped(vote(higherTerm), 5L));
-    final var append = sender.append(leaderId(leader), stamped(append(higherTerm), 5L));
-    final var configure = sender.configure(leaderId(leader), stamped(configure(higherTerm), 5L));
+    final var poll = sender.poll(idOf(leader), stamped(poll(higherTerm), 5L));
+    final var vote = sender.vote(idOf(leader), stamped(vote(higherTerm), 5L));
+    final var append = sender.append(idOf(leader), stamped(append(higherTerm), 5L));
+    final var configure = sender.configure(idOf(leader), stamped(configure(higherTerm), 5L));
 
     // then each one is rejected as fenced, and the term did not change
     assertThat(errorTypeOf(poll)).isEqualTo(RaftError.Type.FENCED);
@@ -220,9 +222,9 @@ final class RaftFencingTest {
     final var sender = protocolFactory.newServerProtocol(id9);
 
     // when the new incarnation of member 9 sends requests
-    final var poll = sender.poll(leaderId(leader), stamped(poll(leader.getTerm()), 6L));
-    final var vote = sender.vote(leaderId(leader), stamped(vote(leader.getTerm()), 6L));
-    final var append = sender.append(leaderId(leader), stamped(append(leader.getTerm()), 6L));
+    final var poll = sender.poll(idOf(leader), stamped(poll(leader.getTerm()), 6L));
+    final var vote = sender.vote(idOf(leader), stamped(vote(leader.getTerm()), 6L));
+    final var append = sender.append(idOf(leader), stamped(append(leader.getTerm()), 6L));
 
     // then they are not rejected as fenced
     assertThat(errorTypeOf(poll)).isNotEqualTo(RaftError.Type.FENCED);
@@ -241,24 +243,24 @@ final class RaftFencingTest {
     reconfigure(leader, cluster, List.of(previous), 1L);
     final var fence = new FencedMember(id9, 5L);
     final var sender = protocolFactory.newServerProtocol(id9);
-    followers.forEach(follower -> protocolFactory.partition(leaderId(follower)));
+    followers.forEach(follower -> protocolFactory.partition(idOf(follower)));
     final var reconfigured = reconfigureAsync(leader, cluster, List.of(previous, fence), 2L);
     Awaitility.await("the leader appended the configuration with the fence entry")
         .atMost(Duration.ofSeconds(5))
         .until(() -> onRaftThread(leader, () -> configurationOf(leader).fenced().contains(fence)));
 
     // when member 9 of the fenced incarnation sends a request
-    final var uncommitted = sender.poll(leaderId(leader), stamped(poll(leader.getTerm()), 5L));
+    final var uncommitted = sender.poll(idOf(leader), stamped(poll(leader.getTerm()), 5L));
 
     // then the error is the one that the sender ignores
     assertThat(errorTypeOf(uncommitted)).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
-    assertThat(errorTypeOf(sender.poll(leaderId(leader), stamped(poll(leader.getTerm()), 4L))))
+    assertThat(errorTypeOf(sender.poll(idOf(leader), stamped(poll(leader.getTerm()), 4L))))
         .isEqualTo(RaftError.Type.FENCED);
 
     // and once the configuration commits, the error is FENCED
-    followers.forEach(follower -> protocolFactory.heal(leaderId(follower)));
+    followers.forEach(follower -> protocolFactory.heal(idOf(follower)));
     assertThat(reconfigured).succeedsWithin(Duration.ofSeconds(20));
-    final var committed = sender.poll(leaderId(leader), stamped(poll(leader.getTerm()), 5L));
+    final var committed = sender.poll(idOf(leader), stamped(poll(leader.getTerm()), 5L));
     assertThat(errorTypeOf(committed)).isEqualTo(RaftError.Type.FENCED);
   }
 
@@ -281,10 +283,10 @@ final class RaftFencingTest {
             .withIndex(10)
             .withTime(System.currentTimeMillis())
             .withNewMembers(List.of(new DefaultRaftMember(id9, Type.ACTIVE, Instant.now(), 5L)))
-            .withFenced(List.of(new FencedMember(leaderId(leader), 0)))
+            .withFenced(List.of(new FencedMember(idOf(leader), 0)))
             .withCommitted(true)
             .build();
-    final var answer = sender.configure(leaderId(leader), stamped(notice, 5L));
+    final var answer = sender.configure(idOf(leader), stamped(notice, 5L));
     final var rejection =
         stampedResponse(
             PollResponse.builder()
@@ -293,7 +295,7 @@ final class RaftFencingTest {
                 .build(),
             5L);
     onRaftThread(leader, () -> context.responseError(id9, rejection, null));
-    final var voter = leaderId(followersOf(cluster, leader).getFirst());
+    final var voter = idOf(followersOf(cluster, leader).getFirst());
     onRaftThread(leader, () -> context.responseError(voter, rejection, null));
 
     // then neither a fenced sender nor a mismatched responder can deactivate the leader
@@ -379,7 +381,7 @@ final class RaftFencingTest {
     final var follower = followersOf(cluster, leader).getFirst();
     final var called = new AtomicInteger();
     follower.addFencedListener(called::incrementAndGet);
-    protocolFactory.partition(leaderIdOf(follower));
+    protocolFactory.partition(idOf(follower));
 
     // when the others commit a configuration that fences it
     final var remaining = new ArrayList<>(cluster);
@@ -394,7 +396,7 @@ final class RaftFencingTest {
     assertThat(follower.getRole()).isNotEqualTo(Role.INACTIVE);
 
     // and when it can be reached again, the notice tells it
-    protocolFactory.heal(leaderIdOf(follower));
+    protocolFactory.heal(idOf(follower));
     Awaitility.await("the follower got the notice")
         .atMost(Duration.ofSeconds(10))
         .untilAsserted(
@@ -484,12 +486,12 @@ final class RaftFencingTest {
     reconfigure(
         leader,
         remaining,
-        List.of(new FencedMember(id9, 5L), new FencedMember(leaderIdOf(follower), 0L)),
+        List.of(new FencedMember(id9, 5L), new FencedMember(idOf(follower), 0L)),
         1L);
     final var sender = protocolFactory.newServerProtocol(MemberId.from("8"));
 
     // when member 9 sends a request and the leader runs for a while
-    final var poll = sender.poll(leaderId(leader), stamped(poll(leader.getTerm()), 5L));
+    final var poll = sender.poll(idOf(leader), stamped(poll(leader.getTerm()), 5L));
     Awaitility.await("no notice and no fenced member")
         .during(Duration.ofSeconds(1))
         .atMost(Duration.ofSeconds(3))
@@ -513,13 +515,13 @@ final class RaftFencingTest {
     final var called = new AtomicInteger();
     follower.addFencedListener(called::incrementAndGet);
     final var commitIndex = onRaftThread(follower, () -> follower.getContext().getCommitIndex());
-    final var fenced = List.of(new FencedMember(leaderIdOf(follower), 0L));
+    final var fenced = List.of(new FencedMember(idOf(follower), 0L));
     final var sender = protocolFactory.newServerProtocol(MemberId.from("test-leader"));
 
     // when the configuration is beyond its commit index, so it is not committed in its view
     final var uncommitted =
         sender.configure(
-            leaderIdOf(follower),
+            idOf(follower),
             stamped(fencingConfiguration(leader, commitIndex + 50, fenced, false), 0L));
     assertThat(uncommitted).succeedsWithin(Duration.ofSeconds(5));
 
@@ -550,15 +552,9 @@ final class RaftFencingTest {
                     && onRaftThread(successor, successor.getContext()::getCommitIndex)
                         == index - 1);
     final var original = onRaftThread(follower, () -> configurationOf(follower).index());
-    final var fenced = List.of(new FencedMember(leaderIdOf(follower), 0L));
+    final var fenced = List.of(new FencedMember(idOf(follower), 0L));
     final var request = fencingConfiguration(leader, index, fenced, false);
-    assertThat(
-            leader
-                .getContext()
-                .getProtocol()
-                .configure(leaderId(follower), request)
-                .join()
-                .status())
+    assertThat(leader.getContext().getProtocol().configure(idOf(follower), request).join().status())
         .isEqualTo(Status.OK);
     assertThat(onRaftThread(follower, context::getCurrentConfigurationIndex)).isEqualTo(index);
 
@@ -583,7 +579,7 @@ final class RaftFencingTest {
     final var follower = followersOf(cluster, leader).getFirst();
     final var called = new AtomicInteger();
     follower.addFencedListener(called::incrementAndGet);
-    final var fence = new FencedMember(leaderId(follower), 0L);
+    final var fence = new FencedMember(idOf(follower), 0L);
 
     // when a forced change fences this replica
     onRaftThread(
@@ -598,7 +594,7 @@ final class RaftFencingTest {
                       current.index() + 1,
                       follower.getTerm(),
                       System.currentTimeMillis(),
-                      List.of(new DefaultRaftMember(leaderId(leader), Type.ACTIVE, Instant.now())),
+                      List.of(new DefaultRaftMember(idOf(leader), Type.ACTIVE, Instant.now())),
                       List.of(),
                       true,
                       List.of(fence),
@@ -617,10 +613,9 @@ final class RaftFencingTest {
     // fences its own incarnation, which cannot commit
     final var cluster = startCluster(true);
     final var leader = awaitLeader(cluster);
-    final var leaderId = leaderIdOf(leader);
+    final var leaderId = idOf(leader);
     final var fence = new FencedMember(leaderId, 0L);
-    followersOf(cluster, leader)
-        .forEach(follower -> protocolFactory.partition(leaderIdOf(follower)));
+    followersOf(cluster, leader).forEach(follower -> protocolFactory.partition(idOf(follower)));
     final var members = onRaftThread(leader, () -> configurationOf(leader).newMembers());
     final var term = leader.getTerm();
     leader.shutdown().join();
@@ -640,7 +635,7 @@ final class RaftFencingTest {
     final var others = cluster.stream().filter(server -> server != leader).toList();
     final var called = new AtomicInteger();
     final var restarted =
-        createServer(leaderId, true, others.stream().map(RaftFencingTest::leaderIdOf).toList());
+        createServer(leaderId, true, others.stream().map(RaftFencingTest::idOf).toList());
     restarted.addFencedListener(called::incrementAndGet);
     // the followers stay cut off, so the server cannot become ready, which is what a bootstrap
     // waits for: it is enough that the server has read its log and its stored configuration
@@ -679,7 +674,7 @@ final class RaftFencingTest {
     return ConfigureRequest.builder()
         .withTerm(leader.getTerm())
         .withConfigurationTerm(leader.getTerm())
-        .withLeader(leaderIdOf(leader))
+        .withLeader(idOf(leader))
         .withIndex(index)
         .withTime(System.currentTimeMillis())
         .withNewMembers(
@@ -735,7 +730,7 @@ final class RaftFencingTest {
         .build();
   }
 
-  private static <T extends io.atomix.raft.protocol.AbstractRaftRequest> T stamped(
+  private static <T extends AbstractRaftRequest> T stamped(
       final T request, final long incarnation) {
     request.stampIncarnation(incarnation);
     return request;
@@ -759,11 +754,7 @@ final class RaftFencingTest {
     return response.status() == Status.ERROR ? response.error().type() : null;
   }
 
-  private static MemberId leaderId(final RaftServer server) {
-    return leaderIdOf(server);
-  }
-
-  private static MemberId leaderIdOf(final RaftServer server) {
+  private static MemberId idOf(final RaftServer server) {
     return server.cluster().getLocalMember().memberId();
   }
 
@@ -830,7 +821,7 @@ final class RaftFencingTest {
         .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));
   }
 
-  private CompletableFuture<io.atomix.raft.protocol.ReconfigureResponse> reconfigureAsync(
+  private CompletableFuture<ReconfigureResponse> reconfigureAsync(
       final RaftServer leader,
       final List<RaftServer> members,
       final List<FencedMember> fenced,
@@ -839,13 +830,13 @@ final class RaftFencingTest {
         leader,
         members.stream()
             .<RaftMember>map(
-                server -> new DefaultRaftMember(leaderIdOf(server), Type.ACTIVE, Instant.now(), 0L))
+                server -> new DefaultRaftMember(idOf(server), Type.ACTIVE, Instant.now(), 0L))
             .toList(),
         fenced,
         membershipVersion);
   }
 
-  private CompletableFuture<io.atomix.raft.protocol.ReconfigureResponse> sendReconfigure(
+  private CompletableFuture<ReconfigureResponse> sendReconfigure(
       final RaftServer leader,
       final List<RaftMember> members,
       final List<FencedMember> fenced,
@@ -854,7 +845,7 @@ final class RaftFencingTest {
     return protocolFactory
         .newServerProtocol(MemberId.from("test-client-" + System.nanoTime()))
         .reconfigure(
-            leaderId(leader),
+            idOf(leader),
             ReconfigureRequest.builder()
                 .withIndex(configuration.index())
                 .withTerm(
@@ -863,12 +854,11 @@ final class RaftFencingTest {
                 .withMembers(members)
                 .withFenced(fenced)
                 .withMembershipVersion(membershipVersion)
-                .from(leaderId(leader).id())
+                .from(idOf(leader).id())
                 .build());
   }
 
-  private static io.atomix.raft.storage.system.Configuration configurationOf(
-      final RaftServer server) {
+  private static Configuration configurationOf(final RaftServer server) {
     return server.getContext().getCluster().getConfiguration();
   }
 

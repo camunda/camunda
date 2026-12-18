@@ -18,6 +18,14 @@ public interface BackupFormatGate {
   /** Returns {@code true} if newly taken backups should use the streaming backup layout. */
   boolean useNewLayout();
 
+  /**
+   * Whether all replicas can replay checkpoint creation timestamps and v2 backup confirmations. The
+   * streaming layout already requires 8.11; the legacy layout needs an explicit version check.
+   */
+  default boolean allReplicasSupport811Records() {
+    return useNewLayout();
+  }
+
   /** Returns a gate that always selects the streaming backup layout. */
   static BackupFormatGate alwaysNewLayout() {
     return () -> true;

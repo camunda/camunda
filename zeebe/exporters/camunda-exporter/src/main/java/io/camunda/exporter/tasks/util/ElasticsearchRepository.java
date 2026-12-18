@@ -224,7 +224,8 @@ public class ElasticsearchRepository implements AutoCloseable {
     return client
         .scroll(r -> r.scrollId(scrollId).scroll(SCROLL_KEEP_ALIVE), type)
         .thenComposeAsync(
-            r -> scrollDocuments(r.hits().hits(), r.scrollId(), accumulator, transformer, type));
+            r -> scrollDocuments(r.hits().hits(), r.scrollId(), accumulator, transformer, type),
+            executor);
   }
 
   private <T> CompletionStage<T> clearScrollOnComplete(
@@ -256,7 +257,7 @@ public class ElasticsearchRepository implements AutoCloseable {
               return null;
             },
             executor)
-        .thenComposeAsync(ignored -> endResult);
+        .thenComposeAsync(ignored -> endResult, executor);
   }
 
   public Throwable collectBulkErrors(final List<BulkResponseItem> items) {

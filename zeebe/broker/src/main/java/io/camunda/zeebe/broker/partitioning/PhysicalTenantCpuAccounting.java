@@ -19,11 +19,14 @@ import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Target;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Charges the CPU use of each active tenant pool to that tenant's local replica budget.
@@ -35,6 +38,7 @@ import org.jspecify.annotations.Nullable;
 public final class PhysicalTenantCpuAccounting
     implements ClusterConfigurationUpdateListener, PoolListener, AutoCloseable {
 
+  private static final Logger LOGGER = LoggerFactory.getLogger(PhysicalTenantCpuAccounting.class);
   private static final Duration MAX_REPAY_TIME = Duration.ofSeconds(1);
 
   private final MemberId localMember;
@@ -42,6 +46,7 @@ public final class PhysicalTenantCpuAccounting
   private final ThreadGroupCpuSampler sampler;
   private final PhysicalTenantActorSchedulers schedulers;
   private final CpuBudgetMetrics metrics;
+  private final BrokerCpuMetrics brokerMetrics;
 
   @GuardedBy("this")
   private final Map<String, TenantScheduler> pools = new HashMap<>();
@@ -64,6 +69,7 @@ public final class PhysicalTenantCpuAccounting
       final CurrentClusterConfiguration initialConfiguration,
       final PhysicalTenantActorSchedulers schedulers,
       final Duration samplePeriod,
+      final double reservedFraction,
       final MeterRegistry meterRegistry) {
     this(
         localMember,
@@ -71,7 +77,9 @@ public final class PhysicalTenantCpuAccounting
         initialConfiguration,
         schedulers,
         new ThreadGroupCpuSampler(samplePeriod, MAX_REPAY_TIME),
-        new CpuBudgetMetrics(meterRegistry));
+        meterRegistry,
+        ContainerCpuCapacity.effectiveCapacity(Runtime.getRuntime().availableProcessors()),
+        reservedFraction);
   }
 
   PhysicalTenantCpuAccounting(
@@ -80,13 +88,37 @@ public final class PhysicalTenantCpuAccounting
       final CurrentClusterConfiguration initialConfiguration,
       final PhysicalTenantActorSchedulers schedulers,
       final ThreadGroupCpuSampler sampler,
-      final CpuBudgetMetrics metrics) {
+      final MeterRegistry meterRegistry,
+      final int processors,
+      final double reservedFraction) {
+    this(
+        localMember,
+        shares,
+        initialConfiguration,
+        schedulers,
+        sampler,
+        meterRegistry,
+        new ContainerCpuCapacity(processors, 1),
+        reservedFraction);
+  }
+
+  PhysicalTenantCpuAccounting(
+      final MemberId localMember,
+      final Map<String, Double> shares,
+      final CurrentClusterConfiguration initialConfiguration,
+      final PhysicalTenantActorSchedulers schedulers,
+      final ThreadGroupCpuSampler sampler,
+      final MeterRegistry meterRegistry,
+      final ContainerCpuCapacity capacity,
+      final double reservedFraction) {
     this.localMember = localMember;
     this.shares = Map.copyOf(shares);
     this.sampler = sampler;
     this.schedulers = schedulers;
-    this.metrics = metrics;
+    metrics = new CpuBudgetMetrics(meterRegistry);
+    brokerMetrics = new BrokerCpuMetrics(meterRegistry, capacity, reservedFraction);
     localReplicaCounts = initialConfiguration.partitionCountsByTenant(localMember);
+    brokerMetrics.update(this.shares, localReplicaCounts);
   }
 
   public void start() {
@@ -116,6 +148,7 @@ public final class PhysicalTenantCpuAccounting
       return;
     }
     localReplicaCounts = configuration.partitionCountsByTenant(localMember);
+    brokerMetrics.update(this.shares, localReplicaCounts);
     pools.forEach(this::updateRegistration);
     sampler.publishRegistrations(Map.copyOf(desired));
   }
@@ -134,6 +167,7 @@ public final class PhysicalTenantCpuAccounting
     }
     sampler.close();
     metrics.close();
+    brokerMetrics.close();
   }
 
   @GuardedBy("this")
@@ -144,7 +178,10 @@ public final class PhysicalTenantCpuAccounting
       metrics.remove(id);
       return;
     }
-    final double cpus = replicas * shares.get(id);
+    final var share = shares.get(id);
+    // Use decimal configuration values so a budget exactly at pool capacity does not warn.
+    final var budget = BigDecimal.valueOf(share).multiply(BigDecimal.valueOf(replicas));
+    final double cpus = budget.doubleValue();
     final var tenantMetrics = metrics.register(id);
     tenantMetrics.setLimitCpus(cpus);
 
@@ -156,6 +193,16 @@ public final class PhysicalTenantCpuAccounting
         previous != null && previous.target().group() == pool.threadGroup()
             ? previous.target()
             : new Target(pool.threadGroup(), ++generation, pool.scheduler().cpuBudgetGate());
+    if (budget.compareTo(BigDecimal.valueOf(pool.workerCount())) > 0
+        && (previous == null || previous.target() != target || previous.cpus() != cpus)) {
+      LOGGER.warn(
+          "Physical tenant '{}' has a CPU budget of {} cores (share {} × {} local replicas), exceeding its actor pool capacity of {} worker threads. The budget is unchanged.",
+          id,
+          cpus,
+          share,
+          replicas,
+          pool.workerCount());
+    }
     desired.put(id, new Registration(target, cpus, tenantMetrics));
   }
 }

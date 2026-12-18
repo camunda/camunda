@@ -58,14 +58,44 @@ public final class DbCheckpointMetadataState {
       final long checkpointPosition,
       final long timestamp,
       final int numberOfPartitions) {
+    addMarkerCheckpoint(checkpointId, checkpointPosition, timestamp, numberOfPartitions, false);
+  }
+
+  public void addMarkerCheckpoint(
+      final long checkpointId,
+      final long checkpointPosition,
+      final long timestamp,
+      final int numberOfPartitions,
+      final boolean hasCreationTime) {
     checkpointIdKey.wrapLong(checkpointId);
     metadataValue.reset();
     metadataValue
         .setCheckpointPosition(checkpointPosition)
         .setCheckpointTimestamp(timestamp)
         .setCheckpointType(CheckpointType.MARKER)
-        .setNumberOfPartitions(numberOfPartitions);
+        .setNumberOfPartitions(numberOfPartitions)
+        .setMarkerHasCreationTime(hasCreationTime);
     checkpointsColumnFamily.insert(checkpointIdKey, metadataValue);
+  }
+
+  /**
+   * An unstamped marker can replay with an append time later than the next CREATE. Its original
+   * time is unknown, but the next recorded creation time is an upper bound. Only the overlapping
+   * suffix of legacy markers needs adjustment, never a recorded creation time.
+   */
+  public void boundEarlierMarkerTimes(final long checkpointId, final long creationTime) {
+    checkpointIdKey.wrapLong(checkpointId - 1);
+    checkpointsColumnFamily.whileTrueReverse(
+        checkpointIdKey,
+        (key, value) -> {
+          if (value.getCheckpointType() != CheckpointType.MARKER
+              || value.markerHasCreationTime()
+              || value.getCheckpointTimestamp() <= creationTime) {
+            return false;
+          }
+          checkpointsColumnFamily.update(key, value.setCheckpointTimestamp(creationTime));
+          return true;
+        });
   }
 
   /** Adds a new checkpoint entry when a backup is created. */

@@ -363,6 +363,7 @@ final class SystemContextLoaderTest {
     rootCamunda.getSystem().getCpuAllocation().setMode(CpuAllocationMode.FIXED);
     rootCamunda.getSystem().getCpuAllocation().setShare(1.0);
     rootCamunda.getSystem().getCpuAllocation().setSamplePeriod(Duration.ofMillis(250));
+    rootCamunda.getSystem().getCpuAllocation().setReservedFraction(0.15);
     final var tenantCamunda = new Camunda();
     tenantCamunda.getSystem().getCpuAllocation().setShare(0.5);
     final var loader =
@@ -380,7 +381,7 @@ final class SystemContextLoaderTest {
 
     // then
     assertThat(context.getCpuAllocationConfiguration())
-        .isEqualTo(CpuAllocationConfiguration.enabled(Duration.ofMillis(250)));
+        .isEqualTo(CpuAllocationConfiguration.enabled(Duration.ofMillis(250), 0.15));
     assertThat(
             context
                 .getPhysicalTenantContext(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)

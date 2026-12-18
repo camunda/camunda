@@ -133,6 +133,42 @@ public final class ExclusiveGatewayTest {
   }
 
   @Test
+  public void shouldPassEachConcurrentTokenThroughExclusiveJoin() {
+    // given a parallel fork whose two branches both reach the same exclusive gateway
+    final String processId = Strings.newRandomValidBpmnId();
+    final String jobType = Strings.newRandomValidBpmnId();
+    final BpmnModelInstance processDefinition =
+        Bpmn.createExecutableProcess(processId)
+            .startEvent()
+            .parallelGateway("fork")
+            .exclusiveGateway("join")
+            .serviceTask("after", t -> t.zeebeJobType(jobType))
+            .endEvent("end")
+            .moveToNode("fork")
+            .connectTo("join")
+            .done();
+    ENGINE.deployment().withXmlResource(processDefinition).deploy();
+
+    // when
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // then the exclusive gateway does not merge the tokens: it completes once per token and
+    // each token continues to the service task
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withElementId("join")
+                .limit(2))
+        .hasSize(2);
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withElementId("after")
+                .limit(2))
+        .hasSize(2);
+  }
+
+  @Test
   public void shouldSetSourceRecordPositionCorrectOnJoinXor() {
     // given
     final String processId = Strings.newRandomValidBpmnId();

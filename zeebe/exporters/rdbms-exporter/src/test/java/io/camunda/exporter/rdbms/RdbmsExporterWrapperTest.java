@@ -25,6 +25,8 @@ import io.camunda.db.rdbms.write.RdbmsWriters;
 import io.camunda.exporter.rdbms.ExporterConfiguration.ReplicationConfiguration.ReplicationType;
 import io.camunda.exporter.rdbms.handlers.AuditLogExportHandler;
 import io.camunda.exporter.rdbms.handlers.ProcessInstanceExportHandler;
+import io.camunda.exporter.rdbms.handlers.VariableExportHandler;
+import io.camunda.exporter.rdbms.handlers.VariableHistoryExportHandler;
 import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.exporter.api.context.Controller;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.AuthorizationAuditLogTransformer;
@@ -287,6 +289,48 @@ class RdbmsExporterWrapperTest {
   }
 
   @Test
+  public void shouldRegisterTheVariableHistoryHandlerNextToTheVariableHandler() {
+    // given
+    final var configuration = new ExporterConfiguration();
+
+    // when
+    final var handlers = registeredHandlersOf(configuration).get(ValueType.VARIABLE);
+
+    // then
+    assertThat(handlers).filteredOn(VariableHistoryExportHandler.class::isInstance).hasSize(1);
+    assertThat(handlers).anyMatch(VariableExportHandler.class::isInstance);
+  }
+
+  @Test
+  public void shouldNotRegisterTheVariableHistoryHandlerWhenItsSwitchIsOff() {
+    // given
+    final var configuration = new ExporterConfiguration();
+    configuration.getAuditLog().setVariableHistoryEnabled(false);
+
+    // when
+    final var handlers = registeredHandlersOf(configuration).get(ValueType.VARIABLE);
+
+    // then the audit log handler of the variable and the variable handler are still there
+    assertThat(handlers).noneMatch(VariableHistoryExportHandler.class::isInstance);
+    assertThat(handlers).anyMatch(AuditLogExportHandler.class::isInstance);
+    assertThat(handlers).anyMatch(VariableExportHandler.class::isInstance);
+  }
+
+  @Test
+  public void shouldNotRegisterTheVariableHistoryHandlerWhenTheAuditLogIsDisabled() {
+    // given the history follows the audit log check, as in the ES exporter
+    final var configuration = new ExporterConfiguration();
+    configuration.getAuditLog().setEnabled(false);
+
+    // when
+    final var handlers = registeredHandlersOf(configuration).get(ValueType.VARIABLE);
+
+    // then
+    assertThat(handlers).noneMatch(VariableHistoryExportHandler.class::isInstance);
+    assertThat(handlers).anyMatch(VariableExportHandler.class::isInstance);
+  }
+
+  @Test
   public void shouldRegisterPartition1OnlyHandlersWhenOnPartition1() {
     // given
     final var configuration = new ExporterConfiguration();
@@ -540,6 +584,28 @@ class RdbmsExporterWrapperTest {
     // then
     assertThat(treePath.toString()).hasSizeGreaterThan(4000).hasSizeLessThan(8191);
     assertThat(treePath.toTruncatedString()).isEqualTo(treePath.toString());
+  }
+
+  private Map<ValueType, List<RdbmsExportHandler>> registeredHandlersOf(
+      final ExporterConfiguration configuration) {
+    final Context context = mock(Context.class, Mockito.RETURNS_DEEP_STUBS);
+    final RdbmsServiceFactory rdbmsServiceFactory = mock(RdbmsServiceFactory.class);
+    final RdbmsService rdbmsService = mock(RdbmsService.class, Mockito.RETURNS_DEEP_STUBS);
+    final RdbmsWriters rdbmsWriters = mock(RdbmsWriters.class, Mockito.RETURNS_DEEP_STUBS);
+    when(rdbmsServiceFactory.createRdbmsService(Mockito.anyString(), any()))
+        .thenReturn(rdbmsService);
+    when(context.getPartitionId()).thenReturn(1);
+    when(context.getPhysicalTenantId()).thenReturn("tenanta");
+    when(rdbmsService.createWriter(any(RdbmsWriterConfig.class))).thenReturn(rdbmsWriters);
+
+    final var exporterWrapper =
+        new RdbmsExporterWrapper(
+            rdbmsServiceFactory,
+            mock(RdbmsSchemaManagerRegistry.class),
+            Map.of("tenanta", configuration));
+    exporterWrapper.configure(context);
+
+    return exporterWrapper.getExporter().getRegisteredHandlers();
   }
 
   private void assertAuditLogExportPresent(
