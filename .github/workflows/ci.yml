@@ -3381,6 +3381,8 @@ jobs:
           packages: bats libxml2-utils
       - name: Run ci-relevance tests
         run: bats .github/scripts/ci-relevance/check.bats
+      - name: Test build credential selection
+        run: bats .github/actions/setup-build/select-secrets.bats
       - name: Run Optimize Docker start script tests
         run: bats optimize/docker/test/optimize.bats
       - name: Run flattened-pom validation tests
