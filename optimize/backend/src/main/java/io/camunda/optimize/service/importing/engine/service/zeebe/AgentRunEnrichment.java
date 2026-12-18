@@ -18,11 +18,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Calculates the process data of a completed agent run: its incidents, its failure reasons and the
@@ -139,7 +141,32 @@ public final class AgentRunEnrichment {
         isOwnProcessInstanceTheRoot(run)
             ? processInstance.getProcessDefinitionKey()
             : rootProcessDefinitionKey,
+        duration(run, processInstance.getFlowNodeInstances()),
         now);
+  }
+
+  /**
+   * The duration of the run: the sum of the durations of its element instances. An element instance
+   * belongs to one run only, so the element instances of a multi-instance agent or of other runs do
+   * not count. For an AI Agent Sub-process the element instance includes the time in its tools; for
+   * an AI Agent Task the tools are other elements, so their time does not count. Null when no
+   * element instance of the run has a duration, for example when the process instance holds more
+   * flow node instances than Optimize stores.
+   */
+  static Long duration(final AgentRunDto run, final List<FlowNodeInstanceDto> flowNodeInstances) {
+    final Set<String> runInstanceKeys = new HashSet<>(run.getFlowNodeInstanceIds());
+    final Set<String> counted = new HashSet<>();
+    Long duration = null;
+    for (final FlowNodeInstanceDto flowNodeInstance : flowNodeInstances) {
+      final String instanceKey = flowNodeInstance.getFlowNodeInstanceId();
+      final Long instanceDuration = flowNodeInstance.getTotalDurationInMs();
+      if (instanceDuration != null
+          && runInstanceKeys.contains(instanceKey)
+          && counted.add(instanceKey)) {
+        duration = duration == null ? instanceDuration : duration + instanceDuration;
+      }
+    }
+    return duration;
   }
 
   /**
@@ -348,5 +375,6 @@ public final class AgentRunEnrichment {
       long toolIncidentCount,
       List<FailureReasonDto> failureReasons,
       String rootProcessDefinitionKey,
+      Long durationMs,
       OffsetDateTime enrichedAt) {}
 }

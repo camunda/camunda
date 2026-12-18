@@ -9,6 +9,7 @@ package io.camunda.optimize.service.report;
 
 import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.CACHE_READ_TOKENS;
 import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.CACHE_WRITE_TOKENS;
+import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.DURATION;
 import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.FREQUENCY;
 import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.INPUT_TOKENS;
 import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.OUTPUT_TOKENS;
@@ -145,6 +146,34 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
             measure -> measure.getAggregationType().getType(),
             MeasureDto::getData)
         .containsExactlyInAnyOrderElementsOf(expected);
+  }
+
+  @Test
+  void shouldSumAndAverageTheDurationOfCompletedRunsThatHaveOne() {
+    // given two completed runs with a duration, one the enrichment job gave none, and a running
+    // run
+    final String processKey = uniqueKey();
+    persistAgenticProcess(processKey, ZEEBE_DEFAULT_TENANT_ID);
+    final AgentRunDto shortRun = completedRun(processKey, 1L);
+    shortRun.setActiveDurationMs(1_000L);
+    final AgentRunDto longRun = completedRun(processKey, 1L);
+    longRun.setActiveDurationMs(3_000L);
+    final AgentRunDto running = runningRun(processKey, 1L);
+    running.setActiveDurationMs(100_000L);
+    persistAgentRuns(shortRun, longRun, completedRun(processKey, 1L), running);
+    final String reportId = createAgentRunReport(List.of(DURATION), completedRunsOnly());
+
+    // when
+    final List<MeasureDto<?>> measures = evaluateMeasures(reportId, noExtraFilters());
+
+    // then the run without a duration is left out of the average instead of counted as zero
+    assertThat(measures)
+        .extracting(
+            MeasureDto::getProperty,
+            measure -> measure.getAggregationType().getType(),
+            MeasureDto::getData)
+        .containsExactlyInAnyOrder(
+            tuple(DURATION, SUM, 4_000.0), tuple(DURATION, AVERAGE, 2_000.0));
   }
 
   @Test
