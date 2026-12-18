@@ -12,6 +12,7 @@ import io.camunda.zeebe.log.format.RawLogRecord;
 import io.camunda.zeebe.log.format.RawLogRecordCursor;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.value.UnknownEnumValueException;
+import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.CopiedRecord;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
@@ -22,10 +23,9 @@ import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.Nullable;
@@ -39,15 +39,17 @@ import org.jspecify.annotations.Nullable;
  * <p>Callers open a reader with {@link #open(int, RawLogRecordCursor)} and drive pacing, filtering,
  * and early termination directly via {@link #next()}. The returned {@link LogRecordView} is reused
  * across calls so callers can inspect SBE {@code RecordMetadata} headers before paying for byte
- * copies or MsgPack deserialization; {@link #readAll(int, RawLogRecordCursor)} eagerly decodes
- * every record into a self-contained {@link List} and closes the cursor.
+ * copies or MsgPack deserialization. Use {@link LogRecordView#asMap()} to inspect values without a
+ * typed decoder. {@link #readAll(int, RawLogRecordCursor)} eagerly decodes every record into a
+ * self-contained {@link List} and closes the cursor.
  *
  * <p>Records whose {@link ValueType} this reader does not recognize are returned as {@link
- * LogRecord.Unknown} without inspecting their value payload. Records of a known {@link ValueType}
- * written by a strictly newer broker version whose MsgPack payload contains an unrecognized enum
- * constant also decode to {@link LogRecord.Unknown}. Unsupported pre-8.3 metadata versions ({@code
- * < 3}), truncated slices, or corrupted metadata/MsgPack payloads (including unrecognized enum
- * constants from this or an older broker version) throw {@link MalformedLogEntryException}.
+ * LogRecord.Unknown} with a copy of their unvalidated value payload. Records of a known {@link
+ * ValueType} written by a strictly newer broker version whose MsgPack payload contains an
+ * unrecognized enum constant also decode to {@link LogRecord.Unknown}. Unsupported pre-8.3 metadata
+ * versions ({@code < 3}), truncated slices, or corrupted metadata/MsgPack payloads (including
+ * unrecognized enum constants from this or an older broker version) throw {@link
+ * MalformedLogEntryException}.
  *
  * @param <E> checked exception thrown by the underlying {@link RawLogRecordCursor}, or {@link
  *     RuntimeException} for unchecked cursors
@@ -63,7 +65,6 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
       RecordMetadataDecoder.rejectionTypeEncodingOffset()
           + RecordMetadataDecoder.rejectionTypeEncodingLength();
 
-  private static final Set<ValueType> KNOWN_VALUE_TYPES = computeKnownValueTypes();
   private static final Comparator<VersionInfo> VERSION_ORDER =
       Comparator.comparingInt(VersionInfo::getMajorVersion)
           .thenComparingInt(VersionInfo::getMinorVersion)
@@ -133,10 +134,11 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
   }
 
   /**
-   * Decodes one {@link RawLogRecord} into a self-contained {@link LogRecord}.
+   * Decodes one {@link RawLogRecord} into a self-contained {@link LogRecord}. Unrecognized value
+   * types retain their bytes without parsing the payload.
    *
-   * @throws MalformedLogEntryException if the metadata or value bytes are truncated, invalid, or
-   *     use an unsupported pre-8.3 metadata version
+   * @throws MalformedLogEntryException if the metadata is invalid or unsupported (pre-8.3), or the
+   *     payload of a known value type is corrupt
    */
   public static LogRecord decode(final int partitionId, final RawLogRecord record) {
     final var headerDecoder = new MessageHeaderDecoder();
@@ -145,57 +147,100 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
     return decodeFromWrapped(partitionId, record, metadataDecoder);
   }
 
+  /**
+   * Validates the metadata and decodes the value as a self-contained map without constructing a
+   * typed record. Nested maps, lists, binary fields ({@code byte[]}) and nulls are preserved.
+   * Integers decode as {@code Integer}, {@code Long}, or {@code BigInteger} depending on size, and
+   * floating-point values as {@code Double}.
+   *
+   * @throws MalformedLogEntryException if the metadata is invalid or the value is not a valid
+   *     MsgPack map
+   */
+  public static Map<String, @Nullable Object> asMap(final RawLogRecord record) {
+    wrapAndValidate(record, new MessageHeaderDecoder(), new RecordMetadataDecoder());
+    return asMapFromWrapped(record);
+  }
+
+  private static Map<String, @Nullable Object> asMapFromWrapped(final RawLogRecord record) {
+    decodeMetadata(record);
+    return asMap(
+        new UnsafeBuffer(record.valueBuffer(), record.valueOffset(), record.valueLength()),
+        record.position());
+  }
+
+  static Map<String, @Nullable Object> asMap(final DirectBuffer value, final long position) {
+    try {
+      // The converter does not declare that MsgPack nil can occur at the root or in fields.
+      @SuppressWarnings("NullAway")
+      final @Nullable Map<String, @Nullable Object> map = MsgPackConverter.convertToMap(value);
+      if (map != null) {
+        return map;
+      }
+    } catch (final RuntimeException ignored) {
+      // Parser exceptions can include field names or values from the payload.
+    }
+    throw malformedValue(position, value.capacity());
+  }
+
+  private static RecordMetadata decodeMetadata(final RawLogRecord record) {
+    try {
+      final var buffer =
+          new UnsafeBuffer(
+              record.metadataBuffer(), record.metadataOffset(), record.metadataLength());
+      final var metadata = new RecordMetadata();
+      metadata.wrap(buffer, 0, buffer.capacity());
+      // Authorization is lazy; validate it even when no CopiedRecord will be constructed.
+      metadata.getAuthorization();
+      return metadata;
+    } catch (final RuntimeException e) {
+      throw new MalformedLogEntryException(
+          "Failed to decode metadata at position %d".formatted(record.position()), e);
+    }
+  }
+
   private static LogRecord decodeFromWrapped(
       final int partitionId,
       final RawLogRecord record,
       final RecordMetadataDecoder metadataDecoder) {
-    final var metadataBuffer = record.metadataBuffer();
-    final int metadataOffset = record.metadataOffset();
-    final int metadataLength = record.metadataLength();
-    final var valueBuffer = record.valueBuffer();
-    final int valueOffset = record.valueOffset();
-    final int valueLength = record.valueLength();
+    final var metadata = decodeMetadata(record);
+    final var value = new UnsafeBuffer(new byte[record.valueLength()]);
+    value.putBytes(0, record.valueBuffer(), record.valueOffset(), record.valueLength());
+    final var recordValue = UnifiedRecordValue.fromValueType(metadata.getValueType());
+    if (recordValue == null) {
+      return toUnknown(
+          partitionId, record, metadataDecoder, value, LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE);
+    }
+    if (value.capacity() == 0) {
+      throw new MalformedLogEntryException(
+          "Expected non-empty record value at position %d".formatted(record.position()));
+    }
 
-    final ValueType valueType;
+    // Read directly to report the failure offset without exposing payloads in parser exceptions.
+    final var reader = new MsgPackReader().wrap(value, 0, value.capacity());
     try {
-      valueType = metadataDecoder.valueType();
-      final var recordValue =
-          KNOWN_VALUE_TYPES.contains(valueType)
-              ? UnifiedRecordValue.fromValueType(valueType)
-              : null;
-      if (recordValue == null) {
+      recordValue.reset();
+      recordValue.read(reader);
+    } catch (final RuntimeException e) {
+      if (hasUnknownEnumCause(e)
+          && isNewerBrokerVersion(
+              metadata.getBrokerVersion(), RecordMetadata.CURRENT_BROKER_VERSION)) {
+        validateCompleteMsgPack(value, record.position());
         return toUnknown(
-            partitionId, record, metadataDecoder, LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE);
+            partitionId,
+            record,
+            metadataDecoder,
+            value,
+            LogRecord.Unknown.Reason.UNKNOWN_ENUM_VALUE);
       }
-
-      if (valueLength == 0) {
-        throw new MalformedLogEntryException(
-            "Expected non-empty record value at position %d".formatted(record.position()));
-      }
-
-      final byte[] metadataBytes = new byte[metadataLength];
-      metadataBuffer.getBytes(metadataOffset, metadataBytes);
-      final byte[] valueBytes = new byte[valueLength];
-      valueBuffer.getBytes(valueOffset, valueBytes);
-
-      final var metadata = new RecordMetadata();
-      metadata.wrap(new UnsafeBuffer(metadataBytes), 0, metadataBytes.length);
-      // Authorization is decoded lazily by RecordMetadata.wrap(); trigger validation here so
-      // corrupt authorization is rejected even if value decoding falls back to Unknown (and
-      // CopiedRecord reuses the cached AuthInfo on the Known path).
-      metadata.getAuthorization();
-      try {
-        recordValue.wrap(new UnsafeBuffer(valueBytes));
-      } catch (final RuntimeException e) {
-        if (hasUnknownEnumCause(e)
-            && isNewerBrokerVersion(
-                metadata.getBrokerVersion(), RecordMetadata.CURRENT_BROKER_VERSION)) {
-          validateCompleteMsgPack(valueBytes, record.position());
-          return toUnknown(
-              partitionId, record, metadataDecoder, LogRecord.Unknown.Reason.UNKNOWN_ENUM_VALUE);
-        }
-        throw e;
-      }
+      throw new MalformedLogEntryException(
+          "Failed to decode %s value at position %d, byte offset %d of %d"
+              .formatted(
+                  metadata.getValueType(),
+                  record.position(),
+                  reader.getOffset(),
+                  value.capacity()));
+    }
+    try {
       return new LogRecord.Known(
           new CopiedRecord<>(
               recordValue,
@@ -205,8 +250,6 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
               record.position(),
               record.sourceRecordPosition(),
               record.timestamp()));
-    } catch (final MalformedLogEntryException e) {
-      throw e;
     } catch (final RuntimeException e) {
       throw new MalformedLogEntryException(
           "Failed to decode record at position %d".formatted(record.position()), e);
@@ -217,6 +260,7 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
       final int partitionId,
       final RawLogRecord record,
       final RecordMetadataDecoder metadataDecoder,
+      final DirectBuffer value,
       final LogRecord.Unknown.Reason reason) {
     return new LogRecord.Unknown(
         partitionId,
@@ -228,18 +272,28 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
         metadataDecoder.valueTypeRaw(),
         metadataDecoder.intent(),
         readBrokerVersion(metadataDecoder),
+        value,
         reason);
   }
 
-  private static void validateCompleteMsgPack(final byte[] valueBytes, final long position) {
-    final var msgPackReader = new MsgPackReader();
-    msgPackReader.wrap(new UnsafeBuffer(valueBytes), 0, valueBytes.length);
-    msgPackReader.skipValue();
-    if (msgPackReader.getOffset() != valueBytes.length) {
+  private static void validateCompleteMsgPack(final DirectBuffer value, final long position) {
+    final var reader = new MsgPackReader().wrap(value, 0, value.capacity());
+    try {
+      reader.skipValue();
+    } catch (final RuntimeException e) {
+      throw malformedValue(position, value.capacity());
+    }
+    if (reader.getOffset() != value.capacity()) {
       throw new MalformedLogEntryException(
           "Expected complete MsgPack record value of %d bytes at position %d, but consumed %d bytes"
-              .formatted(valueBytes.length, position, msgPackReader.getOffset()));
+              .formatted(value.capacity(), position, reader.getOffset()));
     }
+  }
+
+  private static MalformedLogEntryException malformedValue(final long position, final int length) {
+    return new MalformedLogEntryException(
+        "Failed to decode MsgPack record value of %d bytes at position %d"
+            .formatted(length, position));
   }
 
   private static boolean hasUnknownEnumCause(final Throwable throwable) {
@@ -334,18 +388,6 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
     return version.majorVersion() + "." + version.minorVersion() + "." + version.patchVersion();
   }
 
-  private static Set<ValueType> computeKnownValueTypes() {
-    final var known = EnumSet.noneOf(ValueType.class);
-    for (final var valueType : ValueType.values()) {
-      if (valueType != ValueType.SBE_UNKNOWN
-          && valueType != ValueType.NULL_VAL
-          && UnifiedRecordValue.fromValueType(valueType) != null) {
-        known.add(valueType);
-      }
-    }
-    return known;
-  }
-
   private static final class FlyweightLogRecordView implements LogRecordView {
 
     private final int partitionId;
@@ -416,12 +458,18 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
 
     @Override
     public boolean isKnownValueType() {
-      return KNOWN_VALUE_TYPES.contains(metadataDecoder.valueType());
+      final var type = valueType();
+      return type != ValueType.SBE_UNKNOWN && type != ValueType.NULL_VAL;
     }
 
     @Override
     public RawLogRecord raw() {
       return record;
+    }
+
+    @Override
+    public Map<String, @Nullable Object> asMap() {
+      return asMapFromWrapped(record);
     }
 
     @Override

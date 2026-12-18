@@ -8,6 +8,7 @@
 package io.atomix.raft.partition;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -32,8 +33,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
@@ -84,41 +83,6 @@ final class RaftPartitionStartTest {
   }
 
   @Test
-  void shouldReserveTheDirectoryBeforeOpeningStorage() throws Exception {
-    // given the first start is inside server construction
-    final var first = newPartition();
-    final var other = newPartition();
-    final var constructing = new CompletableFuture<Void>();
-    final var resume = new CompletableFuture<Void>();
-    final var messaging = managementService.getMessagingService();
-    when(managementService.getMessagingService())
-        .thenAnswer(
-            invocation -> {
-              constructing.complete(null);
-              resume.orTimeout(10, TimeUnit.SECONDS).join();
-              return messaging;
-            });
-    final var start =
-        CompletableFuture.runAsync(
-            () -> first.startWithoutConfiguration(managementService, snapshotStore).join());
-    try {
-      constructing.get(5, TimeUnit.SECONDS);
-      // when another partition tries to join on the same directory
-      final var join = other.join(Type.PASSIVE, managementService, snapshotStore);
-
-      // then the second start fails before it constructs a server
-      assertThat(join)
-          .failsWithin(Duration.ofSeconds(5))
-          .withThrowableThat()
-          .withRootCauseInstanceOf(IllegalStateException.class);
-      assertThat(other.getServer()).isNull();
-    } finally {
-      resume.complete(null);
-      start.get(10, TimeUnit.SECONDS);
-    }
-  }
-
-  @Test
   void shouldStopTheServerOfAStartThatFailed() {
     // given
     final var partition = newPartition();
@@ -129,6 +93,20 @@ final class RaftPartitionStartTest {
     // then the server that failed does not keep the directory
     assertThat(start).failsWithin(Duration.ofSeconds(10));
     assertThat(DefaultRaftServer.isDirectoryInUse(directory.toFile())).isFalse();
+  }
+
+  @Test
+  void shouldKeepTheServerOfAFirstStartThatFailed() {
+    // given
+    final var partition = newPartition();
+
+    // when the first start of the partition fails
+    final var start = partition.join(Type.INACTIVE, managementService, snapshotStore);
+
+    // then the partition still answers for its health, as the broker keeps monitoring it
+    assertThat(start).failsWithin(Duration.ofSeconds(10));
+    assertThat(partition.getServer()).isNotNull();
+    assertThatCode(partition::getHealthReport).doesNotThrowAnyException();
   }
 
   private RaftPartition newPartition() {

@@ -16,7 +16,12 @@ plugins { id("buildlogic.java-conventions") }
 
 tasks.named<Test>("test") { junitPlatformOptions.excludeTags(CONTAINER_TEST_TAG) }
 
-tasks.named<Test>("it") { junitPlatformOptions.excludeTags(CONTAINER_TEST_TAG) }
+// `it` is opt-in now: only modules that apply integration-test-conventions (or the module variant)
+// register it. Configure it lazily so this plugin still works where `it` is absent, and regardless
+// of whether the IT convention is applied before or after this one.
+tasks.withType<Test>().matching { it.name == "it" }.configureEach {
+  junitPlatformOptions.excludeTags(CONTAINER_TEST_TAG)
+}
 
 tasks.register<Test>("dockerIt") {
   group = "verification"

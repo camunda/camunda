@@ -11,6 +11,7 @@ import org.gradle.api.tasks.bundling.Jar
 
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("com.gradleup.shadow")
 }
 

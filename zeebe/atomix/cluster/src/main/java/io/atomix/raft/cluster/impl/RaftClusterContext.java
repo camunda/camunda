@@ -149,17 +149,11 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   /**
-   * Starts this server without a configuration: as an inactive member with an incarnation of its
-   * own, which neither votes nor polls nor takes entries, until the leader sends a configuration
-   * that has it as a passive member of this incarnation (see {@code InactiveRole#onConfigure}). A
-   * server without data generates its incarnation and stores it first, so that it is the same
-   * incarnation if it starts again before it has a configuration. A server whose stored
-   * configuration has the member, for example after a restart, starts from it and the newer
-   * configuration entries of its log instead.
+   * Starts this server without a configuration, see {@code RaftServer#startWithoutConfiguration}.
    *
    * <p>Only a stored configuration can say that the server was admitted: it is stored once
    * committed, and this server accepts only a configuration with its own incarnation. A
-   * configuration entry without it can be one that the leader replicated from before this life,
+   * configuration entry of the log can be one that the leader replicated from before this life,
    * with an earlier incarnation of the member as a voter.
    */
   public CompletableFuture<Void> startWithoutConfiguration() {
@@ -187,10 +181,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     return started;
   }
 
-  /**
-   * Returns a random incarnation for a server without data. It is never 0, the incarnation of the
-   * members that a cluster starts with.
-   */
+  /** Never 0, the incarnation of the members that a cluster starts with. */
   private static long newIncarnation() {
     long incarnation;
     do {

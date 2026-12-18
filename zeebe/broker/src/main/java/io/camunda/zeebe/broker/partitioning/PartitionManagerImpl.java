@@ -29,6 +29,7 @@ import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.clustering.ClusterServices;
 import io.camunda.zeebe.broker.exporter.ExporterHistoryPurger;
+import io.camunda.zeebe.broker.exporter.repo.ExporterLoadException;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.partitioning.scaling.BrokerClientPartitionScalingExecutor;
 import io.camunda.zeebe.broker.partitioning.startup.PartitionStartupContext;
@@ -104,6 +105,7 @@ public final class PartitionManagerImpl
   private final MeterRegistry brokerMeterRegistry;
   private final PartitionScalingChangeExecutor scalingExecutor;
   private final AtomixServerTransport gatewayBrokerTransport;
+  private final ExporterRepository exporterRepository;
   private final ExporterHistoryPurger exporterHistoryPurger;
   private final TenantBackupStore tenantBackupStore;
   private final BackupCompressor backupCompressor;
@@ -156,6 +158,7 @@ public final class PartitionManagerImpl
     scalingExecutor =
         new BrokerClientPartitionScalingExecutor(partitionGroup, brokerClient, concurrencyControl);
     brokerMeterRegistry = meterRegistry;
+    this.exporterRepository = exporterRepository;
     exporterHistoryPurger =
         new ExporterHistoryPurger(partitionGroup, exporterRepository, meterRegistry);
 
@@ -744,6 +747,38 @@ public final class PartitionManagerImpl
     final var result = concurrencyControl.<Void>createFuture();
     concurrencyControl.run(
         () -> enableExporter(partitionId, exporterId, metadataVersion, initializeFrom, result));
+    return result;
+  }
+
+  @Override
+  public ActorFuture<Void> restartExporter(
+      final String exporterId, final Map<String, Object> args) {
+    final var result = concurrencyControl.<Void>createFuture();
+    concurrencyControl.run(
+        () -> {
+          try {
+            exporterRepository.replaceArguments(exporterId, args);
+          } catch (final ExporterLoadException e) {
+            result.completeExceptionally(e);
+            return;
+          }
+          LOGGER.debug("Restarting exporter {} with new arguments", exporterId);
+          partitions.values().stream()
+              .map(Partition::zeebePartition)
+              .filter(Objects::nonNull)
+              .map(partition -> partition.restartExporter(exporterId))
+              .collect(new ActorFutureCollector<Void>(concurrencyControl))
+              .onComplete(
+                  (ignored, error) -> {
+                    if (error != null) {
+                      LOGGER.warn(
+                          "Failed to restart exporter {} on some partitions; they use the new arguments when they next open it",
+                          exporterId,
+                          error);
+                    }
+                    result.complete(null);
+                  });
+        });
     return result;
   }
 

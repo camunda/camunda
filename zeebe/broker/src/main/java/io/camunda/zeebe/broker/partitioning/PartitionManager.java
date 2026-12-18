@@ -18,6 +18,7 @@ import io.camunda.zeebe.broker.system.partitions.impl.steps.TenantBackupStore;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -61,6 +62,15 @@ public interface PartitionManager {
 
   /** Stops partitions managed by this partition manager. */
   ActorFuture<Void> stop();
+
+  /**
+   * Restarts the given exporter with new arguments on every partition, keeping its position.
+   * Partitions that start it later use the new arguments too.
+   *
+   * @return completed once every partition has closed the current exporter; failed if the exporter
+   *     is unknown or rejects the arguments
+   */
+  ActorFuture<Void> restartExporter(String exporterId, Map<String, Object> args);
 
   static boolean isDefaultPhysicalTenant(final String physicalTenantId) {
     return PartitionManagerImpl.DEFAULT_GROUP_NAME.equals(physicalTenantId);

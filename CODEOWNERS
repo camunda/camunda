@@ -270,6 +270,24 @@
 /.github/workflows/c8-orchestration-cluster-nightly-main-api-es.yml               @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-nightly-main-api-rdbms.yml            @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-nightly-main-e2e.yml                  @camunda/test-automation-team
+# OC E2E suite AI agents: workflows, their scripts; prompts live in qa/c8-orchestration-cluster-e2e-test-suite/AGENTS.md
+/.github/workflows/c8-orchestration-cluster-e2e-nightly-fix.yml                   @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-e2e-nightly-fix-agent.yml             @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify.yml                     @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-fix.yml                     @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-agent.yml                   @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-review-agent.yml                      @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-review-round.yml                      @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-shards.yml                  @camunda/test-automation-team
+/.github/scripts/oc-flakiness/                                                    @camunda/test-automation-team
+/.github/scripts/nightly-fix-*                                                    @camunda/test-automation-team
+/.github/scripts/unskip-*                                                         @camunda/test-automation-team
+/.github/scripts/test_unskip_*                                                    @camunda/test-automation-team
+/.github/scripts/agent-output-secret-scan.sh                                      @camunda/test-automation-team
+/.github/scripts/oc-agent-*                                                       @camunda/test-automation-team
+/.github/scripts/test_oc_agent_*                                                  @camunda/test-automation-team
+/.github/scripts/test_nightly_fix_*                                               @camunda/test-automation-team
+/.github/scripts/test_agent_output_*                                              @camunda/test-automation-team
 /.github/workflows/trigger-coverage-gate.yml                                      @camunda/test-automation-team
 
 # AI PR review trial (camunda/pr-review-agent): each pod owns its caller and config

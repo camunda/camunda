@@ -9,7 +9,6 @@ package io.camunda.cluster;
 
 import java.util.List;
 import java.util.OptionalInt;
-import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -21,7 +20,6 @@ import org.jspecify.annotations.Nullable;
  * {@code nodeIdx}. This coordinate system lets the round-robin distributor and the migration
  * planner agree on member positions without coupling to each other.
  */
-@NullMarked
 public final class ZoneLayout {
 
   private ZoneLayout() {}

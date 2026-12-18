@@ -11,6 +11,8 @@ import io.camunda.zeebe.log.format.MalformedLogEntryException;
 import io.camunda.zeebe.log.format.RawLogRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Read-only view of one log record during streaming traversal.
@@ -75,10 +77,22 @@ public interface LogRecordView {
   /**
    * Copies and decodes this record into a self-contained {@link LogRecord} (either {@link
    * LogRecord.Known} or {@link LogRecord.Unknown}) that outlives the current cursor position.
+   * Unrecognized value types retain their bytes without parsing the payload.
    *
-   * @throws MalformedLogEntryException if the metadata variable-length fields or value payload are
-   *     corrupted, or if a record from this or an older broker version contains an unrecognized
-   *     enum constant
+   * @throws MalformedLogEntryException if the metadata or a known value type's payload is corrupt,
+   *     or if a record from this or an older broker version contains an unrecognized enum constant
    */
   LogRecord decode();
+
+  /**
+   * Decodes the value as a self-contained map without constructing a typed record. Integers decode
+   * as {@code Integer}, {@code Long}, or {@code BigInteger} depending on size, and floating-point
+   * values as {@code Double}.
+   *
+   * @throws MalformedLogEntryException if the metadata is invalid or the value is not a valid
+   *     MsgPack map
+   */
+  default Map<String, @Nullable Object> asMap() {
+    return LogRecordReader.asMap(raw());
+  }
 }

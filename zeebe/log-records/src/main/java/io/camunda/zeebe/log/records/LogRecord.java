@@ -7,9 +7,13 @@
  */
 package io.camunda.zeebe.log.records;
 
+import io.camunda.zeebe.log.format.MalformedLogEntryException;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
+import java.util.Map;
 import java.util.Objects;
+import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One decoded record from a partition's log. A reader older than the partition's broker can meet
@@ -82,6 +86,7 @@ public sealed interface LogRecord {
    * @param intent the intent as encoded, unsigned (0..255)
    * @param brokerVersion the broker version that wrote this record (e.g. {@code "8.11.0"}), or
    *     {@code "0.0.0"} if absent in older metadata
+   * @param rawValue a copy of the encoded value, possibly empty or opaque for unknown value types
    * @param reason why this record could not be decoded into a typed {@link Record}
    */
   record Unknown(
@@ -94,13 +99,26 @@ public sealed interface LogRecord {
       int valueType,
       int intent,
       String brokerVersion,
+      DirectBuffer rawValue,
       Reason reason)
       implements LogRecord {
 
     public Unknown {
       Objects.requireNonNull(recordType, "recordType");
       Objects.requireNonNull(brokerVersion, "brokerVersion");
+      Objects.requireNonNull(rawValue, "rawValue");
       Objects.requireNonNull(reason, "reason");
+    }
+
+    /**
+     * Decodes the retained value as a fresh map, including fields unknown to this reader. Integers
+     * decode as {@code Integer}, {@code Long}, or {@code BigInteger} depending on size, and
+     * floating-point values as {@code Double}.
+     *
+     * @throws MalformedLogEntryException if the value is not a valid MsgPack map
+     */
+    public Map<String, @Nullable Object> asMap() {
+      return LogRecordReader.asMap(rawValue, position);
     }
 
     /** Why a record could not be decoded into a typed {@link Record}. */

@@ -12,6 +12,8 @@ import io.camunda.zeebe.exporter.api.Exporter;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * When initialising the ExporterRepository via Spring, we inject predefined beans of the
@@ -43,6 +45,10 @@ public class ExporterDescriptor {
     this.exporterFactory = exporterFactory;
   }
 
+  public ExporterDescriptor withArguments(final Map<String, Object> args) {
+    return new ExporterDescriptor(getId(), exporterFactory, args);
+  }
+
   public Exporter newInstance() throws ExporterInstantiationException {
     return exporterFactory.newInstance();
   }
@@ -53,6 +59,10 @@ public class ExporterDescriptor {
 
   public String getId() {
     return configuration.id();
+  }
+
+  public Optional<Set<String>> credentialArguments() {
+    return exporterFactory.credentialArguments();
   }
 
   public boolean isSameTypeAs(final ExporterDescriptor other) {

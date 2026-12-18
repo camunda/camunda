@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.processing.policy.hub;
 import io.camunda.fanout.protocol.model.PolicyChangeSetKind;
 import io.camunda.fanout.protocol.model.PolicyChangeSetV1;
 import io.camunda.fanout.protocol.model.PolicyDeletions;
+import io.camunda.fanout.protocol.model.PolicyMembership;
 import io.camunda.fanout.protocol.model.PolicyTenant;
 import io.camunda.fanout.protocol.model.PolicyUpserts;
 import java.util.List;
@@ -51,6 +52,12 @@ public final class PolicyChangeSets {
   public static PolicyUpserts tenants(final PolicyTenant... tenants) {
     return new PolicyUpserts(
         List.of(tenants), List.of(), List.of(), List.of(), List.of(), List.of());
+  }
+
+  /** Upserts of the given memberships. */
+  public static PolicyUpserts memberships(final PolicyMembership... memberships) {
+    return new PolicyUpserts(
+        List.of(), List.of(), List.of(), List.of(), List.of(memberships), List.of());
   }
 
   public static PolicyUpserts noUpserts() {
