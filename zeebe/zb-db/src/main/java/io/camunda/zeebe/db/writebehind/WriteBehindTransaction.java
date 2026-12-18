@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
 final class WriteBehindTransaction implements ZeebeDbTransaction {
 
   private static final Version<HeldValue> DELETED = new Version<>(null, 0);
+  // a delete of a key that this transaction inserted: the committed state doesn't have the key
+  private static final Version<HeldValue> DELETED_ABSENT = new Version<>(null, 0, null, true);
 
   private final WriteBehindStore<RawKey, HeldValue, DbValue> store;
   private final ConcurrentSkipListMap<RawKey, Version<HeldValue>> writes =
@@ -35,11 +37,32 @@ final class WriteBehindTransaction implements ZeebeDbTransaction {
 
   /** Buffers a write; the transaction takes ownership of {@code value}. */
   void put(final RawKey key, final HeldValue value) {
-    writes.put(key, new Version<>(value, 0));
+    final var previous = writes.put(key, new Version<>(value, 0));
+    if (previous != null && previous.absentBefore()) {
+      // the transaction inserted the key earlier, so the committed state still doesn't have it
+      writes.put(key, new Version<>(value, 0, null, true));
+    }
+  }
+
+  /**
+   * Buffers the write of a key that the caller guarantees has no value, as {@link
+   * io.camunda.zeebe.db.ColumnFamily#insert} requires. The transaction takes ownership of {@code
+   * value}. The store uses the guarantee to skip the storage lookup when it flushes a later delete
+   * of the key.
+   */
+  void insert(final RawKey key, final HeldValue value) {
+    final var previous = writes.put(key, new Version<>(value, 0, null, true));
+    if (previous != null && !previous.absentBefore()) {
+      // the transaction deleted a committed value first: the committed state has the key
+      writes.put(key, new Version<>(value, 0));
+    }
   }
 
   void delete(final RawKey key) {
-    writes.put(key, DELETED);
+    final var previous = writes.put(key, DELETED);
+    if (previous != null && previous.absentBefore()) {
+      writes.put(key, DELETED_ABSENT);
+    }
   }
 
   /**
@@ -104,13 +127,16 @@ final class WriteBehindTransaction implements ZeebeDbTransaction {
 
     final var keys = new RawKey[writes.size()];
     final @Nullable HeldValue[] values = new HeldValue[keys.length];
+    final var absentBefore = new boolean[keys.length];
     int i = 0;
     for (final var entry : writes.entrySet()) {
+      final var write = entry.getValue();
       keys[i] = entry.getKey();
-      values[i] = entry.getValue().value();
+      values[i] = write.value();
+      absentBefore[i] = write.absentBefore();
       i++;
     }
-    store.commit(keys, values);
+    store.commit(keys, values, absentBefore);
     // only after success: the stream processor retries a failed commit with the same writes
     writes.clear();
   }

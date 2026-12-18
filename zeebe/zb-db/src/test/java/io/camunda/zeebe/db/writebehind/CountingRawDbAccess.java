@@ -18,6 +18,7 @@ final class CountingRawDbAccess implements RawDbAccess {
   private final RawDbAccess delegate;
   private final AtomicLong gets = new AtomicLong();
   private final AtomicLong iterators = new AtomicLong();
+  private final AtomicLong mayExistLookups = new AtomicLong();
   private volatile Runnable afterIteratorClosed = () -> {};
 
   CountingRawDbAccess(final RawDbAccess delegate) {
@@ -30,6 +31,10 @@ final class CountingRawDbAccess implements RawDbAccess {
 
   long iterators() {
     return iterators.get();
+  }
+
+  long mayExistLookups() {
+    return mayExistLookups.get();
   }
 
   /** Runs {@code action} once, when the next iterator that is opened is closed. */
@@ -45,6 +50,7 @@ final class CountingRawDbAccess implements RawDbAccess {
 
   @Override
   public boolean keyMayExist(final byte[] key, final int keyLength) {
+    mayExistLookups.incrementAndGet();
     return delegate.keyMayExist(key, keyLength);
   }
 

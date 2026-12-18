@@ -371,16 +371,24 @@ final class AsyncFlusher<K extends Comparable<K>, V> {
 
   private void write(final Map<K, Version<V>> latest) {
     try (final var batch = backend.newBatch()) {
+      // the batch is sorted, so the keys of a column family are consecutive
+      long group = 0;
+      WriteBehindMetrics.ColumnFamilyCounters counters = null;
       for (final var entry : latest.entrySet()) {
         final var key = entry.getKey();
-        final var value = entry.getValue().value();
-        final var counters = metrics.of(backend.groupOf(key));
+        final var version = entry.getValue();
+        final var value = version.value();
+        if (counters == null || backend.groupOf(key) != group) {
+          group = backend.groupOf(key);
+          counters = metrics.of(group);
+        }
         if (value != null) {
           batch.put(key, value);
           counters.flushedPuts.increment();
-        } else if (backend.mayExist(key)) {
+        } else if (!version.absentBefore() && backend.mayExist(key)) {
           // a key that the storage never had needs no delete; this keeps short-lived state out of
-          // it
+          // it. A key that was absent before the batch's first version of it is known to be
+          // missing without the lookup.
           batch.delete(key);
           counters.flushedDeletes.increment();
         } else {

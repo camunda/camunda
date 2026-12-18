@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.locks.StampedLock;
+import java.util.function.BiFunction;
 import org.agrona.collections.Long2ObjectHashMap;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -73,6 +74,9 @@ public final class WriteBehindStore<K extends Comparable<K>, V, T> implements Au
 
   private final WriteBehindMetrics metrics = new WriteBehindMetrics();
 
+  // guarded by publishLock's write side: only a commit uses it
+  private final VersionPublisher<K, V> publisher = new VersionPublisher<>();
+
   // guarded by publishLock's write side
   private long lastSeq;
 
@@ -121,13 +125,25 @@ public final class WriteBehindStore<K extends Comparable<K>, V, T> implements Au
   }
 
   /**
+   * Publishes a transaction and queues it for the writer, as {@link #commit(Comparable[], Object[],
+   * boolean[])} without knowing of any key that it had no value before.
+   */
+  public void commit(final K[] keys, final @Nullable V[] values) {
+    commit(keys, values, null);
+  }
+
+  /**
    * Publishes a transaction and queues it for the writer. Waits first while too many bytes are
    * unflushed. A transaction above the limit on its own still commits once the queue is empty.
    *
    * @param values the new value per key, or null for a delete; the store takes ownership and nobody
    *     may change them afterwards
+   * @param absentBefore per key, whether the caller knows that the key has no committed value
+   *     before this transaction; null if it knows of none. The writer then doesn't look up a delete
+   *     of the key in the storage, so a wrong {@code true} leaves a deleted value in the storage.
    */
-  public void commit(final K[] keys, final @Nullable V[] values) {
+  public void commit(
+      final K[] keys, final @Nullable V[] values, final boolean @Nullable [] absentBefore) {
     ensureUsable();
     flusher.awaitCapacity();
 
@@ -139,13 +155,21 @@ public final class WriteBehindStore<K extends Comparable<K>, V, T> implements Au
       final long seq = ++lastSeq;
       final var active = batches.active();
       long bytes = 0;
+      // the keys are sorted, so the keys of a column family are consecutive
+      long group = 0;
+      WriteBehindMetrics.ColumnFamilyCounters counters = null;
       for (int i = 0; i < keys.length; i++) {
-        final var version = new Version<>(values[i], seq, active.get(keys[i]));
-        versions[i] = version;
-        final var counters = metrics.of(backend.groupOf(keys[i]));
-        (values[i] == null ? counters.committedDeletes : counters.committedPuts).increment();
-        bytes += backend.weigh(keys[i], values[i]);
-        active.put(keys[i], version);
+        final var key = keys[i];
+        final var value = values[i];
+        if (counters == null || backend.groupOf(key) != group) {
+          group = backend.groupOf(key);
+          counters = metrics.of(group);
+        }
+        (value == null ? counters.committedDeletes : counters.committedPuts).increment();
+        bytes += backend.weigh(key, value);
+        // one traversal of the batch for a key that it holds already, instead of a get and a put
+        publisher.prepare(value, seq, absentBefore != null && absentBefore[i]);
+        versions[i] = active.compute(key, publisher);
       }
       updateKeyIndexes(keys, values, seq);
       flusher.enqueue(seq, keys, versions, bytes);
@@ -614,6 +638,32 @@ public final class WriteBehindStore<K extends Comparable<K>, V, T> implements Au
     }
     batches = new Batches<>(batches.active(), null);
     flushEpoch++;
+  }
+
+  /**
+   * Builds the next version of a key on top of the one that the batch holds, for {@link
+   * ConcurrentSkipListMap#compute}. Reused by every commit, so that a commit doesn't allocate a
+   * function per key; only used under the publish write lock.
+   */
+  private static final class VersionPublisher<K, V>
+      implements BiFunction<K, @Nullable Version<V>, Version<V>> {
+
+    private @Nullable V value;
+    private long seq;
+    private boolean absentBefore;
+
+    void prepare(final @Nullable V value, final long seq, final boolean absentBefore) {
+      this.value = value;
+      this.seq = seq;
+      this.absentBefore = absentBefore;
+    }
+
+    @Override
+    public Version<V> apply(final K key, final @Nullable Version<V> previous) {
+      // the chain keeps what the batch knew before its oldest version
+      final boolean absent = previous == null ? absentBefore : previous.absentBefore();
+      return new Version<>(value, seq, previous, absent);
+    }
   }
 
   /** The unflushed commits: the active batch, and the sealed one that the writer is flushing. */

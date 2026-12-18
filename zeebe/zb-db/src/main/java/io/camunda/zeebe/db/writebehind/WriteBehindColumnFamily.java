@@ -84,7 +84,7 @@ final class WriteBehindColumnFamily<
             "Key " + keyInstance + " in ColumnFamily " + columnFamily + " already exists");
       }
       assertForeignKeysExist(transaction, key, value);
-      transaction.put(rawKey, Values.hold(value, valueBuffer));
+      transaction.insert(rawKey, Values.hold(value, valueBuffer));
       context.commitIfBegun(begun);
     } finally {
       context.endIfBegun(begun);

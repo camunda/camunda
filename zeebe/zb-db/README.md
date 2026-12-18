@@ -13,7 +13,8 @@ seconds. With write-behind:
 
 - a commit costs a few map inserts instead of a RocksDB write batch;
 - keys that are written and deleted within one flush window never reach RocksDB (coalescing);
-- deletes of keys that were never flushed are dropped (`keyMayExist` is false);
+- deletes of keys that were never flushed are dropped: keys inserted (`ColumnFamily.insert`) and
+  deleted within one flush window without a RocksDB lookup, others when `keyMayExist` is false;
 - lookups of keys that do not exist can be answered from memory by a per-column-family key index,
   instead of a RocksDB `get` or iterator seek.
 
@@ -132,8 +133,10 @@ thread per DB. The thread name is `zb-db-write-behind-` and the name of the DB, 
 4. **Write.** The latest version of each key in the sealed batch goes into one `RawBatch`, written
    atomically. The writer encodes only surviving object snapshots, once per write attempt. It
    never mutates them, so readers can still copy them while the writer runs. A tombstone becomes
-   a RocksDB delete only if `keyMayExist` says the key may exist;
-   otherwise it is skipped (`flushed.deletes.skipped`).
+   a RocksDB delete only if the key may have a committed value: a tombstone whose version chain
+   starts with an `insert` (`absentBefore`) is skipped without a lookup, as `insert` guarantees the
+   key had no value. Otherwise `keyMayExist` decides. Skipped tombstones count as
+   `flushed.deletes.skipped`.
 5. **Release.** Flushed values go into the read cache, tombstones invalidate cache entries, the
    sealed batch is dropped, `flushEpoch` becomes even, `flushedSeq` advances and waiting committers
    and snapshots are signalled.
@@ -148,7 +151,7 @@ writer thread outside the write, for example an `OutOfMemoryError`, marks it fai
 | Concept | Meaning |
 |---|---|
 | `seq` | Monotonic commit number, assigned under the publish lock. `committedSeq` is the newest commit readers may see. |
-| `Version` | `(value or tombstone, seq, previous)`. A chain per key inside one batch, so a reader at seq `s` never sees part of a later commit. |
+| `Version` | `(value or tombstone, seq, previous, absentBefore)`. A chain per key inside one batch, so a reader at seq `s` never sees part of a later commit. `absentBefore` is true when the chain's oldest write was an `insert`: the key had no committed value before this batch. |
 | Batches | `active` (receives commits) and `sealed` (being flushed, nullable). Both `ConcurrentSkipListMap<RawKey, Version>`. |
 | `flushEpoch` | Even when no flush is changing batches. Guards cache fills from storage reads. |
 | Publish lock | A `StampedLock`. Write lock: commit, seal, release, key index install/disable, close. Read lock: opening a view, `awaitFlushed`. Point reads take no lock. |
@@ -303,7 +306,7 @@ Per column family (extra tag `columnFamily=<numeric id>`):
 | `lookup.storage.gets`, `lookup.storage.found` | point reads that went to RocksDB, and hits among them |
 | `scan.storage.iterators` | storage iterators opened for scans |
 | `flushed.puts`, `flushed.deletes` | writes and deletes sent to RocksDB after coalescing |
-| `flushed.deletes.skipped` | tombstones dropped because `keyMayExist` was false |
+| `flushed.deletes.skipped` | tombstones dropped because the key was inserted in the same batch or `keyMayExist` was false |
 
 Store-wide:
 
@@ -352,8 +355,11 @@ Useful signals: `pending.age` well above `flush-delay` means the writer is behin
   flush timeout, close logs an error and closes RocksDB anyway.
 - **`columnFamily` metric tag is the numeric CF id**, not the name.
 - **Not configurable from the broker**: retry count and the 30 s flush/stop timeout.
-- **Delete skipping costs a read**: each flushed tombstone calls `keyMayExist`, which shows up as
-  RocksDB get activity.
+- **Delete skipping costs a read**: each flushed tombstone of a key not inserted in the same batch
+  calls `keyMayExist`, which shows up as RocksDB get activity.
+- **Insert-then-delete trusts the `insert` contract**: a key that `insert` wrote over an existing
+  value (a caller bug, normally caught by the precondition check) and deleted in the same batch
+  keeps its old value in RocksDB.
 - Open: whether the memory settings should be tenant-overridable; the legacy
   `zeebe.broker.experimental.rocksdb.writeBehind` binding is overwritten by the unified config.
 
