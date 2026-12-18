@@ -86,8 +86,9 @@ class CaseTenancyIT {
             .done();
     deployProcessForTenantAndWaitForIt(adminClient, model, PROCESS_ID + "-a.bpmn", TENANT_A);
     deployProcessForTenantAndWaitForIt(adminClient, model, PROCESS_ID + "-b.bpmn", TENANT_B);
-    startCase(adminClient, TENANT_A);
+    // tenantB first, so the tenant sort differs from the key order
     startCase(adminClient, TENANT_B);
+    startCase(adminClient, TENANT_A);
 
     Awaitility.await("both cases should be searchable")
         .atMost(TIMEOUT_DATA_AVAILABILITY)
@@ -141,6 +142,31 @@ class CaseTenancyIT {
 
     // then
     assertThat(tenantIds).containsExactly(TENANT_B);
+  }
+
+  @Test
+  void shouldSortByTenantId(@Authenticated final CamundaClient client) {
+    // when
+    final var ascending =
+        client
+            .newCaseSearchRequest()
+            .filter(f -> f.processDefinitionId(PROCESS_ID))
+            .sort(s -> s.tenantId().asc())
+            .send()
+            .join();
+    final var descending =
+        client
+            .newCaseSearchRequest()
+            .filter(f -> f.processDefinitionId(PROCESS_ID))
+            .sort(s -> s.tenantId().desc())
+            .send()
+            .join();
+
+    // then
+    assertThat(ascending.items()).extracting(Case::getTenantId).containsExactly(TENANT_A, TENANT_B);
+    assertThat(descending.items())
+        .extracting(Case::getTenantId)
+        .containsExactly(TENANT_B, TENANT_A);
   }
 
   private static void startCase(final CamundaClient client, final String tenantId) {

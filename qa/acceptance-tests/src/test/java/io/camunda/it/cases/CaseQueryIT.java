@@ -292,6 +292,21 @@ class CaseQueryIT {
   }
 
   @Test
+  void shouldNotMatchAStageFilterWhoseFieldsMatchDifferentStages() {
+    // when
+    final var mismatched =
+        searchCases(
+            f -> f.stages(List.of(s -> s.elementId(STAGE_TWO).state(CaseStageState.ACTIVE))));
+    final var matching =
+        searchCases(
+            f -> f.stages(List.of(s -> s.elementId(STAGE_ONE).state(CaseStageState.ACTIVE))));
+
+    // then
+    assertThat(mismatched.items()).isEmpty();
+    assertThat(matching.items()).hasSize(2);
+  }
+
+  @Test
   void shouldSortByTitle() {
     // when
     final var ascending = searchCases(f -> {}, s -> s.title().asc());
