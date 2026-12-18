@@ -1046,14 +1046,17 @@ public class PassiveRole extends InactiveRole {
       final long lastLogIndex,
       final long commitIndex,
       final CompletableFuture<AppendResponse> future) {
-    // Update the context commit and global indices.
-    final long previousCommitIndex = raft.setCommitIndex(commitIndex);
-    if (previousCommitIndex < commitIndex) {
-      log.trace("Committed entries up to index {}", commitIndex);
+    try {
+      final long previousCommitIndex = raft.setCommitIndex(commitIndex);
+      if (previousCommitIndex < commitIndex) {
+        log.trace("Committed entries up to index {}", commitIndex);
+      }
+      succeedAppend(lastLogIndex, future);
+    } catch (final Throwable failure) {
+      // Finish the response before the Raft thread handles the failure and deactivates the node.
+      future.completeExceptionally(failure);
+      throw failure;
     }
-
-    // Return a successful append response.
-    succeedAppend(lastLogIndex, future);
   }
 
   private CompletableFuture<Void> flush(final long lastLogIndex, final long previousEntryIndex) {
