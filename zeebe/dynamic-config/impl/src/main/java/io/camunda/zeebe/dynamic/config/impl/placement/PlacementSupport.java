@@ -11,17 +11,36 @@ import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
 import java.math.BigInteger;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 
 /** Shared validation, load accounting, and metric helpers for zone-local placement. */
 final class PlacementSupport {
 
   private PlacementSupport() {}
+
+  static Set<MemberId> sortedBrokers(final Set<MemberId> brokers) {
+    return Collections.unmodifiableSet(
+        new LinkedHashSet<>(brokers.stream().sorted(MemberId.ID_COMPARATOR).toList()));
+  }
+
+  static Map<String, Long> validatedShares(final Map<String, Long> shares) {
+    shares.forEach(
+        (tenant, share) -> {
+          if (share <= 0L) {
+            throw new IllegalArgumentException(
+                "Tenant '" + tenant + "' share must be > 0, but was " + share);
+          }
+        });
+    return Collections.unmodifiableMap(new TreeMap<>(shares));
+  }
 
   static void validateFeasibilityLowerBounds(final DesiredZone desired) {
     if (desired.partitions().isEmpty()) {
@@ -98,23 +117,11 @@ final class PlacementSupport {
   }
 
   static long maxLoad(final Map<MemberId, Long> loads) {
-    long max = 0L;
-    for (final long load : loads.values()) {
-      if (load > max) {
-        max = load;
-      }
-    }
-    return max;
+    return loads.isEmpty() ? 0L : Collections.max(loads.values());
   }
 
   static int nonEmptyBrokerCount(final Map<MemberId, Long> loads) {
-    int count = 0;
-    for (final long load : loads.values()) {
-      if (load > 0L) {
-        count++;
-      }
-    }
-    return count;
+    return loads.size() - Collections.frequency(loads.values(), 0L);
   }
 
   static int requiredPopulatedBrokers(final DesiredZone desired) {

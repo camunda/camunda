@@ -78,12 +78,14 @@ final class IncrementalPlacementStrategy {
   private static Set<String> computeIncreasedShareTenants(
       final ZoneState current, final DesiredZone desired) {
     final var increased = new LinkedHashSet<String>();
-    for (final var entry : desired.tenantShares().entrySet()) {
-      final Long previousShare = current.tenantShares().get(entry.getKey());
-      if (previousShare != null && entry.getValue() > previousShare) {
-        increased.add(entry.getKey());
-      }
-    }
+    current
+        .tenantShares()
+        .forEach(
+            (tenant, share) -> {
+              if (desired.tenantShares().getOrDefault(tenant, 0L) > share) {
+                increased.add(tenant);
+              }
+            });
     return increased;
   }
 
@@ -439,25 +441,15 @@ final class IncrementalPlacementStrategy {
     }
 
     private static WorkingState retainExisting(final ZoneState current, final DesiredZone desired) {
-      final var loads = new LinkedHashMap<MemberId, Long>(desired.brokers().size());
-      for (final MemberId broker : desired.brokers()) {
-        loads.put(broker, 0L);
-      }
-
       final var layout = new LinkedHashMap<PartitionId, Set<MemberId>>(desired.partitions().size());
-      for (final PartitionId partitionId : desired.partitions()) {
-        final long share = desired.shareOf(partitionId);
-        final var keptHosts = new LinkedHashSet<MemberId>();
-        for (final MemberId host : current.placement().hostsOf(partitionId)) {
-          if (desired.brokers().contains(host)) {
-            keptHosts.add(host);
-            loads.put(host, Math.addExact(PlacementSupport.loadOf(loads, host), share));
-          }
-        }
-        layout.put(partitionId, keptHosts);
+      for (final var partition : desired.partitions()) {
+        final var retained = new LinkedHashSet<>(current.placement().hostsOf(partition));
+        retained.retainAll(desired.brokers());
+        layout.put(partition, retained);
       }
-
-      final var state = new WorkingState(layout, loads);
+      final var state =
+          new WorkingState(
+              layout, PlacementSupport.computeLoads(desired.brokers(), layout, desired));
       state.trimExcessReplicas(desired);
       return state;
     }
@@ -518,11 +510,9 @@ final class IncrementalPlacementStrategy {
     }
 
     private void apply(final Move move) {
-      final var hosts = hostsOf(move.partition());
-      hosts.remove(move.source());
-      hosts.add(move.destination());
+      hostsOf(move.partition()).remove(move.source());
       loads.put(move.source(), loadOf(move.source()) - move.share());
-      loads.put(move.destination(), Math.addExact(loadOf(move.destination()), move.share()));
+      addReplica(move.partition(), move.destination(), move.share());
     }
 
     private long maxLoad() {

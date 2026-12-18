@@ -10,10 +10,8 @@ package io.camunda.zeebe.dynamic.config.impl.placement;
 import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
 import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -37,20 +35,8 @@ record DesiredZone(
           "replicationFactor must be > 0, but was " + replicationFactor);
     }
 
-    final var sortedBrokers = brokers.stream().sorted(MemberId.ID_COMPARATOR).toList();
-    brokers = Collections.unmodifiableSet(new LinkedHashSet<>(sortedBrokers));
-
-    final var normalizedShares = new TreeMap<String, Long>();
-    for (final var entry : tenantShares.entrySet()) {
-      final String tenant = entry.getKey();
-      final Long share = entry.getValue();
-      if (share <= 0L) {
-        throw new IllegalArgumentException(
-            "Tenant '" + tenant + "' share must be > 0, but was " + share);
-      }
-      normalizedShares.put(tenant, share);
-    }
-    tenantShares = Collections.unmodifiableMap(normalizedShares);
+    brokers = PlacementSupport.sortedBrokers(brokers);
+    tenantShares = PlacementSupport.validatedShares(tenantShares);
 
     final var normalizedPartitions = new TreeSet<PartitionId>();
     for (final PartitionId partitionId : partitions) {
