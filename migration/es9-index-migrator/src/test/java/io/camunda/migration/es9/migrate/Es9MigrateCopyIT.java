@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
+import co.elastic.clients.elasticsearch._types.HealthStatus;
 import co.elastic.clients.elasticsearch._types.Slices;
 import co.elastic.clients.elasticsearch._types.SlicesCalculation;
 import co.elastic.clients.elasticsearch.cluster.HealthRequest;
@@ -49,6 +50,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -60,6 +62,14 @@ import org.junit.jupiter.api.io.TempDir;
 final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
 
   private static final ObjectMapper JSON = new ObjectMapper();
+
+  private static final Map<String, Object> QUICKLY_NOT_GREEN =
+      Map.of(
+          MigratorSettings.WAIT_SLICE_VARIABLE,
+          "200ms",
+          MigratorSettings.GREEN_TIMEOUT_VARIABLE,
+          "20s");
+
   private static final String DATED = "zeebe-record-job_8.2.0_2023-01-01";
   private static final String JOB = "job";
   private static final String ALIAS = "es9-copy-test-alias";
@@ -740,6 +750,94 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     assertThat(indexExists(DATED)).isTrue();
   }
 
+  @Test
+  void shouldWaitForTheCopyToBeGreenBeforeItDeletesTheSource() throws Exception {
+    // given: the pod died after the copy was complete, and the copy lost its replicas since then
+    restore(DATED);
+    final var tmp = TmpCopy.tmpName(DATED);
+    final var dying = crashBefore("es/indices.put_settings", 2);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    setReplicas(tmp, 1);
+    final var copyWhenTheSourceIsDeleted = new AtomicReference<HealthStatus>();
+    final var restarted =
+        new ElasticsearchClient(
+            new HookedTransport(
+                new HookedTransport(
+                    client._transport(),
+                    "es/indices.delete",
+                    request -> recordHealthOnce(copyWhenTheSourceIsDeleted, tmp)),
+                "es/cluster.health",
+                request -> setReplicas(tmp, 0)));
+
+    // when
+    final var copied = copier(restarted, QUICKLY_NOT_GREEN).copy(DATED);
+
+    // then: the source was deleted only once the copy had its replicas again
+    assertThat(copied).isTrue();
+    assertThat(copyWhenTheSourceIsDeleted).hasValue(HealthStatus.Green);
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldWaitForARedSourceInsteadOfHoldingWhenTheSwapAlreadyStarted() throws Exception {
+    // given: the pod died before it deleted the source, which is red now because a node restarted
+    restore(DATED);
+    final var tmp = TmpCopy.tmpName(DATED);
+    final var dying = crashBefore("es/indices.delete", 1, DATED);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    final var url = elasticsearchUrl();
+    // opening an index that no node may hold leaves its primaries unassigned, with the data on disk
+    http("POST", url + "/" + DATED + "/_close", null);
+    putSettings(
+        url + "/" + DATED + "/_settings",
+        "{\"index.routing.allocation.require._name\":\"nowhere\"}");
+    http("POST", url + "/" + DATED + "/_open?wait_for_active_shards=0&timeout=1s", null);
+    // the same outage took the replicas of the copy: the source is allocated again during the
+    // first wait, and the copy during the second
+    final var waits = new AtomicInteger();
+    final var copyWhenTheSourceIsDeleted = new AtomicReference<HealthStatus>();
+    final var restarted =
+        new ElasticsearchClient(
+            new HookedTransport(
+                new HookedTransport(
+                    client._transport(),
+                    "es/indices.delete",
+                    request -> recordHealthOnce(copyWhenTheSourceIsDeleted, tmp)),
+                "es/cluster.health",
+                request -> {
+                  if (waits.getAndIncrement() == 0) {
+                    allocateAgain(url + "/" + DATED + "/_settings");
+                    setReplicas(tmp, 1);
+                  } else {
+                    setReplicas(tmp, 0);
+                  }
+                }));
+
+    // when
+    final var copied = copier(restarted, QUICKLY_NOT_GREEN).copy(DATED);
+
+    // then: it waited for the source and decided again, instead of setting a HOLD that outlives
+    // the Job, and it waited for the copy again before it deleted the source
+    assertThat(copied).isTrue();
+    assertThat(TestFences.acquired(client, JOB).state().hold()).isNull();
+    assertThat(copyWhenTheSourceIsDeleted).hasValue(HealthStatus.Green);
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  private static void setReplicas(final String index, final int replicas) throws IOException {
+    putSettings(
+        elasticsearchUrl() + "/" + index + "/_settings",
+        "{\"index.number_of_replicas\":" + replicas + "}");
+  }
+
+  private static void recordHealthOnce(
+      final AtomicReference<HealthStatus> health, final String index) throws IOException {
+    health.compareAndSet(null, client.cluster().health(h -> h.index(index)).status());
+  }
+
   /** The source is then a half-done clone: it exists, and it is red until it is allocated again. */
   private static void cloneTheCopyToANodeThatDoesNotExist() throws Exception {
     http(
@@ -751,8 +849,13 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   }
 
   private static void allocateAgain(final String settingsUrl) throws IOException {
+    putSettings(settingsUrl, "{\"index.routing.allocation.require._name\":null}");
+  }
+
+  private static void putSettings(final String settingsUrl, final String settings)
+      throws IOException {
     try {
-      http("PUT", settingsUrl, "{\"index.routing.allocation.require._name\":null}");
+      http("PUT", settingsUrl, settings);
     } catch (final IOException e) {
       throw e;
     } catch (final Exception e) {
