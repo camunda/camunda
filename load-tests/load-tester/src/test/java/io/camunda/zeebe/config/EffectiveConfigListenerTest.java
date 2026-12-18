@@ -357,6 +357,33 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldMaskAddressesThatHaveASchemeButNoSlashesAfterIt() {
+    // given
+    final var addresses =
+        List.of(
+            "https:/user:" + SECRET,
+            "https:alice:" + SECRET,
+            " https:/user:" + SECRET,
+            "//user:" + SECRET,
+            "user:" + SECRET);
+
+    // when
+    final var leaks =
+        addresses.stream()
+            .filter(
+                address -> {
+                  final var single =
+                      new MockEnvironment().withProperty("camunda.client.rest-address", address);
+                  return !EffectiveConfigListener.describe(single)
+                      .equals("camunda.client.rest-address=****");
+                })
+            .toList();
+
+    // then
+    assertThat(leaks).isEmpty();
+  }
+
+  @Test
   void shouldNeverPrintAPasswordPlacedInAnAddress() {
     // given
     final var passwords = List.of("48151623", "s3cr3tsentinel", "first@second#last");
