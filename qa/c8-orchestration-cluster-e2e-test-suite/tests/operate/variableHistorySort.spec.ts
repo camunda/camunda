@@ -66,9 +66,7 @@ test.describe('Variable History - order, sort and count', () => {
     await test.step('Open the history: latest first', async () => {
       await operateVariableHistoryPage.gotoProcessInstance(processInstanceKey);
       await operateVariableHistoryPage.openHistory('amount');
-      await expect(operateVariableHistoryPage.count).toHaveText(
-        '4 of 4 changes',
-      );
+      await expect(operateVariableHistoryPage.count).toHaveText('4 changes');
       await expect(operateVariableHistoryPage.valueCells).toHaveText([
         '4',
         '3',
@@ -91,9 +89,7 @@ test.describe('Variable History - order, sort and count', () => {
       await expect(operateVariableHistoryPage.sortButton).toHaveAccessibleName(
         'Sort by time, currently oldest first',
       );
-      await expect(operateVariableHistoryPage.count).toHaveText(
-        '4 of 4 changes',
-      );
+      await expect(operateVariableHistoryPage.count).toHaveText('4 changes');
     });
   });
 });
