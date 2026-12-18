@@ -9,22 +9,21 @@ package io.camunda.zeebe.engine.processing.hub;
 
 import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.fanout.client.FanoutInbox;
-import io.camunda.fanout.client.FeedDelivery;
-import io.camunda.fanout.client.ManagementStatusEvent;
 import io.camunda.fanout.client.PolicyChangeSetEvent;
 import io.camunda.fanout.client.port.ClientState;
-import io.camunda.fanout.protocol.model.ApplyReportV1;
-import io.camunda.fanout.protocol.model.ApplyResult;
-import io.camunda.fanout.protocol.model.LifecycleState;
+import io.camunda.zeebe.engine.state.immutable.HubEventState;
+import io.camunda.zeebe.engine.state.immutable.HubEventState.HubEvent;
+import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
 import io.camunda.zeebe.stream.api.StreamProcessorLifecycleAware;
 import io.camunda.zeebe.stream.api.scheduling.AsyncTaskGroup;
 import io.camunda.zeebe.stream.api.scheduling.TaskResult;
 import io.camunda.zeebe.stream.api.scheduling.TaskResultBuilder;
-import io.camunda.zeebe.util.VersionUtil;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -32,7 +31,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Reads the Hub feed of a hub-managed physical tenant on the leader of partition 1, and answers
- * each event.
+ * each event: an event that the engine handles goes to the {@link HubEventHandler} of its type, and
+ * is reported once the engine ended it; a management status is acknowledged.
  *
  * <p>The {@link HubWorkflowState} of the scheduler, with the methods that change it:
  *
@@ -51,29 +51,38 @@ import org.slf4j.LoggerFactory;
  * startProcessingLoop(), stopProcessingLoop(): when a cycle begins and ends
  * }</pre>
  *
- * <p>The scheduler runs in cycles on the {@link AsyncTaskGroup#HUB} actor while partition 1
- * processes. The first cycle opens the inbox of the fan-out client, which reads the feed on a
- * thread of the library and keeps one delivery until it is answered. Each cycle answers at most one
- * delivery. When processing pauses or stops, the inbox is closed; when it resumes, a new inbox
- * starts from the last answered event.
+ * <p>The scheduler owns the lifecycle and the threading; a {@link HubFeedReader} decides what each
+ * cycle does. The scheduler runs in cycles on the {@link AsyncTaskGroup#HUB} actor while partition
+ * 1 processes, so neither the stream processor nor other scheduled tasks wait for Hub. The first
+ * cycle opens the inbox of the fan-out client, which reads the feed on a thread of the library and
+ * keeps one delivery until it is answered. When processing pauses or stops, the inbox is closed. A
+ * new inbox starts after the last Hub event that the engine finished, with its report, which the
+ * client sends to Hub again if Hub may not have it yet; on the same leader, it starts after the
+ * last answered event if that is later.
  */
 @NullMarked
 final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
 
-  /** How long until the next cycle looks into the inbox again, when it had no delivery. */
-  static final Duration POLL_INTERVAL = Duration.ofSeconds(1);
-
   /** How long until the next cycle, after a cycle failed. */
-  private static final Duration RETRY_DELAY = Duration.ofSeconds(5);
+  static final Duration RETRY_DELAY = Duration.ofSeconds(5);
 
   private static final Logger LOG = LoggerFactory.getLogger(HubUpdateScheduler.class);
 
   private final FanoutFactory fanoutFactory;
   private final String target;
+  private final Supplier<ScheduledTaskState> scheduledTaskStateFactory;
+  private final Function<ScheduledTaskState, HubEventHandler<PolicyChangeSetEvent>>
+      policyChangeSetHandlerFactory;
 
   private final HubWorkflowState workflowState = new HubWorkflowState();
 
   private @Nullable ReadonlyStreamProcessorContext processingContext;
+
+  /** Read once partition 1 recovered; used only on the HUB actor. */
+  private @Nullable HubEventState hubEventState;
+
+  /** Created once partition 1 recovered; used only on the HUB actor. */
+  private @Nullable HubFeedReader reader;
 
   /**
    * Opened by a cycle and taken by the lifecycle, both under the lock of the scheduler. The
@@ -81,10 +90,21 @@ final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
    */
   private @Nullable FanoutInbox inbox;
 
-  /** The last answered event, from which a new inbox starts; used only on the HUB actor. */
-  private ClientState answered = new ClientState(0, null);
-
-  HubUpdateScheduler(final FanoutFactory fanoutFactory, final String target) {
+  /**
+   * @param scheduledTaskStateFactory the state that the cycles read
+   * @param policyChangeSetHandlerFactory creates the handler of the policy change sets from that
+   *     state; called only on partition 1
+   * @param fanoutFactory opens the inbox of the feed
+   * @param target the target whose feed is read
+   */
+  HubUpdateScheduler(
+      final Supplier<ScheduledTaskState> scheduledTaskStateFactory,
+      final Function<ScheduledTaskState, HubEventHandler<PolicyChangeSetEvent>>
+          policyChangeSetHandlerFactory,
+      final FanoutFactory fanoutFactory,
+      final String target) {
+    this.scheduledTaskStateFactory = scheduledTaskStateFactory;
+    this.policyChangeSetHandlerFactory = policyChangeSetHandlerFactory;
     this.fanoutFactory = fanoutFactory;
     this.target = target;
   }
@@ -95,6 +115,9 @@ final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
       return;
     }
     processingContext = context;
+    final var scheduledTaskState = scheduledTaskStateFactory.get();
+    hubEventState = scheduledTaskState.getHubEventState();
+    reader = new HubFeedReader(policyChangeSetHandlerFactory.apply(scheduledTaskState));
     start();
   }
 
@@ -128,12 +151,13 @@ final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
 
     Duration nextDelay = RETRY_DELAY;
     try {
-      nextDelay = cycle();
+      nextDelay = cycle(resultBuilder);
     } catch (final RuntimeException e) {
+      Objects.requireNonNull(reader).reset();
       if (workflowState.isInProcessingLoop()) {
-        LOG.warn("Failed to answer an event from Hub; retrying in {}", RETRY_DELAY, e);
+        LOG.warn("Hub cycle failed; retrying in {}", RETRY_DELAY, e);
       } else {
-        LOG.debug("Failed to answer an event from Hub after processing stopped", e);
+        LOG.debug("Hub cycle failed after processing stopped", e);
       }
     } finally {
       if (workflowState.stopProcessingLoop()) {
@@ -161,58 +185,53 @@ final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
     }
   }
 
-  private Duration cycle() {
+  private Duration cycle(final TaskResultBuilder resultBuilder) {
     final var openInbox = openInbox();
     if (openInbox == null) {
-      return POLL_INTERVAL;
+      return HubFeedReader.IDLE_INTERVAL;
     }
-    final var delivery = openInbox.peek();
-    if (delivery.isEmpty()) {
-      return POLL_INTERVAL;
-    }
-    answer(delivery.get());
-    return Duration.ZERO;
-  }
-
-  private void answer(final FeedDelivery delivery) {
-    switch (delivery.event()) {
-      case final PolicyChangeSetEvent event -> {
-        final var report = applied(event.sequence());
-        delivery.respond(report);
-        answered = new ClientState(event.sequence(), report);
-      }
-      case final ManagementStatusEvent event -> {
-        delivery.acknowledge();
-        answered = new ClientState(event.sequence(), answered.lastReport());
-      }
-    }
-  }
-
-  /** The report of a change set that partition 1 applied, naming the version of this broker. */
-  private static ApplyReportV1 applied(final long seqNo) {
-    return new ApplyReportV1(
-        seqNo, ApplyResult.APPLIED, null, LifecycleState.MANAGED, VersionUtil.getVersion());
+    return Objects.requireNonNull(reader).step(resultBuilder, openInbox);
   }
 
   /**
-   * Opens the inbox once, unless processing stopped; returns it. A delivery of a previous inbox is
-   * dropped, as closing that inbox canceled it; the new inbox delivers its event again.
+   * Opens the inbox once, unless processing stopped during the cycle; returns it. An event that a
+   * previous inbox delivered is dropped, as closing that inbox canceled its delivery; the new inbox
+   * delivers it again.
    */
   private synchronized @Nullable FanoutInbox openInbox() {
     if (!workflowState.isInProcessingLoop()) {
       return null;
     }
     if (inbox == null) {
+      final var currentReader = Objects.requireNonNull(reader);
       final var opened = fanoutFactory.inbox(target);
       try {
-        opened.start(answered);
+        opened.start(startState());
       } catch (final RuntimeException e) {
         opened.close();
         throw e;
       }
       inbox = opened;
+      currentReader.reset();
     }
     return inbox;
+  }
+
+  /**
+   * Where the feed continues: after the last event that this scheduler answered, or after the last
+   * Hub event that the engine finished, whichever is later. A new leader only has the latter, so it
+   * answers a management status after that Hub event again.
+   */
+  private ClientState startState() {
+    final var lastFinished = Objects.requireNonNull(hubEventState).getLastFinished();
+    final var stored =
+        new ClientState(
+            lastFinished.map(HubEvent::seqNo).orElse(0L),
+            lastFinished.flatMap(HubReports::of).orElse(null));
+    return Objects.requireNonNull(reader)
+        .answered()
+        .filter(answered -> answered.lastSequence() >= stored.lastSequence())
+        .orElse(stored);
   }
 
   private void schedule(final Duration delay) {
