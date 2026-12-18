@@ -65,6 +65,7 @@ final class MigrateExecutorTest {
   @BeforeEach
   void noHold() throws IOException {
     when(fence.state()).thenReturn(new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of()));
+    markers(new MarkerScan(Set.of(), List.of()));
     when(quiescence.await()).thenReturn(Optional.empty());
     when(ilm.stop()).thenReturn(true);
     when(ilm.start()).thenReturn(true);
@@ -105,6 +106,45 @@ final class MigrateExecutorTest {
                 ReasonCode.QUIESCENCE_TIMEOUT.with("snapshots [repo/snap-1] still after PT5M")));
     verifyNoInteractions(deleter, copier);
     verify(fence, never()).write(any());
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheClusterIsNotQuietAndAnEarlierRunLeftAnInterruptedCopy()
+      throws IOException {
+    // given: an earlier pod died after it deleted the source and before it cloned the copy
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+    markers(new MarkerScan(Set.of(), List.of(tmpCopy("operate-gone", true))));
+    inGroup(Group.OC, "operate-gone");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then: the apps must not start, an empty index could take the source's name
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.QUIESCENCE_TIMEOUT.code())
+        .contains("operate-gone");
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldLeaveIlmAloneWhenItDoesNotStopAndAnEarlierRunLeftAnInterruptedCopy()
+      throws IOException {
+    // given
+    when(ilm.stop()).thenReturn(false);
+    markers(new MarkerScan(Set.of(), List.of(tmpCopy("operate-gone", true))));
+    inGroup(Group.OC, "operate-gone");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.ILM_NOT_STOPPED.code())
+        .contains("operate-gone");
+    verify(ilm, never()).start();
+    verifyNoInteractions(deleter, copier);
   }
 
   @Test
