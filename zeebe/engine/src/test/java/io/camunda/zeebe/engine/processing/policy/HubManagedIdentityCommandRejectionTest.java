@@ -122,7 +122,10 @@ public final class HubManagedIdentityCommandRejectionTest {
                         new IdentitySetupRecord().setDefaultTenant(tenant()))),
         user(UserIntent.CREATE, () -> command().user(UserIntent.CREATE, user())),
         user(UserIntent.UPDATE, () -> command().user(UserIntent.UPDATE, user())),
-        user(UserIntent.DELETE, () -> command().user(UserIntent.DELETE, user())));
+        user(UserIntent.DELETE, () -> command().user(UserIntent.DELETE, user())),
+        user(
+            UserIntent.CREATE_INITIAL_ADMIN,
+            () -> command().user(UserIntent.CREATE_INITIAL_ADMIN, user())));
   }
 
   @Test

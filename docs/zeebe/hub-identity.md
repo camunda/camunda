@@ -54,7 +54,8 @@ Every hub-managed physical tenant needs its own target; there is no default.
 
 While the flag is `true`, identity setup creates nothing, and the engine rejects every tenant,
 role, group, mapping rule and authorization command that is not part of a policy update, and every
-user command. The flag must not change once the physical tenant has started.
+user command, including the initial admin user. The flag must not change once the physical tenant
+has started.
 
 |      Mode       |                                       Who writes identity data                                       | Policy version of the data |
 |-----------------|------------------------------------------------------------------------------------------------------|----------------------------|

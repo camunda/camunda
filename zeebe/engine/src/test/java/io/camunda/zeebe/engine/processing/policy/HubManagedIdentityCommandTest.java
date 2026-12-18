@@ -87,6 +87,23 @@ public final class HubManagedIdentityCommandTest {
     assertRejectedAsUserFromIdentityProvider(rejection);
   }
 
+  @Test
+  public void shouldRejectTheInitialAdmin() {
+    // when
+    final var rejection =
+        ENGINE
+            .user()
+            .newInitialAdminUser(uid("admin"))
+            .withName("name")
+            .withEmail("admin@example.com")
+            .withPassword("password")
+            .expectRejection()
+            .create();
+
+    // then
+    assertRejectedAsUserFromIdentityProvider(rejection);
+  }
+
   private static void assertRejectedAsNotFromHub(final Record<?> rejection) {
     assertRejectedWithoutEvents(rejection, "to be part of a policy update from Hub");
   }
