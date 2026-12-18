@@ -41,9 +41,9 @@ new credential setting there is masked too. So are the values of other propertie
 contains `password`, `secret`, `token`, `passphrase`, `credential`, `private-key` or `api-key`. Any
 other value is printed as it is only when it is plain text. An address (a value that contains `://`
 or starts with a scheme like `https:` or with `//`) is printed without user info, query and
-fragment. It is masked when it has no host, and so is an address with an `@` that is not its single
-user info separator. A value that is neither plain text nor an address that can be parsed is
-masked.
+fragment. It is masked when it has no host or a port above 65535, and so is an address with an `@`
+that is not its single user info separator. A value that is neither plain text nor an address that
+can be parsed is masked.
 
 ## Camunda clients
 
