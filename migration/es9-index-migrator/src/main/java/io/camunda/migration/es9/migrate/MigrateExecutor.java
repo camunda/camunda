@@ -21,6 +21,7 @@ import io.camunda.migration.es9.es.SupersededException;
 import io.camunda.migration.es9.es.SystemFeatureMigrator;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.IndexInfo;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -148,6 +149,7 @@ public final class MigrateExecutor {
         .filter(c -> c.group() == group || classifier.groupOf(c.index().name()) == group)
         .forEach(c -> leftovers.add(c.index().name()));
     leftovers.addAll(interrupted(group));
+    leftovers.addAll(unreadableCopies(group));
     if (leftovers.isEmpty()) {
       return Optional.empty();
     }
@@ -155,6 +157,21 @@ public final class MigrateExecutor {
     return Optional.of(
         new ModeResult.NeedsHumanUnclean(
             ReasonCode.LEFTOVER_STATE.with("the group still has " + leftovers)));
+  }
+
+  /**
+   * The temporary copies of the group's indices whose marker cannot be read. They are ES 8 indices,
+   * so the scan of the pre-8 indices does not see them, and they are not interrupted copies to
+   * continue, but they are not allowed to stay either.
+   */
+  private SortedSet<String> unreadableCopies(final Group group) throws IOException {
+    final var names = new TreeSet<String>();
+    for (final var copy : inspector.markers().copies()) {
+      if (copy.marker() == null && classifier.groupOf(TmpCopy.sourceName(copy.name())) == group) {
+        names.add(copy.name());
+      }
+    }
+    return names;
   }
 
   /**
