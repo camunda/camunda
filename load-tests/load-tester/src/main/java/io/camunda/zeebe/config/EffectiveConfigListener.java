@@ -7,10 +7,13 @@
  */
 package io.camunda.zeebe.config;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -29,8 +32,9 @@ import org.springframework.core.env.EnumerablePropertySource;
  * <p>The line lists every property under {@code camunda.client}, {@code camunda.clients} and {@code
  * load-tester}, with the value the application resolves, so nothing has to be added here when a
  * property is. Values of the {@code auth}, {@code mtls} and {@code cluster-variables} settings and
- * of properties named like a secret are masked, user info, query and fragment are removed from
- * addresses and line breaks are replaced.
+ * of properties named like a secret are masked. Any other value is printed as it is only when it
+ * consists of plain text. An address is printed without user info, query and fragment, and a value
+ * that is neither is masked, so a credential cannot reach the log through the syntax of a value.
  *
  * <p>It runs when the application is prepared, before any bean is created: the starter and the
  * worker wait for the cluster while their beans are created, so a later event would never be
@@ -48,9 +52,8 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
           "password|passphrase|secret|token|credential|private[-_.]?key|api[-_.]?key"
               + "|(^|[._-])(auth|mtls)([._-]|$)|cluster[-_.]?variables",
           Pattern.CASE_INSENSITIVE);
-  private static final String SCHEME_SEPARATOR = "://";
-  private static final Pattern QUERY_AND_FRAGMENT = Pattern.compile("[?#].*$", Pattern.DOTALL);
-  private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+  private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._:/,+*-]*");
+  private static final String MASKED = "****";
 
   @Override
   public void onApplicationEvent(final ApplicationPreparedEvent event) {
@@ -99,20 +102,27 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   private static String printable(final ConfigurableEnvironment environment, final String key) {
     if (SECRET.matcher(key).find()) {
-      return "****";
+      return MASKED;
     }
     final var value = String.valueOf(environment.getProperty(key));
-    return LINE_BREAK.matcher(withoutCredentials(value)).replaceAll(" ");
+    return PLAIN.matcher(value).matches() ? value : addressWithoutCredentials(value);
   }
 
-  private static String withoutCredentials(final String value) {
-    final var addressStart = value.indexOf(SCHEME_SEPARATOR);
-    if (addressStart < 0) {
-      return value;
+  private static String addressWithoutCredentials(final String value) {
+    try {
+      final var uri = new URI(value.strip());
+      if (uri.getScheme() != null && uri.getHost() != null) {
+        final var port = uri.getPort() < 0 ? "" : ":" + uri.getPort();
+        final var path = Objects.requireNonNullElse(uri.getRawPath(), "");
+        return uri.getScheme()
+            + "://"
+            + uri.getHost()
+            + port
+            + (PLAIN.matcher(path).matches() ? path : "");
+      }
+    } catch (final URISyntaxException ignored) {
+      return MASKED;
     }
-    final var authorityStart = addressStart + SCHEME_SEPARATOR.length();
-    final var userInfoEnd = value.lastIndexOf('@');
-    final var rest = value.substring(Math.max(authorityStart, userInfoEnd + 1));
-    return value.substring(0, authorityStart) + QUERY_AND_FRAGMENT.matcher(rest).replaceFirst("");
+    return MASKED;
   }
 }

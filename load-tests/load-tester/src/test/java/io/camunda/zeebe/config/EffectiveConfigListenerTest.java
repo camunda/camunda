@@ -247,7 +247,7 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldKeepAQuestionMarkInValuesThatAreNotAddresses() {
+  void shouldMaskValuesThatAreNeitherPlainTextNorAnAddress() {
     // given
     final var environment =
         new MockEnvironment().withProperty("load-tester.worker.message-name", "ready?#1");
@@ -256,7 +256,7 @@ class EffectiveConfigListenerTest {
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
-    assertThat(description).isEqualTo("load-tester.worker.message-name=ready?#1");
+    assertThat(description).isEqualTo("load-tester.worker.message-name=****");
   }
 
   @Test
@@ -271,7 +271,7 @@ class EffectiveConfigListenerTest {
 
     // then
     assertThat(description)
-        .isEqualTo("load-tester.starter.payload-path=first second third")
+        .isEqualTo("load-tester.starter.payload-path=****")
         .doesNotContain("\n", "\r");
   }
 
@@ -293,16 +293,34 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldRemoveCredentialsFromAddressesWithLeadingWhitespaceOrAmbiguousUserInfo() {
+  void shouldNotTreatAnAtSignInTheQueryOrFragmentAsUserInfo() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.rest-address", "https://gateway/api?token=x@" + SECRET)
+            .withProperty("camunda.client.grpc-address", " https://gateway:26500/#x@" + SECRET);
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .doesNotContain(SECRET)
+        .contains("camunda.client.rest-address=https://gateway/api")
+        .contains("camunda.client.grpc-address=https://gateway:26500/");
+  }
+
+  @Test
+  void shouldMaskAddressesThatCannotBeParsedSafely() {
     // given
     final var environment =
         new MockEnvironment()
             .withProperty(
-                "camunda.client.rest-address", " https://gateway/api?access_token=" + SECRET)
+                "camunda.client.grpc-address", "http://user:" + SECRET + "#tail@gateway:1")
+            .withProperty("camunda.client.rest-address", "//user:" + SECRET + "@gateway:8080")
+            .withProperty("load-tester.optimize.base-url", "https:/user:" + SECRET + "@gateway:80")
             .withProperty(
-                "camunda.client.grpc-address", "http://user:" + SECRET + "#tail@gateway:26500")
-            .withProperty(
-                "load-tester.optimize.base-url", "http://user:" + SECRET + "?tail@optimize:8080");
+                "load-tester.optimize.keycloak-url", "http://user:" + SECRET + "?tail@keycloak:80");
 
     // when
     final var description = EffectiveConfigListener.describe(environment);
@@ -311,9 +329,10 @@ class EffectiveConfigListenerTest {
     assertThat(description)
         .doesNotContain(SECRET)
         .doesNotContain("tail")
-        .contains("camunda.client.rest-address= https://gateway/api")
-        .contains("camunda.client.grpc-address=http://gateway:26500")
-        .contains("load-tester.optimize.base-url=http://optimize:8080");
+        .contains("camunda.client.grpc-address=****")
+        .contains("camunda.client.rest-address=****")
+        .contains("load-tester.optimize.base-url=****")
+        .contains("load-tester.optimize.keycloak-url=****");
   }
 
   @Test

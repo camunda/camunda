@@ -38,8 +38,10 @@ in-flight requests of the starter is derived from `load-tester.starter.workload-
 
 Every value under the `auth`, `mtls` and `cluster-variables` settings of a client is masked, so a
 new credential setting there is masked too. So are the values of other properties whose name
-contains `password`, `secret`, `token`, `passphrase`, `credential`, `private-key` or `api-key`.
-User info, query and fragment are removed from addresses.
+contains `password`, `secret`, `token`, `passphrase`, `credential`, `private-key` or `api-key`. Any
+other value is printed as it is only when it is plain text. An address is printed without user
+info, query and fragment, and a value that is neither plain text nor an address that can be parsed
+is masked.
 
 ## Camunda clients
 
