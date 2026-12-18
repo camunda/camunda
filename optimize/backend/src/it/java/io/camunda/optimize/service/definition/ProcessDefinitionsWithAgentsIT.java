@@ -70,20 +70,24 @@ class ProcessDefinitionsWithAgentsIT extends AbstractBrokerlessZeebeCCSMIT {
 
   @Test
   void shouldDropProcessesWhoseAgentIsOnlyOnATenantTheUserMayNotSee() {
-    // given a process on two tenants, with its agent only on the tenant the user may not see
+    // given a process on two tenants, with its agent only on the tenant the user may not see,
+    // and a control process with its agent on the tenant the user may see
     final String visibleTenant = "tenant-visible-" + UUID.randomUUID();
     final String hiddenTenant = "tenant-hidden-" + UUID.randomUUID();
     final String processKey = uniqueKey();
     persistProcessDefinition(processKey, visibleTenant);
     persistProcessDefinition(processKey, hiddenTenant);
     persistAgentDefinition(processKey, hiddenTenant);
+    final String controlKey = uniqueKey();
+    persistProcessDefinition(controlKey, visibleTenant);
+    persistAgentDefinition(controlKey, visibleTenant);
 
     // when
     final List<DefinitionResponseDto> processes =
         withUserAuthorizedFor(List.of(visibleTenant), this::processesWithAgents);
 
     // then
-    assertThat(processes).isEmpty();
+    assertThat(processes).extracting(DefinitionResponseDto::getKey).containsExactly(controlKey);
   }
 
   @Test
@@ -101,7 +105,10 @@ class ProcessDefinitionsWithAgentsIT extends AbstractBrokerlessZeebeCCSMIT {
     assertThat(processes).isEmpty();
   }
 
-  /** What the keys endpoint returns with {@code onlyWithAgents=true} and no collection scope. */
+  /**
+   * The definitions the keys endpoint keeps with {@code onlyWithAgents=true} and no collection
+   * scope. The HTTP binding of the parameter is covered by {@code DefinitionRestServiceKeysTest}.
+   */
   private List<DefinitionResponseDto> processesWithAgents(final String userId) {
     final DefinitionService definitionService =
         embeddedOptimizeExtension.getBean(DefinitionService.class);

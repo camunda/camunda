@@ -8,41 +8,48 @@
 package io.camunda.optimize.rest;
 
 import static io.camunda.optimize.service.DefinitionService.TENANT_NOT_DEFINED;
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.camunda.optimize.dto.optimize.DefinitionType;
-import io.camunda.optimize.dto.optimize.query.definition.DefinitionKeyResponseDto;
 import io.camunda.optimize.dto.optimize.query.definition.DefinitionResponseDto;
+import io.camunda.optimize.rest.converters.StringToDefinitionTypeConverter;
 import io.camunda.optimize.service.DefinitionService;
 import io.camunda.optimize.service.collection.CollectionScopeService;
 import io.camunda.optimize.service.security.SessionService;
-import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.format.support.DefaultFormattingConversionService;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+/**
+ * Hub's agents page calls {@code GET /api/definition/process/keys?onlyWithAgents=true} for its
+ * process dropdown, so these tests send real HTTP requests to pin the parameter name and its
+ * default.
+ */
 class DefinitionRestServiceKeysTest {
 
-  private static final String USER_ID = "user";
+  private static final String KEYS_PATH = "/api/definition/{type}/keys";
 
   private final DefinitionService definitionService = mock(DefinitionService.class);
   private final SessionService sessionService = mock(SessionService.class);
-  private final HttpServletRequest request = mock(HttpServletRequest.class);
-  private final DefinitionRestService underTest =
-      new DefinitionRestService(
-          definitionService, mock(CollectionScopeService.class), sessionService);
+  private final MockMvc mvc = mockMvc();
 
   private final DefinitionResponseDto agentic = definition("agentic");
   private final DefinitionResponseDto plain = definition("plain");
 
   @BeforeEach
   void setUp() {
-    when(sessionService.getRequestUserOrFailNotAuthorized(request)).thenReturn(USER_ID);
+    when(sessionService.getRequestUserOrFailNotAuthorized(any())).thenReturn("user");
     when(definitionService.getFullyImportedDefinitions(any(DefinitionType.class), any()))
         .thenReturn(List.of(agentic, plain));
     when(definitionService.filterProcessDefinitionsWithAgents(List.of(agentic, plain)))
@@ -50,37 +57,43 @@ class DefinitionRestServiceKeysTest {
   }
 
   @Test
-  void shouldReturnOnlyProcessesWithAgentsWhenAsked() {
+  void shouldReturnOnlyProcessesWithAgentsWhenAsked() throws Exception {
     // when
-    final List<DefinitionKeyResponseDto> keys =
-        underTest.getDefinitionKeys(DefinitionType.PROCESS, null, true, request);
-
-    // then
-    assertThat(keys).extracting(DefinitionKeyResponseDto::getKey).containsExactly("agentic");
+    mvc.perform(get(KEYS_PATH, "process").param("onlyWithAgents", "true"))
+        // then
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[*].key", contains("agentic")));
   }
 
   @Test
-  void shouldReturnEveryProcessWithoutTheParameter() {
+  void shouldReturnEveryProcessWithoutTheParameter() throws Exception {
     // when
-    final List<DefinitionKeyResponseDto> keys =
-        underTest.getDefinitionKeys(DefinitionType.PROCESS, null, false, request);
-
-    // then
-    assertThat(keys)
-        .extracting(DefinitionKeyResponseDto::getKey)
-        .containsExactly("agentic", "plain");
+    mvc.perform(get(KEYS_PATH, "process"))
+        // then
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[*].key", contains("agentic", "plain")));
     verify(definitionService, never()).filterProcessDefinitionsWithAgents(any());
   }
 
   @Test
-  void shouldIgnoreTheParameterForDecisions() {
+  void shouldIgnoreTheParameterForDecisions() throws Exception {
     // when
-    final List<DefinitionKeyResponseDto> keys =
-        underTest.getDefinitionKeys(DefinitionType.DECISION, null, true, request);
-
-    // then
-    assertThat(keys).hasSize(2);
+    mvc.perform(get(KEYS_PATH, "decision").param("onlyWithAgents", "true"))
+        // then
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[*].key", contains("agentic", "plain")));
     verify(definitionService, never()).filterProcessDefinitionsWithAgents(any());
+  }
+
+  private MockMvc mockMvc() {
+    final DefaultFormattingConversionService conversionService =
+        new DefaultFormattingConversionService();
+    conversionService.addConverter(new StringToDefinitionTypeConverter());
+    return MockMvcBuilders.standaloneSetup(
+            new DefinitionRestService(
+                definitionService, mock(CollectionScopeService.class), sessionService))
+        .setConversionService(conversionService)
+        .build();
   }
 
   private static DefinitionResponseDto definition(final String key) {
