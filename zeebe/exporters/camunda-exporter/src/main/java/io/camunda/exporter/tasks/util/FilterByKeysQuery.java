@@ -24,8 +24,8 @@ import java.util.Map;
  */
 public record FilterByKeysQuery<T>(
     Map<String, List<T>> keysByField,
-    Map<String, String> inclusionFilters,
-    Map<String, String> exclusionFilters,
+    Map<String, List<String>> inclusionFilters,
+    Map<String, List<String>> exclusionFilters,
     Map<String, List<T>> excludedKeysByField) {
 
   private FilterByKeysQuery(final Map<String, List<T>> keysByField) {
@@ -57,10 +57,10 @@ public record FilterByKeysQuery<T>(
   }
 
   public FilterByKeysQuery<T> inclusion(final String fieldName, final String fieldValue) {
-    return inclusions(Map.of(fieldName, fieldValue));
+    return inclusions(Map.of(fieldName, List.of(fieldValue)));
   }
 
-  public FilterByKeysQuery<T> inclusions(final Map<String, String> inclusionFilters) {
+  public FilterByKeysQuery<T> inclusions(final Map<String, List<String>> inclusionFilters) {
     return new FilterByKeysQuery<>(
         keysByField,
         addToMap(this.inclusionFilters, inclusionFilters),
@@ -69,10 +69,10 @@ public record FilterByKeysQuery<T>(
   }
 
   public FilterByKeysQuery<T> exclusion(final String fieldName, final String fieldValue) {
-    return exclusions(Map.of(fieldName, fieldValue));
+    return exclusions(Map.of(fieldName, List.of(fieldValue)));
   }
 
-  public FilterByKeysQuery<T> exclusions(final Map<String, String> exclusionFilters) {
+  public FilterByKeysQuery<T> exclusions(final Map<String, List<String>> exclusionFilters) {
     return new FilterByKeysQuery<>(
         keysByField,
         inclusionFilters,

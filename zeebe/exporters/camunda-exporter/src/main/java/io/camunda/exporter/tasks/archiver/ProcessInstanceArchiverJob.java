@@ -116,7 +116,7 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
                     Map.of(),
                     Map.of(
                         ListViewTemplate.JOIN_RELATION,
-                        ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION)),
+                        List.of(ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION))),
             getExecutor())
         .thenComposeAsync(ignored -> archiveDescendantProcessInstances(batch), getExecutor())
         .thenComposeAsync(
@@ -126,7 +126,7 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
                     batch,
                     Map.of(
                         ListViewTemplate.JOIN_RELATION,
-                        ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION),
+                        List.of(ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION)),
                     Map.of()),
             getExecutor())
         .thenApply(FunctionUtil.peek(archived -> markBatchRecentlyArchived(batch)));
@@ -136,7 +136,7 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
   protected CompletableFuture<Integer> archive(
       final IndexTemplateDescriptor templateDescriptor,
       final ProcessInstanceArchiveBatch batch,
-      final Map<String, String> inclusionFilters) {
+      final Map<String, List<String>> inclusionFilters) {
     return archive(templateDescriptor, batch, inclusionFilters, Map.of());
   }
 
@@ -164,14 +164,18 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
         archive(
             getTemplateDescriptor(),
             batch,
-            Map.of(ListViewTemplate.JOIN_RELATION, ListViewTemplate.VARIABLES_JOIN_RELATION)));
+            Map.of(
+                ListViewTemplate.JOIN_RELATION,
+                List.of(ListViewTemplate.VARIABLES_JOIN_RELATION))));
 
     // add archiving flownodes/activities from the list view index as a parallel task
     dependentFutures.add(
         archive(
             getTemplateDescriptor(),
             batch,
-            Map.of(ListViewTemplate.JOIN_RELATION, ListViewTemplate.ACTIVITIES_JOIN_RELATION)));
+            Map.of(
+                ListViewTemplate.JOIN_RELATION,
+                List.of(ListViewTemplate.ACTIVITIES_JOIN_RELATION))));
 
     return CompletableFuture.allOf(dependentFutures.toArray(CompletableFuture[]::new));
   }
@@ -202,8 +206,8 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
   protected CompletableFuture<Integer> archive(
       final IndexTemplateDescriptor templateDescriptor,
       final ProcessInstanceArchiveBatch batch,
-      final Map<String, String> inclusionFilters,
-      final Map<String, String> exclusionFilters) {
+      final Map<String, List<String>> inclusionFilters,
+      final Map<String, List<String>> exclusionFilters) {
     final var sourceIdxName = templateDescriptor.getFullQualifiedName();
     final var filter =
         createFilterForBatch(templateDescriptor, batch)

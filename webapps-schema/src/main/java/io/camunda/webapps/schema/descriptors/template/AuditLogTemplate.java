@@ -16,6 +16,7 @@ import io.camunda.webapps.schema.descriptors.backup.Prio4Backup;
 import io.camunda.webapps.schema.entities.auditlog.AuditLogEntityType;
 import io.camunda.webapps.schema.entities.auditlog.AuditLogJoinRelationshipType;
 import io.camunda.webapps.schema.entities.usermanagement.EntityJoinRelation.EntityJoinRelationFactory;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -80,6 +81,11 @@ public class AuditLogTemplate extends AbstractTemplateDescriptor
   }
 
   @Override
+  public String getComponentName() {
+    return ComponentNames.CAMUNDA.toString();
+  }
+
+  @Override
   public Optional<String> getTenantIdField() {
     return Optional.of(TENANT_ID);
   }
@@ -90,18 +96,13 @@ public class AuditLogTemplate extends AbstractTemplateDescriptor
   }
 
   @Override
-  public String getComponentName() {
-    return ComponentNames.CAMUNDA.toString();
-  }
-
-  @Override
   public String getBatchOperationDependantField() {
     return BATCH_OPERATION_KEY;
   }
 
   @Override
-  public Map<String, String> getBatchOperationDependantFilters() {
-    return Map.of(AuditLogTemplate.ENTITY_TYPE, AuditLogEntityType.BATCH.toString());
+  public Map<String, List<String>> getBatchOperationDependantFilters() {
+    return Map.of(AuditLogTemplate.ENTITY_TYPE, List.of(AuditLogEntityType.BATCH.toString()));
   }
 
   @Override
@@ -110,7 +111,7 @@ public class AuditLogTemplate extends AbstractTemplateDescriptor
   }
 
   @Override
-  public Map<String, String> getDecisionDependantFilters() {
-    return Map.of(AuditLogTemplate.ENTITY_TYPE, AuditLogEntityType.DECISION.toString());
+  public Map<String, List<String>> getDecisionDependantFilters() {
+    return Map.of(AuditLogTemplate.ENTITY_TYPE, List.of(AuditLogEntityType.DECISION.toString()));
   }
 }

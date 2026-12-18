@@ -103,8 +103,8 @@ public class ElasticsearchRepository implements AutoCloseable {
           "Expected filter to have at least one key to match, but got %s".formatted(filterByKeys));
     }
     final Map<String, List<T>> keysByField = filterByKeys.keysByField();
-    final Map<String, String> inclusionFilters = filterByKeys.inclusionFilters();
-    final Map<String, String> exclusionFilters = filterByKeys.exclusionFilters();
+    final Map<String, List<String>> inclusionFilters = filterByKeys.inclusionFilters();
+    final Map<String, List<String>> exclusionFilters = filterByKeys.exclusionFilters();
 
     final var boolBuilder = QueryBuilders.bool();
 
@@ -112,7 +112,7 @@ public class ElasticsearchRepository implements AutoCloseable {
     if (!keysByField.isEmpty()) {
       final var keysBoolBuilder = QueryBuilders.bool();
       for (final var entry : keysByField.entrySet()) {
-        keysBoolBuilder.should(s -> s.terms(buildIdTermsQuery(entry.getKey(), entry.getValue())));
+        keysBoolBuilder.should(s -> s.terms(buildTermsQuery(entry.getKey(), entry.getValue())));
       }
       keysBoolBuilder.minimumShouldMatch("1");
       boolBuilder.filter(keysBoolBuilder.build()._toQuery());
@@ -120,19 +120,17 @@ public class ElasticsearchRepository implements AutoCloseable {
 
     // Match all additional inclusion filters
     for (final var filter : inclusionFilters.entrySet()) {
-      boolBuilder.filter(
-          f -> f.term(t -> t.field(filter.getKey()).value(FieldValue.of(filter.getValue()))));
+      boolBuilder.filter(f -> f.terms(buildTermsQuery(filter.getKey(), filter.getValue())));
     }
 
     // Exclude all docs matching exclusion filters
     for (final var filter : exclusionFilters.entrySet()) {
-      boolBuilder.mustNot(
-          f -> f.term(t -> t.field(filter.getKey()).value(FieldValue.of(filter.getValue()))));
+      boolBuilder.mustNot(f -> f.terms(buildTermsQuery(filter.getKey(), filter.getValue())));
     }
 
     // Exclude all docs matching any of the excluded keys
     for (final var entry : filterByKeys.excludedKeysByField().entrySet()) {
-      boolBuilder.mustNot(f -> f.terms(buildIdTermsQuery(entry.getKey(), entry.getValue())));
+      boolBuilder.mustNot(f -> f.terms(buildTermsQuery(entry.getKey(), entry.getValue())));
     }
 
     return boolBuilder.build()._toQuery();
@@ -199,11 +197,10 @@ public class ElasticsearchRepository implements AutoCloseable {
         });
   }
 
-  private static <T> TermsQuery buildIdTermsQuery(
-      final String idFieldName, final List<T> idValues) {
+  private static <T> TermsQuery buildTermsQuery(final String fieldName, final List<T> values) {
     return QueryBuilders.terms()
-        .field(idFieldName)
-        .terms(terms -> terms.value(idValues.stream().map(FieldValue::of).toList()))
+        .field(fieldName)
+        .terms(terms -> terms.value(values.stream().map(FieldValue::of).toList()))
         .build();
   }
 
