@@ -66,7 +66,7 @@ public abstract class Es7MigratedClusterIT {
    */
   protected static <T> T start(final Fixtures fixtures, final OnEs7<T> onEs7) throws Exception {
     final T onEs7Result;
-    repositoryVolume = createRepositoryVolume();
+    createRepositoryVolume();
 
     final var es7 = container(ES7);
     es7.start();
@@ -126,15 +126,18 @@ public abstract class Es7MigratedClusterIT {
 
   @AfterAll
   static void stopElasticsearch() throws IOException {
-    if (client != null) {
-      client._transport().close();
-    }
-    if (elasticsearch != null) {
-      elasticsearch.stop();
-    }
-    if (repositoryVolume != null) {
-      DockerClientFactory.lazyClient().removeVolumeCmd(repositoryVolume).exec();
-      repositoryVolume = null;
+    try {
+      if (client != null) {
+        client._transport().close();
+      }
+    } finally {
+      try {
+        if (elasticsearch != null) {
+          elasticsearch.stop();
+        }
+      } finally {
+        removeRepositoryVolume();
+      }
     }
   }
 
@@ -189,11 +192,13 @@ public abstract class Es7MigratedClusterIT {
    * does not necessarily see the test JVM's file system, and would mount an empty directory that
    * Elasticsearch cannot write to.
    */
-  private static String createRepositoryVolume() {
+  private static void createRepositoryVolume() {
     // labelled for the Testcontainers resource reaper, so a killed fork does not leave it behind
     final var labels = new HashMap<>(DockerClientFactory.DEFAULT_LABELS);
     labels.putAll(ResourceReaper.instance().getLabels());
     final var volume = "es9-it-snapshots-" + UUID.randomUUID();
+    // set before anything below can fail, so that @AfterAll removes the volume in that case too
+    repositoryVolume = volume;
     try (final var create = DockerClientFactory.lazyClient().createVolumeCmd()) {
       create.withName(volume).withLabels(labels).exec();
     }
@@ -209,7 +214,13 @@ public abstract class Es7MigratedClusterIT {
             .withStartupCheckStrategy(new OneShotStartupCheckStrategy())) {
       init.start();
     }
-    return volume;
+  }
+
+  private static void removeRepositoryVolume() {
+    if (repositoryVolume != null) {
+      DockerClientFactory.lazyClient().removeVolumeCmd(repositoryVolume).exec();
+      repositoryVolume = null;
+    }
   }
 
   private static ElasticsearchContainer container(final String version) {
