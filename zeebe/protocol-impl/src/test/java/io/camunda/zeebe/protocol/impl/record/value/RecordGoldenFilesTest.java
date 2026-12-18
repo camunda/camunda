@@ -168,6 +168,10 @@ public class RecordGoldenFilesTest {
             "Serialized key of %s changed from %s to %s",
             golden.name(), golden.key(), source.key());
       }
+      if (golden.hasDefault() && !source.hasDefault()) {
+        warnAboutGoldenFileChanges();
+        fail("Property %s lost its default value", golden.name());
+      }
     }
   }
 
@@ -818,6 +822,85 @@ public class RecordGoldenFilesTest {
                     Path.of("TestRecord.golden")))
         .hasMessageContaining("Update the golden file")
         .hasMessageNotContaining("does not have a default value");
+  }
+
+  @Test
+  void shouldFailWhenDefaultedPropertyLosesDefault() {
+    // given - then
+    assertThatThrownBy(
+            () ->
+                validate(
+                    """
+                    private final LongProperty keyProp = new LongProperty("key", -1L);
+                    """,
+                    """
+                    private final LongProperty keyProp = new LongProperty("key");
+                    """))
+        .hasMessage("Property keyProp lost its default value");
+
+    assertThatThrownBy(
+            () ->
+                validate(
+                    """
+                    private final EnumProperty<ValueType> typeProp =
+                        new EnumProperty<>("type", ValueType.class, ValueType.NULL_VAL);
+                    """,
+                    """
+                    private final EnumProperty<ValueType> typeProp =
+                        new EnumProperty<>("type", ValueType.class);
+                    """))
+        .hasMessage("Property typeProp lost its default value");
+
+    assertThatThrownBy(
+            () ->
+                validate(
+                    """
+                    private final LongProperty keyProp = new LongProperty("key", -1L);
+                    """,
+                    """
+                    private final LongProperty keyProp;
+                    public TestRecord() {
+                      this.keyProp = new LongProperty("key");
+                    }
+                    """))
+        .hasMessage("Property keyProp lost its default value");
+  }
+
+  @Test
+  void shouldAllowAddingDefaultToExistingProperty() {
+    // given
+    final var golden =
+        """
+        private final LongProperty keyProp = new LongProperty("key");
+        """;
+    final var source =
+        """
+        private final LongProperty keyProp = new LongProperty("key", -1L);
+        """;
+
+    // when - then
+    assertThatCode(() -> validate(golden, source)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldRetainMissingPropertyAndTypeChangeProtections() {
+    // given
+    final var golden =
+        """
+        private final LongProperty keyProp = new LongProperty("key", -1L);
+        """;
+
+    // when - then
+    assertThatThrownBy(() -> validate(golden, ""))
+        .hasMessage("Expected property keyProp from golden file to exist in source");
+    assertThatThrownBy(
+            () ->
+                validate(
+                    golden,
+                    """
+                    private final StringProperty keyProp = new StringProperty("key", "");
+                    """))
+        .hasMessage("Property keyProp type changed (golden: LongProperty, source: StringProperty)");
   }
 
   private static void validate(final String golden, final String source) {
