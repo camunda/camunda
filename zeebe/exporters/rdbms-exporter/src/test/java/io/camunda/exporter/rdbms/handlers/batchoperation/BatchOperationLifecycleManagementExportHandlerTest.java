@@ -11,7 +11,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -19,7 +18,6 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.db.rdbms.write.service.BatchOperationWriter;
 import io.camunda.db.rdbms.write.service.HistoryCleanupService;
-import io.camunda.exporter.rdbms.handlers.AuditLogExportHandler;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.search.entities.BatchOperationType;
 import io.camunda.zeebe.exporter.common.cache.ExporterEntityCache;
@@ -107,39 +105,11 @@ class BatchOperationLifecycleManagementExportHandlerTest {
   }
 
   @Test
-  void shouldSetOnlyOwnAuditLogCleanupWhenCanceledOnPartitionOneWithoutLead() {
+  void shouldNotScheduleHistoryCleanupWhenCanceledOnNonLeadPartition() {
     // given
-    // Partition 1 receives the cancel of a batch operation led by partition 2. Only the lead
-    // partition sets the cleanup dates of all entries of the batch operation (#72027). Partition 1
-    // sets the date of the cancellation entry it wrote itself, because the lead may have set the
-    // dates before that entry was inserted.
+    // Partition 1 receives the same cancel of a batch operation led by partition 2. Both partitions
+    // would update the same audit log entries, so only the lead partition may do that (#72027).
     final var record = createRecord(BatchOperationIntent.CANCELED, 2, 1);
-    final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
-    when(batchOperationCache.get(batchOperationKey))
-        .thenReturn(
-            Optional.of(
-                new CachedBatchOperationEntity(
-                    batchOperationKey, BatchOperationType.CANCEL_PROCESS_INSTANCE)));
-
-    // when
-    handler.export(record);
-
-    // then
-    verify(batchOperationWriter, times(1)).cancel(eq(batchOperationKey), any());
-    verify(historyCleanupService, never())
-        .scheduleBatchOperationForHistoryCleanup(any(), any(), any());
-    verify(historyCleanupService, times(1))
-        .scheduleBatchOperationAuditLogForHistoryCleanup(
-            eq(AuditLogExportHandler.generateAuditLogKey(record)),
-            eq(BatchOperationType.CANCEL_PROCESS_INSTANCE),
-            any());
-  }
-
-  @Test
-  void shouldNotScheduleAnyCleanupWhenCanceledOnNonLeadPartitionOtherThanOne() {
-    // given
-    // Partition 2 does not write the audit log entries, and partition 1 writes its own entry.
-    final var record = createRecord(BatchOperationIntent.CANCELED, 1, 2);
     final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
     when(batchOperationCache.get(batchOperationKey))
         .thenReturn(

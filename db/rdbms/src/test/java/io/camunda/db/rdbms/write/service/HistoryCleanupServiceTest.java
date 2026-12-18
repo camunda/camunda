@@ -221,6 +221,25 @@ class HistoryCleanupServiceTest {
   }
 
   @Test
+  void shouldSetUnsetBatchOperationAuditLogCleanupDatesBeforeDeletingBatchOperations() {
+    // given
+    // Audit log entries can be inserted after the lead partition set the cleanup dates of their
+    // batch operation. The cleanup copies the date to them before the batch operation is deleted,
+    // because the copy reads it from the batch operation.
+    final var inOrder = Mockito.inOrder(auditLogWriter, batchOperationWriter);
+
+    // when
+    historyCleanupService.cleanupHistory(PARTITION_ID, CLEANUP_DATE);
+
+    // then
+    inOrder
+        .verify(auditLogWriter)
+        .scheduleUnsetBatchOperationAuditLogsHistoryCleanupTime(
+            PARTITION_ID, CHILD_ENTITY_BATCH_SIZE);
+    inOrder.verify(batchOperationWriter).cleanupHistory(CLEANUP_DATE, CHILD_ENTITY_BATCH_SIZE);
+  }
+
+  @Test
   void shouldCleanUpEveryProcessInstanceDependantWriter() throws Exception {
     // given
     final var expiredProcessInstanceKeys = List.of(1L, 2L, 3L);

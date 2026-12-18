@@ -108,19 +108,15 @@ public class AuditLogWriter extends ProcessInstanceDependant implements RdbmsWri
   }
 
   /**
-   * Sets the cleanup date of one audit log entry, the one written by the calling partition. Unlike
-   * {@link #scheduleEntityRelatedAuditLogsHistoryCleanupTime}, it touches no row another partition
-   * writes, so it cannot deadlock with another partition's flush.
+   * Sets the cleanup date of batch operation entries of this partition that have none, but whose
+   * batch operation has one. Only partition 1 writes these entries, and only the lead partition of
+   * the batch operation sets their cleanup dates when the batch operation ends. Entries partition 1
+   * inserts after that, because its exporter is behind the lead's, would never get a date.
    */
-  public void scheduleAuditLogHistoryCleanupTime(
-      final String auditLogKey, final OffsetDateTime historyCleanupDate) {
-    executionQueue.executeInQueue(
-        new QueueItem(
-            ContextType.AUDIT_LOG,
-            WriteStatementType.UPDATE,
-            auditLogKey,
-            "io.camunda.db.rdbms.sql.AuditLogMapper.updateAuditLogHistoryCleanupDateByKey",
-            new AuditLogMapper.UpdateHistoryCleanupDateByKeyDto(auditLogKey, historyCleanupDate)));
+  public int scheduleUnsetBatchOperationAuditLogsHistoryCleanupTime(
+      final int partitionId, final int limit) {
+    return mapper.updateUnsetBatchOperationAuditLogHistoryCleanupDates(
+        partitionId, AuditLogEntityType.BATCH.name(), limit);
   }
 
   public int scheduleKeyRelatedAuditLogsHistoryCleanupTime(

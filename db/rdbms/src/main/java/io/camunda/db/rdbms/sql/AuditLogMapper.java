@@ -33,15 +33,14 @@ public interface AuditLogMapper extends ProcessInstanceDependantMapper, HistoryC
 
   int updateAuditLogEntityHistoryCleanupDate(UpdateHistoryCleanupDateDto dto);
 
-  int updateAuditLogHistoryCleanupDateByKey(UpdateHistoryCleanupDateByKeyDto dto);
+  int updateUnsetBatchOperationAuditLogHistoryCleanupDates(
+      int partitionId, String entityType, int limit);
 
   int updateUnsetAuditLogEntityHistoryCleanupDates(
       List<Long> keys,
       HistoryDeletionTypeDbModel historyDeletionType,
       OffsetDateTime historyCleanupDate,
       int limit);
-
-  record UpdateHistoryCleanupDateByKeyDto(String auditLogKey, OffsetDateTime historyCleanupDate) {}
 
   record UpdateHistoryCleanupDateDto(
       List<String> entityKeys, String entityType, OffsetDateTime historyCleanupDate)

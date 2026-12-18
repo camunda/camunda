@@ -73,6 +73,68 @@ public class BatchOperationHistoryCleanupIT {
   }
 
   @TestTemplate
+  public void shouldCleanupBatchOperationAuditLogsInsertedAfterScheduling(
+      final CamundaRdbmsTestApplication testApplication) {
+    // GIVEN
+    // Partition 1 writes the audit log entries of a batch operation, but the lead partition sets
+    // their cleanup dates when the batch operation ends. When partition 1's exporter is behind,
+    // it inserts entries after that, without a cleanup date.
+    final var rdbmsService = testApplication.getRdbmsService();
+    final var config = new RdbmsWriterConfig.Builder().partitionId(0).build();
+    final var rdbmsWriter = rdbmsService.createWriter(config);
+    final var historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriter, rdbmsService.getProcessInstanceReader());
+    final var auditLogReader = rdbmsService.getAuditLogReader();
+
+    final var batchOperation =
+        BatchOperationFixtures.createAndSaveBatchOperation(rdbmsWriter, b -> b);
+    final var batchOperationKey = batchOperation.batchOperationKey();
+    final OffsetDateTime now = OffsetDateTime.now();
+    historyCleanupService.scheduleBatchOperationForHistoryCleanup(
+        batchOperationKey, batchOperation.operationType(), now);
+    rdbmsWriter.flush();
+
+    final var lateAuditLog =
+        AuditLogFixtures.createAndSaveAuditLog(
+            rdbmsWriter,
+            b ->
+                b.entityKey(batchOperationKey).entityType(AuditLogEntityType.BATCH).partitionId(0));
+    // AND an entry of the same batch operation written on another partition
+    final var otherPartitionAuditLog =
+        AuditLogFixtures.createAndSaveAuditLog(
+            rdbmsWriter,
+            b ->
+                b.entityKey(batchOperationKey).entityType(AuditLogEntityType.BATCH).partitionId(1));
+    // AND an entry of a batch operation that has not ended
+    final var runningBatchOperation =
+        BatchOperationFixtures.createAndSaveBatchOperation(rdbmsWriter, b -> b);
+    final var runningAuditLog =
+        AuditLogFixtures.createAndSaveAuditLog(
+            rdbmsWriter,
+            b ->
+                b.entityKey(runningBatchOperation.batchOperationKey())
+                    .entityType(AuditLogEntityType.BATCH)
+                    .partitionId(0));
+
+    // WHEN we do the history cleanup of partition 0 after the batch operation expired
+    final OffsetDateTime cleanupDate =
+        now.plus(RdbmsWriterConfig.HistoryConfig.DEFAULT_BATCH_OPERATION_HISTORY_TTL)
+            .plusSeconds(1);
+    historyCleanupService.cleanupHistory(0, cleanupDate);
+
+    // THEN
+    assertThat(auditLogReader.getById(lateAuditLog.auditLogKey(), ResourceAccessChecks.disabled()))
+        .isNull();
+    assertThat(
+            auditLogReader.getById(
+                otherPartitionAuditLog.auditLogKey(), ResourceAccessChecks.disabled()))
+        .isNotNull();
+    assertThat(
+            auditLogReader.getById(runningAuditLog.auditLogKey(), ResourceAccessChecks.disabled()))
+        .isNotNull();
+  }
+
+  @TestTemplate
   public void shouldNOTCleanupBatchOperations(final CamundaRdbmsTestApplication testApplication) {
     // GIVEN
     final var rdbmsService = testApplication.getRdbmsService();

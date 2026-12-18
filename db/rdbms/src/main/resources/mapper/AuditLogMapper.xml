@@ -490,11 +490,56 @@
     AND ENTITY_TYPE = #{entityType}
   </update>
 
-  <update id="updateAuditLogHistoryCleanupDateByKey">
-    UPDATE ${prefix}AUDIT_LOG SET
-    HISTORY_CLEANUP_DATE = #{historyCleanupDate, jdbcType=TIMESTAMP}
-    WHERE AUDIT_LOG_KEY = #{auditLogKey}
-    AND HISTORY_CLEANUP_DATE IS NULL
+  <!--
+    Copies the cleanup date of finished batch operations to the audit log entries of this partition
+    that have none: entries inserted after the lead partition set the dates of the batch operation.
+  -->
+  <sql id="unsetBatchOperationAuditLogFilter">
+    t.PARTITION_ID = #{partitionId}
+    AND t.ENTITY_TYPE = #{entityType}
+    AND t.HISTORY_CLEANUP_DATE IS NULL
+    AND EXISTS (SELECT 1 FROM ${prefix}BATCH_OPERATION bo
+                WHERE bo.BATCH_OPERATION_KEY = t.ENTITY_KEY
+                AND bo.HISTORY_CLEANUP_DATE IS NOT NULL)
+  </sql>
+  <sql id="batchOperationHistoryCleanupDate">
+    (SELECT bo.HISTORY_CLEANUP_DATE FROM ${prefix}BATCH_OPERATION bo
+     WHERE bo.BATCH_OPERATION_KEY = t.ENTITY_KEY)
+  </sql>
+
+  <update id="updateUnsetBatchOperationAuditLogHistoryCleanupDates">
+    UPDATE ${prefix}AUDIT_LOG t SET
+    HISTORY_CLEANUP_DATE = <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.batchOperationHistoryCleanupDate"/>
+    WHERE
+    <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.unsetBatchOperationAuditLogFilter"/>
+    LIMIT #{limit}
+  </update>
+  <update id="updateUnsetBatchOperationAuditLogHistoryCleanupDates" databaseId="mssql">
+    UPDATE TOP (#{limit}) t SET
+    t.HISTORY_CLEANUP_DATE = <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.batchOperationHistoryCleanupDate"/>
+    FROM ${prefix}AUDIT_LOG t
+    WHERE
+    <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.unsetBatchOperationAuditLogFilter"/>
+  </update>
+  <update id="updateUnsetBatchOperationAuditLogHistoryCleanupDates" databaseId="oracle">
+    UPDATE ${prefix}AUDIT_LOG t SET
+    t.HISTORY_CLEANUP_DATE = <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.batchOperationHistoryCleanupDate"/>
+    WHERE
+    <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.unsetBatchOperationAuditLogFilter"/>
+    AND ROWNUM &lt;= #{limit}
+  </update>
+  <update id="updateUnsetBatchOperationAuditLogHistoryCleanupDates" databaseId="postgresql">
+    UPDATE ${prefix}AUDIT_LOG u SET
+    HISTORY_CLEANUP_DATE = s.HISTORY_CLEANUP_DATE
+    FROM (
+      SELECT t.AUDIT_LOG_KEY,
+             <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.batchOperationHistoryCleanupDate"/> AS HISTORY_CLEANUP_DATE
+      FROM ${prefix}AUDIT_LOG t
+      WHERE
+      <include refid="io.camunda.db.rdbms.sql.AuditLogMapper.unsetBatchOperationAuditLogFilter"/>
+      LIMIT #{limit}
+    ) s
+    WHERE u.AUDIT_LOG_KEY = s.AUDIT_LOG_KEY
   </update>
 
   <sql id="updateUnsetAuditLogEntityHistoryCleanupDatesFilter">

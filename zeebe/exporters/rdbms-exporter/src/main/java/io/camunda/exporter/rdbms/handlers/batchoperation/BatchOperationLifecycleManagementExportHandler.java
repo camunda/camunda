@@ -14,7 +14,6 @@ import io.camunda.db.rdbms.sql.BatchOperationMapper.BatchOperationErrorsDto;
 import io.camunda.db.rdbms.write.service.BatchOperationWriter;
 import io.camunda.db.rdbms.write.service.HistoryCleanupService;
 import io.camunda.exporter.rdbms.RdbmsExportHandler;
-import io.camunda.exporter.rdbms.handlers.AuditLogExportHandler;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.zeebe.exporter.common.cache.ExporterEntityCache;
 import io.camunda.zeebe.exporter.common.cache.batchoperation.CachedBatchOperationEntity;
@@ -73,14 +72,6 @@ public class BatchOperationLifecycleManagementExportHandler
         batchOperationWriter.cancel(batchOperationKey, endDate);
         scheduleBatchOperationForHistoryCleanup(
             leadPartition, cachedEntity, batchOperationKey, endDate);
-        if (!leadPartition && record.getPartitionId() == Protocol.DEPLOYMENT_PARTITION) {
-          // Partition 1 writes the cancellation audit log entry, but the lead partition may have
-          // set the cleanup dates before that entry was inserted. Partition 1 sets its own entry.
-          cachedEntity.ifPresent(
-              entity ->
-                  historyCleanupService.scheduleBatchOperationAuditLogForHistoryCleanup(
-                      AuditLogExportHandler.generateAuditLogKey(record), entity.type(), endDate));
-        }
       }
       case SUSPENDED -> batchOperationWriter.suspend(batchOperationKey);
       case RESUMED -> batchOperationWriter.resume(batchOperationKey);
