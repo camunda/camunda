@@ -19,6 +19,7 @@ import io.camunda.migration.es9.es.IlmControl;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.SupersededException;
+import io.camunda.migration.es9.es.SystemFeatureMigrator;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.IndexInfo;
 import java.io.IOException;
@@ -48,6 +49,7 @@ public final class MigrateExecutor {
   private final Fence fence;
   private final Quiescence quiescence;
   private final IlmControl ilm;
+  private final SystemFeatureMigrator systemFeatures;
 
   public MigrateExecutor(
       final ClusterInspector inspector,
@@ -56,7 +58,8 @@ public final class MigrateExecutor {
       final IndexCopier copier,
       final Fence fence,
       final Quiescence quiescence,
-      final IlmControl ilm) {
+      final IlmControl ilm,
+      final SystemFeatureMigrator systemFeatures) {
     this.inspector = inspector;
     this.deleter = deleter;
     this.classifier = classifier;
@@ -64,6 +67,7 @@ public final class MigrateExecutor {
     this.fence = fence;
     this.quiescence = quiescence;
     this.ilm = ilm;
+    this.systemFeatures = systemFeatures;
   }
 
   public ModeResult run(final Group group) throws IOException {
@@ -112,6 +116,12 @@ public final class MigrateExecutor {
                 index + " could not be verified after the allowed attempts to copy it"));
       }
     }
+    if (group == Group.OPTIMIZE) {
+      final var failure = migrateSystemFeatures();
+      if (failure.isPresent()) {
+        return failure.get();
+      }
+    }
     if (group == Group.OC && !ilm.start()) {
       final var reason = ReasonCode.ILM_NOT_STARTED.with("the copy is done, but ILM is stopped");
       fence.write(doc -> doc.withOutcome("failed:" + reason));
@@ -119,6 +129,28 @@ public final class MigrateExecutor {
     }
     fence.write(doc -> doc.withOutcome(StateDoc.DONE));
     return new ModeResult.Done();
+  }
+
+  /**
+   * Migrates the system indices.
+   *
+   * @return empty when nothing is left to migrate, else the result the run ends with. The state is
+   *     not clean then, because the indices of the group are already copied.
+   */
+  private Optional<ModeResult> migrateSystemFeatures() throws IOException {
+    return switch (systemFeatures.migrate()) {
+      case DONE -> Optional.empty();
+      case ERROR ->
+          Optional.of(
+              new ModeResult.NeedsHumanUnclean(
+                  ReasonCode.SYSTEM_FEATURES_ERROR.with(
+                      "the migration of the system features failed")));
+      case TIMEOUT ->
+          Optional.of(
+              new ModeResult.NeedsHumanUnclean(
+                  ReasonCode.QUIESCENCE_TIMEOUT.with(
+                      "the migration of the system features did not finish in time")));
+    };
   }
 
   /**

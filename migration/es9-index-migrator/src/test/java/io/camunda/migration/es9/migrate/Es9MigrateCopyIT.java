@@ -39,6 +39,7 @@ import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.es.StateStore;
 import io.camunda.migration.es9.es.SupersededException;
+import io.camunda.migration.es9.es.SystemFeatureMigrator;
 import io.camunda.migration.es9.es.TestFences;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.TmpCopy;
@@ -1029,7 +1030,8 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
             new IndexOperations(client, retrier, settings(Map.of())), inspector, deleter, fence),
         fence,
         new Quiescence(inspector, settings(Map.of())),
-        new IlmControl(client, retrier, settings(Map.of())));
+        new IlmControl(client, retrier, settings(Map.of())),
+        new SystemFeatureMigrator(client, retrier, settings(Map.of())));
   }
 
   @Test

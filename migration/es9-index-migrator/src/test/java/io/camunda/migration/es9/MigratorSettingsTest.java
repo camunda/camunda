@@ -71,6 +71,7 @@ final class MigratorSettingsTest {
     assertThat(settings.greenTimeout()).isEqualTo(Duration.ofHours(6));
     assertThat(settings.quiescenceTimeout()).isEqualTo(Duration.ofMinutes(5));
     assertThat(settings.ilmTimeout()).isEqualTo(Duration.ofMinutes(1));
+    assertThat(settings.systemFeaturesTimeout()).isEqualTo(Duration.ofMinutes(10));
   }
 
   @Test
@@ -84,7 +85,8 @@ final class MigratorSettingsTest {
                     "ES9_MIGRATION_WAIT_SLICE", "5s",
                     "ES9_MIGRATION_GREEN_TIMEOUT", "PT90M",
                     "ES9_MIGRATION_QUIESCENCE_TIMEOUT", "2m",
-                    "ES9_MIGRATION_ILM_TIMEOUT", "30s")));
+                    "ES9_MIGRATION_ILM_TIMEOUT", "30s",
+                    "ES9_MIGRATION_SYSTEM_FEATURES_TIMEOUT", "3m")));
 
     // when / then
     assertThat(settings.requiredFreeShards()).isEqualTo(12);
@@ -92,6 +94,7 @@ final class MigratorSettingsTest {
     assertThat(settings.greenTimeout()).isEqualTo(Duration.ofMinutes(90));
     assertThat(settings.quiescenceTimeout()).isEqualTo(Duration.ofMinutes(2));
     assertThat(settings.ilmTimeout()).isEqualTo(Duration.ofSeconds(30));
+    assertThat(settings.systemFeaturesTimeout()).isEqualTo(Duration.ofMinutes(3));
   }
 
   @Test
