@@ -15,8 +15,11 @@
 # them.
 #
 # With --private-tmp, /tmp, /var/tmp and /dev/shm are empty tmpfs mounts that
-# end with the command, so nothing a test run writes there outlives it. agent-ro
-# goes without: the agent's inputs are in the host's /tmp.
+# end with the command, so nothing a test run writes there outlives it. They are
+# capped (3.25 GiB together) to leave memory for the services under test;
+# Chromium needs /dev/shm, Playwright its artifacts in /tmp. A symlinked one
+# fails the call rather than stay shared. agent-ro goes without: the agent's
+# inputs are in the host's /tmp.
 #
 # Usage: sudo -n oc-agent-exec [--no-network] [--private-tmp] -- <command> [args]...
 set -euo pipefail
@@ -39,10 +42,10 @@ done
 # shellcheck disable=SC2016 # expanded by the inner shell
 exec unshare "${unshare_args[@]}" -- /bin/bash -c '
   if [ "$0" = 1 ]; then
-    for dir in /tmp /var/tmp /dev/shm; do
-      if [ -d "$dir" ] && [ ! -L "$dir" ]; then
-        mount -t tmpfs -o mode=1777,nosuid,nodev oc-agent-tmp "$dir" || exit 1
-      fi
+    for spec in /tmp:2g /var/tmp:256m /dev/shm:1g; do
+      dir=${spec%%:*}
+      [ -d "$dir" ] && [ ! -L "$dir" ] || { echo "oc-agent-exec: $dir is not a plain directory" >&2; exit 1; }
+      mount -t tmpfs -o "mode=1777,nosuid,nodev,size=${spec#*:}" oc-agent-tmp "$dir" || exit 1
     done
   fi
   for dir in /usr /opt /etc; do
