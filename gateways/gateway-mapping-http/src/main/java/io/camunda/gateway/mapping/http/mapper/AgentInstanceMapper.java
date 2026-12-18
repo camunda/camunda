@@ -14,6 +14,8 @@ import io.camunda.gateway.protocol.model.AgentInstanceCreatedHistoryItem;
 import io.camunda.gateway.protocol.model.AgentInstanceCreationRequest;
 import io.camunda.gateway.protocol.model.AgentInstanceCreationResult;
 import io.camunda.gateway.protocol.model.AgentInstanceDocumentContent;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentEntry;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentHandle;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryItem;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryRoleEnum;
 import io.camunda.gateway.protocol.model.AgentInstanceLimits;
@@ -26,6 +28,8 @@ import io.camunda.gateway.protocol.model.AgentInstanceUpdateResult;
 import io.camunda.gateway.protocol.model.AgentInstanceUpdateStatusEnum;
 import io.camunda.gateway.protocol.model.AgentTool;
 import io.camunda.gateway.protocol.model.DocumentMetadataResponse;
+import io.camunda.gateway.protocol.model.DocumentReference;
+import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryDocumentEntry;
 import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryEmbeddedToolCall;
 import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryMessageContent;
 import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryRecord;
@@ -38,8 +42,10 @@ import io.camunda.zeebe.protocol.record.value.AgentInstanceStatus;
 import io.camunda.zeebe.util.Either;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.ProblemDetail;
 
 @NullMarked
@@ -236,18 +242,13 @@ public class AgentInstanceMapper {
           .setText(text.getText() != null ? text.getText() : "");
     } else if (content instanceof final AgentInstanceDocumentContent doc) {
       result.setContentType(AgentHistoryContentType.DOCUMENT);
-      final var ref = doc.getDocumentReference();
-      if (ref != null) {
-        result
-            .getDocumentReference()
-            .setDocumentId(ref.getDocumentId() != null ? ref.getDocumentId() : "")
-            .setStoreId(ref.getStoreId() != null ? ref.getStoreId() : "")
-            .setContentHash(ref.getContentHash() != null ? ref.getContentHash() : "");
-        final var meta = ref.getMetadata();
-        if (meta != null) {
-          fillDocumentReferenceMetadata(meta, result.getDocumentReference().getMetadata());
-        }
+      if (doc.getHandle() != null) {
+        result.setHandle(mapHandle(doc.getHandle()));
       }
+      if (doc.getDelivery() != null) {
+        result.setDelivery(doc.getDelivery().getValue());
+      }
+      fillDocumentReference(doc.getDocumentReference(), result.getDocumentReference());
     } else if (content instanceof final AgentInstanceObjectContent obj) {
       result.setContentType(AgentHistoryContentType.OBJECT);
       if (obj.getObject() != null) {
@@ -267,7 +268,39 @@ public class AgentInstanceMapper {
     if (toolCall.getArguments() != null) {
       result.setArguments(toolCall.getArguments());
     }
+    if (toolCall.getArgumentDocuments() != null) {
+      for (final AgentInstanceDocumentEntry entry : toolCall.getArgumentDocuments()) {
+        result.addArgumentDocument(mapDocumentEntry(entry));
+      }
+    }
     return result;
+  }
+
+  private AgentHistoryDocumentEntry mapDocumentEntry(final AgentInstanceDocumentEntry entry) {
+    final var result = new AgentHistoryDocumentEntry();
+    result.setHandle(mapHandle(entry.getHandle()));
+    fillDocumentReference(entry.getDocumentReference(), result.getDocumentReference());
+    return result;
+  }
+
+  private Map<String, Object> mapHandle(final AgentInstanceDocumentHandle handle) {
+    return Map.of("type", handle.getType(), "id", handle.getId());
+  }
+
+  private void fillDocumentReference(
+      final @Nullable DocumentReference ref,
+      final io.camunda.zeebe.protocol.impl.record.value.document.DocumentReference recordRef) {
+    if (ref == null) {
+      return;
+    }
+    recordRef
+        .setDocumentId(ref.getDocumentId() != null ? ref.getDocumentId() : "")
+        .setStoreId(ref.getStoreId() != null ? ref.getStoreId() : "")
+        .setContentHash(ref.getContentHash() != null ? ref.getContentHash() : "");
+    final var meta = ref.getMetadata();
+    if (meta != null) {
+      fillDocumentReferenceMetadata(meta, recordRef.getMetadata());
+    }
   }
 
   private void fillDocumentReferenceMetadata(

@@ -162,6 +162,19 @@ public interface AgentHistoryRecordValue extends RecordValue, TenantOwned, Proce
      * {@link String}).
      */
     Object getObject();
+
+    /**
+     * Returns the handle that stands for the document in the conversation, when contentType is
+     * DOCUMENT; {@code null} otherwise or when the producer sent none. The map holds the non-blank
+     * string entries {@code type} and {@code id}.
+     */
+    Map<String, Object> getHandle();
+
+    /**
+     * Returns how the document reached the model, when contentType is DOCUMENT: {@code CONTENT} or
+     * {@code REFERENCE}; empty when the producer sent none, which readers take as {@code CONTENT}.
+     */
+    String getDelivery();
   }
 
   /** Represents a tool call embedded in this history entry. */
@@ -179,6 +192,26 @@ public interface AgentHistoryRecordValue extends RecordValue, TenantOwned, Proce
 
     /** Returns the arguments passed to the tool call. */
     Map<String, Object> getArguments();
+
+    /**
+     * Returns the Camunda documents that the tool call got in its arguments, each with the handle
+     * that stands for it in the arguments; empty when it got none.
+     */
+    List<AgentHistoryDocumentEntryValue> getArgumentDocuments();
+  }
+
+  /** Represents a Camunda document and the handle that stands for it in the conversation. */
+  @Value.Immutable
+  @ImmutableProtocol(builder = ImmutableAgentHistoryDocumentEntryValue.Builder.class)
+  interface AgentHistoryDocumentEntryValue {
+    /**
+     * Returns the handle that stands for the document in the conversation. The map holds the
+     * non-blank string entries {@code type} and {@code id}.
+     */
+    Map<String, Object> getHandle();
+
+    /** Returns the reference to the document in the Camunda Document Store. */
+    DocumentReferenceValue getDocumentReference();
   }
 
   /** Represents metrics captured for this history entry. */

@@ -15,6 +15,7 @@
  */
 package io.camunda.client.impl.command;
 
+import io.camunda.client.api.command.AgentInstanceDocumentHandle;
 import io.camunda.client.api.command.AgentInstanceHistoryContent;
 import io.camunda.client.api.command.AgentInstanceHistoryContent.DocumentContent;
 import io.camunda.client.api.command.AgentInstanceHistoryContent.ObjectContent;
@@ -26,7 +27,10 @@ import io.camunda.client.api.command.AgentInstanceLimits;
 import io.camunda.client.api.command.AgentTool;
 import io.camunda.client.api.response.DocumentMetadata;
 import io.camunda.client.api.response.DocumentReferenceResponse;
+import io.camunda.client.impl.util.EnumUtil;
 import io.camunda.client.protocol.rest.AgentInstanceDocumentContent;
+import io.camunda.client.protocol.rest.AgentInstanceDocumentDeliveryEnum;
+import io.camunda.client.protocol.rest.AgentInstanceDocumentEntry;
 import io.camunda.client.protocol.rest.AgentInstanceHistoryItemMetricsRequest;
 import io.camunda.client.protocol.rest.AgentInstanceHistoryRoleEnum;
 import io.camunda.client.protocol.rest.AgentInstanceMessageContent;
@@ -88,7 +92,21 @@ final class AgentInstanceHistoryMapper {
 
   private static AgentInstanceDocumentContent toProtocolDocumentContent(
       final DocumentContent item) {
-    final DocumentReferenceResponse ref = item.getDocumentReference();
+    final AgentInstanceDocumentContent protocolContent =
+        new AgentInstanceDocumentContent()
+            .documentReference(toProtocolDocumentReference(item.getDocumentReference()));
+    if (item.getHandle() != null) {
+      protocolContent.handle(toProtocolHandle(item.getHandle()));
+    }
+    if (item.getDelivery() != null) {
+      protocolContent.delivery(
+          EnumUtil.convert(item.getDelivery(), AgentInstanceDocumentDeliveryEnum.class));
+    }
+    return protocolContent;
+  }
+
+  private static DocumentReference toProtocolDocumentReference(
+      final DocumentReferenceResponse ref) {
     if (ref == null) {
       throw new IllegalArgumentException("documentReference must not be null");
     }
@@ -107,7 +125,32 @@ final class AgentInstanceHistoryMapper {
     if (metadata != null) {
       protocolRef.metadata(toProtocolDocumentMetadata(metadata));
     }
-    return new AgentInstanceDocumentContent().documentReference(protocolRef);
+    return protocolRef;
+  }
+
+  private static io.camunda.client.protocol.rest.AgentInstanceDocumentHandle toProtocolHandle(
+      final AgentInstanceDocumentHandle handle) {
+    return new io.camunda.client.protocol.rest.AgentInstanceDocumentHandle()
+        .type(handle.getType())
+        .id(handle.getId());
+  }
+
+  private static List<AgentInstanceDocumentEntry> toProtocolDocumentEntries(
+      final List<io.camunda.client.api.command.AgentInstanceDocumentEntry> entries) {
+    if (entries == null) {
+      return null;
+    }
+    final List<AgentInstanceDocumentEntry> protocolEntries = new ArrayList<>(entries.size());
+    for (final io.camunda.client.api.command.AgentInstanceDocumentEntry entry : entries) {
+      if (entry == null) {
+        throw new IllegalArgumentException("argumentDocuments must not contain null elements");
+      }
+      protocolEntries.add(
+          new AgentInstanceDocumentEntry()
+              .handle(toProtocolHandle(entry.getHandle()))
+              .documentReference(toProtocolDocumentReference(entry.getDocumentReference())));
+    }
+    return protocolEntries;
   }
 
   private static DocumentMetadataResponse toProtocolDocumentMetadata(
@@ -158,7 +201,8 @@ final class AgentInstanceHistoryMapper {
               .toolCallId(tc.getToolCallId())
               .toolName(tc.getToolName())
               .elementId(tc.getElementId())
-              .arguments(tc.getArguments()));
+              .arguments(tc.getArguments())
+              .argumentDocuments(toProtocolDocumentEntries(tc.getArgumentDocuments())));
     }
     return protocolToolCalls;
   }

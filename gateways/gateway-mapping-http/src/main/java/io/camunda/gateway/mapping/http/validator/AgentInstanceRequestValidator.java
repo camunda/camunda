@@ -18,13 +18,17 @@ import static io.camunda.gateway.mapping.http.validator.RequestValidator.validat
 
 import io.camunda.gateway.protocol.model.AgentInstanceCreationRequest;
 import io.camunda.gateway.protocol.model.AgentInstanceDocumentContent;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentEntry;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentHandle;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryItem;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryRoleEnum;
 import io.camunda.gateway.protocol.model.AgentInstanceMessageContent;
 import io.camunda.gateway.protocol.model.AgentInstanceObjectContent;
 import io.camunda.gateway.protocol.model.AgentInstanceTextContent;
+import io.camunda.gateway.protocol.model.AgentInstanceToolCall;
 import io.camunda.gateway.protocol.model.AgentInstanceUpdateRequest;
 import io.camunda.gateway.protocol.model.AgentTool;
+import io.camunda.gateway.protocol.model.DocumentReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -159,6 +163,9 @@ public class AgentInstanceRequestValidator {
     } else {
       validateDate(historyItem.getProducedAt(), "history[" + index + "].producedAt", violations);
     }
+    if (historyItem.getToolCalls() != null) {
+      validateToolCalls("history[" + index + "].toolCalls", historyItem.getToolCalls(), violations);
+    }
     if (historyItem.getTools() != null) {
       validateTools("history[" + index + "].tools", historyItem.getTools(), violations);
     }
@@ -244,14 +251,75 @@ public class AgentInstanceRequestValidator {
       final String fieldPrefix,
       final AgentInstanceDocumentContent doc,
       final List<String> violations) {
-    final var ref = doc.getDocumentReference();
+    if (doc.getHandle() != null) {
+      validateDocumentHandle(fieldPrefix + ".handle", doc.getHandle(), violations);
+    }
+    validateDocumentReference(
+        fieldPrefix + ".documentReference", doc.getDocumentReference(), violations);
+  }
+
+  private void validateToolCalls(
+      final String fieldPrefix,
+      final List<AgentInstanceToolCall> toolCalls,
+      final List<String> violations) {
+    for (int i = 0; i < toolCalls.size(); i++) {
+      final var toolCall = toolCalls.get(i);
+      if (toolCall == null || toolCall.getArgumentDocuments() == null) {
+        continue;
+      }
+      final var documentsPrefix = fieldPrefix + "[" + i + "].argumentDocuments";
+      for (int j = 0; j < toolCall.getArgumentDocuments().size(); j++) {
+        validateDocumentEntry(
+            documentsPrefix + "[" + j + "]", toolCall.getArgumentDocuments().get(j), violations);
+      }
+    }
+  }
+
+  private void validateDocumentEntry(
+      final String fieldPrefix,
+      final @Nullable AgentInstanceDocumentEntry entry,
+      final List<String> violations) {
+    if (entry == null) {
+      violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted(fieldPrefix));
+      return;
+    }
+    if (entry.getHandle() == null) {
+      violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted(fieldPrefix + ".handle"));
+    } else {
+      validateDocumentHandle(fieldPrefix + ".handle", entry.getHandle(), violations);
+    }
+    validateDocumentReference(
+        fieldPrefix + ".documentReference", entry.getDocumentReference(), violations);
+  }
+
+  private void validateDocumentHandle(
+      final String fieldPrefix,
+      final AgentInstanceDocumentHandle handle,
+      final List<String> violations) {
+    validateHandleValue(fieldPrefix + ".type", handle.getType(), violations);
+    validateHandleValue(fieldPrefix + ".id", handle.getId(), violations);
+  }
+
+  private void validateHandleValue(
+      final String field, final @Nullable String value, final List<String> violations) {
+    if (value == null) {
+      violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted(field));
+    } else if (value.isBlank()) {
+      violations.add(
+          ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE.formatted(field, value, "a non-blank string"));
+    }
+  }
+
+  private void validateDocumentReference(
+      final String fieldPrefix,
+      final @Nullable DocumentReference ref,
+      final List<String> violations) {
     if (ref == null) {
-      violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted(fieldPrefix + ".documentReference"));
+      violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted(fieldPrefix));
       return;
     }
     if (ref.getDocumentId() == null || ref.getDocumentId().isBlank()) {
-      violations.add(
-          ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted(fieldPrefix + ".documentReference.documentId"));
+      violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted(fieldPrefix + ".documentId"));
       return;
     }
     if (ref.getMetadata() == null) {
@@ -259,7 +327,7 @@ public class AgentInstanceRequestValidator {
     }
     final var expiresAt = ref.getMetadata().getExpiresAt();
     if (expiresAt != null && !expiresAt.isBlank()) {
-      validateDate(expiresAt, fieldPrefix + ".documentReference.metadata.expiresAt", violations);
+      validateDate(expiresAt, fieldPrefix + ".metadata.expiresAt", violations);
     }
   }
 

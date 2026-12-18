@@ -9,6 +9,7 @@ package io.camunda.zeebe.protocol.impl.record.value.agenthistory;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.camunda.zeebe.msgpack.property.ArrayProperty;
 import io.camunda.zeebe.msgpack.property.DocumentProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.ObjectValue;
@@ -26,13 +27,16 @@ public final class AgentHistoryEmbeddedToolCall extends ObjectValue
   private final StringProperty toolNameProp = new StringProperty("toolName", "");
   private final StringProperty elementIdProp = new StringProperty("elementId", "");
   private final DocumentProperty argumentsProp = new DocumentProperty("arguments");
+  private final ArrayProperty<AgentHistoryDocumentEntry> argumentDocumentsProp =
+      new ArrayProperty<>("argumentDocuments", AgentHistoryDocumentEntry::new);
 
   public AgentHistoryEmbeddedToolCall() {
-    super(4);
+    super(5);
     declareProperty(toolCallIdProp)
         .declareProperty(toolNameProp)
         .declareProperty(elementIdProp)
-        .declareProperty(argumentsProp);
+        .declareProperty(argumentsProp)
+        .declareProperty(argumentDocumentsProp);
   }
 
   @Override

@@ -11,21 +11,33 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.gateway.protocol.model.AgentInstanceCreationRequest;
 import io.camunda.gateway.protocol.model.AgentInstanceDocumentContent;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentDeliveryEnum;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentEntry;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentHandle;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryItem;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryRoleEnum;
 import io.camunda.gateway.protocol.model.AgentInstanceLimits;
 import io.camunda.gateway.protocol.model.AgentInstanceMessageContent;
 import io.camunda.gateway.protocol.model.AgentInstanceObjectContent;
 import io.camunda.gateway.protocol.model.AgentInstanceTextContent;
+import io.camunda.gateway.protocol.model.AgentInstanceToolCall;
 import io.camunda.gateway.protocol.model.AgentInstanceUpdateRequest;
 import io.camunda.gateway.protocol.model.AgentTool;
+import io.camunda.gateway.protocol.model.DocumentMetadataResponse;
+import io.camunda.gateway.protocol.model.DocumentReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.http.ProblemDetail;
 
 @DisplayName("AgentInstanceRequestValidator Tests")
@@ -37,6 +49,94 @@ class AgentInstanceRequestValidatorTest {
   private static final String JOB_LEASE_TOKEN = "lease-token-1";
 
   private final AgentInstanceRequestValidator validator = new AgentInstanceRequestValidator();
+
+  private static DocumentReference documentReference() {
+    return documentReference("doc-1");
+  }
+
+  private static DocumentReference documentReference(final String documentId) {
+    final var metadata =
+        DocumentMetadataResponse.Builder.create()
+            .fileName("invoice.pdf")
+            .expiresAt(null)
+            .size(1L)
+            .contentType("application/pdf")
+            .customProperties(Map.of())
+            .processDefinitionId(null)
+            .processInstanceKey(null)
+            .build();
+    return DocumentReference.Builder.create()
+        .camundaDocumentType(DocumentReference.CamundaDocumentTypeEnum.CAMUNDA)
+        .storeId("store-1")
+        .documentId(documentId)
+        .contentHash(null)
+        .metadata(metadata)
+        .build();
+  }
+
+  private static AgentInstanceDocumentHandle handle(final String type, final String id) {
+    return AgentInstanceDocumentHandle.Builder.create().type(type).id(id).build();
+  }
+
+  private static AgentInstanceDocumentContent documentContent(
+      final AgentInstanceDocumentHandle handle, final AgentInstanceDocumentDeliveryEnum delivery) {
+    final var reference = documentReference();
+    return AgentInstanceDocumentContent.Builder.create()
+        .contentType("DOCUMENT")
+        .documentReference(reference)
+        .handle(handle)
+        .delivery(delivery)
+        .build();
+  }
+
+  private Optional<ProblemDetail> validateDocument(final AgentInstanceDocumentContent content) {
+    final var request =
+        AgentInstanceUpdateRequest.Builder.create()
+            .elementInstanceKey(ELEMENT_INSTANCE_KEY)
+            .jobKey(JOB_KEY)
+            .jobLeaseToken(JOB_LEASE_TOKEN)
+            .build();
+    request.setHistory(
+        List.of(
+            AgentInstanceHistoryItem.Builder.create()
+                .historyItemId("item-1")
+                .loopIteration(1)
+                .role(AgentInstanceHistoryRoleEnum.USER)
+                .content(List.of((AgentInstanceMessageContent) content))
+                .producedAt("2025-06-01T12:00:00Z")
+                .build()));
+    return validator.validateUpdateRequest(AGENT_INSTANCE_KEY, request);
+  }
+
+  private static AgentInstanceToolCall toolCall(final AgentInstanceDocumentEntry... documents) {
+    return AgentInstanceToolCall.Builder.create()
+        .toolCallId("call-1")
+        .toolName("read")
+        .elementId(null)
+        .arguments(Map.of())
+        .argumentDocuments(List.of(documents))
+        .build();
+  }
+
+  private Optional<ProblemDetail> validateToolCall(final AgentInstanceToolCall toolCall) {
+    final var request =
+        AgentInstanceUpdateRequest.Builder.create()
+            .elementInstanceKey(ELEMENT_INSTANCE_KEY)
+            .jobKey(JOB_KEY)
+            .jobLeaseToken(JOB_LEASE_TOKEN)
+            .build();
+    request.setHistory(
+        List.of(
+            AgentInstanceHistoryItem.Builder.create()
+                .historyItemId("item-1")
+                .loopIteration(1)
+                .role(AgentInstanceHistoryRoleEnum.ASSISTANT)
+                .content(List.of())
+                .producedAt("2025-06-01T12:00:00Z")
+                .toolCalls(List.of(toolCall))
+                .build()));
+    return validator.validateUpdateRequest(AGENT_INSTANCE_KEY, request);
+  }
 
   @Nested
   // @DisplayName can't be used on @Nested classes with this Surefire version, see AGENTS.md
@@ -714,6 +814,121 @@ class AgentInstanceRequestValidatorTest {
       assertThat(result).isPresent();
       assertThat(result.get().getDetail())
           .isEqualTo("No history[0].content[0].documentReference provided.");
+    }
+
+    @Test
+    @DisplayName("Should accept document content with a handle and a delivery")
+    void shouldAcceptDocumentContentWithHandleAndDelivery() {
+      final var result =
+          validateDocument(
+              documentContent(
+                  handle("camunda.agenticai.documentHandle", "doc_8e43b2a46a99"),
+                  AgentInstanceDocumentDeliveryEnum.REFERENCE));
+
+      assertThat(result).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should accept a handle of any type")
+    void shouldAcceptHandleOfAnyType() {
+      final var result =
+          validateDocument(
+              documentContent(
+                  handle("example.fileRef", "file-17"), AgentInstanceDocumentDeliveryEnum.CONTENT));
+
+      assertThat(result).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should accept document content without a handle and a delivery")
+    void shouldAcceptDocumentContentWithoutHandleAndDelivery() {
+      assertThat(validateDocument(documentContent(null, null))).isEmpty();
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("invalidHandles")
+    @DisplayName("Should reject document content with an invalid handle")
+    void shouldRejectDocumentContentWithInvalidHandle(
+        final AgentInstanceDocumentHandle handle, final String expectedDetail) {
+      final var result =
+          validateDocument(documentContent(handle, AgentInstanceDocumentDeliveryEnum.CONTENT));
+
+      assertThat(result).isPresent();
+      assertThat(result.get().getDetail()).isEqualTo(expectedDetail);
+    }
+
+    static Stream<Arguments> invalidHandles() {
+      return Stream.of(
+          Arguments.of(
+              Named.named("handle without type and id", handle(null, null)),
+              "No history[0].content[0].handle.type provided. No history[0].content[0].handle.id provided."),
+          Arguments.of(
+              Named.named("missing id", handle("camunda.agenticai.documentHandle", null)),
+              "No history[0].content[0].handle.id provided."),
+          Arguments.of(
+              Named.named("missing type", handle(null, "doc_8e43b2a46a99")),
+              "No history[0].content[0].handle.type provided."),
+          Arguments.of(
+              Named.named("blank type", handle("  ", "doc_8e43b2a46a99")),
+              "The value for history[0].content[0].handle.type is '  ' but must be a non-blank string."),
+          Arguments.of(
+              Named.named("blank id", handle("camunda.agenticai.documentHandle", "")),
+              "The value for history[0].content[0].handle.id is '' but must be a non-blank string."));
+    }
+
+    @Test
+    @DisplayName("Should accept a tool call with argument documents")
+    void shouldAcceptToolCallWithArgumentDocuments() {
+      final var result =
+          validateToolCall(
+              toolCall(
+                  AgentInstanceDocumentEntry.Builder.create()
+                      .handle(handle("camunda.agenticai.documentHandle", "doc_8e43b2a46a99"))
+                      .documentReference(documentReference())
+                      .build()));
+
+      assertThat(result).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should accept a tool call without argument documents")
+    void shouldAcceptToolCallWithoutArgumentDocuments() {
+      assertThat(validateToolCall(toolCall())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should reject an argument document with an invalid handle")
+    void shouldRejectArgumentDocumentWithInvalidHandle() {
+      final var result =
+          validateToolCall(
+              toolCall(
+                  AgentInstanceDocumentEntry.Builder.create()
+                      .handle(handle("camunda.agenticai.documentHandle", " "))
+                      .documentReference(documentReference())
+                      .build()));
+
+      assertThat(result).isPresent();
+      assertThat(result.get().getDetail())
+          .isEqualTo(
+              "The value for history[0].toolCalls[0].argumentDocuments[0].handle.id is ' ' but must be a non-blank string.");
+    }
+
+    @Test
+    @DisplayName("Should reject an argument document without a document id")
+    void shouldRejectArgumentDocumentWithoutDocumentId() {
+      final var reference = documentReference("");
+      final var result =
+          validateToolCall(
+              toolCall(
+                  AgentInstanceDocumentEntry.Builder.create()
+                      .handle(handle("camunda.agenticai.documentHandle", "doc_8e43b2a46a99"))
+                      .documentReference(reference)
+                      .build()));
+
+      assertThat(result).isPresent();
+      assertThat(result.get().getDetail())
+          .isEqualTo(
+              "No history[0].toolCalls[0].argumentDocuments[0].documentReference.documentId provided.");
     }
 
     @Test

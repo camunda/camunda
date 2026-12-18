@@ -128,6 +128,9 @@ final class AgentHistoryRecordTest {
         .setDocumentId("doc-123")
         .setStoreId("store-456")
         .setContentHash("sha256-doc123");
+    final Map<String, Object> handle =
+        Map.of("type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99");
+    documentBlock.setHandle(handle).setDelivery("REFERENCE");
 
     final Map<String, Object> objectData = Map.of("key", "value");
     final var objectBlock =
@@ -155,6 +158,8 @@ final class AgentHistoryRecordTest {
     assertThat(document.getDocumentReference().getDocumentId()).isEqualTo("doc-123");
     assertThat(document.getDocumentReference().getStoreId()).isEqualTo("store-456");
     assertThat(document.getDocumentReference().getContentHash()).isEqualTo("sha256-doc123");
+    assertThat(document.getHandle()).isEqualTo(handle);
+    assertThat(document.getDelivery()).isEqualTo("REFERENCE");
 
     final var object = content.get(2);
     assertThat(object.getContentType()).isEqualTo(AgentHistoryContentType.OBJECT);
@@ -202,6 +207,37 @@ final class AgentHistoryRecordTest {
 
     // then
     assertThat(content.getObject()).isNull();
+  }
+
+  @Test
+  void shouldCopyHandleAndDeliveryOfContent() {
+    // given
+    final Map<String, Object> handle =
+        Map.of("type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99");
+    final var content =
+        new AgentHistoryMessageContent()
+            .setContentType(AgentHistoryContentType.DOCUMENT)
+            .setHandle(handle)
+            .setDelivery("REFERENCE");
+
+    // when
+    final var copy = new AgentHistoryMessageContent();
+    copy.copy(content);
+
+    // then
+    assertThat(copy.getHandle()).isEqualTo(handle);
+    assertThat(copy.getDelivery()).isEqualTo("REFERENCE");
+  }
+
+  @Test
+  void shouldReturnNoHandleAndEmptyDeliveryForUnsetProperties() {
+    // given
+    final var content =
+        new AgentHistoryMessageContent().setContentType(AgentHistoryContentType.DOCUMENT);
+
+    // then
+    assertThat(content.getHandle()).isNull();
+    assertThat(content.getDelivery()).isEmpty();
   }
 
   @Test
@@ -253,6 +289,40 @@ final class AgentHistoryRecordTest {
     assertThat(copied.getToolName()).isEqualTo("myTool");
     assertThat(copied.getElementId()).isEqualTo("element-456");
     assertThat(copied.getArguments()).isEqualTo(args);
+    assertThat(copied.getArgumentDocuments()).isEmpty();
+  }
+
+  @Test
+  void shouldRoundTripArgumentDocumentsOfToolCallViaMsgPack() {
+    // given
+    final Map<String, Object> handle =
+        Map.of("type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99");
+    final var entry = new AgentHistoryDocumentEntry().setHandle(handle);
+    entry
+        .getDocumentReference()
+        .setDocumentId("doc-123")
+        .setStoreId("store-456")
+        .setContentHash("sha256-doc123");
+    final var toolCall =
+        new AgentHistoryEmbeddedToolCall()
+            .setToolCallId("call-123")
+            .setToolName("myTool")
+            .setArguments(Map.of("file", handle))
+            .addArgumentDocument(entry);
+
+    final AgentHistoryRecord original = new AgentHistoryRecord().addToolCall(toolCall);
+
+    // when
+    final AgentHistoryRecord copy = new AgentHistoryRecord();
+    copy.copyFrom(original);
+
+    // then
+    final var documents = copy.getToolCalls().get(0).getArgumentDocuments();
+    assertThat(documents).hasSize(1);
+    assertThat(documents.get(0).getHandle()).isEqualTo(handle);
+    assertThat(documents.get(0).getDocumentReference().getDocumentId()).isEqualTo("doc-123");
+    assertThat(documents.get(0).getDocumentReference().getStoreId()).isEqualTo("store-456");
+    assertThat(documents.get(0).getDocumentReference().getContentHash()).isEqualTo("sha256-doc123");
   }
 
   @Test

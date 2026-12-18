@@ -1164,6 +1164,25 @@ components:
           description: A reference to a document stored in the Camunda Document Store.
           allOf:
             - $ref: 'documents.yaml#/components/schemas/DocumentReference'
+        handle:
+          description: |
+            The handle that stands for the document in the conversation, for example in the
+            arguments of a tool call or in a message of the model. Absent when the document has no
+            handle.
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AgentInstanceDocumentHandle'
+        delivery:
+          description: |
+            How the document reached the model in this message. When absent, `CONTENT` applies,
+            the meaning of a document block before this field existed.
+          allOf:
+            - $ref: '#/components/schemas/AgentInstanceDocumentDeliveryEnum'
+      x-properties-added-in-version:
+        - propertyName: handle
+          addedInVersion: "8.11"
+        - propertyName: delivery
+          addedInVersion: "8.11"
 
     AgentInstanceObjectContent:
       type: object
@@ -1193,6 +1212,51 @@ components:
         - DOCUMENT
         - OBJECT
 
+    AgentInstanceDocumentDeliveryEnum:
+      description: |
+        How a document reached the model in a message:
+        - `CONTENT`: the model got the content of the file.
+        - `REFERENCE`: the model got a reference to the file, not its content.
+      type: string
+      enum:
+        - CONTENT
+        - REFERENCE
+
+    AgentInstanceDocumentHandle:
+      description: |
+        The identity of the object that stands for a Camunda document in the conversation of an
+        agent. `type` names the scheme of the identifier, and `id` identifies the document in that
+        scheme. The API defines no handle type. A reader matches a handle by `type` and `id`.
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+      properties:
+        type:
+          description: The scheme of the identifier. Must not be blank.
+          type: string
+        id:
+          description: The identifier of the document in the scheme of the `type`. Must not be blank.
+          type: string
+
+    AgentInstanceDocumentEntry:
+      description: A Camunda document and the handle that stands for it in the conversation.
+      type: object
+      additionalProperties: false
+      required:
+        - handle
+        - documentReference
+      properties:
+        handle:
+          description: The handle that stands for the document in the conversation.
+          allOf:
+            - $ref: '#/components/schemas/AgentInstanceDocumentHandle'
+        documentReference:
+          description: A reference to the document in the Camunda Document Store.
+          allOf:
+            - $ref: 'documents.yaml#/components/schemas/DocumentReference'
+
     AgentInstanceToolCall:
       description: |
         A tool call associated with a history item. Used in both ASSISTANT and TOOL_RESULT items.
@@ -1221,6 +1285,16 @@ components:
           type: object
           nullable: true
           additionalProperties: true
+        argumentDocuments:
+          description: |
+            The Camunda documents that the tool call got in its arguments, each with the handle
+            that stands for it in the arguments. Absent or empty when the tool call got none.
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentInstanceDocumentEntry'
+      x-properties-added-in-version:
+        - propertyName: argumentDocuments
+          addedInVersion: "8.11"
 
     AgentInstanceHistoryItemMetricsRequest:
       description: |

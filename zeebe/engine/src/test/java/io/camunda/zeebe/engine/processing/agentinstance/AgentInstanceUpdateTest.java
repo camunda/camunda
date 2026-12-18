@@ -10,18 +10,23 @@ package io.camunda.zeebe.engine.processing.agentinstance;
 import static io.camunda.zeebe.engine.util.client.AgentInstanceClient.tool;
 import static io.camunda.zeebe.engine.util.client.AgentInstanceClient.tools;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryDocumentEntry;
+import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryEmbeddedToolCall;
 import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryMessageContent;
 import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
+import io.camunda.zeebe.protocol.record.intent.AgentHistoryIntent;
 import io.camunda.zeebe.protocol.record.intent.AgentInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryContentType;
+import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue.AgentHistoryMessageContentValue;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryRole;
 import io.camunda.zeebe.protocol.record.value.AgentInstanceStatus;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
@@ -158,6 +163,137 @@ public class AgentInstanceUpdateTest {
     assertThat(updated.getValue().getMetrics().getToolCalls()).isZero();
     assertThat(updated.getValue().getTools()).isEmpty();
     assertThat(updated.getValue().getChangedAttributes()).containsExactly("status");
+  }
+
+  @Test
+  public void shouldKeepDocumentHandleDeliveryAndArgumentDocumentsOfHistory() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(PROCESS_ID)
+                .startEvent()
+                .serviceTask(
+                    SERVICE_TASK_ID, t -> t.zeebeJobType("agent").zeebeAiAgentTaskDefinition())
+                .endEvent()
+                .done())
+        .deploy();
+    final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).create();
+    final var serviceTaskInstance = awaitServiceTaskActivated(processInstanceKey);
+    final var jobBatch = ENGINE.jobs().withType("agent").withLease().activate();
+    final var jobKey =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType("agent")
+            .getFirst()
+            .getKey();
+    final var jobIndex = jobBatch.getValue().getJobKeys().indexOf(jobKey);
+    final var jobLeaseToken = jobBatch.getValue().getJobs().get(jobIndex).getJobLeaseToken();
+    final var handle =
+        Map.<String, Object>of(
+            "type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99");
+    final var configItem =
+        new AgentHistoryRecord()
+            .setHistoryItemId("item-config")
+            .setRole(AgentHistoryRole.CONFIGURATION)
+            .setLoopIteration(1);
+    configItem.setModel("gpt-4o").setProvider("openai");
+    configItem.addSystemPrompt(documentBlock(handle, "REFERENCE"));
+    configItem.setChangedAttributes(List.of("model", "provider", "systemPrompt"));
+
+    // when — the system prompt of the creation and the content of an update carry the fields
+    final var created =
+        ENGINE
+            .agentInstances()
+            .withElementInstanceKey(serviceTaskInstance.getKey())
+            .withJobKey(jobKey)
+            .withJobLeaseToken(jobLeaseToken)
+            .withHistory(List.of(configItem))
+            .create();
+    final var agentInstanceKey = created.getValue().getAgentInstanceKey();
+    final var updated =
+        ENGINE
+            .agentInstances()
+            .withAgentInstanceKey(agentInstanceKey)
+            .withElementInstanceKey(serviceTaskInstance.getKey())
+            .withJobKey(jobKey)
+            .withJobLeaseToken(jobLeaseToken)
+            .withHistory(
+                List.of(
+                    new AgentHistoryRecord()
+                        .setHistoryItemId("item-user")
+                        .setRole(AgentHistoryRole.USER)
+                        .setLoopIteration(1)
+                        .addContent(documentBlock(handle, "REFERENCE"))
+                        .addContent(documentBlock(null, "")),
+                    new AgentHistoryRecord()
+                        .setHistoryItemId("item-assistant")
+                        .setRole(AgentHistoryRole.ASSISTANT)
+                        .setLoopIteration(1)
+                        .addToolCall(
+                            new AgentHistoryEmbeddedToolCall()
+                                .setToolCallId("call-1")
+                                .setToolName("read_file")
+                                .addArgumentDocument(argumentDocument(handle)))))
+            .update();
+
+    // then — the records read back by exporters keep both fields; an absent handle stays absent
+    assertThat(created.getValue().getDefinition().getSystemPrompt())
+        .singleElement()
+        .satisfies(
+            block -> {
+              assertThat(block.getHandle()).isEqualTo(handle);
+              assertThat(block.getDelivery()).isEqualTo("REFERENCE");
+            });
+    final var createdHistory =
+        RecordingExporter.agentHistoryRecords(AgentHistoryIntent.CREATED)
+            .withAgentInstanceKey(agentInstanceKey)
+            .withHistoryItemId("item-user")
+            .getFirst();
+    assertThat(createdHistory.getValue().getContent())
+        .extracting(
+            AgentHistoryMessageContentValue::getHandle,
+            AgentHistoryMessageContentValue::getDelivery)
+        .containsExactly(tuple(handle, "REFERENCE"), tuple(null, ""));
+    assertThat(updated.getValue().getHistory().get(0).getContent())
+        .extracting(
+            AgentHistoryMessageContentValue::getHandle,
+            AgentHistoryMessageContentValue::getDelivery)
+        .containsExactly(tuple(handle, "REFERENCE"), tuple(null, ""));
+    final var assistantHistory =
+        RecordingExporter.agentHistoryRecords(AgentHistoryIntent.CREATED)
+            .withAgentInstanceKey(agentInstanceKey)
+            .withHistoryItemId("item-assistant")
+            .getFirst();
+    assertThat(assistantHistory.getValue().getToolCalls())
+        .singleElement()
+        .satisfies(
+            toolCall ->
+                assertThat(toolCall.getArgumentDocuments())
+                    .singleElement()
+                    .satisfies(
+                        entry -> {
+                          assertThat(entry.getHandle()).isEqualTo(handle);
+                          assertThat(entry.getDocumentReference().getDocumentId())
+                              .isEqualTo("doc-1");
+                        }));
+  }
+
+  private static AgentHistoryDocumentEntry argumentDocument(final Map<String, Object> handle) {
+    final var entry = new AgentHistoryDocumentEntry().setHandle(handle);
+    entry.getDocumentReference().setDocumentId("doc-1").setStoreId("store-1");
+    return entry;
+  }
+
+  private static AgentHistoryMessageContent documentBlock(
+      final Map<String, Object> handle, final String delivery) {
+    final var block =
+        new AgentHistoryMessageContent()
+            .setContentType(AgentHistoryContentType.DOCUMENT)
+            .setHandle(handle)
+            .setDelivery(delivery);
+    block.getDocumentReference().setDocumentId("doc-1").setStoreId("store-1");
+    return block;
   }
 
   @Test

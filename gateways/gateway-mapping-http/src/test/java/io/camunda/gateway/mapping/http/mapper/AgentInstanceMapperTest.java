@@ -11,6 +11,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.gateway.mapping.http.validator.AgentInstanceRequestValidator;
 import io.camunda.gateway.protocol.model.AgentInstanceCreationRequest;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentContent;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentDeliveryEnum;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentEntry;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentHandle;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryItem;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryItemMetricsRequest;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryRoleEnum;
@@ -21,11 +25,14 @@ import io.camunda.gateway.protocol.model.AgentInstanceToolCall;
 import io.camunda.gateway.protocol.model.AgentInstanceUpdateRequest;
 import io.camunda.gateway.protocol.model.AgentInstanceUpdateStatusEnum;
 import io.camunda.gateway.protocol.model.AgentTool;
+import io.camunda.gateway.protocol.model.DocumentMetadataResponse;
+import io.camunda.gateway.protocol.model.DocumentReference;
 import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryRecord;
 import io.camunda.zeebe.protocol.impl.record.value.agentinstance.AgentInstanceRecord;
 import io.camunda.zeebe.util.Either;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ProblemDetail;
@@ -56,6 +63,51 @@ class AgentInstanceMapperTest {
         .role(role)
         .content(List.of(textContent(text)))
         .producedAt("2025-06-01T12:00:00Z")
+        .build();
+  }
+
+  private static AgentInstanceHistoryItem historyItemWithContent(
+      final List<AgentInstanceMessageContent> content) {
+    return AgentInstanceHistoryItem.Builder.create()
+        .historyItemId("item-1")
+        .loopIteration(1)
+        .role(AgentInstanceHistoryRoleEnum.USER)
+        .content(content)
+        .producedAt("2025-06-01T12:00:00Z")
+        .build();
+  }
+
+  private static DocumentReference documentReference() {
+    final var metadata =
+        DocumentMetadataResponse.Builder.create()
+            .fileName("invoice.pdf")
+            .expiresAt(null)
+            .size(1L)
+            .contentType("application/pdf")
+            .customProperties(Map.of())
+            .processDefinitionId(null)
+            .processInstanceKey(null)
+            .build();
+    return DocumentReference.Builder.create()
+        .camundaDocumentType(DocumentReference.CamundaDocumentTypeEnum.CAMUNDA)
+        .storeId("store-1")
+        .documentId("doc-1")
+        .contentHash(null)
+        .metadata(metadata)
+        .build();
+  }
+
+  private static AgentInstanceDocumentHandle handle(final String type, final String id) {
+    return AgentInstanceDocumentHandle.Builder.create().type(type).id(id).build();
+  }
+
+  private static AgentInstanceMessageContent documentContent(
+      final AgentInstanceDocumentHandle handle, final AgentInstanceDocumentDeliveryEnum delivery) {
+    return AgentInstanceDocumentContent.Builder.create()
+        .contentType("DOCUMENT")
+        .documentReference(documentReference())
+        .handle(handle)
+        .delivery(delivery)
         .build();
   }
 
@@ -260,6 +312,140 @@ class AgentInstanceMapperTest {
               "maxModelCalls",
               "maxToolCalls",
               "systemPrompt");
+    }
+
+    @Test
+    void shouldMapDocumentHandleAndDeliveryOntoRecord() {
+      // given
+      final var item =
+          historyItemWithContent(
+              List.of(
+                  documentContent(
+                      handle("camunda.agenticai.documentHandle", "doc_8e43b2a46a99"),
+                      AgentInstanceDocumentDeliveryEnum.REFERENCE),
+                  documentContent(null, null)));
+      final var request =
+          AgentInstanceUpdateRequest.Builder.create()
+              .elementInstanceKey(ELEMENT_INSTANCE_KEY)
+              .jobKey(JOB_KEY)
+              .jobLeaseToken(JOB_LEASE_TOKEN)
+              .build();
+      request.setHistory(List.of(item));
+
+      // when
+      final Either<ProblemDetail, AgentInstanceRecord> result =
+          mapper.toUpdateAgentInstanceRecord(AGENT_INSTANCE_KEY, request);
+
+      // then
+      assertThat(result.isRight()).isTrue();
+      final var content = result.get().getHistory().get(0).getContent();
+      assertThat(content.get(0).getHandle())
+          .isEqualTo(Map.of("type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99"));
+      assertThat(content.get(0).getDelivery()).isEqualTo("REFERENCE");
+      assertThat(content.get(1).getHandle()).isNull();
+      assertThat(content.get(1).getDelivery()).isEmpty();
+    }
+
+    @Test
+    void shouldMapSystemPromptDocumentHandleAndDeliveryOntoRecord() {
+      // given
+      final var item = historyItem("item-1", AgentInstanceHistoryRoleEnum.CONFIGURATION, "cfg");
+      item.systemPrompt(
+          List.of(
+              documentContent(
+                  handle("camunda.agenticai.documentHandle", "doc_8e43b2a46a99"),
+                  AgentInstanceDocumentDeliveryEnum.REFERENCE)));
+      final var request =
+          AgentInstanceUpdateRequest.Builder.create()
+              .elementInstanceKey(ELEMENT_INSTANCE_KEY)
+              .jobKey(JOB_KEY)
+              .jobLeaseToken(JOB_LEASE_TOKEN)
+              .build();
+      request.setHistory(List.of(item));
+
+      // when
+      final Either<ProblemDetail, AgentInstanceRecord> result =
+          mapper.toUpdateAgentInstanceRecord(AGENT_INSTANCE_KEY, request);
+
+      // then
+      assertThat(result.isRight()).isTrue();
+      final var block = result.get().getHistory().get(0).getSystemPrompt().get(0);
+      assertThat(block.getHandle())
+          .isEqualTo(Map.of("type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99"));
+      assertThat(block.getDelivery()).isEqualTo("REFERENCE");
+    }
+
+    @Test
+    void shouldMapArgumentDocumentsOfToolCallOntoRecord() {
+      // given
+      final var toolCall =
+          AgentInstanceToolCall.Builder.create()
+              .toolCallId("call-1")
+              .toolName("read")
+              .elementId(null)
+              .arguments(Map.of("file", Map.of("type", "camunda.agenticai.documentHandle")))
+              .argumentDocuments(
+                  List.of(
+                      AgentInstanceDocumentEntry.Builder.create()
+                          .handle(handle("camunda.agenticai.documentHandle", "doc_8e43b2a46a99"))
+                          .documentReference(documentReference())
+                          .build()))
+              .build();
+      final var item = historyItem("item-1", AgentInstanceHistoryRoleEnum.ASSISTANT, "calling");
+      item.toolCalls(List.of(toolCall));
+      final var request =
+          AgentInstanceUpdateRequest.Builder.create()
+              .elementInstanceKey(ELEMENT_INSTANCE_KEY)
+              .jobKey(JOB_KEY)
+              .jobLeaseToken(JOB_LEASE_TOKEN)
+              .build();
+      request.setHistory(List.of(item));
+
+      // when
+      final Either<ProblemDetail, AgentInstanceRecord> result =
+          mapper.toUpdateAgentInstanceRecord(AGENT_INSTANCE_KEY, request);
+
+      // then
+      assertThat(result.isRight()).isTrue();
+      final var documents =
+          result.get().getHistory().get(0).getToolCalls().get(0).getArgumentDocuments();
+      assertThat(documents).hasSize(1);
+      assertThat(documents.get(0).getHandle())
+          .isEqualTo(Map.of("type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99"));
+      assertThat(documents.get(0).getDocumentReference().getDocumentId()).isEqualTo("doc-1");
+      assertThat(documents.get(0).getDocumentReference().getStoreId()).isEqualTo("store-1");
+      assertThat(documents.get(0).getDocumentReference().getMetadata().getFileName())
+          .isEqualTo("invoice.pdf");
+    }
+
+    @Test
+    void shouldMapToolCallWithoutArgumentDocumentsToEmptyList() {
+      // given
+      final var toolCall =
+          AgentInstanceToolCall.Builder.create()
+              .toolCallId("call-1")
+              .toolName("read")
+              .elementId(null)
+              .arguments(Map.of())
+              .build();
+      final var item = historyItem("item-1", AgentInstanceHistoryRoleEnum.ASSISTANT, "calling");
+      item.toolCalls(List.of(toolCall));
+      final var request =
+          AgentInstanceUpdateRequest.Builder.create()
+              .elementInstanceKey(ELEMENT_INSTANCE_KEY)
+              .jobKey(JOB_KEY)
+              .jobLeaseToken(JOB_LEASE_TOKEN)
+              .build();
+      request.setHistory(List.of(item));
+
+      // when
+      final Either<ProblemDetail, AgentInstanceRecord> result =
+          mapper.toUpdateAgentInstanceRecord(AGENT_INSTANCE_KEY, request);
+
+      // then
+      assertThat(result.isRight()).isTrue();
+      assertThat(result.get().getHistory().get(0).getToolCalls().get(0).getArgumentDocuments())
+          .isEmpty();
     }
 
     @Test

@@ -25,6 +25,7 @@ import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.protocol.impl.record.value.AsyncRequestRecord;
 import io.camunda.zeebe.protocol.impl.record.value.adhocsubprocess.AdHocSubProcessInstructionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.agentdefinition.AgentDefinitionRecord;
+import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryDocumentEntry;
 import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryEmbeddedToolCall;
 import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryMessageContent;
 import io.camunda.zeebe.protocol.impl.record.value.agenthistory.AgentHistoryRecord;
@@ -6290,7 +6291,9 @@ final class JsonSerializableToJsonTest {
                 "contentType": "TEXT",
                 "text": "Extract vendor, amount, date, and line items from the invoice.",
                 "documentReference": { "documentId": "", "storeId": "", "contentHash": "", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-                "object": null
+                "object": null,
+                "handle": null,
+                "delivery": ""
               }
             ]
           },
@@ -6409,7 +6412,9 @@ final class JsonSerializableToJsonTest {
                   "contentType": "TEXT",
                   "text": "You are an invoice extraction assistant.",
                   "documentReference": { "documentId": "", "storeId": "", "contentHash": "", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-                  "object": null
+                  "object": null,
+                  "handle": null,
+                  "delivery": ""
                 }
               ],
               "toolCalls": [],
@@ -6513,6 +6518,10 @@ final class JsonSerializableToJsonTest {
                   .setProcessDefinitionId("order-process")
                   .setProcessInstanceKey(2251799813685249L)
                   .setCustomProperties(Map.of("region", "eu-west", "version", 2, "active", true));
+              docContentWithMetadata
+                  .setHandle(
+                      Map.of("type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99"))
+                  .setDelivery("REFERENCE");
               record.addContent(docContentWithMetadata);
               record.addContent(
                   new AgentHistoryMessageContent()
@@ -6522,12 +6531,26 @@ final class JsonSerializableToJsonTest {
                   new AgentHistoryMessageContent()
                       .setContentType(AgentHistoryContentType.TEXT)
                       .setText("You are an invoice extraction assistant."));
+              final var argumentDocument =
+                  new AgentHistoryDocumentEntry()
+                      .setHandle(
+                          Map.of(
+                              "type",
+                              "camunda.agenticai.documentHandle",
+                              "id",
+                              "doc_8e43b2a46a99"));
+              argumentDocument
+                  .getDocumentReference()
+                  .setDocumentId("doc-002")
+                  .setStoreId("s3-store")
+                  .setContentHash("sha256-doc002");
               record.addToolCall(
                   new AgentHistoryEmbeddedToolCall()
                       .setToolCallId("call_abc123")
                       .setToolName("extract_line_items")
                       .setElementId("extract-line-items-task")
-                      .setArguments(Map.of("documentId", "inv-001")));
+                      .setArguments(Map.of("documentId", "inv-001"))
+                      .addArgumentDocument(argumentDocument));
               record.getMetrics().setInputTokens(512L).setOutputTokens(148L).setDurationMs(1200L);
               return record;
             },
@@ -6546,25 +6569,33 @@ final class JsonSerializableToJsonTest {
               "contentType": "TEXT",
               "text": "I will extract the line items from the invoice.",
               "documentReference": { "documentId": "", "storeId": "", "contentHash": "", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-              "object": null
+              "object": null,
+              "handle": null,
+              "delivery": ""
             },
             {
               "contentType": "DOCUMENT",
               "text": "",
               "documentReference": { "documentId": "doc-001", "storeId": "gcs-store", "contentHash": "sha256-doc001", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-              "object": null
+              "object": null,
+              "handle": null,
+              "delivery": ""
             },
             {
               "contentType": "DOCUMENT",
               "text": "",
               "documentReference": { "documentId": "doc-002", "storeId": "s3-store", "contentHash": "sha256-doc002", "metadata": { "contentType": "application/pdf", "fileName": "invoice.pdf", "expiresAt": 1748860800000, "size": 10240, "processDefinitionId": "order-process", "processInstanceKey": 2251799813685249, "customProperties": { "region": "eu-west", "version": 2, "active": true } } },
-              "object": null
+              "object": null,
+              "handle": { "type": "camunda.agenticai.documentHandle", "id": "doc_8e43b2a46a99" },
+              "delivery": "REFERENCE"
             },
             {
               "contentType": "OBJECT",
               "text": "",
               "documentReference": { "documentId": "", "storeId": "", "contentHash": "", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-              "object": { "page": 1 }
+              "object": { "page": 1 },
+              "handle": null,
+              "delivery": ""
             }
           ],
           "systemPrompt": [
@@ -6572,7 +6603,9 @@ final class JsonSerializableToJsonTest {
               "contentType": "TEXT",
               "text": "You are an invoice extraction assistant.",
               "documentReference": { "documentId": "", "storeId": "", "contentHash": "", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-              "object": null
+              "object": null,
+              "handle": null,
+              "delivery": ""
             }
           ],
           "toolCalls": [
@@ -6580,7 +6613,13 @@ final class JsonSerializableToJsonTest {
               "toolCallId": "call_abc123",
               "toolName": "extract_line_items",
               "elementId": "extract-line-items-task",
-              "arguments": { "documentId": "inv-001" }
+              "arguments": { "documentId": "inv-001" },
+              "argumentDocuments": [
+                {
+                  "handle": { "type": "camunda.agenticai.documentHandle", "id": "doc_8e43b2a46a99" },
+                  "documentReference": { "documentId": "doc-002", "storeId": "s3-store", "contentHash": "sha256-doc002", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } }
+                }
+              ]
             }
           ],
           "metrics": { "inputTokens": 512, "outputTokens": 148, "reasoningTokenCount": -1, "cacheCreationTokenCount": -1, "cacheReadTokenCount": -1, "durationMs": 1200 },
@@ -6642,31 +6681,41 @@ final class JsonSerializableToJsonTest {
               "contentType": "OBJECT",
               "text": "",
               "documentReference": { "documentId": "", "storeId": "", "contentHash": "", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-              "object": [{"id": 1}, {"id": 2}]
+              "object": [{"id": 1}, {"id": 2}],
+              "handle": null,
+              "delivery": ""
             },
             {
               "contentType": "OBJECT",
               "text": "",
               "documentReference": { "documentId": "", "storeId": "", "contentHash": "", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-              "object": [10, 20, 30]
+              "object": [10, 20, 30],
+              "handle": null,
+              "delivery": ""
             },
             {
               "contentType": "OBJECT",
               "text": "",
               "documentReference": { "documentId": "", "storeId": "", "contentHash": "", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-              "object": 42
+              "object": 42,
+              "handle": null,
+              "delivery": ""
             },
             {
               "contentType": "OBJECT",
               "text": "",
               "documentReference": { "documentId": "", "storeId": "", "contentHash": "", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-              "object": true
+              "object": true,
+              "handle": null,
+              "delivery": ""
             },
             {
               "contentType": "OBJECT",
               "text": "",
               "documentReference": { "documentId": "", "storeId": "", "contentHash": "", "metadata": { "contentType": "", "fileName": "", "expiresAt": -1, "size": -1, "processDefinitionId": "", "processInstanceKey": -1, "customProperties": {} } },
-              "object": "hello"
+              "object": "hello",
+              "handle": null,
+              "delivery": ""
             }
           ],
           "systemPrompt": [],

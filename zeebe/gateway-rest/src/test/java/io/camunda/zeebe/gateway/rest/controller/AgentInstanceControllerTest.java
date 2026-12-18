@@ -27,6 +27,7 @@ import io.camunda.zeebe.protocol.impl.record.value.agentinstance.AgentInstanceRe
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.AgentInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryContentType;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -896,6 +898,236 @@ class AgentInstanceControllerTest extends RestControllerTest {
     }
 
     @Test
+    void shouldAcceptDocumentContentWithHandleAndDelivery() {
+      // given
+      final var responseRecord = new AgentInstanceRecord();
+      responseRecord.addHistoryItem(
+          new AgentHistoryRecord()
+              .setAgentHistoryKey(HISTORY_ITEM_KEY_1)
+              .setHistoryItemId("item-1"));
+      when(agentInstanceServices.updateAgentInstance(any(AgentInstanceRecord.class), any()))
+          .thenReturn(CompletableFuture.completedFuture(responseRecord));
+
+      // when / then
+      webClient
+          .patch()
+          .uri(AGENT_INSTANCES_URL + "/%d".formatted(AGENT_INSTANCE_KEY))
+          .accept(MediaType.APPLICATION_JSON)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue(
+              updateWithDocumentContent(
+                  """
+                  "handle": { "type": "camunda.agenticai.documentHandle", "id": "doc_8e43b2a46a99" },
+                  "delivery": "REFERENCE"
+                  """))
+          .exchange()
+          .expectStatus()
+          .isOk();
+
+      verify(agentInstanceServices)
+          .updateAgentInstance(
+              assertArg(
+                  record -> {
+                    final var content = record.getHistory().get(0).getContent().get(0);
+                    assertThat(content.getHandle())
+                        .isEqualTo(
+                            Map.of(
+                                "type",
+                                "camunda.agenticai.documentHandle",
+                                "id",
+                                "doc_8e43b2a46a99"));
+                    assertThat(content.getDelivery()).isEqualTo("REFERENCE");
+                  }),
+              any());
+    }
+
+    @Test
+    void shouldRejectDocumentContentWithHandleWithoutId() {
+      // when / then
+      webClient
+          .patch()
+          .uri(AGENT_INSTANCES_URL + "/%d".formatted(AGENT_INSTANCE_KEY))
+          .accept(MediaType.APPLICATION_JSON)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue(
+              updateWithDocumentContent(
+                  "\"handle\": { \"type\": \"camunda.agenticai.documentHandle\" }"))
+          .exchange()
+          .expectStatus()
+          .isBadRequest()
+          .expectHeader()
+          .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+          .expectBody()
+          .json(
+              """
+              {
+                "type": "about:blank",
+                "title": "INVALID_ARGUMENT",
+                "status": 400,
+                "detail": "No history[0].content[0].handle.id provided.",
+                "instance": "/v2/agent-instances/%d"
+              }
+              """
+                  .formatted(AGENT_INSTANCE_KEY),
+              JsonCompareMode.STRICT);
+
+      verifyNoInteractions(agentInstanceServices);
+    }
+
+    @Test
+    void shouldRejectDocumentContentWithHandleWithAdditionalProperty() {
+      // when / then
+      webClient
+          .patch()
+          .uri(AGENT_INSTANCES_URL + "/%d".formatted(AGENT_INSTANCE_KEY))
+          .accept(MediaType.APPLICATION_JSON)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue(
+              updateWithDocumentContent(
+                  """
+                  "handle": {
+                    "type": "camunda.agenticai.documentHandle",
+                    "id": "doc_8e43b2a46a99",
+                    "fileName": "a.pdf"
+                  }
+                  """))
+          .exchange()
+          .expectStatus()
+          .isBadRequest()
+          .expectHeader()
+          .contentType(MediaType.APPLICATION_PROBLEM_JSON);
+
+      verifyNoInteractions(agentInstanceServices);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SOMETIMES", "NONE"})
+    void shouldRejectDocumentContentWithUnknownDelivery(final String delivery) {
+      // when / then
+      webClient
+          .patch()
+          .uri(AGENT_INSTANCES_URL + "/%d".formatted(AGENT_INSTANCE_KEY))
+          .accept(MediaType.APPLICATION_JSON)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue(updateWithDocumentContent("\"delivery\": \"%s\"".formatted(delivery)))
+          .exchange()
+          .expectStatus()
+          .isBadRequest()
+          .expectHeader()
+          .contentType(MediaType.APPLICATION_PROBLEM_JSON);
+
+      verifyNoInteractions(agentInstanceServices);
+    }
+
+    @Test
+    void shouldAcceptToolCallWithArgumentDocuments() {
+      // given
+      final var responseRecord = new AgentInstanceRecord();
+      responseRecord.addHistoryItem(
+          new AgentHistoryRecord()
+              .setAgentHistoryKey(HISTORY_ITEM_KEY_1)
+              .setHistoryItemId("item-1"));
+      when(agentInstanceServices.updateAgentInstance(any(AgentInstanceRecord.class), any()))
+          .thenReturn(CompletableFuture.completedFuture(responseRecord));
+
+      // when / then
+      webClient
+          .patch()
+          .uri(AGENT_INSTANCES_URL + "/%d".formatted(AGENT_INSTANCE_KEY))
+          .accept(MediaType.APPLICATION_JSON)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue(
+              updateWithArgumentDocuments(
+                  """
+                  { "handle": { "type": "camunda.agenticai.documentHandle", "id": "doc_8e43b2a46a99" },
+                    "documentReference": %s }
+                  """
+                      .formatted(documentReferenceJson())))
+          .exchange()
+          .expectStatus()
+          .isOk();
+
+      verify(agentInstanceServices)
+          .updateAgentInstance(
+              assertArg(
+                  record -> {
+                    final var toolCall = record.getHistory().get(0).getToolCalls().get(0);
+                    assertThat(toolCall.getArgumentDocuments()).hasSize(1);
+                    final var entry = toolCall.getArgumentDocuments().get(0);
+                    assertThat(entry.getHandle())
+                        .isEqualTo(
+                            Map.of(
+                                "type",
+                                "camunda.agenticai.documentHandle",
+                                "id",
+                                "doc_8e43b2a46a99"));
+                    assertThat(entry.getDocumentReference().getDocumentId()).isEqualTo("doc-1");
+                    assertThat(entry.getDocumentReference().getStoreId()).isEqualTo("store-1");
+                  }),
+              any());
+    }
+
+    @Test
+    void shouldRejectArgumentDocumentWithHandleWithAdditionalProperty() {
+      // when / then
+      webClient
+          .patch()
+          .uri(AGENT_INSTANCES_URL + "/%d".formatted(AGENT_INSTANCE_KEY))
+          .accept(MediaType.APPLICATION_JSON)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue(
+              updateWithArgumentDocuments(
+                  """
+                  { "handle": {
+                      "type": "camunda.agenticai.documentHandle",
+                      "id": "doc_8e43b2a46a99",
+                      "fileName": "a.pdf" },
+                    "documentReference": %s }
+                  """
+                      .formatted(documentReferenceJson())))
+          .exchange()
+          .expectStatus()
+          .isBadRequest()
+          .expectHeader()
+          .contentType(MediaType.APPLICATION_PROBLEM_JSON);
+
+      verifyNoInteractions(agentInstanceServices);
+    }
+
+    @Test
+    void shouldRejectArgumentDocumentWithoutHandle() {
+      // when / then
+      webClient
+          .patch()
+          .uri(AGENT_INSTANCES_URL + "/%d".formatted(AGENT_INSTANCE_KEY))
+          .accept(MediaType.APPLICATION_JSON)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue(
+              updateWithArgumentDocuments(
+                  "{ \"documentReference\": %s }".formatted(documentReferenceJson())))
+          .exchange()
+          .expectStatus()
+          .isBadRequest()
+          .expectHeader()
+          .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+          .expectBody()
+          .json(
+              """
+              {
+                "type": "about:blank",
+                "title": "INVALID_ARGUMENT",
+                "status": 400,
+                "detail": "No history[0].toolCalls[0].argumentDocuments[0].handle provided.",
+                "instance": "/v2/agent-instances/%d"
+              }
+              """
+                  .formatted(AGENT_INSTANCE_KEY),
+              JsonCompareMode.STRICT);
+
+      verifyNoInteractions(agentInstanceServices);
+    }
+
+    @Test
     void shouldReturn200WhenHistoryBatchCombinedWithStatus() {
       // given
       final var responseRecord = new AgentInstanceRecord();
@@ -1065,6 +1297,73 @@ class AgentInstanceControllerTest extends RestControllerTest {
               """
                   .formatted(expectedDetail, AGENT_INSTANCE_KEY),
               JsonCompareMode.STRICT);
+    }
+
+    private String updateWithDocumentContent(final String documentFields) {
+      return """
+          {
+            "elementInstanceKey": "%d",
+            "jobKey": "%d",
+            "jobLeaseToken": "lease-abc",
+            "history": [{
+              "historyItemId": "item-1",
+              "loopIteration": 1,
+              "role": "USER",
+              "content": [{
+                "contentType": "DOCUMENT",
+                "documentReference": %s,
+                %s
+              }],
+              "producedAt": "2025-06-01T12:00:00Z"
+            }]
+          }
+          """
+          .formatted(ELEMENT_INSTANCE_KEY, JOB_KEY, documentReferenceJson(), documentFields);
+    }
+
+    private String updateWithArgumentDocuments(final String argumentDocument) {
+      return """
+          {
+            "elementInstanceKey": "%d",
+            "jobKey": "%d",
+            "jobLeaseToken": "lease-abc",
+            "history": [{
+              "historyItemId": "item-1",
+              "loopIteration": 1,
+              "role": "ASSISTANT",
+              "content": [{ "contentType": "TEXT", "text": "calling" }],
+              "toolCalls": [{
+                "toolCallId": "call-1",
+                "toolName": "read",
+                "elementId": "Read",
+                "arguments": { "file": { "type": "camunda.agenticai.documentHandle", "id": "doc_8e43b2a46a99" } },
+                "argumentDocuments": [%s]
+              }],
+              "producedAt": "2025-06-01T12:00:00Z"
+            }]
+          }
+          """
+          .formatted(ELEMENT_INSTANCE_KEY, JOB_KEY, argumentDocument);
+    }
+
+    private String documentReferenceJson() {
+      return """
+          {
+            "camunda.document.type": "camunda",
+            "storeId": "store-1",
+            "documentId": "doc-1",
+            "contentHash": "hash",
+            "metadata": {
+              "fileName": "a.pdf",
+              "expiresAt": null,
+              "size": 1,
+              "contentType": "application/pdf",
+              "customProperties": {},
+              "processDefinitionId": null,
+              "processInstanceKey": null
+            }
+          }
+          """;
     }
 
     private String historyItemJson(

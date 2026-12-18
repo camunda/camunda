@@ -16,6 +16,7 @@
 package io.camunda.client.api.command;
 
 import io.camunda.client.api.response.DocumentReferenceResponse;
+import io.camunda.client.api.search.enums.AgentInstanceDocumentDelivery;
 
 /**
  * A content block in an agent instance history item. Use the static factory methods to create
@@ -67,6 +68,25 @@ public interface AgentInstanceHistoryContent {
     return new DocumentContent(documentReference);
   }
 
+  /**
+   * Creates a document-reference content block that carries a handle and a delivery.
+   *
+   * @param documentReference the document reference. Must not be null.
+   * @param handle the handle that stands for the document in the conversation. May be null.
+   * @param delivery how the document reached the model in the message. May be null, which the
+   *     server stores as absent and reads as {@link AgentInstanceDocumentDelivery#CONTENT}.
+   * @return a {@link DocumentContent} of type DOCUMENT
+   */
+  static DocumentContent document(
+      final DocumentReferenceResponse documentReference,
+      final AgentInstanceDocumentHandle handle,
+      final AgentInstanceDocumentDelivery delivery) {
+    if (documentReference == null) {
+      throw new IllegalArgumentException("documentReference must not be null");
+    }
+    return new DocumentContent(documentReference, handle, delivery);
+  }
+
   /** Plain-text content block ({@code contentType = "TEXT"}). */
   final class TextContent implements AgentInstanceHistoryContent {
     private final String text;
@@ -106,9 +126,20 @@ public interface AgentInstanceHistoryContent {
   /** Camunda Document Store reference content block ({@code contentType = "DOCUMENT"}). */
   final class DocumentContent implements AgentInstanceHistoryContent {
     private final DocumentReferenceResponse documentReference;
+    private final AgentInstanceDocumentHandle handle;
+    private final AgentInstanceDocumentDelivery delivery;
 
     public DocumentContent(final DocumentReferenceResponse documentReference) {
+      this(documentReference, null, null);
+    }
+
+    public DocumentContent(
+        final DocumentReferenceResponse documentReference,
+        final AgentInstanceDocumentHandle handle,
+        final AgentInstanceDocumentDelivery delivery) {
       this.documentReference = documentReference;
+      this.handle = handle;
+      this.delivery = delivery;
     }
 
     @Override
@@ -124,6 +155,23 @@ public interface AgentInstanceHistoryContent {
      */
     public DocumentReferenceResponse getDocumentReference() {
       return documentReference;
+    }
+
+    /**
+     * Returns the handle that stands for the document in the conversation, or {@code null} if the
+     * document has none.
+     */
+    public AgentInstanceDocumentHandle getHandle() {
+      return handle;
+    }
+
+    /**
+     * Returns how the document reached the model in the message. {@code null} when it was not set
+     * on a request; a server response never has {@code null}, as the server reads an absent
+     * delivery as {@link AgentInstanceDocumentDelivery#CONTENT}.
+     */
+    public AgentInstanceDocumentDelivery getDelivery() {
+      return delivery;
     }
   }
 }
