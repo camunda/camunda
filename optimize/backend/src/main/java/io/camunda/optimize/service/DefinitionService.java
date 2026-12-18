@@ -21,7 +21,6 @@ import io.camunda.optimize.dto.optimize.ProcessDefinitionOptimizeDto;
 import io.camunda.optimize.dto.optimize.ProcessInstanceDto;
 import io.camunda.optimize.dto.optimize.SimpleDefinitionDto;
 import io.camunda.optimize.dto.optimize.TenantDto;
-import io.camunda.optimize.dto.optimize.query.agent.AgentDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.definition.DefinitionResponseDto;
 import io.camunda.optimize.dto.optimize.query.definition.DefinitionWithTenantIdsDto;
 import io.camunda.optimize.dto.optimize.query.definition.TenantIdWithDefinitionsDto;
@@ -243,9 +242,7 @@ public class DefinitionService implements ConfigurationReloadable {
                 .computeIfAbsent(definition.getKey(), key -> new HashSet<>())
                 .addAll(definition.getTenants().stream().map(TenantDto::getId).toList()));
     final Set<String> keysWithAgents =
-        agentDefinitionReader.getAgentDefinitions(tenantIdsByProcessDefinitionKey).stream()
-            .map(AgentDefinitionDto::getProcessDefinitionKey)
-            .collect(Collectors.toSet());
+        agentDefinitionReader.getProcessDefinitionKeysWithAgents(tenantIdsByProcessDefinitionKey);
     return processDefinitions.stream()
         .filter(definition -> keysWithAgents.contains(definition.getKey()))
         .toList();

@@ -18,7 +18,6 @@ import io.camunda.optimize.dto.optimize.DefinitionType;
 import io.camunda.optimize.dto.optimize.ProcessDefinitionOptimizeDto;
 import io.camunda.optimize.dto.optimize.ProcessInstanceDto;
 import io.camunda.optimize.dto.optimize.TenantDto;
-import io.camunda.optimize.dto.optimize.query.agent.AgentDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.definition.DefinitionResponseDto;
 import io.camunda.optimize.service.db.reader.AgentDefinitionReader;
 import io.camunda.optimize.service.db.reader.DefinitionReader;
@@ -188,14 +187,12 @@ class DefinitionServiceTest {
     final TenantDto tenantA = new TenantDto("a", "a", "zeebe");
     final DefinitionResponseDto agentic = processDefinition("agentic", tenantA, TENANT_NOT_DEFINED);
     final DefinitionResponseDto plain = processDefinition("plain", tenantA);
-    final AgentDefinitionDto agentDefinition = new AgentDefinitionDto();
-    agentDefinition.setProcessDefinitionKey("agentic");
     final Set<String> agenticTenants = new HashSet<>();
     agenticTenants.add("a");
     agenticTenants.add(null);
-    when(agentDefinitionReader.getAgentDefinitions(
+    when(agentDefinitionReader.getProcessDefinitionKeysWithAgents(
             Map.of("agentic", agenticTenants, "plain", Set.of("a"))))
-        .thenReturn(List.of(agentDefinition));
+        .thenReturn(Set.of("agentic"));
 
     // when
     final List<DefinitionResponseDto> result =
