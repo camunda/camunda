@@ -105,13 +105,15 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
       return MASKED;
     }
     final var value = String.valueOf(environment.getProperty(key));
-    return PLAIN.matcher(value).matches() ? value : addressWithoutCredentials(value);
+    final var isAddress = value.contains("://") || !PLAIN.matcher(value).matches();
+    return isAddress ? addressWithoutCredentials(value) : value;
   }
 
   private static String addressWithoutCredentials(final String value) {
     try {
       final var uri = new URI(value.strip());
-      final var misplacedAtSign = value.indexOf('@') >= 0 && uri.getRawUserInfo() == null;
+      final var userInfoSeparators = uri.getRawUserInfo() == null ? 0 : 1;
+      final var misplacedAtSign = value.chars().filter(c -> c == '@').count() != userInfoSeparators;
       if (!misplacedAtSign && uri.getScheme() != null && uri.getHost() != null) {
         final var port = uri.getPort() < 0 ? "" : ":" + uri.getPort();
         final var path = Objects.requireNonNullElse(uri.getRawPath(), "");

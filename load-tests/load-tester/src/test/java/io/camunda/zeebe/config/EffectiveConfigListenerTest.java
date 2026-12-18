@@ -316,9 +316,51 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldMaskAddressesWithMoreThanOneAtSign() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.rest-address", "https://user:first@second#last@gateway:1")
+            .withProperty("camunda.client.grpc-address", "https://user:first@second@gateway:1")
+            .withProperty(
+                "load-tester.optimize.base-url", "https://user:first@second/last@gateway");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .doesNotContain("first", "second", "last")
+        .contains("camunda.client.rest-address=****")
+        .contains("camunda.client.grpc-address=****")
+        .contains("load-tester.optimize.base-url=****");
+  }
+
+  @Test
+  void shouldMaskAddressesThatHaveNoHost() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.rest-address", "http://user:" + SECRET)
+            .withProperty("camunda.client.grpc-address", "https://user:" + SECRET + "/api")
+            .withProperty("load-tester.optimize.base-url", "http://user:" + SECRET + "?x=1");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .doesNotContain(SECRET)
+        .contains("camunda.client.rest-address=****")
+        .contains("camunda.client.grpc-address=****")
+        .contains("load-tester.optimize.base-url=****");
+  }
+
+  @Test
   void shouldNeverPrintAPasswordPlacedInAnAddress() {
     // given
-    final var passwords = List.of("48151623", "s3cr3tsentinel");
+    final var passwords = List.of("48151623", "s3cr3tsentinel", "first@second#last");
+    final var passwordParts = List.of("48151623", "s3cr3tsentinel", "first", "second", "last");
     final var addresses =
         passwords.stream().flatMap(password -> addressesContaining(password).stream()).toList();
 
@@ -330,7 +372,7 @@ class EffectiveConfigListenerTest {
                   final var environment =
                       new MockEnvironment().withProperty("camunda.client.rest-address", address);
                   final var description = EffectiveConfigListener.describe(environment);
-                  return passwords.stream().anyMatch(description::contains);
+                  return passwordParts.stream().anyMatch(description::contains);
                 })
             .toList();
 
