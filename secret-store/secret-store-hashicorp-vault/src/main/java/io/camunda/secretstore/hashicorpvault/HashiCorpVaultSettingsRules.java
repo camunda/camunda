@@ -59,6 +59,10 @@ final class HashiCorpVaultSettingsRules {
       throw new IllegalArgumentException("address must not contain a query or a fragment");
     }
     final var path = uri.getRawPath();
+    if (path != null && path.indexOf('%') >= 0) {
+      // a proxy decodes it, so a second spelling of one route would hide that two stores share it
+      throw new IllegalArgumentException("address must not contain percent-encoded characters");
+    }
     if (path != null && !path.isEmpty() && !"/".equals(path)) {
       final var relative = path.substring(1);
       if (!segmentsValid(

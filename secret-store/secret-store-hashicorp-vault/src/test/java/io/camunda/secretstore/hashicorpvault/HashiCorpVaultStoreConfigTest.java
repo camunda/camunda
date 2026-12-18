@@ -235,6 +235,11 @@ final class HashiCorpVaultStoreConfigTest {
             c -> c.address = "https://proxy.example.com/./team-a",
             "address must not contain empty, '.' or '..' path segments"),
         refused(
+            // a proxy decodes it, so it would be a second spelling of one route
+            "percent-encoded character in the address path",
+            c -> c.address = "https://proxy.example.com/team%2Da",
+            "address must not contain percent-encoded characters"),
+        refused(
             "dot-dot segment in the address path",
             c -> c.address = "https://proxy.example.com/a/../team-a",
             "address must not contain empty, '.' or '..' path segments"),

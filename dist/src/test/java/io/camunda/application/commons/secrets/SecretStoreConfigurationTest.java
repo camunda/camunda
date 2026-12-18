@@ -914,18 +914,19 @@ class SecretStoreConfigurationTest {
 
   @Test
   void shouldRefuseATenantsHashiCorpVaultJobStoreThatCanReadItsConfigurationSecrets() {
-    // given pt1's job store reads kv/jobs/..., and its configuration secrets store, at mount
-    // kv/jobs,
-    // reads the same Vault path under another mount
+    // given pt1's KV version 2 job store reads kv/data/jobs/..., and its configuration secrets
+    // store, a KV version 1 store on the same mount, asks for the same path
     final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
     properties.putAll(physicalTenant("pt1"));
     properties.putAll(hashicorpVaultStore("camunda.physical-tenants.pt1.secrets.internal-config"));
-    properties.put(
-        "camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.mount", "kv");
-    properties.put(
-        "camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.path-prefix", "jobs/");
-    properties.put(
-        "camunda.physical-tenants.pt1.secrets.internal-config.hashicorp-vault.mount", "kv/jobs");
+    final var job = "camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.";
+    properties.put(job + "mount", "kv");
+    properties.put(job + "path-prefix", "jobs/");
+    final var configuration =
+        "camunda.physical-tenants.pt1.secrets.internal-config.hashicorp-vault.";
+    properties.put(configuration + "mount", "kv");
+    properties.put(configuration + "kv-version", "1");
+    properties.put(configuration + "path-prefix", "data/jobs/config/");
     final var resolver = resolverFor(properties);
 
     // when / then

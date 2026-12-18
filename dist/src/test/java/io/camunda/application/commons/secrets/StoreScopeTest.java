@@ -439,14 +439,13 @@ class StoreScopeTest {
         "https://vault.example.com:8200, team, kv, camunda/, https://vault.example.com:8200, -, team/kv, camunda/, true",
         "https://vault.example.com:8200, team/a, kv, camunda/, https://vault.example.com:8200, team, a/kv, camunda/, true",
         "https://vault.example.com:8200, team, kv, camunda/, https://vault.example.com:8200, -, kv, camunda/, false",
-        // a mount's own segments are part of the path: mount kv + prefix a/ is mount kv/a
-        "https://vault.example.com:8200, -, kv, a/b, https://vault.example.com:8200, -, kv/a, b, true",
-        "https://vault.example.com:8200, -, kv, a/, https://vault.example.com:8200, -, kv/a, jobs/, true",
-        // a mount nested in another one overlaps it, unless the prefixes keep them apart
-        "https://vault.example.com:8200, -, kv, '', https://vault.example.com:8200, -, kv/config, '', true",
-        "https://vault.example.com:8200, -, kv, jobs/, https://vault.example.com:8200, -, kv/config, config/, false",
-        // but a mount whose name merely starts with the other one's does not
-        "https://vault.example.com:8200, -, kv, '', https://vault.example.com:8200, -, kv2, '', false"
+        // only the port tells two listeners apart, not the scheme
+        "http://vault.example.com:8200, -, secret, camunda/, https://vault.example.com:8200, -, secret, camunda/, true",
+        // a trailing dot on the host and the spelling of an IPv6 address name the same server
+        "https://vault.example.com., -, secret, camunda/, https://vault.example.com, -, secret, camunda/, true",
+        "https://[::1]:8200, -, secret, camunda/, https://[0:0:0:0:0:0:0:1]:8200, -, secret, camunda/, true",
+        // another port may serve the same data, but that can't be known without asking: a limit
+        "https://vault.example.com, -, secret, camunda/, https://vault.example.com:8200, -, secret, camunda/, false"
       })
   void shouldTellHashiCorpVaultStoresApartByServerNamespaceMountAndPath(
       final String firstAddress,
@@ -469,6 +468,70 @@ class StoreScopeTest {
 
     // then
     assertThat(result).isEqualTo(overlaps);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    // a KV version 2 store reads below data/, which a version 1 store on the mount can name
+    "1, kv, data/config/, 2, kv, config/, true",
+    "1, kv, config/, 2, kv, config/, false",
+    // metadata/ holds names and versions, no secret value
+    "1, kv, metadata/config/, 2, kv, config/, false",
+    "1, kv, config/, 1, kv, jobs/, false",
+    "1, kv, config/, 1, kv, config/internal/, true",
+    "2, kv, config/, 2, kv, config/internal/, true",
+    // an empty prefix reads the whole mount
+    "1, kv, '', 2, kv, config/, true",
+    "2, kv, '', 2, kv, config/, true",
+    // a secret's path is the prefix followed by its name, so prefix job reaches jobs/x
+    "2, kv, job, 2, kv, jobs/x/, true",
+    "2, kv, jobs/, 2, kv, jobsx/, false",
+    // version 1 asks for mount/prefix as one path, so mount kv + prefix a/ is mount kv/a, and Vault
+    // routes a path to the longest mount it starts with, so a nested mount is reachable
+    "1, kv, a/b, 1, kv/a, b, true",
+    "1, kv, '', 1, kv/config, '', true",
+    "1, kv, jobs/, 1, kv/config, config/, false",
+    "1, kv, config/data/, 2, kv/config, '', true",
+    // version 2 puts data/ right after the mount, so the same spellings ask for other paths
+    "2, kv, a/b, 2, kv/a, b, false",
+    "2, kv, '', 2, kv/config, '', false",
+    // a mount whose name merely starts with the other one's is apart
+    "1, kv, '', 1, kv2, '', false"
+  })
+  void shouldCompareTheHashiCorpVaultPathThatVaultIsAskedFor(
+      final int firstKvVersion,
+      final String firstMount,
+      final String firstPrefix,
+      final int secondKvVersion,
+      final String secondMount,
+      final String secondPrefix,
+      final boolean overlaps) {
+    // given
+    final var first = hashicorpVault("https://vault.example.com", null, firstMount, firstPrefix);
+    first.setKvVersion(firstKvVersion);
+    final var second = hashicorpVault("https://vault.example.com", null, secondMount, secondPrefix);
+    second.setKvVersion(secondKvVersion);
+
+    // when
+    final var result = StoreScope.of(first).overlaps(StoreScope.of(second));
+
+    // then
+    assertThat(result).isEqualTo(overlaps);
+  }
+
+  @Test
+  void shouldOverlapWhenAKvVersion1StoreReadsAKvVersion2Container() {
+    // given
+    final var container = hashicorpVault("https://vault.example.com", null, "kv", "config/");
+    container.setContainerPath("all-secrets");
+    final var version1 = hashicorpVault("https://vault.example.com", null, "kv", "data/config/");
+    version1.setKvVersion(1);
+
+    // when
+    final var result = StoreScope.of(container).overlaps(StoreScope.of(version1));
+
+    // then
+    assertThat(result).isTrue();
   }
 
   @Test

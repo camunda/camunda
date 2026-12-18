@@ -2084,7 +2084,7 @@ camunda: # Type: io.camunda.configuration.Camunda
         # Base URL of the HashiCorp Vault or OpenBao server, such as `https://vault.example.com:8200`.
         # Required, with no default. Must be an absolute `https` URL, or `http` with {@link #allowInsecure},
         # without user info, a query or a fragment. A path is allowed, for a server behind a reverse proxy,
-        # without empty, `.` or `..` segments.
+        # without empty, `.` or `..` segments or percent-encoded characters.
         address: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_ADDRESS
         # Allow a plain `http` address, for local development only: tokens and secrets then cross the network
         # unencrypted, and startup logs a warning. Defaults to `false`.
@@ -2189,7 +2189,12 @@ camunda: # Type: io.camunda.configuration.Camunda
       # HashiCorp Vault (or OpenBao) stores reading a KV secrets engine, keyed by store id; the only
       # supported id is `default`. Only one store per physical tenant is supported, across all store types.
       # Credentials are never set here, only the file or environment variable they are read from. Empty by
-      # default, so no HashiCorp Vault store is configured.
+      # default, so no HashiCorp Vault store is configured. Two physical tenants may point at the same Vault
+      # location: that is not refused, so keep tenants apart with Vault policies. A job store that can read
+      # the configuration secrets store's entries is refused, comparing the path Vault is asked for
+      # (namespace, mount, the `data/` of KV version 2, and path prefix); a hostname and its IP address, and
+      # another name, port, proxy route or replica serving the same data, are not recognized as the same
+      # location.
       hashicorp-vault: null # Type: Map<String,io.camunda.configuration.Secrets$HashiCorpVaultStore>, Env: CAMUNDA_SECRETS_STORES_HASHICORPVAULT
   
   security: # Type: io.camunda.configuration.Security  

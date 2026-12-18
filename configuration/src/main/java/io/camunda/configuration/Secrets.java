@@ -273,7 +273,12 @@ public class Secrets {
      * HashiCorp Vault (or OpenBao) stores reading a KV secrets engine, keyed by store id; the only
      * supported id is {@code default}. Only one store per physical tenant is supported, across all
      * store types. Credentials are never set here, only the file or environment variable they are
-     * read from. Empty by default, so no HashiCorp Vault store is configured.
+     * read from. Empty by default, so no HashiCorp Vault store is configured. Two physical tenants
+     * may point at the same Vault location: that is not refused, so keep tenants apart with Vault
+     * policies. A job store that can read the configuration secrets store's entries is refused,
+     * comparing the path Vault is asked for (namespace, mount, the {@code data/} of KV version 2,
+     * and path prefix); a hostname and its IP address, and another name, port, proxy route or
+     * replica serving the same data, are not recognized as the same location.
      */
     private Map<String, HashiCorpVaultStore> hashicorpVault = new LinkedHashMap<>();
 
@@ -1278,7 +1283,7 @@ public class Secrets {
      * https://vault.example.com:8200}. Required, with no default. Must be an absolute {@code https}
      * URL, or {@code http} with {@link #allowInsecure}, without user info, a query or a fragment. A
      * path is allowed, for a server behind a reverse proxy, without empty, {@code .} or {@code ..}
-     * segments.
+     * segments or percent-encoded characters.
      */
     private @Nullable String address;
 
