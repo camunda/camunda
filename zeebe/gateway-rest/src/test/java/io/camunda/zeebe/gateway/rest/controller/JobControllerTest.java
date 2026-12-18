@@ -642,7 +642,8 @@ public class JobControllerTest extends RestControllerTest {
   @ValueSource(
       strings = {
         "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[{}]}}",
-        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[{\"elementId\":null}]}}"
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[{\"elementId\":null}]}}",
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[{\"elementId\":\"\"}]}}"
       })
   void shouldRejectCompleteJobWithAdHocSubProcessActivateElementWithoutElementId(
       final String request) {
@@ -657,6 +658,53 @@ public class JobControllerTest extends RestControllerTest {
         .isEqualTo("INVALID_ARGUMENT")
         .jsonPath("$.detail")
         .isEqualTo("No elementId provided.");
+
+    Mockito.verifyNoInteractions(jobServices);
+  }
+
+  @Test
+  void shouldRejectCompleteJobWithNullAdHocSubProcessActivateElement() {
+    // given
+    final var request = "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[null]}}";
+
+    // when/then
+    postJson(JOBS_BASE_URL + "/1/completion", request)
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("INVALID_ARGUMENT")
+        .jsonPath("$.detail")
+        .isEqualTo("The activateElements list must not contain null entries.");
+
+    Mockito.verifyNoInteractions(jobServices);
+  }
+
+  @Test
+  void shouldReportNullAdHocSubProcessActivateElementAndEmptyBusinessId() {
+    // given
+    final var request =
+        """
+        {
+          "businessId": "",
+          "result": {"type": "adHocSubProcess", "activateElements": [null]}
+        }
+        """;
+
+    // when/then
+    postJson(JOBS_BASE_URL + "/1/completion", request)
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("INVALID_ARGUMENT")
+        .jsonPath("$.detail")
+        .isEqualTo(
+            "The activateElements list must not contain null entries. No businessId provided.");
 
     Mockito.verifyNoInteractions(jobServices);
   }

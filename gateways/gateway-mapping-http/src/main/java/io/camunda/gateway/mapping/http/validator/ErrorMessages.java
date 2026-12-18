@@ -62,6 +62,8 @@ public final class ErrorMessages {
       "includeVariables names %d variables, but at most %d are allowed";
   public static final String ERROR_MESSAGE_NULL_INCLUDE_VARIABLE =
       "includeVariables must not contain null values";
+  public static final String ERROR_MESSAGE_NULL_ACTIVATE_ELEMENT =
+      "The activateElements list must not contain null entries";
   public static final String ERROR_MESSAGE_PAGE_LIMIT_TOO_HIGH_WITH_INCLUDE_VARIABLES =
       "page.limit is %d, but at most %d are allowed when includeVariables is set";
   public static final String ERROR_MESSAGE_INVALID_METADATA_VALUE_TYPE =

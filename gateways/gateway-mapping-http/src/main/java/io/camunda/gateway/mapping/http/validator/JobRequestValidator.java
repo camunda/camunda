@@ -10,6 +10,7 @@ package io.camunda.gateway.mapping.http.validator;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_AT_LEAST_ONE_FIELD;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_EMPTY_ATTRIBUTE;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE;
+import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_NULL_ACTIVATE_ELEMENT;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.validate;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.validateBusinessId;
 
@@ -22,6 +23,7 @@ import io.camunda.gateway.protocol.model.JobErrorRequest;
 import io.camunda.gateway.protocol.model.JobResultAdHocSubProcess;
 import io.camunda.gateway.protocol.model.JobUpdateRequest;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.http.ProblemDetail;
 
@@ -71,8 +73,13 @@ public final class JobRequestValidator {
           }
           if (completionRequest.getResult()
               instanceof final JobResultAdHocSubProcess adHocSubProcess) {
+            final var activateElements = adHocSubProcess.getActivateElements();
+            if (activateElements.stream().anyMatch(Objects::isNull)) {
+              violations.add(ERROR_MESSAGE_NULL_ACTIVATE_ELEMENT);
+            }
             final boolean hasMissingElementId =
-                adHocSubProcess.getActivateElements().stream()
+                activateElements.stream()
+                    .filter(Objects::nonNull)
                     .anyMatch(
                         element ->
                             element.getElementId() == null || element.getElementId().isBlank());
