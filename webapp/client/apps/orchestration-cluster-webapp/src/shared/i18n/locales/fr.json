@@ -2153,6 +2153,13 @@
 						"toolCallTitle": "Appel d’outil : {{name}}",
 						"noToolInput": "Outil appelé sans arguments d’entrée.",
 						"emptyToolResult": "L’appel d’outil n’a renvoyé aucun contenu.",
+						"noTextContent": "Aucun contenu textuel.",
+						"documentDelivery": {
+							"content": "Contenu envoyé",
+							"contentTooltip": "Le modèle a reçu le contenu du fichier.",
+							"reference": "Métadonnées uniquement",
+							"referenceTooltip": "Le modèle a reçu le nom, le type et la taille du fichier, pas son contenu."
+						},
 						"documents": "Documents",
 						"toolCalls": "Appels d’outils",
 						"moreDocuments": "{{count}} de plus",

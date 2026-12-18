@@ -2150,6 +2150,13 @@
 						"toolCallTitle": "Tool-Aufruf: {{name}}",
 						"noToolInput": "Tool wurde ohne Eingabeargumente aufgerufen.",
 						"emptyToolResult": "Der Tool-Aufruf hat keinen Inhalt zurückgegeben.",
+						"noTextContent": "Kein Textinhalt.",
+						"documentDelivery": {
+							"content": "Inhalt gesendet",
+							"contentTooltip": "Das Modell hat den Inhalt der Datei erhalten.",
+							"reference": "Nur Metadaten",
+							"referenceTooltip": "Das Modell hat Name, Typ und Größe der Datei erhalten, nicht ihren Inhalt."
+						},
 						"documents": "Dokumente",
 						"toolCalls": "Tool-Aufrufe",
 						"moreDocuments": "{{count}} weitere",

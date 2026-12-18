@@ -2162,6 +2162,13 @@
 						"toolCallTitle": "Tool call: {{name}}",
 						"noToolInput": "Tool called without input arguments.",
 						"emptyToolResult": "The tool call did not return content.",
+						"noTextContent": "No text content.",
+						"documentDelivery": {
+							"content": "Content sent",
+							"contentTooltip": "The model got the content of the file.",
+							"reference": "Metadata only",
+							"referenceTooltip": "The model got the name, type and size of the file, not its content."
+						},
 						"documents": "Documents",
 						"toolCalls": "Tool calls",
 						"moreDocuments": "{{count}} more",

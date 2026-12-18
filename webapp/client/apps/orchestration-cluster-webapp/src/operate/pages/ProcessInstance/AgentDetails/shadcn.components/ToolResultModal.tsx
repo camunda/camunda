@@ -27,6 +27,7 @@ const ToolResultModal: React.FC<ToolResultModalProps> = ({toolName, description,
 	const {t} = useTranslation();
 	const inputValue = input === null ? null : JSON.stringify(input, null, 2);
 	const result = getToolCallResult(content);
+	const hasDocuments = content.some((item) => item.contentType === 'DOCUMENT');
 	const inputLabel = t('operate.processInstance.details.agent.input');
 	const outputLabel = t('operate.processInstance.details.agent.output');
 
@@ -78,7 +79,11 @@ const ToolResultModal: React.FC<ToolResultModalProps> = ({toolName, description,
 							{result !== null && <CopyButton value={result.value} hasIconOnly tooltipAlignment="end" />}
 							{result === null ? (
 								<span className="col-span-full self-start text-sm text-[var(--neutral-foreground-subtle)]">
-									{t('operate.processInstance.details.agent.emptyToolResult')}
+									{t(
+										hasDocuments
+											? 'operate.processInstance.details.agent.noTextContent'
+											: 'operate.processInstance.details.agent.emptyToolResult',
+									)}
 								</span>
 							) : (
 								<div className="col-span-full h-[40vh] self-start">

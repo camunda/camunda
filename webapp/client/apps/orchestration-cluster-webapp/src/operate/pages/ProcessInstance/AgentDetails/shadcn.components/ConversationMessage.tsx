@@ -17,7 +17,7 @@ import type {
 	AgentInstanceToolCall,
 } from '@camunda/camunda-api-zod-schemas/8.11';
 import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
-import {DocumentAttachments} from './DocumentAttachments';
+import {DocumentChip} from './DocumentChip';
 import {MarkdownMessage} from './MarkdownMessage';
 import {MessageDetailsModal} from './MessageDetailsModal';
 import {MessageMetrics} from './MessageMetrics';
@@ -124,7 +124,7 @@ const ConversationMessage: React.FC<ConversationMessageProps> = ({actor, content
 			{content.map((entry, index) => {
 				switch (entry.contentType) {
 					case 'DOCUMENT':
-						return null;
+						return <DocumentChip key={index} block={entry} />;
 					case 'OBJECT': {
 						if (actor === 'ASSISTANT' && isReasoning(entry.object)) {
 							const reasoningText = getReasoningText(entry.object);
@@ -158,10 +158,6 @@ const ConversationMessage: React.FC<ConversationMessageProps> = ({actor, content
 						);
 				}
 			})}
-			<DocumentAttachments
-				content={content}
-				modalTitleSuffix={t('operate.processInstance.details.agent.conversationMessageDocumentsSuffix')}
-			/>
 			<ToolCallAttachments toolCalls={toolCalls} />
 			{messageDetails !== null && (
 				<MessageDetailsModal

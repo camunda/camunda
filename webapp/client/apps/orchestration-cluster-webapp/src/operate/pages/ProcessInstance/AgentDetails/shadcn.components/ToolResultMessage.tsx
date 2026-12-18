@@ -15,9 +15,14 @@ import type {
 	AgentInstanceToolCall,
 	AgentTool,
 } from '@camunda/camunda-api-zod-schemas/8.11';
-import {DocumentAttachments} from './DocumentAttachments';
-import {getToolCallResult} from '../getToolCallResult';
+import {DocumentChip} from './DocumentChip';
 import {ToolResultModal} from './ToolResultModal';
+
+const ResultPreview: React.FC<{children: string}> = ({children}) => (
+	<p className="m-0 max-w-[100ch] overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-[var(--neutral-foreground-subtle)]">
+		{children}
+	</p>
+);
 
 type ToolResultMessageProps = {
 	availableTools: AgentTool[];
@@ -35,10 +40,6 @@ const ToolResultMessage: React.FC<ToolResultMessageProps> = ({availableTools, to
 		return null;
 	}
 
-	const result = getToolCallResult(content);
-	const hasDocuments = content.some((item) => item.contentType === 'DOCUMENT');
-	const resultPreview =
-		result?.preview ?? (hasDocuments ? null : t('operate.processInstance.details.agent.emptyToolResult'));
 	const description = availableTools.find((tool) => tool.name === toolCall.toolName)?.description ?? null;
 
 	return (
@@ -64,15 +65,22 @@ const ToolResultMessage: React.FC<ToolResultMessageProps> = ({availableTools, to
 					/>
 				</div>
 			</div>
-			{resultPreview !== null && (
-				<p className="m-0 mt-2 max-w-[100ch] overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-[var(--neutral-foreground-subtle)]">
-					{resultPreview}
-				</p>
-			)}
-			<DocumentAttachments
-				content={content}
-				modalTitleSuffix={t('operate.processInstance.details.agent.toolResultDocumentsSuffix')}
-			/>
+			<div className="mt-2 flex flex-col gap-2">
+				{content.length > 0 ? (
+					content.map((entry, index) => {
+						switch (entry.contentType) {
+							case 'TEXT':
+								return <ResultPreview key={index}>{entry.text}</ResultPreview>;
+							case 'OBJECT':
+								return <ResultPreview key={index}>{JSON.stringify(entry.object)}</ResultPreview>;
+							case 'DOCUMENT':
+								return <DocumentChip key={index} block={entry} />;
+						}
+					})
+				) : (
+					<ResultPreview>{t('operate.processInstance.details.agent.emptyToolResult')}</ResultPreview>
+				)}
+			</div>
 			{isExpanded && (
 				<ToolResultModal
 					toolName={toolCall.toolName}
