@@ -7,4 +7,9 @@
  */
 package io.camunda.exporter.tasks.incident;
 
-record PendingIncidentUpdate(long key, long position, Integer storageOrdinal, String intent) {}
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+@NullMarked
+record PendingIncidentUpdate(
+    long key, long position, @Nullable Integer storageOrdinal, String intent) {}

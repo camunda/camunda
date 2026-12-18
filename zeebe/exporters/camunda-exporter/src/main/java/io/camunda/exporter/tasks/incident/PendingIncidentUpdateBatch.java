@@ -13,6 +13,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A batch of pending incident updates fetched from the post importer queue. The {@code
@@ -20,8 +22,9 @@ import java.util.Map;
  * {@code highestStorageOrdinalPositions} returns the per-ordinal positions and the states are keyed
  * by incident key.
  */
+@NullMarked
 public record PendingIncidentUpdateBatch(
-    Long highestPosition,
+    @Nullable Long highestPosition,
     Map<Integer, Long> highestStorageOrdinalPositions,
     Map<Long, IncidentState> newIncidentStates) {
   static PendingIncidentUpdateBatch from(final List<PendingIncidentUpdate> updates) {
@@ -31,7 +34,7 @@ public record PendingIncidentUpdateBatch(
     // wall clock) result
     final Map<Long, IncidentState> newIncidentStates = new HashMap<>();
     final Map<Integer, Long> highestStorageOrdinalPositions = new HashMap<>();
-    Long highestPosition = null;
+    @Nullable Long highestPosition = null;
     for (final var update : updates) {
       final var newState = IncidentState.createFrom(update.intent());
       if (newState == null) {
