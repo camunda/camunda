@@ -912,6 +912,34 @@ class SecretStoreConfigurationTest {
         .withMessageContaining("shares secrets with the job secret store");
   }
 
+  @Test
+  void shouldRefuseATenantsHashiCorpVaultJobStoreThatCanReadItsConfigurationSecrets() {
+    // given pt1's job store reads kv/jobs/..., and its configuration secrets store, at mount
+    // kv/jobs,
+    // reads the same Vault path under another mount
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.putAll(physicalTenant("pt1"));
+    properties.putAll(hashicorpVaultStore("camunda.physical-tenants.pt1.secrets.internal-config"));
+    properties.put(
+        "camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.mount", "kv");
+    properties.put(
+        "camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.path-prefix", "jobs/");
+    properties.put(
+        "camunda.physical-tenants.pt1.secrets.internal-config.hashicorp-vault.mount", "kv/jobs");
+    final var resolver = resolverFor(properties);
+
+    // when / then
+    assertThatIllegalStateException()
+        .isThrownBy(
+            () ->
+                SecretStoreConfiguration.requireConfigurationStoresApart(
+                    SecretStoreConfiguration.secretsDefaultFirst(resolver)))
+        .withMessageContaining("Physical tenant 'pt1'")
+        .withMessageContaining(
+            "camunda.physical-tenants.pt1.secrets.internal-config.hashicorp-vault")
+        .withMessageContaining("shares secrets with the job secret store");
+  }
+
   /** A valid token sign-in Vault store under the given {@code camunda.secrets} property. */
   private static Map<String, Object> hashicorpVaultStore(final String secretsProperty) {
     final var store =

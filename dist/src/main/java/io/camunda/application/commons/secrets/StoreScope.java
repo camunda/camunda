@@ -124,22 +124,20 @@ record StoreScope(
   }
 
   /**
-   * Vault paths are case-sensitive, so they are compared as written. The backend is the server and
-   * the namespace and mount joined into one path, since Vault also accepts a namespace as part of
-   * the request path: namespace {@code team} with mount {@code kv} reads what mount {@code team/kv}
-   * reads.
+   * Vault paths are case-sensitive, so they are compared as written. The backend is the server; the
+   * namespace, mount and path prefix form one path, as Vault reads a namespace or a mount's own
+   * segments as part of the request path: namespace {@code team} with mount {@code kv} reads what
+   * mount {@code team/kv} reads, and mount {@code kv} with prefix {@code a/} what mount {@code
+   * kv/a} with no prefix reads. A mount nested in another one therefore counts as overlapping it.
    */
   static StoreScope of(final HashiCorpVaultStore store) {
     final var address = store.getAddress();
     final var namespace = store.getNamespace();
-    final var backend =
-        address == null
-            ? null
-            : server(address)
-                + "|"
-                + (namespace == null ? store.getMount() : namespace + "/" + store.getMount());
+    final var mount = namespace == null ? store.getMount() : namespace + "/" + store.getMount();
     return new StoreScope(
-        backend, Objects.requireNonNullElse(store.getPathPrefix(), ""), store.getContainerPath());
+        address == null ? null : server(address),
+        mount + "/" + Objects.requireNonNullElse(store.getPathPrefix(), ""),
+        store.getContainerPath());
   }
 
   /** Whether the two stores, of the same type, can read a secret in common. */

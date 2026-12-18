@@ -438,7 +438,15 @@ class StoreScopeTest {
         // team/kv
         "https://vault.example.com:8200, team, kv, camunda/, https://vault.example.com:8200, -, team/kv, camunda/, true",
         "https://vault.example.com:8200, team/a, kv, camunda/, https://vault.example.com:8200, team, a/kv, camunda/, true",
-        "https://vault.example.com:8200, team, kv, camunda/, https://vault.example.com:8200, -, kv, camunda/, false"
+        "https://vault.example.com:8200, team, kv, camunda/, https://vault.example.com:8200, -, kv, camunda/, false",
+        // a mount's own segments are part of the path: mount kv + prefix a/ is mount kv/a
+        "https://vault.example.com:8200, -, kv, a/b, https://vault.example.com:8200, -, kv/a, b, true",
+        "https://vault.example.com:8200, -, kv, a/, https://vault.example.com:8200, -, kv/a, jobs/, true",
+        // a mount nested in another one overlaps it, unless the prefixes keep them apart
+        "https://vault.example.com:8200, -, kv, '', https://vault.example.com:8200, -, kv/config, '', true",
+        "https://vault.example.com:8200, -, kv, jobs/, https://vault.example.com:8200, -, kv/config, config/, false",
+        // but a mount whose name merely starts with the other one's does not
+        "https://vault.example.com:8200, -, kv, '', https://vault.example.com:8200, -, kv2, '', false"
       })
   void shouldTellHashiCorpVaultStoresApartByServerNamespaceMountAndPath(
       final String firstAddress,
