@@ -113,9 +113,16 @@ export {
 export {
   deployMammalDecisionAndStoreResponse,
   deployTwoSimpleDecisionsAndStoreResponse,
+  deployUniqueDecisionRequirements,
+  getDecisionRequirements,
+  getDecisionRequirementsXml,
+  searchDecisionRequirementsById,
 } from './decision-requirement-requestHelper';
 export {
   createMammalProcessInstanceAndDeployMammalDecision,
+  deployAndEvaluateUniqueDecision,
+  getDecisionInstance,
+  searchDecisionInstancesByDecisionDefinitionId,
   searchDecisionInstancesByProcessInstanceKey,
   type DecisionInstance,
 } from './decision-instance-requestHelpers';
