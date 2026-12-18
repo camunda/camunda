@@ -91,6 +91,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -106,6 +107,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
 final class LogUploadPartitionTransitionStepTest {
@@ -205,8 +209,30 @@ final class LogUploadPartitionTransitionStepTest {
     }
   }
 
-  @Test
-  void shouldRejectUnrelatedStreamingCheckpoints(@TempDir final Path dbDirectory) throws Exception {
+  private static List<Arguments> checkpointIdentities() {
+    final var history = Optional.of(DeterministicHistorySupplier.historyId("cluster", "tenant"));
+    final var otherHistory = Optional.of(DeterministicHistorySupplier.historyId("other", "tenant"));
+    final var cluster = Optional.of("cluster");
+    final var tenant = Optional.of("tenant");
+    return List.of(
+        Arguments.of(history, cluster, tenant, 120L),
+        Arguments.of(otherHistory, cluster, tenant, -1L),
+        Arguments.of(history, Optional.of("other"), tenant, -1L),
+        Arguments.of(history, cluster, Optional.of("other"), -1L),
+        Arguments.of(Optional.empty(), Optional.empty(), Optional.empty(), 120L),
+        Arguments.of(Optional.empty(), cluster, Optional.empty(), -1L),
+        Arguments.of(Optional.empty(), Optional.empty(), tenant, -1L));
+  }
+
+  @ParameterizedTest
+  @MethodSource("checkpointIdentities")
+  void shouldAcceptOnlyLegacyOrMatchingStreamingCheckpoints(
+      final Optional<UUID> historyId,
+      final Optional<String> clusterId,
+      final Optional<String> tenantId,
+      final long expectedPosition,
+      @TempDir final Path dbDirectory)
+      throws Exception {
     try (final var db = TestZeebeDbFactory.defaultFactory().createDb(dbDirectory.toFile())) {
       // given
       final var state = new DbCheckpointState(db, db.createContext());
@@ -218,30 +244,14 @@ final class LogUploadPartitionTransitionStepTest {
       when(store.list(any(), any())).thenReturn(CompletableFuture.completedFuture(List.of(status)));
       final var latest =
           new LogUploadPartitionTransitionStep.LatestBackupPosition(db, store, 1, historySupplier);
-      when(descriptor.clusterId()).thenReturn(Optional.of("cluster"));
-      when(descriptor.tenantId()).thenReturn(Optional.of("tenant"));
-      when(descriptor.historyId())
-          .thenReturn(Optional.of(DeterministicHistorySupplier.historyId("other", "tenant")));
+      when(descriptor.historyId()).thenReturn(historyId);
+      when(descriptor.clusterId()).thenReturn(clusterId);
+      when(descriptor.tenantId()).thenReturn(tenantId);
       when(descriptor.checkpointPosition()).thenReturn(120L);
       state.setLatestBackupInfo(1L, 120L, 1_000L, CheckpointType.SCHEDULED_BACKUP, 1L);
 
       // when / then
-      assertThat(latest.getAsLong()).isNegative();
-      when(descriptor.historyId())
-          .thenReturn(Optional.of(DeterministicHistorySupplier.historyId("cluster", "tenant")));
-      when(descriptor.clusterId()).thenReturn(Optional.of("other"));
-      when(descriptor.checkpointPosition()).thenReturn(240L);
-      state.setLatestBackupInfo(2L, 240L, 2_000L, CheckpointType.SCHEDULED_BACKUP, 2L);
-      assertThat(latest.getAsLong()).isNegative();
-      when(descriptor.clusterId()).thenReturn(Optional.of("cluster"));
-      when(descriptor.tenantId()).thenReturn(Optional.of("other"));
-      when(descriptor.checkpointPosition()).thenReturn(360L);
-      state.setLatestBackupInfo(3L, 360L, 3_000L, CheckpointType.SCHEDULED_BACKUP, 3L);
-      assertThat(latest.getAsLong()).isNegative();
-      when(descriptor.tenantId()).thenReturn(Optional.of("tenant"));
-      when(descriptor.checkpointPosition()).thenReturn(480L);
-      state.setLatestBackupInfo(4L, 480L, 4_000L, CheckpointType.SCHEDULED_BACKUP, 4L);
-      assertThat(latest.getAsLong()).isEqualTo(480L);
+      assertThat(latest.getAsLong()).isEqualTo(expectedPosition);
     }
   }
 

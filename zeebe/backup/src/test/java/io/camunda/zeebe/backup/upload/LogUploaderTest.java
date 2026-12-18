@@ -1688,6 +1688,29 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldLookUpStoreTailAfterSwitchingHistoriesWithACachedGap() {
+    // given - the first history has a gap between its store tail and the journal head
+    final var store = new HookedStore(new InMemoryObjectStore());
+    final var journal = FakeJournal.withApplications(1, 10);
+    final var currentHistory = new AtomicReference<>(randomHistory());
+    final var uploader =
+        uploader(store, journal).history(() -> Optional.of(currentHistory.get())).build();
+    uploader.uploadUpTo(3L);
+    journal.compactBefore(7L);
+    assertThat(uploadGap(uploader, 10L).storeLastIndex()).hasValue(3L);
+    final int listsBeforeSwitch = store.lists.get();
+
+    // when
+    final var newHistory = randomHistory();
+    currentHistory.set(newHistory);
+    final var uploaded = upload(uploader, 10L);
+
+    // then - the new history can upload instead of inheriting the gap
+    assertThat(store.lists.get()).isGreaterThan(listsBeforeSwitch);
+    assertThat(uploaded.position().historyId()).isEqualTo(newHistory.historyId().toString());
+  }
+
+  @Test
   void shouldNotListStoreAgainWhileGapPersistsInContinuousMode() {
     // given - 1..3 uploaded as one segment each, then 4..6 compacted away
     final var inMemory = new InMemoryObjectStore();
