@@ -27,7 +27,9 @@ public final class VersionCompatibilityCheck {
    *       <li>{@link Indeterminate} if either of the versions are not available or version is not a
    *           valid semantic version.
    *       <li>{@link Incompatible} if the current version is not compatible with the previous
-   *           version, e.g. a downgrade or a skipped minor version.
+   *           version by the versions alone, e.g. a downgrade or a skipped minor version. A caller
+   *           with more context may still accept some of these results, e.g. state of the next
+   *           minor while that minor's behavior version is not committed.
    *       <li>{@link Compatible} if the current version is compatible with the previous version,
    *           e.g. upgrade to the next minor version.
    */

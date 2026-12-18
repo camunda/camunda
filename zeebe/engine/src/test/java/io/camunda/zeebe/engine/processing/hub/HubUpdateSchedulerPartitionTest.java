@@ -12,8 +12,8 @@ import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.noD
 import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.noUpserts;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.fanout.protocol.model.ApplyReportV1;
 import io.camunda.zeebe.engine.util.EngineRule;
-import java.util.stream.IntStream;
 import org.awaitility.Awaitility;
 import org.junit.Rule;
 import org.junit.Test;
@@ -29,17 +29,23 @@ public final class HubUpdateSchedulerPartitionTest {
   public void shouldAnswerTheFeedOnlyOnPartitionOne() {
     // given
     hub.send(1, delta(noUpserts(), noDeletions()));
+    awaitReport(1);
 
-    // when partition 1 answered the change set
+    // when a second change set is answered, which gives any other partition several more cycles to
+    // answer the first one too
+    hub.send(2, delta(noUpserts(), noDeletions()));
+    awaitReport(2);
+
+    // then no other partition answered them, as each would report them once more
+    assertThat(hub.reports()).extracting(ApplyReportV1::seq).containsExactly(1L, 2L);
+  }
+
+  private void awaitReport(final long seqNo) {
     Awaitility.await()
         .untilAsserted(
             () -> {
-              engine.increaseTime(HubUpdateScheduler.POLL_INTERVAL);
-              assertThat(hub.report(1)).isPresent();
+              engine.increaseTime(HubFeedReader.IDLE_INTERVAL);
+              assertThat(hub.report(seqNo)).isPresent();
             });
-    IntStream.range(0, 5).forEach(cycle -> engine.increaseTime(HubUpdateScheduler.POLL_INTERVAL));
-
-    // then no other partition answered it, as each would report it once more
-    assertThat(hub.reports()).hasSize(1);
   }
 }

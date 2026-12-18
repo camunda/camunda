@@ -613,6 +613,45 @@ public final class ConditionalIntermediateCatchEventTriggerTest {
   }
 
   @Test
+  public void shouldMatchEachVariableNameAndIntentInOneDocument() {
+    // given
+    final String processId = helper.getBpmnProcessId();
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .parallelGateway("fork")
+                .intermediateCatchEvent("updated")
+                .condition(c -> c.condition("=x > 10").zeebeVariableEvents("update"))
+                .parallelGateway("join")
+                .moveToNode("fork")
+                .intermediateCatchEvent("created")
+                .condition(c -> c.condition("=y > 10").zeebeVariableEvents("create"))
+                .connectTo("join")
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey =
+        engine.processInstance().ofBpmnProcessId(processId).withVariables(Map.of("x", 0)).create();
+    awaitElementInstance(processInstanceKey, "updated");
+    awaitElementInstance(processInstanceKey, "created");
+
+    // when
+    engine.variables().ofScope(processInstanceKey).withDocument(Map.of("x", 20, "y", 30)).update();
+
+    // then
+    assertThat(
+            RecordingExporter.conditionalSubscriptionRecords(
+                    ConditionalSubscriptionIntent.TRIGGERED)
+                .withProcessInstanceKey(processInstanceKey)
+                .limit(2))
+        .extracting(Record::getValue)
+        .extracting(ConditionalSubscriptionRecordValue::getCatchEventId)
+        .containsExactlyInAnyOrder("updated", "created");
+  }
+
+  @Test
   public void shouldTriggerOuterAndInnerIntermediateCatchEventsWhenVariableUpdate() {
     // given
     final String processId = helper.getBpmnProcessId();

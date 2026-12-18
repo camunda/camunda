@@ -283,9 +283,9 @@ platform_values += -f camunda-platform-values-dual-region.yaml \
 	--set-string global.zeebeClusterName=$(_dual_region_cluster_name)
 endif
 
-# Disable Optimize if not enabled (or when there is no secondary storage backend;
-# stable-branch workflows pass `enable_optimize=true` on the make command line,
-# which overrides the `enable_optimize ?= false` baked by newLoadTest.sh).
+# Disable Optimize if not enabled (or when there is no secondary storage backend).
+# The workflows do not pass enable_optimize to make, so the value baked into the
+# Makefile by newLoadTest.sh decides.
 ifeq ($(secondary_storage),none)
 	platform_values += --set optimize.enabled=false
 else ifneq ($(enable_optimize),true)

@@ -30,9 +30,16 @@ import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.agrona.collections.MutableLong;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -53,6 +60,13 @@ final class ExporterContainerTest {
   private ExporterContainerRuntime runtime;
   private FakeExporter exporter;
   private ExporterContainer exporterContainer;
+
+  @AfterEach
+  void closeRuntime() {
+    if (runtime != null) {
+      runtime.close();
+    }
+  }
 
   public static class FakeExporter implements Exporter {
 
@@ -95,6 +109,16 @@ final class ExporterContainerTest {
     @Override
     public void export(final Record<?> record) {
       this.record = record;
+    }
+  }
+
+  public static final class ReplayOnExport extends FakeExporter {
+    @Override
+    public void export(final Record<?> record) {
+      if (getRecord() == null) {
+        getController().requestReplay(RequestReplay.REPLAY_POSITION);
+      }
+      super.export(record);
     }
   }
 
@@ -279,6 +303,114 @@ final class ExporterContainerTest {
     @Override
     public void export(final Record<?> record) {
       throw new ExporterException("export failed");
+    }
+  }
+
+  /** Acknowledges the last record on close. */
+  public static final class FlushingExporter extends FakeExporter {
+
+    @Override
+    public void close() {
+      super.close();
+      if (getRecord() != null) {
+        getController().updateLastExportedRecordPosition(getRecord().getPosition());
+      }
+    }
+  }
+
+  /** Saves metadata on close and captures the restored metadata on open. */
+  public static final class MetadataFlushingExporter extends FakeExporter {
+
+    private byte[] metadataOnOpen;
+
+    @Override
+    public void open(final Controller controller) {
+      super.open(controller);
+      metadataOnOpen = controller.readMetadata().orElse(null);
+    }
+
+    @Override
+    public void close() {
+      super.close();
+      if (getRecord() != null) {
+        getController()
+            .updateLastExportedRecordPosition(getRecord().getPosition(), "flushed".getBytes());
+      }
+    }
+  }
+
+  /** Exporter that can't be opened while its {@code fail} argument is set. */
+  public static final class OpenReplayingExporter extends FakeExporter {
+
+    @Override
+    public void open(final Controller controller) {
+      super.open(controller);
+      final var replayTo = getContext().getConfiguration().getArguments().get("replayTo");
+      if (replayTo != null) {
+        controller.requestReplay((Long) replayTo);
+      }
+    }
+  }
+
+  public static final class SchedulingExporter extends FakeExporter {
+
+    @Override
+    public void open(final Controller controller) {
+      super.open(controller);
+      @SuppressWarnings("unchecked")
+      final var ran = (List<Exporter>) getContext().getConfiguration().getArguments().get("ran");
+      controller.scheduleCancellableTask(Duration.ofMillis(50), () -> ran.add(this));
+    }
+  }
+
+  public static final class SchedulingOpenFailingExporter extends FakeExporter {
+
+    @Override
+    public void open(final Controller controller) {
+      super.open(controller);
+      final var arguments = getContext().getConfiguration().getArguments();
+      @SuppressWarnings("unchecked")
+      final var ran = (List<Exporter>) arguments.get("ran");
+      controller.scheduleCancellableTask(Duration.ofMillis(50), () -> ran.add(this));
+      if (((AtomicBoolean) arguments.get("fail")).get()) {
+        throw new IllegalStateException("cannot connect");
+      }
+    }
+  }
+
+  public static final class ConstructionFailingExporter extends FakeExporter {
+
+    static final AtomicBoolean FAIL = new AtomicBoolean();
+
+    public ConstructionFailingExporter() {
+      if (FAIL.get()) {
+        throw new IllegalStateException("cannot construct");
+      }
+    }
+  }
+
+  public static final class OpenFailingExporter extends FakeExporter {
+
+    @Override
+    public void open(final Controller controller) {
+      final var fail = (AtomicBoolean) getContext().getConfiguration().getArguments().get("fail");
+      if (fail.get()) {
+        throw new IllegalStateException("cannot connect");
+      }
+      super.open(controller);
+    }
+  }
+
+  /** Exporter that can't be configured while its {@code fail} argument is set. */
+  public static final class ConfigureFailingExporter extends FakeExporter {
+
+    @Override
+    public void configure(final Context context) throws Exception {
+      super.configure(context);
+      final var fail = (AtomicBoolean) context.getConfiguration().getArguments().get("fail");
+      if (fail.get()) {
+        throw new IllegalArgumentException("rejected arguments");
+      }
     }
   }
 
@@ -1000,6 +1132,29 @@ final class ExporterContainerTest {
     }
 
     @Test
+    void shouldDeliverEarlierRecordsWhenTheExporterRequestsReplayDuringExport() throws Exception {
+      // given
+      final var descriptor = new ExporterDescriptor(EXPORTER_ID, ReplayOnExport.class, Map.of());
+      exporterContainer = runtime.newContainer(descriptor, PARTITION_ID);
+      exporterContainer.configureExporter();
+      runtime.getState().setPosition(EXPORTER_ID, INITIAL_POSITION);
+      exporterContainer.initMetadata();
+      exporterContainer.openExporter();
+      final var current = mock(TypedRecord.class);
+      when(current.getPosition()).thenReturn(INITIAL_POSITION + 1);
+      final var earlier = mock(TypedRecord.class);
+      when(earlier.getPosition()).thenReturn(REPLAY_POSITION + 1);
+
+      // when
+      exporterContainer.exportRecord(new RecordMetadata(), current);
+      assertThat(exporterContainer.getPosition()).isEqualTo(REPLAY_POSITION);
+      exporterContainer.exportRecord(new RecordMetadata(), earlier);
+
+      // then
+      assertThat(((ReplayOnExport) exporterContainer.getExporter()).getRecord()).isSameAs(earlier);
+    }
+
+    @Test
     void shouldNotUpdateStateWhenReplayRequestIsRejected() throws Exception {
       // given
       final var descriptor =
@@ -1293,6 +1448,385 @@ final class ExporterContainerTest {
       assertThat(throwingExporter.getOpenCount())
           .describedAs("exporter was opened exactly once (no reopen)")
           .isEqualTo(1);
+    }
+  }
+
+  @Nested
+  class Restart {
+
+    private final List<Long> replays = new CopyOnWriteArrayList<>();
+    private final AtomicBoolean rejectReplays = new AtomicBoolean();
+    private ExporterDescriptor descriptor;
+
+    @BeforeEach
+    void beforeEach(final @TempDir Path storagePath) {
+      runtime = new ExporterContainerRuntime(storagePath);
+    }
+
+    @Test
+    void shouldBuildTheNewExporterWithTheNewArguments() throws Exception {
+      // given
+      start(FakeExporter.class, Map.of("key", "value"));
+      exporterContainer.openExporter();
+      final var current = (FakeExporter) exporterContainer.getExporter();
+
+      // when
+      restart(descriptor.withArguments(Map.of("key", "new")));
+
+      // then
+      final var restarted = (FakeExporter) exporterContainer.getExporter();
+      assertThat(restarted).isNotSameAs(current);
+      assertThat(current.isClosed()).isTrue();
+      assertThat(restarted.getContext().getConfiguration().getArguments())
+          .isEqualTo(Map.of("key", "new"));
+      assertThat(restarted.getController()).isNotNull();
+    }
+
+    @Test
+    void shouldKeepThePosition() throws Exception {
+      // given
+      start(FakeExporter.class, Map.of());
+      exporterContainer.openExporter();
+      export(1L);
+      exporterContainer.updateLastExportedRecordPosition(1L);
+      awaitPreviousCall();
+
+      // when
+      restart(descriptor.withArguments(Map.of()));
+      export(1L);
+      final var record = export(2L);
+
+      // then
+      assertThat(exporterContainer.getPosition()).isEqualTo(1L);
+      assertThat(runtime.getState().getPosition(EXPORTER_ID)).isEqualTo(1L);
+      assertThat(replays).isEmpty();
+      assertThat(((FakeExporter) exporterContainer.getExporter()).getRecord()).isSameAs(record);
+    }
+
+    @Test
+    void shouldTakeThePositionThatTheClosedExporterAcknowledges() throws Exception {
+      // given
+      start(FlushingExporter.class, Map.of());
+      exporterContainer.openExporter();
+      export(1L);
+
+      // when
+      restart(descriptor.withArguments(Map.of()));
+      awaitPreviousCall();
+
+      // then
+      assertThat(exporterContainer.getPosition()).isEqualTo(1L);
+      assertThat(runtime.getState().getPosition(EXPORTER_ID)).isEqualTo(1L);
+    }
+
+    @Test
+    void shouldReplayTheRecordsThatTheClosedExporterDidNotAcknowledge() throws Exception {
+      // given
+      start(FakeExporter.class, Map.of());
+      exporterContainer.openExporter();
+      export(1L);
+      final var acknowledged = exporterContainer.getPosition();
+
+      // when
+      restart(descriptor.withArguments(Map.of()));
+      final var record = export(1L);
+
+      // then
+      assertThat(replays).containsExactly(acknowledged);
+      assertThat(((FakeExporter) exporterContainer.getExporter()).getRecord()).isSameAs(record);
+    }
+
+    @Test
+    void shouldNotOpenTheNewExporterIfTheCurrentOneWasNotOpen() throws Exception {
+      // given
+      start(FakeExporter.class, Map.of());
+
+      // when
+      restart(descriptor.withArguments(Map.of("key", "new")));
+
+      // then
+      final var restarted = (FakeExporter) exporterContainer.getExporter();
+      assertThat(restarted.getContext().getConfiguration().getArguments())
+          .isEqualTo(Map.of("key", "new"));
+      assertThat(restarted.getController()).isNull();
+    }
+
+    @Test
+    void shouldOpenTheReplacementWhenOpenIsRequestedDuringRestart() throws Exception {
+      // given
+      start(FakeExporter.class, Map.of());
+      final var original = (FakeExporter) exporterContainer.getExporter();
+
+      // when
+      onActor(
+          () -> {
+            exporterContainer.restart(descriptor.withArguments(Map.of("key", "new")), () -> {});
+            exporterContainer.openExporter();
+            return null;
+          });
+      awaitPreviousCall();
+
+      // then
+      assertThat(original.getController()).isNull();
+      final var replacement = (FakeExporter) exporterContainer.getExporter();
+      assertThat(replacement.getController()).isSameAs(exporterContainer);
+    }
+
+    @Test
+    void shouldRetryTheRestartWhenTheReplacementCannotBeConfigured() throws Exception {
+      // given
+      start(ConfigureFailingExporter.class, Map.of("fail", new AtomicBoolean()));
+      exporterContainer.openExporter();
+      final var fail = new AtomicBoolean(true);
+
+      // when
+      final var restarted = restart(descriptor.withArguments(Map.of("fail", fail)));
+      assertThat(restarted).isNotDone();
+      fail.set(false);
+
+      // then
+      assertThat(restarted).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(((FakeExporter) exporterContainer.getExporter()).getController()).isNotNull();
+    }
+
+    @Test
+    void shouldOpenTheNewExporterWithWhatTheClosedExporterAcknowledged() throws Exception {
+      // given
+      start(MetadataFlushingExporter.class, Map.of());
+      exporterContainer.openExporter();
+      export(1L);
+
+      // when
+      restart(descriptor.withArguments(Map.of("key", "new")));
+
+      // then
+      final var restarted = (MetadataFlushingExporter) exporterContainer.getExporter();
+      assertThat(restarted.metadataOnOpen).isEqualTo("flushed".getBytes());
+      assertThat(exporterContainer.getPosition()).isEqualTo(1L);
+      assertThat(replays).isEmpty();
+    }
+
+    @Test
+    void shouldRetryARejectedReplayWithoutReopeningTheReplacement() throws Exception {
+      // given
+      start(FakeExporter.class, Map.of());
+      exporterContainer.openExporter();
+      export(1L);
+      final var acknowledged = exporterContainer.getPosition();
+      rejectReplays.set(true);
+
+      // when
+      final var restarted = restart(descriptor.withArguments(Map.of("key", "new")));
+      final var replacement = exporterContainer.getExporter();
+      assertThat(restarted).isNotDone();
+      rejectReplays.set(false);
+
+      // then
+      assertThat(restarted).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(exporterContainer.getExporter()).isSameAs(replacement);
+      assertThat(replays).containsExactly(acknowledged);
+    }
+
+    @Test
+    void shouldReplayOnlyOnceTheReplacementOpens() throws Exception {
+      // given
+      start(OpenFailingExporter.class, Map.of("fail", new AtomicBoolean()));
+      exporterContainer.openExporter();
+      export(1L);
+      final var acknowledged = exporterContainer.getPosition();
+      final var fail = new AtomicBoolean(true);
+
+      // when
+      final var restarted = restart(descriptor.withArguments(Map.of("fail", fail)));
+      assertThat(restarted).isNotDone();
+      assertThat(replays).isEmpty();
+      fail.set(false);
+
+      // then
+      assertThat(restarted).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(replays).containsExactly(acknowledged);
+    }
+
+    @Test
+    void shouldLeaveTheReplayToTheNewExporterWhenItRequestsOne() throws Exception {
+      // given
+      start(OpenReplayingExporter.class, Map.of());
+      exporterContainer.openExporter();
+      export(1L);
+      final var requested = exporterContainer.getPosition() - 1;
+
+      // when
+      restart(descriptor.withArguments(Map.of("replayTo", requested)));
+
+      // then
+      assertThat(replays).containsExactly(requested);
+      assertThat(exporterContainer.getPosition()).isEqualTo(requested);
+    }
+
+    @Test
+    void shouldNotRunTheTasksThatTheRestartedExporterScheduled() throws Exception {
+      // given
+      final var ran = new CopyOnWriteArrayList<Exporter>();
+      start(SchedulingExporter.class, Map.of("ran", ran));
+      final var current = exporterContainer.getExporter();
+
+      // when
+      onActor(
+          () -> {
+            // Use one job so the scheduled task can't run before the restart.
+            exporterContainer.openExporter();
+            exporterContainer.restart(descriptor.withArguments(Map.of("ran", ran)), () -> {});
+            return null;
+          });
+      awaitPreviousCall();
+
+      // then
+      final var restarted = exporterContainer.getExporter();
+      Awaitility.await("the new exporter's task runs").until(() -> ran.contains(restarted));
+      assertThat(ran).doesNotContain(current);
+    }
+
+    @Test
+    void shouldNotRunTheTasksOfAnExporterThatFailedToOpen() throws Exception {
+      // given
+      final var ran = new CopyOnWriteArrayList<Exporter>();
+      final var fail = new AtomicBoolean(true);
+      start(SchedulingOpenFailingExporter.class, Map.of("ran", ran, "fail", new AtomicBoolean()));
+      onActor(
+          () -> {
+            exporterContainer.openExporter();
+            return null;
+          });
+      final var restarted = restart(descriptor.withArguments(Map.of("ran", ran, "fail", fail)));
+      final var failed = exporterContainer.getExporter();
+
+      // when
+      fail.set(false);
+
+      // then
+      assertThat(restarted).succeedsWithin(Duration.ofSeconds(10));
+      final var replacement = exporterContainer.getExporter();
+      assertThat(replacement).isNotSameAs(failed);
+      Awaitility.await("the new exporter's task runs").until(() -> ran.contains(replacement));
+      assertThat(ran).doesNotContain(failed);
+    }
+
+    @Test
+    void shouldRetryARestartThatFailsAfterAnEarlierOneWasRetried() throws Exception {
+      // given
+      start(OpenFailingExporter.class, Map.of("fail", new AtomicBoolean()));
+      exporterContainer.openExporter();
+      final var first = new AtomicBoolean(true);
+      final var firstRestart = restart(descriptor.withArguments(Map.of("fail", first)));
+      first.set(false);
+      assertThat(firstRestart).succeedsWithin(Duration.ofSeconds(10));
+
+      // when
+      final var second = new AtomicBoolean(true);
+      final var secondRestart = restart(descriptor.withArguments(Map.of("fail", second)));
+      second.set(false);
+
+      // then
+      assertThat(secondRestart).succeedsWithin(Duration.ofSeconds(10));
+    }
+
+    @Test
+    void shouldRetryTheRestartWhenTheReplacementCannotBeBuilt() throws Exception {
+      // given
+      start(ConstructionFailingExporter.class, Map.of());
+      exporterContainer.openExporter();
+      final var current = exporterContainer.getExporter();
+      ConstructionFailingExporter.FAIL.set(true);
+
+      // when
+      final CompletableFuture<Void> restarted;
+      try {
+        restarted = restart(descriptor.withArguments(Map.of("key", "new")));
+        assertThat(restarted).isNotDone();
+      } finally {
+        ConstructionFailingExporter.FAIL.set(false);
+      }
+
+      // then
+      assertThat(restarted).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(exporterContainer.getExporter()).isNotSameAs(current);
+    }
+
+    @Test
+    void shouldStartOnlyTheLatestOfTwoRestartsRequestedTogether() throws Exception {
+      // given
+      start(FakeExporter.class, Map.of("key", "value"));
+      exporterContainer.openExporter();
+      export(1L);
+      final var acknowledged = exporterContainer.getPosition();
+      final var current = (FakeExporter) exporterContainer.getExporter();
+      final var onRestarted = new CopyOnWriteArrayList<String>();
+
+      // when
+      onActor(
+          () -> {
+            exporterContainer.restart(
+                descriptor.withArguments(Map.of("key", "first")), () -> onRestarted.add("first"));
+            exporterContainer.restart(
+                descriptor.withArguments(Map.of("key", "second")), () -> onRestarted.add("second"));
+            return null;
+          });
+      awaitPreviousCall();
+
+      // then
+      final var restarted = (FakeExporter) exporterContainer.getExporter();
+      assertThat(current.isClosed()).isTrue();
+      assertThat(restarted.getContext().getConfiguration().getArguments())
+          .isEqualTo(Map.of("key", "second"));
+      assertThat(restarted.getController()).isNotNull();
+      assertThat(onRestarted).containsExactly("second");
+      assertThat(replays).containsExactly(acknowledged);
+    }
+
+    private void start(
+        final Class<? extends Exporter> exporterClass, final Map<String, Object> args)
+        throws Exception {
+      descriptor =
+          runtime
+              .getRepository()
+              .validateAndAddExporterDescriptor(EXPORTER_ID, exporterClass, args);
+      exporterContainer =
+          runtime.newContainer(
+              descriptor,
+              PARTITION_ID,
+              new ExporterInitializationInfo(0, null),
+              new SimpleMeterRegistry(),
+              position -> !rejectReplays.get() && replays.add(position));
+      exporterContainer.configureExporter();
+      runtime.getState().setPosition(EXPORTER_ID, 0);
+      exporterContainer.initMetadata();
+    }
+
+    private CompletableFuture<Void> restart(final ExporterDescriptor newDescriptor) {
+      final var restarted = new CompletableFuture<Void>();
+      onActor(
+          () -> {
+            exporterContainer.restart(newDescriptor, () -> restarted.complete(null));
+            return null;
+          });
+      // The first attempt runs after the old exporter's final acknowledgements.
+      awaitPreviousCall();
+      return restarted;
+    }
+
+    private TypedRecord<?> export(final long position) {
+      final var record = mock(TypedRecord.class);
+      when(record.getPosition()).thenReturn(position);
+      exporterContainer.exportRecord(new RecordMetadata(), record);
+      return record;
+    }
+
+    private <T> T onActor(final Callable<T> callable) {
+      return runtime.getActor().getActorControl().call(callable).join();
+    }
+
+    private void awaitPreviousCall() {
+      onActor(() -> null);
     }
   }
 }

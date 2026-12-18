@@ -1,9 +1,12 @@
-plugins { id("buildlogic.server-conventions") }
+plugins {
+  id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
+}
 
 dependencies {
   implementation(project(":zeebe-exporter-api"))
   implementation(project(":zeebe-exporter-config-support"))
-  implementation(project(":zeebe-exporter-filter"))
+  api(project(":zeebe-exporter-filter"))
   implementation(project(":zeebe-protocol"))
   implementation(project(":camunda-search-client-connect"))
   api(libs.org.opensearch.client.opensearch.java)

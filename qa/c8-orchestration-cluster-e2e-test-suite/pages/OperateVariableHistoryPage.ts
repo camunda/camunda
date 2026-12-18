@@ -11,9 +11,8 @@ import {Page, Locator, expect} from '@playwright/test';
 const CHANGE_COLUMNS = {
   element: 2,
   actor: 3,
-  operation: 4,
-  value: 5,
-  time: 6,
+  value: 4,
+  time: 5,
 } as const;
 
 type ChangeColumn = keyof typeof CHANGE_COLUMNS;
@@ -37,6 +36,7 @@ export class OperateVariableHistoryPage {
   readonly emptyHeading: Locator;
   readonly emptyDescription: Locator;
   readonly changeDetails: Locator;
+  readonly changeOperation: Locator;
   readonly fullDiffDialog: Locator;
 
   constructor(page: Page) {
@@ -46,9 +46,11 @@ export class OperateVariableHistoryPage {
     this.backButton = this.panel.getByRole('button', {
       name: 'Back to variables',
     });
-    this.scope = this.panel.locator('dt:text-is("Scope") + dd');
-    this.currentValue = this.panel.locator('dt:text-is("Current value") + dd');
-    this.count = this.panel.getByText(/^\d+ of \d+\+? changes?$/);
+    this.scope = this.panel.getByText(/^(Global|Local · .+)$/);
+    this.currentValue = this.panel.locator(
+      'dt:text-is("Current value") + dd > div > :first-child',
+    );
+    this.count = this.panel.getByText(/^\d+\+? changes?$/);
     this.changesTable = this.panel.getByRole('table', {name: /^Changes of /});
     this.changeRows = this.changesTable.getByRole('row').filter({
       has: page.getByRole('button', {name: /^(Expand|Collapse) change$/}),
@@ -76,8 +78,11 @@ export class OperateVariableHistoryPage {
       "This cluster hasn't recorded any changes to this variable.",
     );
     this.changeDetails = this.changesTable.getByRole('row').filter({
-      has: page.getByRole('button', {name: 'Open full diff'}),
+      has: page.getByRole('button', {name: /^Open full (diff|value)$/}),
     });
+    this.changeOperation = this.changeDetails.locator(
+      'dt:text-is("Operation") + dd',
+    );
     this.fullDiffDialog = page.getByRole('dialog', {name: /^Change of /});
   }
 
@@ -155,7 +160,7 @@ export class OperateVariableHistoryPage {
 
   async openFullDiff(): Promise<void> {
     await this.changeDetails
-      .getByRole('button', {name: 'Open full diff'})
+      .getByRole('button', {name: /^Open full (diff|value)$/})
       .click();
     await expect(this.fullDiffDialog).toBeVisible();
   }

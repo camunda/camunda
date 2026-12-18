@@ -8,6 +8,7 @@
 package io.camunda.migration.es9.migrate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
@@ -28,6 +29,9 @@ import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.es.Retrier;
+import io.camunda.migration.es9.es.StateStore;
+import io.camunda.migration.es9.es.SupersededException;
+import io.camunda.migration.es9.es.TestFences;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -37,6 +41,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -47,6 +52,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
 
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final String DATED = "zeebe-record-job_8.2.0_2023-01-01";
+  private static final String JOB = "job";
   private static final String ALIAS = "es9-copy-test-alias";
   private static final String POLICY = "es9-copy-test-policy";
   private static final int FIRST_ES8_VERSION = 8_000_000;
@@ -73,6 +79,8 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         "DELETE",
         url + "/" + PreflightChecks.TMP_PREFIX + DATED + "?ignore_unavailable=true",
         null);
+    // a redo counted by one test must not leak into the next
+    http("DELETE", url + "/" + StateStore.INDEX + "?ignore_unavailable=true", null);
     http("DELETE", url + "/_ilm/policy/" + POLICY, null, 404);
   }
 
@@ -186,6 +194,128 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   }
 
   @Test
+  void shouldNotRedoTheCopyAgainInARetriedPodOfTheSameJob() throws Exception {
+    // given: a pod of the job that already used the redo of the index on a failed verification
+    restore(DATED);
+    final var firstPod = TestFences.acquired(client, JOB);
+    firstPod.write(doc -> doc.withRedoOf(DATED));
+    final var blockCalls = new AtomicInteger();
+    final var writingTransport =
+        new HookedTransport(
+            client._transport(),
+            "es/indices.put_settings",
+            request -> {
+              // the odd calls set the replicas of the temp copy, the even ones block it
+              final var call = blockCalls.incrementAndGet();
+              if (call % 2 == 0) {
+                client.index(i -> i.index(DATED).document(Map.of("a", "w" + call)));
+              }
+            });
+
+    // when: the retried pod fails the verification once
+    final var copied = copier(new ElasticsearchClient(writingTransport)).copy(DATED);
+
+    // then: it keeps the redo count and gives up without a second attempt
+    assertThat(copied).isFalse();
+    assertThat(blockCalls).hasValue(2);
+    assertThat(TestFences.acquired(client, JOB).state().redo()).containsEntry(DATED, 1);
+    assertThat(createdVersion(state(DATED))).isLessThan(FIRST_ES8_VERSION);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldAllowOneRedoAgainInANewJob() throws Exception {
+    // given: the previous job used the redo of the index
+    restore(DATED);
+    TestFences.acquired(client, JOB).write(doc -> doc.withRedoOf(DATED));
+    final var blockCalls = new AtomicInteger();
+    final var writingTransport =
+        new HookedTransport(
+            client._transport(),
+            "es/indices.put_settings",
+            request -> {
+              // the first block of the temp copy takes a write, the second one does not
+              if (blockCalls.incrementAndGet() == 2) {
+                client.index(i -> i.index(DATED).document(Map.of("a", "2")));
+              }
+            });
+    final var retrier = new Retrier();
+    final var newJob = TestFences.acquired(client, "next-job");
+    final var copyClient = new ElasticsearchClient(writingTransport);
+    final var copier =
+        new IndexCopier(
+            new IndexOperations(copyClient, retrier, settings(Map.of())),
+            new ClusterInspector(copyClient, retrier),
+            new IndexDeleter(copyClient, retrier, newJob),
+            newJob);
+
+    // when
+    final var copied = copier.copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(newJob.state().redo()).containsEntry(DATED, 1);
+  }
+
+  @Test
+  void shouldDeleteNothingWhenAnotherJobTakesOverBeforeTheSourceIsDeleted() throws Exception {
+    // given: the state document is taken over when the temp copy is marked as swap started, the
+    // last step before the source is deleted
+    restore(DATED);
+    final var markerWrites = new AtomicInteger();
+    final var takingOver =
+        new HookedTransport(
+            client._transport(),
+            "es/indices.put_mapping",
+            request -> {
+              if (markerWrites.incrementAndGet() == 3) {
+                TestFences.acquired(client, "other-job");
+              }
+            });
+
+    // when
+    final var copy =
+        (ThrowingCallable) () -> copier(new ElasticsearchClient(takingOver)).copy(DATED);
+
+    // then
+    assertThatThrownBy(copy)
+        .isInstanceOfSatisfying(
+            SupersededException.class, e -> assertThat(e.sameJobOrMissing()).isFalse());
+    assertThat(createdVersion(state(DATED))).isLessThan(FIRST_ES8_VERSION);
+    assertThat(indexExists(PreflightChecks.TMP_PREFIX + DATED)).isTrue();
+  }
+
+  @Test
+  void shouldDeleteNothingWhenAPodOfTheSameJobTakesOverBeforeTheTempCopyIsDeleted()
+      throws Exception {
+    // given: the state document is taken over once the clone is green, right before the temp copy
+    // is deleted
+    restore(DATED);
+    final var tmp = PreflightChecks.TMP_PREFIX + DATED;
+    final var takingOver =
+        new HookedTransport(
+            client._transport(),
+            "es/cluster.health",
+            request -> {
+              final var indices = ((HealthRequest) request).index();
+              if (indices.contains(DATED) && !indices.contains(tmp)) {
+                TestFences.acquired(client, JOB);
+              }
+            });
+
+    // when
+    final var copy =
+        (ThrowingCallable) () -> copier(new ElasticsearchClient(takingOver)).copy(DATED);
+
+    // then: the clone is done, and the temp copy is left for the pod that took over
+    assertThatThrownBy(copy)
+        .isInstanceOfSatisfying(
+            SupersededException.class, e -> assertThat(e.sameJobOrMissing()).isTrue());
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(indexExists(tmp)).isTrue();
+  }
+
+  @Test
   void shouldCopyAnOverwriteThatIsNotRefreshedYet() throws Exception {
     // given: an acknowledged overwrite that no refresh has made searchable
     restore(DATED);
@@ -225,6 +355,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     // when
     final var waitingClient = new ElasticsearchClient(waitingTransport);
     final var retrier = new Retrier();
+    final var fence = TestFences.acquired(client, JOB);
     // a slice of one second, so that the wait that runs out does not take the 20 seconds of a run
     final var copier =
         new IndexCopier(
@@ -233,7 +364,8 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
                 retrier,
                 settings(Map.of(MigratorSettings.WAIT_SLICE_VARIABLE, "1s"))),
             new ClusterInspector(waitingClient, retrier),
-            new IndexDeleter(waitingClient, retrier));
+            new IndexDeleter(waitingClient, retrier, fence),
+            fence);
     final var copied = copier.copy(DATED);
 
     // then
@@ -331,16 +463,22 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
             .formatted(DATED, ALIAS));
   }
 
-  private static IndexCopier copier() {
+  private static IndexCopier copier() throws IOException {
     return copier(client);
   }
 
-  private static IndexCopier copier(final ElasticsearchClient copyClient) {
+  private static IndexCopier copier(final ElasticsearchClient copyClient) throws IOException {
     final var retrier = new Retrier();
+    final var fence = TestFences.acquired(client, JOB);
     return new IndexCopier(
         new IndexOperations(copyClient, retrier, settings(Map.of())),
         new ClusterInspector(copyClient, retrier),
-        new IndexDeleter(copyClient, retrier));
+        new IndexDeleter(copyClient, retrier, fence),
+        fence);
+  }
+
+  private static boolean indexExists(final String index) throws IOException {
+    return client.indices().exists(e -> e.index(index)).value();
   }
 
   private static IndexState state(final String index) throws IOException {
@@ -364,7 +502,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         .indices()
         .keySet()
         .stream()
-        .filter(n -> !n.startsWith("."))
+        .filter(n -> !n.startsWith(".") && !n.equals(StateStore.INDEX))
         .toList();
   }
 

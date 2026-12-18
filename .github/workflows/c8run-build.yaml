@@ -73,10 +73,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          use_wif: true
 
   test_c8run_unittests:
     permissions:
@@ -119,10 +116,7 @@ jobs:
         with:
           job_name: "test_c8run_unittests/${{ matrix.os }}"
           build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          use_wif: true
 
   camunda-dist-build:
     permissions:
@@ -139,9 +133,8 @@ jobs:
 
       - uses: ./.github/actions/setup-build
         with:
-          dockerhub-readonly: true
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-role: smx-gha-c8run
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
@@ -172,10 +165,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          use_wif: true
 
   test_c8run_on_unix:
     permissions:
@@ -204,7 +194,6 @@ jobs:
         uses: ./.github/actions/setup-c8run
         with:
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           os: ${{ matrix.os }}
@@ -223,7 +212,8 @@ jobs:
           path: ${{ env.C8RUN_E2E_DIR }}/log/*.log
           retention-days: 10
 
-      - name: Import Secrets
+      - name: Read failure notification webhook
+        if: ${{ failure() && github.event_name == 'schedule' }}
         id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
@@ -232,6 +222,7 @@ jobs:
           role: smx-gha-c8run
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          exportEnv: false
           secrets: |
             secret/data/products/smx/ci/slack-webhooks SLACK_DISTRO_BOT_WEBHOOK;
 
@@ -260,10 +251,7 @@ jobs:
         with:
           job_name: "test_c8run_on_unix/${{ matrix.os }}"
           build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          use_wif: true
 
   test_c8run_e2e_on_windows:
     permissions:
@@ -292,10 +280,11 @@ jobs:
           role: smx-gha-c8run
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          exportEnv: false
           secrets: |
             secret/data/products/smx/ci/nexus-c8run USER | NEXUS_USERNAME;
             secret/data/products/smx/ci/nexus-c8run PASSWORD | NEXUS_PASSWORD;
-            secret/data/products/smx/ci/slack-webhooks SLACK_DISTRO_BOT_WEBHOOK;
+            ${{ github.event_name == 'schedule' && 'secret/data/products/smx/ci/slack-webhooks SLACK_DISTRO_BOT_WEBHOOK;' || '' }}
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -426,10 +415,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          use_wif: true
 
   test_c8run_physical_tenant_selection:
     name: C8Run Tenant Selection ${{ matrix.os }}
@@ -450,7 +436,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     permissions:
-      id-token: write # Vault JWT login
+      id-token: write
       contents: read
     defaults:
       run:
@@ -526,10 +512,7 @@ jobs:
         with:
           job_name: "test_c8run_physical_tenant_selection/${{ matrix.os }}"
           build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          use_wif: true
 
   test_c8run_physical_tenant_isolation:
     name: C8Run Tenant Isolation ${{ matrix.os }}${{ matrix.name_suffix }}
@@ -557,7 +540,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     permissions:
-      id-token: write # Vault JWT login
+      id-token: write
       contents: read
     env:
       C8RUN_SECRETS_MODE: ${{ matrix.secrets_mode }}
@@ -667,7 +650,4 @@ jobs:
         with:
           job_name: "test_c8run_physical_tenant_isolation/${{ matrix.os }}${{ matrix.name_suffix }}"
           build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          use_wif: true

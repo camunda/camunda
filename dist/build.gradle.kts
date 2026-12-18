@@ -25,6 +25,7 @@ import org.openapitools.generator.gradle.plugin.tasks.GenerateTask
 plugins {
   id("buildlogic.server-conventions")
   id("buildlogic.container-test-conventions")
+  id("buildlogic.integration-test-conventions")
   distribution
   id("buildlogic.distribution-dependency-report-conventions")
   alias(libs.plugins.spring.boot)
