@@ -32,6 +32,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.filter.data.date.Dat
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ProcessFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.util.ProcessFilterBuilder;
+import io.camunda.optimize.service.db.reader.AgentDefinitionReader;
 import io.camunda.optimize.service.db.report.ExecutionContext;
 import io.camunda.optimize.service.db.report.MinMaxStatDto;
 import io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan;
@@ -42,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 class AgentRunExecutionPlanInterpreterTest {
@@ -128,10 +130,11 @@ class AgentRunExecutionPlanInterpreterTest {
 
     // when
     AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
-        tenantIdsByKey -> {
-          requests.add(tenantIdsByKey);
-          return List.of();
-        },
+        reader(
+            tenantIdsByKey -> {
+              requests.add(tenantIdsByKey);
+              return List.of();
+            }),
         reportData);
 
     // then
@@ -155,12 +158,13 @@ class AgentRunExecutionPlanInterpreterTest {
     // when
     final Map<String, Set<String>> agentIdsByTenant =
         AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
-            tenantIdsByKey ->
-                List.of(
-                    agentDefinition("process-a:agent-1", "tenant-1"),
-                    agentDefinition("process-a:agent-2", "tenant-1"),
-                    agentDefinition("process-a:agent-1", "tenant-2"),
-                    agentDefinition("process-a:agent-3", null)),
+            reader(
+                tenantIdsByKey ->
+                    List.of(
+                        agentDefinition("process-a:agent-1", "tenant-1"),
+                        agentDefinition("process-a:agent-2", "tenant-1"),
+                        agentDefinition("process-a:agent-1", "tenant-2"),
+                        agentDefinition("process-a:agent-3", null))),
             reportData);
 
     // then
@@ -180,10 +184,11 @@ class AgentRunExecutionPlanInterpreterTest {
     // when
     final Map<String, Set<String>> agentIdsByTenant =
         AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
-            tenantIdsByKey -> {
-              assertThat(tenantIdsByKey).isEmpty();
-              return List.of();
-            },
+            reader(
+                tenantIdsByKey -> {
+                  assertThat(tenantIdsByKey).isEmpty();
+                  return List.of();
+                }),
             reportData);
 
     // then
@@ -207,5 +212,22 @@ class AgentRunExecutionPlanInterpreterTest {
     final ProcessReportDataDto reportData = new ProcessReportDataDto();
     reportData.setFilter(filters);
     return reportData;
+  }
+
+  private static AgentDefinitionReader reader(
+      final Function<Map<String, Set<String>>, List<AgentDefinitionDto>> agentDefinitions) {
+    return new AgentDefinitionReader() {
+      @Override
+      public List<AgentDefinitionDto> getAgentDefinitions(
+          final Map<String, Set<String>> tenantIdsByProcessDefinitionKey) {
+        return agentDefinitions.apply(tenantIdsByProcessDefinitionKey);
+      }
+
+      @Override
+      public Set<String> getProcessDefinitionKeysWithAgents(
+          final Map<String, Set<String>> tenantIdsByProcessDefinitionKey) {
+        throw new UnsupportedOperationException();
+      }
+    };
   }
 }

@@ -176,10 +176,14 @@ public class DefinitionRestService {
   public List<DefinitionKeyResponseDto> getDefinitionKeys(
       @PathVariable(name = "type") final DefinitionType type,
       @RequestParam(name = "filterByCollectionScope", required = false) final String collectionId,
+      @RequestParam(name = "onlyWithAgents", defaultValue = "false") final boolean onlyWithAgents,
       final HttpServletRequest request) {
     final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
 
-    final List<DefinitionResponseDto> definitions = getDefinitions(type, collectionId, userId);
+    List<DefinitionResponseDto> definitions = getDefinitions(type, collectionId, userId);
+    if (onlyWithAgents && type == DefinitionType.PROCESS) {
+      definitions = definitionService.filterProcessDefinitionsWithAgents(definitions);
+    }
     return definitions.stream()
         .map(definition -> new DefinitionKeyResponseDto(definition.getKey(), definition.getName()))
         .collect(Collectors.toList());

@@ -79,4 +79,43 @@ public class AgentDefinitionReaderOS implements AgentDefinitionReader {
     }
     return OpensearchReaderUtil.extractAggregatedResponseValues(response);
   }
+
+  @Override
+  public Set<String> getProcessDefinitionKeysWithAgents(
+      final Map<String, Set<String>> tenantIdsByProcessDefinitionKey) {
+    if (tenantIdsByProcessDefinitionKey.isEmpty()) {
+      return Set.of();
+    }
+    final SearchRequest.Builder searchRequest =
+        new SearchRequest.Builder()
+            .index(AGENT_DEFINITION_INDEX_NAME)
+            .size(LIST_FETCH_LIMIT)
+            .query(
+                QueryDSL.stringTerms(
+                    AgentDefinitionIndex.PROCESS_DEFINITION_KEY,
+                    tenantIdsByProcessDefinitionKey.keySet()))
+            .source(
+                src ->
+                    src.filter(
+                        f ->
+                            f.includes(
+                                AgentDefinitionIndex.PROCESS_DEFINITION_KEY,
+                                AgentDefinitionIndex.TENANT_ID)))
+            .scroll(
+                RequestDSL.time(
+                    String.valueOf(
+                        configurationService
+                            .getOpenSearchConfiguration()
+                            .getScrollTimeoutInSeconds())));
+    final OpenSearchDocumentOperations.AggregatedResult<Hit<AgentDefinitionDto>> response;
+    try {
+      response = osClient.retrieveAllScrollResults(searchRequest, AgentDefinitionDto.class);
+    } catch (final IOException e) {
+      throw new OptimizeRuntimeException(
+          "Was not able to retrieve the processes with agent definitions!", e);
+    }
+    return AgentDefinitionReader.keysOnGivenTenants(
+        OpensearchReaderUtil.extractAggregatedResponseValues(response),
+        tenantIdsByProcessDefinitionKey);
+  }
 }
