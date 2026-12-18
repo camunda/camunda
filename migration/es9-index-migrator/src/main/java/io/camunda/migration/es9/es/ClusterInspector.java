@@ -481,8 +481,9 @@ public final class ClusterInspector {
 
   /**
    * The reindex and by-query tasks that run now and that this migrator did not start, such as the
-   * ones Optimize leaves behind in Elasticsearch after its pod is gone. Our own reindex tasks carry
-   * an {@code X-Opaque-Id} that starts with {@code es9-migration-}.
+   * ones Optimize leaves behind in Elasticsearch after its pod is gone. Our own reindex tasks, and
+   * their slices, carry an {@code X-Opaque-Id} that starts with {@code es9-migration-}. A child
+   * task counts too: its parent may be a task of another action that the listing does not include.
    */
   public List<String> foreignWriteTasks() throws IOException {
     final var listing =
@@ -503,7 +504,6 @@ public final class ClusterInspector {
             });
     return listing.nodes().values().stream()
         .flatMap(node -> node.tasks().values().stream())
-        .filter(task -> task.parentTaskId() == null)
         .filter(
             task -> {
               final var opaqueId = task.headers().get("X-Opaque-Id");
