@@ -5,7 +5,7 @@
 # files: it cannot pass -c, --plugin or any other flag that loads code it wrote,
 # and eslint goes through oc-agent-eslint for the lookups flags cannot close.
 # None of the three tools runs the code it checks. The model key is not passed on.
-# Installed as /usr/local/bin/agent-lint.
+# Installed as /usr/libexec/oc-agent/agent-lint.
 #
 # Usage: agent-lint tsc
 #        agent-lint prettier <file>...
@@ -40,11 +40,11 @@ case "$tool" in
     ;;
   prettier)
     [ "$#" -gt 0 ] || usage
-    run /usr/local/bin/oc-agent-eslint --prettier "$@"
+    run /usr/libexec/oc-agent/oc-agent-eslint --prettier "$@"
     ;;
   eslint)
     [ "$#" -gt 0 ] || usage
-    run /usr/local/bin/oc-agent-eslint --fix "$@"
+    run /usr/libexec/oc-agent/oc-agent-eslint --fix "$@"
     ;;
   *)
     usage

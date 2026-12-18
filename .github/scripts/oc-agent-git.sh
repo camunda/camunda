@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The git commands an OC fix agent may run to record its changes, which have to
 # write the workspace and so run as the runner user, not the sandbox user.
-# Installed root-owned as /usr/local/bin/agent-git by oc-agent-sandbox-setup.sh.
+# Installed root-owned as /usr/libexec/oc-agent/agent-git by oc-agent-sandbox-setup.sh.
 #
 # Usage: agent-git branch|switch|add|commit [<args>...]
 #        agent-git --verify   (used by the job: only checks the config)

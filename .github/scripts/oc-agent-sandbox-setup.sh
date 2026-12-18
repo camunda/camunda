@@ -51,18 +51,50 @@ sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 /run/oc-agent
 printf '%s\n' "$suite" | sudo tee /etc/oc-agent/suite >/dev/null
 printf '%s\n' "$node_path" | sudo tee /etc/oc-agent/path >/dev/null
 
-sudo install -m 755 "$scripts/oc-agent-ro.sh" /usr/local/bin/agent-ro
-sudo install -m 755 "$scripts/oc-agent-lint.sh" /usr/local/bin/agent-lint
-sudo install -m 755 "$scripts/oc-agent-eslint.sh" /usr/local/bin/oc-agent-eslint
-sudo install -m 755 "$scripts/unskip-run-tests.sh" /usr/local/bin/unskip-run-tests
-sudo install -m 755 "$scripts/oc-agent-playwright.sh" /usr/local/bin/oc-agent-playwright
-sudo install -m 755 "$scripts/oc-agent-kill.sh" /usr/local/bin/oc-agent-kill
-sudo install -m 755 "$scripts/oc-agent-git.sh" /usr/local/bin/agent-git
-sudo install -m 755 "$scripts/oc-agent-tool-hook.py" /usr/local/bin/oc-agent-tool-hook
-sudo install -m 755 "$scripts/oc-agent-copy-regular.py" /usr/local/bin/oc-agent-copy-regular
+# The wrappers and the tool hook live in a directory only root can change:
+# hosted images leave /usr/local/bin open to every user, and a hook or wrapper
+# the agent user swapped would run as this user, with the model key.
+bin=/usr/libexec/oc-agent
+sudo install -d -o root -g root -m 755 "$bin"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-exec.sh" "$bin/oc-agent-exec"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-ro.sh" "$bin/agent-ro"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-lint.sh" "$bin/agent-lint"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-eslint.sh" "$bin/oc-agent-eslint"
+sudo install -o root -g root -m 755 "$scripts/unskip-run-tests.sh" "$bin/unskip-run-tests"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-playwright.sh" "$bin/oc-agent-playwright"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-kill.sh" "$bin/oc-agent-kill"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-git.sh" "$bin/agent-git"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-tool-hook.py" "$bin/oc-agent-tool-hook"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-copy-regular.py" "$bin/oc-agent-copy-regular"
+# Later steps, Claude Code's included, find the wrappers here before anything else.
+[ -z "${GITHUB_PATH:-}" ] || echo "$bin" >> "$GITHUB_PATH"
+
+# Everything else this user runs must be out of the agent user's reach too:
+# hosted images make /usr/local/bin, /usr/local/lib/node_modules and /opt
+# writable by everyone, and node, npx and Claude Code itself live there. Take
+# other users' write access away under each directory on PATH, the global npm
+# prefix, /usr/local and /opt, and from any parent of them that would let the
+# directory be swapped (a sticky one, such as /tmp, would not).
+protected=(/usr/local /opt "$(npm prefix -g 2>/dev/null || true)")
+IFS=: read -ra path_dirs <<< "$PATH"
+protected+=("${path_dirs[@]}")
+for dir in "${protected[@]}"; do
+  [ -n "$dir" ] && [ -e "$dir" ] || continue
+  case "$dir" in "$HOME" | "$HOME"/*) continue ;; esac
+  sudo find "$dir" -xdev ! -type l -perm -o+w -exec chmod o-w {} +
+  parent=$dir
+  while [ "$parent" != / ]; do
+    parent=$(dirname "$parent")
+    if [ -n "$(find "$parent" -maxdepth 0 -perm -o+w ! -perm -1000)" ]; then
+      sudo chmod o-w "$parent"
+    fi
+  done
+  printf '%s\n' "$dir"
+done | sudo tee /etc/oc-agent/protected >/dev/null
+
 sudo install -d -m 755 /etc/oc-agent/cwd
 jq -n '{hooks: {PreToolUse: [{matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
-                              hooks: [{type: "command", command: "/usr/local/bin/oc-agent-tool-hook"}]}]}}' \
+                              hooks: [{type: "command", command: "/usr/libexec/oc-agent/oc-agent-tool-hook"}]}]}}' \
   | sudo tee /etc/oc-agent/claude-settings.json >/dev/null
 
 # agent-git and the jobs that run git after the agent check the workspace's
@@ -84,11 +116,11 @@ for ipt in iptables ip6tables; do
   fi
 done
 
-if sudo -n -u agent -- env -i PATH=/usr/bin:/bin curl -sS -m 10 -o /dev/null https://github.com 2>/dev/null; then
+if sudo -n "$bin/oc-agent-exec" -- env -i PATH=/usr/bin:/bin curl -sS -m 10 -o /dev/null https://github.com 2>/dev/null; then
   echo "::error::the agent user can still reach the network"
   exit 1
 fi
-if sudo -n -u agent -- test -r "$HOME"; then
+if sudo -n "$bin/oc-agent-exec" -- test -r "$HOME"; then
   echo "::error::the agent user can still read ${HOME}"
   exit 1
 fi

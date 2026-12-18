@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Claude Code PreToolUse hook for the OC agents (see oc-agent-sandbox-setup.sh).
 
-Installed root-owned as /usr/local/bin/oc-agent-tool-hook and named by
+Installed root-owned as /usr/libexec/oc-agent/oc-agent-tool-hook and named by
 /etc/oc-agent/claude-settings.json, which every OC agent job passes to Claude
 with --settings.
 

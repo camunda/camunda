@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Runs a command as the unprivileged `agent` user (see oc-agent-sandbox-setup.sh).
+# Every wrapper hands off to the agent user through it. Installed root-owned as
+# /usr/libexec/oc-agent/oc-agent-exec and run through sudo.
+#
+# iptables refuses DNS for the agent user, but the local resolver also answers
+# over its varlink socket and D-Bus, which iptables never sees. So the command
+# runs in a mount namespace of its own where those sockets are hidden. With
+# --no-network it also gets a network namespace with no interface up; test runs
+# go without it, since the environment they test listens on the host's loopback.
+#
+# Usage: sudo -n oc-agent-exec [--no-network] -- <command> [args]...
+set -euo pipefail
+
+unshare_args=(--mount --propagation private)
+if [ "${1:-}" = "--no-network" ]; then
+  unshare_args+=(--net)
+  shift
+fi
+[ "${1:-}" = "--" ] && shift
+[ "$#" -gt 0 ] || { echo "usage: oc-agent-exec [--no-network] -- <command> [args]..." >&2; exit 2; }
+[ "$(id -u)" = 0 ] || { echo "oc-agent-exec: must run as root, through sudo" >&2; exit 1; }
+
+# shellcheck disable=SC2016 # expanded by the inner shell
+exec unshare "${unshare_args[@]}" -- /bin/bash -c '
+  for dir in /run/systemd/resolve /run/dbus /run/nscd; do
+    if [ -d "$dir" ] && [ ! -L "$dir" ]; then
+      mount -t tmpfs -o mode=000,size=4k oc-agent-hidden "$dir" || exit 1
+    fi
+  done
+  exec setpriv --reuid=agent --regid=agent --init-groups -- "$@"' oc-agent-exec "$@"

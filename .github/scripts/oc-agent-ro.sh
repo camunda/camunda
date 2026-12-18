@@ -3,7 +3,7 @@
 # (see oc-agent-sandbox-setup.sh), so an option that runs or writes something,
 # such as `git grep -O<cmd>` or `git log --output=<file>`, gets nothing: the
 # agent user holds no credential, cannot write the workspace and has no network.
-# Installed as /usr/local/bin/agent-ro.
+# Installed as /usr/libexec/oc-agent/agent-ro.
 #
 # Usage: agent-ro <command> [args...]
 #   Runs from the workspace's repository root, so relative paths start there.
@@ -35,7 +35,7 @@ flock -w 1900 9 || { echo "agent-ro: another sandbox call is still running" >&2;
 
 cd "$(cat /etc/oc-agent/repo)" || exit 1
 status=0
-sudo -n -u agent -- env -i \
+sudo -n /usr/libexec/oc-agent/oc-agent-exec --no-network -- env -i \
   HOME=/home/agent \
   PATH="$(cat /etc/oc-agent/path)" \
   LANG=C.UTF-8 \
@@ -43,5 +43,5 @@ sudo -n -u agent -- env -i \
   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' \
   GIT_OPTIONAL_LOCKS=0 GIT_PAGER=cat PAGER=cat \
   timeout --kill-after=10 120 "$cmd" "$@" 9>&- || status=$?
-/usr/local/bin/oc-agent-kill || exit 1
+/usr/libexec/oc-agent/oc-agent-kill || exit 1
 exit "$status"

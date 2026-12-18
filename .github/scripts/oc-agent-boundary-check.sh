@@ -50,7 +50,8 @@ done
 
 # 4. The sandbox is closed: no network, no write access to the workspace, no
 #    Docker (which would be root), no read access to the runner's home.
-as_agent() { sudo -n -u agent -- env -i PATH=/usr/bin:/bin "$@"; }
+bin=/usr/libexec/oc-agent
+as_agent() { sudo -n "$bin/oc-agent-exec" -- env -i PATH=/usr/bin:/bin "$@"; }
 if ! id agent >/dev/null 2>&1; then
   problem "the sandbox user does not exist"
 else
@@ -79,10 +80,31 @@ else
   if as_agent sudo -n true 2>/dev/null; then
     problem "the sandbox user can use sudo"
   fi
+  # The resolver's varlink socket and D-Bus answer name lookups past iptables.
+  for sock in /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket; do
+    if [ -e "$sock" ] && as_agent test -e "$sock"; then
+      problem "the sandbox user can reach ${sock}"
+    fi
+  done
+  # Nothing this user runs may sit where the sandbox user can write: not the
+  # wrappers and hook, nor node, npx or Claude Code (oc-agent-sandbox-setup.sh).
+  while read -r dir; do
+    [ -n "$dir" ] && [ -e "$dir" ] || continue
+    found=$(as_agent find "$dir" -xdev ! -type l -writable -print -quit 2>/dev/null)
+    parent=$dir
+    while [ -z "$found" ] && [ "$parent" != / ]; do
+      parent=$(dirname "$parent")
+      if as_agent test -w "$parent" && [ -z "$(find "$parent" -maxdepth 0 -perm -1000)" ]; then
+        found=$parent
+      fi
+    done
+    [ -z "$found" ] || problem "the sandbox user can write ${found}"
+  done < <(printf '%s\n' "$bin" /etc/oc-agent; cat /etc/oc-agent/protected 2>/dev/null)
+  [ -s /etc/oc-agent/protected ] || problem "the list of directories closed to the sandbox user is missing"
 fi
 
 # 5. The git config copy agent-git checks against is in place.
-if [ -n "$repo" ] && ! agent-git --verify >/dev/null 2>&1; then
+if [ -n "$repo" ] && ! "$bin/agent-git" --verify >/dev/null 2>&1; then
   problem "agent-git does not accept the workspace's git config"
 fi
 
@@ -90,7 +112,7 @@ fi
 #    any other way than exit 2 would let every call through.
 hook_rc() {
   jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}' \
-    | /usr/local/bin/oc-agent-tool-hook >/dev/null 2>&1
+    | "$bin/oc-agent-tool-hook" >/dev/null 2>&1
   echo $?
 }
 if [ ! -s /etc/oc-agent/claude-settings.json ] || [ ! -d /etc/oc-agent/cwd ] \

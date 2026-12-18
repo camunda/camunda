@@ -145,7 +145,7 @@ run_family() {
     [ -z "${!name+set}" ] || env_args+=(--env "${name}=${!name}")
   done
   local rc=0
-  /usr/local/bin/oc-agent-playwright "${env_args[@]}" --env "V2_STATELESS_TESTS=${v2_stateless}" \
+  /usr/libexec/oc-agent/oc-agent-playwright "${env_args[@]}" --env "V2_STATELESS_TESTS=${v2_stateless}" \
     --report "$report" -- "${projects[@]}" --grep "$pattern" --forbid-only "${files[@]}" || rc=$?
   return "$rc"
 }
@@ -153,7 +153,7 @@ run_family() {
 # run_tests runs in a subshell, so its caller checks here that no process of
 # the sandbox user is left before it trusts anything the run produced.
 sandbox_clean() {
-  /usr/local/bin/oc-agent-kill || { echo "::error::processes of the sandbox user survived a test run"; exit 1; }
+  /usr/libexec/oc-agent/oc-agent-kill || { echo "::error::processes of the sandbox user survived a test run"; exit 1; }
 }
 
 # Runs each family of the given tests in its own invocation and prints the

@@ -2,13 +2,16 @@
 # Runs `playwright test` on a copy of the suite as the unprivileged `agent` user
 # (see oc-agent-sandbox-setup.sh), for every job step that runs test code an
 # agent wrote or may have changed: unskip-run-tests and the nightly fix verify.
-# Installed root-owned as /usr/local/bin/oc-agent-playwright. The agent itself
+# Installed root-owned as /usr/libexec/oc-agent/oc-agent-playwright. The agent itself
 # is never offered it: it would choose the arguments.
 #
 # The agent user holds no credential, cannot read the runner user's home or
 # processes, and reaches nothing but loopback, where the verify environment
 # listens. Each run copies the suite (/etc/oc-agent/suite) to /home/agent/run,
 # so the reports land there, and ends by killing every process of the agent user.
+# It starts from a fresh HOME and no temporary file of the agent user, so nothing
+# an earlier run or agent-ro call left (an ~/.npmrc that preloads code, say)
+# reaches this one.
 #
 # Usage: oc-agent-playwright [--env NAME=VALUE]... [--report <file>] -- <playwright test args>...
 #   --env     passes one variable to the run; only the names below are accepted
@@ -58,10 +61,12 @@ done
 suite=$(cat /etc/oc-agent/suite)
 node_path=$(cat /etc/oc-agent/path)
 run=/home/agent/run
+home=/home/agent/home
 
 as_agent() {
-  sudo -n -u agent -- env -i \
-    HOME=/home/agent \
+  sudo -n /usr/libexec/oc-agent/oc-agent-exec -- env -i \
+    HOME="$home" \
+    npm_config_userconfig=/dev/null \
     PATH="$node_path" \
     LANG=C.UTF-8 \
     CI=true \
@@ -75,9 +80,10 @@ as_agent() {
 exec 9>/run/oc-agent/sandbox.lock || exit 1
 flock -w 1900 9 || { echo "oc-agent-playwright: another sandbox call is still running" >&2; exit 1; }
 
-/usr/local/bin/oc-agent-kill || exit 1
-as_agent rm -rf "$run" || exit 1
-as_agent mkdir -p "$run" || exit 1
+/usr/libexec/oc-agent/oc-agent-kill || exit 1
+sudo -n find /tmp /var/tmp /dev/shm -xdev -mindepth 1 -user agent -delete || exit 1
+as_agent rm -rf "$run" "$home" || exit 1
+as_agent mkdir -p "$run" "$home" || exit 1
 tar -C "$suite" --exclude=./node_modules --exclude=./html-report --exclude=./json-report \
     --exclude=./test-results -cf - . | as_agent tar -C "$run" -xf - || exit 1
 as_agent ln -s "$suite/node_modules" "$run/node_modules" || exit 1
@@ -88,13 +94,14 @@ as_agent timeout --kill-after=30 1800 npx --no-install playwright test "$@" || s
 
 # Nothing the tests started may outlive the run, so no process of the agent
 # user is left to change what the runner reads next.
-/usr/local/bin/oc-agent-kill || exit 1
+/usr/libexec/oc-agent/oc-agent-kill || exit 1
 if [ -n "$report" ]; then
   # Read as the agent user, so a symlink the tests left cannot reach a runner
   # file, and only a regular file under the cap: a FIFO or /dev/zero cannot
   # hang the job or fill the disk.
   # shellcheck disable=SC2024 # only the read needs the agent user
-  if ! timeout 60 sudo -n -u agent -- /usr/bin/python3 -I /usr/local/bin/oc-agent-copy-regular \
+  if ! timeout 60 sudo -n /usr/libexec/oc-agent/oc-agent-exec --no-network -- \
+      /usr/bin/python3 -I /usr/libexec/oc-agent/oc-agent-copy-regular \
       --max-bytes 67108864 "$run/json-report/results.json" - > "$report" 2>/dev/null \
       || ! [ -s "$report" ]; then
     rm -f -- "$report"

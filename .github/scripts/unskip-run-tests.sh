@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the unskip-verify cell's scoped Playwright command as the unprivileged
 # `agent` user, for the baseline, for the agent's own re-runs and for the final
-# run. Installed root-owned as /usr/local/bin/unskip-run-tests by
+# run. Installed root-owned as /usr/libexec/oc-agent/unskip-run-tests by
 # oc-agent-sandbox-setup.sh; it takes no arguments, so the agent can run exactly
 # this command and nothing else that executes test code.
 #
@@ -19,4 +19,4 @@ fi
 tasklist_v2=$(cat /etc/unskip-run/tasklist_v2)
 read -ra args < /etc/unskip-run/args
 
-exec /usr/local/bin/oc-agent-playwright --env "CAMUNDA_TASKLIST_V2_MODE_ENABLED=${tasklist_v2}" -- "${args[@]}"
+exec /usr/libexec/oc-agent/oc-agent-playwright --env "CAMUNDA_TASKLIST_V2_MODE_ENABLED=${tasklist_v2}" -- "${args[@]}"

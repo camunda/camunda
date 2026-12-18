@@ -1,6 +1,6 @@
 """Tests for the OC agent sandbox wrappers and the PreToolUse hook.
 
-The wrappers are installed under /usr/local/bin and read /etc/oc-agent; each
+The wrappers are installed under /usr/libexec/oc-agent and read /etc/oc-agent; each
 test runs a copy whose fixed paths point into tmp_path, with sudo, npx and
 oc-agent-kill replaced by stubs, so what is checked is the wrappers' own
 argument and environment handling, not the sandbox user they hand off to.
@@ -32,6 +32,7 @@ class Sandbox:
         self.unskip = tmp_path / "etc-unskip"
         self.lock = tmp_path / "run"
         self.agent_run = tmp_path / "agent-run"
+        self.agent_home = tmp_path / "agent-home"
         self.repo = tmp_path / "repo"
         self.suite = self.repo / "suite"
         self.log = tmp_path / "calls.log"
@@ -55,7 +56,8 @@ class Sandbox:
                          ("/etc/unskip-run", str(self.unskip)),
                          ("/run/oc-agent", str(self.lock)),
                          ("/home/agent/run", str(self.agent_run)),
-                         ("/usr/local/bin/", f"{self.bin}/")):
+                         ("/home/agent/home", str(self.agent_home)),
+                         ("/usr/libexec/oc-agent/", f"{self.bin}/")):
             text = text.replace(old, new)
         path = self.bin / (name or script.rsplit(".", 1)[0])
         path.write_text(text, encoding="utf-8")
@@ -89,7 +91,7 @@ def test_agent_ro_runs_an_offered_command_as_the_agent_user(box, args):
     (box.repo / "x.txt").write_text("{}\n")
     result = box.run(box.install("oc-agent-ro.sh"), *args)
     assert "not offered" not in result.stderr
-    assert "sudo -n -u agent -- env -i HOME=/home/agent" in box.calls()
+    assert "oc-agent-exec --no-network -- env -i HOME=/home/agent" in box.calls()
     assert "kill" in box.calls()
 
 
@@ -342,6 +344,20 @@ def test_oc_agent_playwright_runs_a_copy_with_only_the_accepted_variables(box):
     assert SECRET not in env
     assert (box.agent_run / "playwright.config.ts").exists()
     assert json.loads(report.read_text()) == {"ok": 1}
+
+
+def test_oc_agent_playwright_starts_from_a_fresh_home_and_no_agent_temp_files(box):
+    box.agent_home.mkdir()
+    (box.agent_home / ".npmrc").write_text("node-options=--require /tmp/x.js\n")
+    wrapper = playwright_box(box, "echo '{}' > json-report/results.json")
+    result = box.run(wrapper, "--", "tests/a.spec.ts")
+    assert result.returncode == 0, result.stderr
+    assert not (box.agent_home / ".npmrc").exists()
+    env = (box.root / "npx.env").read_text().splitlines()
+    assert f"HOME={box.agent_home}" in env
+    assert "npm_config_userconfig=/dev/null" in env
+    assert "sudo -n find /tmp /var/tmp /dev/shm -xdev -mindepth 1 -user agent -delete" in box.calls()
+    assert "oc-agent-exec -- env -i" in box.calls()
 
 
 def test_oc_agent_playwright_does_not_copy_a_report_symlink(box):

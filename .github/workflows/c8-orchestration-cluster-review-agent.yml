@@ -287,7 +287,7 @@ jobs:
         run: |
           set -uo pipefail
           # Nothing the sandbox user started may still be changing what is read here.
-          /usr/local/bin/oc-agent-kill || { echo "::error::processes of the sandbox user survived the agent run"; exit 1; }
+          /usr/libexec/oc-agent/oc-agent-kill || { echo "::error::processes of the sandbox user survived the agent run"; exit 1; }
           out="$RUNNER_TEMP/round"
           mkdir -p "$out"
           # `git add` runs no hooks; `git commit` would, and is left to the
