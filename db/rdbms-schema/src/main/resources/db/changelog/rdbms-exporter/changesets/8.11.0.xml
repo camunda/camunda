@@ -292,4 +292,39 @@
     </addColumn>
   </changeSet>
 
+  <!--
+    The history cleanup looks up the undated batch operation entries of its partition on every run,
+    and partition 1 keeps many undated entries of other types (IDX_AUDIT_LOG_HIST would scan all of
+    them). TIMESTAMP serves the lookup of entries whose batch operation was already deleted.
+    AUDIT_LOG already holds data, so the index is built online instead of locking the table.
+  -->
+  <changeSet id="create_audit_log_entity_type_history_cleanup_index" author="camunda"
+    runInTransaction="false">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists indexName="${prefix}IDX_AUDIT_LOG_TYPE_HIST"
+          tableName="${prefix}AUDIT_LOG"/>
+      </not>
+    </preConditions>
+    <sql dbms="postgresql">
+      CREATE INDEX CONCURRENTLY ${prefix}IDX_AUDIT_LOG_TYPE_HIST
+      ON ${prefix}AUDIT_LOG (PARTITION_ID, ENTITY_TYPE, HISTORY_CLEANUP_DATE, TIMESTAMP)
+    </sql>
+    <sql dbms="mssql">
+      CREATE INDEX ${prefix}IDX_AUDIT_LOG_TYPE_HIST
+      ON ${prefix}AUDIT_LOG (PARTITION_ID, ENTITY_TYPE, HISTORY_CLEANUP_DATE, TIMESTAMP)
+      WITH (ONLINE = ON)
+    </sql>
+    <sql dbms="oracle">
+      CREATE INDEX ${prefix}IDX_AUDIT_LOG_TYPE_HIST
+      ON ${prefix}AUDIT_LOG (PARTITION_ID, ENTITY_TYPE, HISTORY_CLEANUP_DATE, TIMESTAMP)
+      ONLINE
+    </sql>
+    <!-- InnoDB builds a secondary index online by default -->
+    <sql dbms="mysql,mariadb,h2">
+      CREATE INDEX ${prefix}IDX_AUDIT_LOG_TYPE_HIST
+      ON ${prefix}AUDIT_LOG (PARTITION_ID, ENTITY_TYPE, HISTORY_CLEANUP_DATE, TIMESTAMP)
+    </sql>
+  </changeSet>
+
 </databaseChangeLog>
