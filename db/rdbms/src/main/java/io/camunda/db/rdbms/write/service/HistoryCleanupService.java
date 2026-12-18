@@ -146,6 +146,20 @@ public class HistoryCleanupService {
         batchOperationKey, AuditLogEntityType.BATCH, historyCleanupDate);
   }
 
+  /**
+   * Sets the cleanup date of a batch operation that has none, without touching its audit log
+   * entries. A partition that is not the lead uses it when it exports a cancel: if it is far
+   * behind, it can recreate a batch operation the lead already deleted, and then no other partition
+   * would date it. The history cleanup of partition 1 copies the date to the audit log entries.
+   */
+  public void scheduleBatchOperationForHistoryCleanupIfUnset(
+      final String batchOperationKey,
+      final BatchOperationType batchOperationType,
+      final OffsetDateTime endDate) {
+    batchOperationWriter.scheduleForHistoryCleanupIfUnset(
+        batchOperationKey, endDate.plus(resolveBatchOperationTTL(batchOperationType)));
+  }
+
   /** An audit log entry older than this can no longer belong to a batch operation that exists. */
   private Duration maxBatchOperationHistoryTTL() {
     return Stream.of(

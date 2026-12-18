@@ -643,6 +643,13 @@
     WHERE BATCH_OPERATION_KEY = #{batchOperationKey}
   </update>
 
+  <update id="updateUnsetHistoryCleanupDate">
+    UPDATE ${prefix}BATCH_OPERATION
+    SET HISTORY_CLEANUP_DATE = #{historyCleanupDate, jdbcType=TIMESTAMP}
+    WHERE BATCH_OPERATION_KEY = #{batchOperationKey}
+      AND HISTORY_CLEANUP_DATE IS NULL
+  </update>
+
   <delete id="cleanupHistory">
     <bind name="tableName" value="'BATCH_OPERATION'"/>
     <include refid="historyCleanup"/>

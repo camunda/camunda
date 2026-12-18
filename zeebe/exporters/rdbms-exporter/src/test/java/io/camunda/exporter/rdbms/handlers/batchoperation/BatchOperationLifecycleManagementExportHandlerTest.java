@@ -11,9 +11,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.db.rdbms.write.service.BatchOperationWriter;
@@ -105,10 +105,12 @@ class BatchOperationLifecycleManagementExportHandlerTest {
   }
 
   @Test
-  void shouldNotScheduleHistoryCleanupWhenCanceledOnNonLeadPartition() {
+  void shouldOnlyDateUndatedBatchOperationWhenCanceledOnNonLeadPartition() {
     // given
     // Partition 1 receives the same cancel of a batch operation led by partition 2. Both partitions
     // would update the same audit log entries, so only the lead partition may do that (#72027).
+    // Partition 1 dates only the batch operation, if it has no date: when partition 1 is far
+    // behind, it recreated the batch operation after the lead deleted it.
     final var record = createRecord(BatchOperationIntent.CANCELED, 2, 1);
     final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
     when(batchOperationCache.get(batchOperationKey))
@@ -122,7 +124,11 @@ class BatchOperationLifecycleManagementExportHandlerTest {
 
     // then
     verify(batchOperationWriter, times(1)).cancel(eq(batchOperationKey), any());
-    verifyNoInteractions(historyCleanupService);
+    verify(historyCleanupService, never())
+        .scheduleBatchOperationForHistoryCleanup(any(), any(), any());
+    verify(historyCleanupService, times(1))
+        .scheduleBatchOperationForHistoryCleanupIfUnset(
+            eq(batchOperationKey), eq(BatchOperationType.CANCEL_PROCESS_INSTANCE), any());
   }
 
   @ParameterizedTest

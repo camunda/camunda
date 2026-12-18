@@ -311,6 +311,89 @@ public class BatchOperationHistoryCleanupIT {
   }
 
   @TestTemplate
+  public void shouldCleanupBatchOperationRecreatedAfterItWasDeleted(
+      final CamundaRdbmsTestApplication testApplication) {
+    // GIVEN
+    // A partition behind by more than the batch operation retention exports the creation after the
+    // lead deleted the batch operation, which recreates it without a cleanup date. Its cancel then
+    // dates the recreated batch operation, and the cleanup dates the entries from it.
+    final var rdbmsService = testApplication.getRdbmsService();
+    final var config = new RdbmsWriterConfig.Builder().partitionId(0).build();
+    final var rdbmsWriter = rdbmsService.createWriter(config);
+    final var historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriter, rdbmsService.getProcessInstanceReader());
+    final var batchOperationReader = rdbmsService.getBatchOperationReader();
+    final var auditLogReader = rdbmsService.getAuditLogReader();
+    final int partition = uniquePartitionId();
+
+    final var batchOperation =
+        BatchOperationFixtures.createAndSaveBatchOperation(rdbmsWriter, b -> b);
+    final var batchOperationKey = batchOperation.batchOperationKey();
+    final OffsetDateTime endDate = OffsetDateTime.now();
+    historyCleanupService.scheduleBatchOperationForHistoryCleanup(
+        batchOperationKey, batchOperation.operationType(), endDate);
+    rdbmsWriter.flush();
+    final OffsetDateTime cleanupDate =
+        endDate.plus(HistoryConfig.DEFAULT_BATCH_OPERATION_HISTORY_TTL).plusSeconds(1);
+    historyCleanupService.cleanupHistory(partition, cleanupDate);
+    assertThat(batchOperationReader.findOne(batchOperationKey)).isEmpty();
+
+    BatchOperationFixtures.createAndSaveBatchOperation(
+        rdbmsWriter,
+        b -> b.batchOperationKey(batchOperationKey).operationType(batchOperation.operationType()));
+    final var lateAuditLog =
+        AuditLogFixtures.createAndSaveAuditLog(
+            rdbmsWriter,
+            b ->
+                b.entityKey(batchOperationKey)
+                    .entityType(AuditLogEntityType.BATCH)
+                    .partitionId(partition)
+                    .timestamp(endDate));
+
+    // WHEN the partition exports its cancel, and its history cleanup runs
+    historyCleanupService.scheduleBatchOperationForHistoryCleanupIfUnset(
+        batchOperationKey, batchOperation.operationType(), endDate);
+    rdbmsWriter.flush();
+    historyCleanupService.cleanupHistory(partition, cleanupDate);
+
+    // THEN
+    assertThat(batchOperationReader.findOne(batchOperationKey)).isEmpty();
+    assertThat(auditLogReader.getById(lateAuditLog.auditLogKey(), ResourceAccessChecks.disabled()))
+        .isNull();
+  }
+
+  @TestTemplate
+  public void shouldKeepTheLeadsCleanupDateWhenAnotherPartitionDatesTheBatchOperation(
+      final CamundaRdbmsTestApplication testApplication) {
+    // GIVEN
+    final var rdbmsService = testApplication.getRdbmsService();
+    final var config = new RdbmsWriterConfig.Builder().partitionId(0).build();
+    final var rdbmsWriter = rdbmsService.createWriter(config);
+    final var historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriter, rdbmsService.getProcessInstanceReader());
+    final var batchOperationReader = rdbmsService.getBatchOperationReader();
+
+    final var batchOperation =
+        BatchOperationFixtures.createAndSaveBatchOperation(rdbmsWriter, b -> b);
+    final var batchOperationKey = batchOperation.batchOperationKey();
+    final OffsetDateTime endDate = OffsetDateTime.now();
+    historyCleanupService.scheduleBatchOperationForHistoryCleanup(
+        batchOperationKey, batchOperation.operationType(), endDate);
+    rdbmsWriter.flush();
+
+    // WHEN another partition exports its cancel later
+    historyCleanupService.scheduleBatchOperationForHistoryCleanupIfUnset(
+        batchOperationKey, batchOperation.operationType(), endDate.plusDays(10));
+    rdbmsWriter.flush();
+    historyCleanupService.cleanupHistory(
+        uniquePartitionId(),
+        endDate.plus(HistoryConfig.DEFAULT_BATCH_OPERATION_HISTORY_TTL).plusSeconds(1));
+
+    // THEN the batch operation expired at the lead's date
+    assertThat(batchOperationReader.findOne(batchOperationKey)).isEmpty();
+  }
+
+  @TestTemplate
   public void shouldNOTCleanupBatchOperations(final CamundaRdbmsTestApplication testApplication) {
     // GIVEN
     final var rdbmsService = testApplication.getRdbmsService();

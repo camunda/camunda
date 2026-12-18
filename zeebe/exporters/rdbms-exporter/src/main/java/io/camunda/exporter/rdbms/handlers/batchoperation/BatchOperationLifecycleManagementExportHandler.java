@@ -118,19 +118,26 @@ public class BatchOperationLifecycleManagementExportHandler
    * state until it finishes, so it is the only one that always sees the cancel. If every partition
    * updated the audit log entries, two partitions exporting the same cancels in opposite order
    * would lock the entries in opposite order and deadlock (see #72027).
+   *
+   * <p>Another partition only dates the batch operation itself, if it has no date yet. It does so
+   * because, when it is far behind, exporting the creation recreates a batch operation the lead
+   * already deleted, and nothing else would date it. Its cancel updates the same row anyway.
    */
   private void scheduleBatchOperationForHistoryCleanup(
       final boolean leadPartition,
       final Optional<CachedBatchOperationEntity> cachedEntity,
       final String batchOperationKey,
       final OffsetDateTime endDate) {
-    if (!leadPartition) {
-      return;
-    }
     cachedEntity.ifPresent(
-        entity ->
+        entity -> {
+          if (leadPartition) {
             historyCleanupService.scheduleBatchOperationForHistoryCleanup(
-                batchOperationKey, entity.type(), endDate));
+                batchOperationKey, entity.type(), endDate);
+          } else {
+            historyCleanupService.scheduleBatchOperationForHistoryCleanupIfUnset(
+                batchOperationKey, entity.type(), endDate);
+          }
+        });
   }
 
   private BatchOperationErrorsDto mapErrors(

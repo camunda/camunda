@@ -324,6 +324,22 @@ public class BatchOperationWriter implements RdbmsWriter {
                 batchOperationKey, historyCleanupDate)));
   }
 
+  /**
+   * Like {@link #scheduleForHistoryCleanup}, but keeps a cleanup date the batch operation already
+   * has, so the date the lead partition set wins.
+   */
+  public void scheduleForHistoryCleanupIfUnset(
+      final String batchOperationKey, final OffsetDateTime historyCleanupDate) {
+    executionQueue.executeInQueue(
+        new QueueItem(
+            ContextType.BATCH_OPERATION,
+            WriteStatementType.UPDATE,
+            batchOperationKey,
+            "io.camunda.db.rdbms.sql.BatchOperationMapper.updateUnsetHistoryCleanupDate",
+            new BatchOperationMapper.UpdateHistoryCleanupDateDto(
+                batchOperationKey, historyCleanupDate)));
+  }
+
   public int cleanupHistory(final OffsetDateTime cleanupDate, final int rowsToRemove) {
     return mapper.cleanupHistory(new CleanupBatchOperationHistoryDto(cleanupDate, rowsToRemove));
   }
