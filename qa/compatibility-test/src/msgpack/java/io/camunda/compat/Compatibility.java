@@ -54,6 +54,15 @@ final class Compatibility {
   /** One entry per fully qualified class name. Jackson stores each MessagePack buffer as Base64. */
   record Inputs(byte[] defaults, byte[] full, byte[] unknown, byte[] dirty) {}
 
+  // Keep the pinned class name as the fixture ID on both sides, even for extracted nested types.
+  private static String currentClassName(final String fixtureName) {
+    return switch (fixtureName) {
+      case "io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord$TransformerVersion" ->
+          "io.camunda.zeebe.protocol.impl.record.value.deployment.TransformerVersion";
+      default -> fixtureName;
+    };
+  }
+
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final List<String> CASES = List.of("defaults", "full", "reset", "unknown");
 
@@ -83,15 +92,21 @@ final class Compatibility {
       final Map<String, Inputs> inputs, final Path output, final boolean old) throws Exception {
     Files.createDirectories(output.getParent());
     Files.deleteIfExists(output);
-    if (!old) checkScope(inputs.keySet());
+    if (!old) {
+      final var currentTypes = new TreeSet<String>();
+      inputs.keySet().forEach(name -> currentTypes.add(currentClassName(name)));
+      checkScope(currentTypes);
+    }
 
     final var cases = JSON.createObjectNode();
     forEachCase(
         inputs,
-        (id, value, seeds, scenario) -> {
+        old,
+        (fixtureName, value, seeds, scenario) -> {
+          final String id = fixtureName + "#" + scenario;
           populate(value, seeds, scenario);
           final var result = snapshot(value, old);
-          final String defaultId = value.getClass().getName() + "#defaults";
+          final String defaultId = fixtureName + "#defaults";
           if (scenario.equals("reset")) {
             check("reset", cases.required(defaultId), result);
           }
@@ -120,7 +135,9 @@ final class Compatibility {
     // from both sides must also fail.
     forEachCase(
         inputs,
-        (id, value, seeds, scenario) -> {
+        old,
+        (fixtureName, value, seeds, scenario) -> {
+          final String id = fixtureName + "#" + scenario;
           final var expected = peerCases.required(id);
           wrap(value, seeds.dirty());
           wrap(value, expected.required("bytes").binaryValue());
@@ -131,22 +148,23 @@ final class Compatibility {
 
   @FunctionalInterface
   private interface CaseAction {
-    void run(String id, Object value, Inputs seeds, String scenario) throws Exception;
+    void run(String fixtureName, Object value, Inputs seeds, String scenario) throws Exception;
   }
 
-  private static void forEachCase(final Map<String, Inputs> inputs, final CaseAction action)
+  private static void forEachCase(
+      final Map<String, Inputs> inputs, final boolean old, final CaseAction action)
       throws Exception {
     final var failures = new ArrayList<String>();
     for (final var entry : inputs.entrySet()) {
-      final var type = Class.forName(entry.getKey());
+      final String fixtureName = entry.getKey();
+      final var type = Class.forName(old ? fixtureName : currentClassName(fixtureName));
       for (final var scenario : CASES) {
-        final String id = type.getName() + "#" + scenario;
         try {
-          action.run(id, create(type), entry.getValue(), scenario);
+          action.run(fixtureName, create(type), entry.getValue(), scenario);
         } catch (final Exception | AssertionError ex) {
           Throwable cause = ex;
           while (cause.getCause() != null) cause = cause.getCause();
-          failures.add(id + ": " + cause);
+          failures.add(fixtureName + "#" + scenario + ": " + cause);
         }
       }
     }
