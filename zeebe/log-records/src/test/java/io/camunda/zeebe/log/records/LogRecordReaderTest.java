@@ -25,7 +25,6 @@ import io.camunda.zeebe.log.format.RawLogRecord;
 import io.camunda.zeebe.log.format.RawLogRecordCursor;
 import io.camunda.zeebe.log.format.framing.DataFrameDescriptor;
 import io.camunda.zeebe.log.format.framing.LogEntryDescriptor;
-import io.camunda.zeebe.msgpack.spec.MsgpackReaderException;
 import io.camunda.zeebe.protocol.impl.encoding.AgentInfo;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
@@ -48,6 +47,7 @@ import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -296,7 +296,7 @@ final class LogRecordReaderTest {
                 LogRecordReader.readAll(
                     PARTITION_ID, JournalRecord.readFrom(journal).readRaftEntry().records()))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasCauseInstanceOf(RuntimeException.class);
+        .hasNoCause();
   }
 
   @Test
@@ -343,9 +343,106 @@ final class LogRecordReaderTest {
                 UNKNOWN_VALUE_TYPE,
                 VariableIntent.CREATED.value(),
                 "8.12.3",
+                new UnsafeBuffer(new byte[] {0x01, 0x02, 0x03}),
                 LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE));
     assertThat(records.get(1)).isInstanceOf(LogRecord.Known.class);
     assertThat(records).extracting(LogRecord::position).containsExactly(7L, 8L);
+  }
+
+  @Test
+  void shouldKeepUnknownValueAndDecodeNestedMapsAfterCursorClose() {
+    final var fields = new HashMap<String, @Nullable Object>();
+    fields.put("nested", Map.of("list", List.of("a", 42, true, 1.5)));
+    fields.put("bytes", new byte[] {0, -1, 42});
+    fields.put("nullable", null);
+    final var value = MsgPackConverter.convertToMsgPack(fields);
+    final var data = singleRecord(extendMetadataToV99(UNKNOWN_VALUE_TYPE), value);
+
+    final LogRecord.Unknown unknown;
+    final Map<String, @Nullable Object> decoded;
+    try (var reader = LogRecordReader.open(PARTITION_ID, RawLogRecord.readFrom(data))) {
+      final var view = reader.next();
+      assertThat(view).isNotNull();
+      decoded = view.asMap();
+      assertThat(LogRecordReader.asMap(view.raw())).containsEntry("nullable", null);
+      unknown = (LogRecord.Unknown) view.decode();
+    }
+    new UnsafeBuffer(data).setMemory(0, data.capacity(), (byte) 0);
+
+    assertThat(unknown.rawValue()).isEqualTo(new UnsafeBuffer(value));
+    assertThat(unknown.asMap()).usingRecursiveComparison().isEqualTo(fields);
+    assertThat(decoded).usingRecursiveComparison().isEqualTo(fields);
+  }
+
+  @Test
+  void shouldDecodeEmptyMapRegardlessOfValueType() {
+    for (final int type : new int[] {ValueType.VARIABLE.value(), UNKNOWN_VALUE_TYPE}) {
+      final var data = singleRecord(encodeV3EventMetadata(type, 1), new byte[] {(byte) 0x80});
+      try (var cursor = RawLogRecord.readFrom(data)) {
+        final var raw = cursor.next();
+        assertThat(raw).isNotNull();
+        assertThat(LogRecordReader.asMap(raw)).isEmpty();
+      }
+    }
+  }
+
+  @Test
+  void shouldRejectInvalidMapsRegardlessOfValueType() {
+    // given
+    final var unknownMetadata = extendMetadataToV99(UNKNOWN_VALUE_TYPE);
+    final var knownMetadata =
+        encodeV3EventMetadata(ValueType.VARIABLE.value(), VariableIntent.CREATED.value());
+    for (final var value :
+        List.of(
+            new byte[0],
+            new byte[] {(byte) 0xc0}, // nil
+            new byte[] {42}, // integer
+            new byte[] {(byte) 0x90}, // array
+            new byte[] {(byte) 0x81, (byte) 0xa1, 'x', (byte) 0xc1}, // reserved marker
+            new byte[] {(byte) 0x81, (byte) 0xa1, 'x', (byte) 0xa2, 'a'}, // truncated string
+            new byte[] {(byte) 0x81})) { // missing pair
+      // decode() retains opaque values, but asMap() always requires a map.
+      try (var reader =
+          LogRecordReader.open(
+              PARTITION_ID, RawLogRecord.readFrom(singleRecord(unknownMetadata, value)))) {
+        final var view = reader.next();
+        assertThat(view).isNotNull();
+        final var unknown = (LogRecord.Unknown) view.decode();
+        assertThat(unknown.rawValue()).isEqualTo(new UnsafeBuffer(value));
+        assertThatThrownBy(view::asMap).isInstanceOf(MalformedLogEntryException.class).hasNoCause();
+        assertThatThrownBy(() -> LogRecordReader.asMap(view.raw()))
+            .isInstanceOf(MalformedLogEntryException.class)
+            .hasNoCause();
+        assertThatThrownBy(unknown::asMap)
+            .isInstanceOf(MalformedLogEntryException.class)
+            .hasNoCause();
+      }
+
+      try (var reader =
+          LogRecordReader.open(
+              PARTITION_ID, RawLogRecord.readFrom(singleRecord(knownMetadata, value)))) {
+        final var view = reader.next();
+        assertThat(view).isNotNull();
+        assertThatThrownBy(view::asMap).isInstanceOf(MalformedLogEntryException.class).hasNoCause();
+      }
+    }
+  }
+
+  @Test
+  void shouldRejectCorruptAuthorizationEvenForUnknownValueTypes() {
+    final var metadata =
+        encodeV11MetadataWithCustomVarData(
+            new byte[0], new byte[] {(byte) 0xff}, new byte[0], new byte[0]);
+    metadata[
+            MessageHeaderDecoder.ENCODED_LENGTH + RecordMetadataDecoder.valueTypeEncodingOffset()] =
+        (byte) UNKNOWN_VALUE_TYPE;
+    final var data = singleRecord(metadata, new byte[] {(byte) 0x80});
+    try (var reader = LogRecordReader.open(PARTITION_ID, RawLogRecord.readFrom(data))) {
+      final var view = reader.next();
+      assertThat(view).isNotNull();
+      assertThatThrownBy(view::asMap).isInstanceOf(MalformedLogEntryException.class);
+      assertThatThrownBy(view::decode).isInstanceOf(MalformedLogEntryException.class);
+    }
   }
 
   @Test
@@ -425,6 +522,7 @@ final class LogRecordReaderTest {
                 ValueType.NULL_VAL.value(),
                 Intent.NULL_VAL,
                 "8.11.0",
+                new UnsafeBuffer(new byte[] {0x00}),
                 LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE));
   }
 
@@ -543,6 +641,7 @@ final class LogRecordReaderTest {
                 UNKNOWN_VALUE_TYPE,
                 1,
                 "8.3.2",
+                new UnsafeBuffer(new byte[] {0x01}),
                 LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE));
   }
 
@@ -584,6 +683,7 @@ final class LogRecordReaderTest {
                 UNKNOWN_VALUE_TYPE,
                 VariableIntent.CREATED.value(),
                 "9.0.0",
+                new UnsafeBuffer(new byte[] {(byte) 0xFF, 0x02, 0x03}),
                 LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE));
   }
 
@@ -642,7 +742,11 @@ final class LogRecordReaderTest {
                 ValueType.PROCESS_INSTANCE.value(),
                 ProcessInstanceIntent.ELEMENT_ACTIVATED.value(),
                 newerPatch.toString(),
+                new UnsafeBuffer(piVal),
                 LogRecord.Unknown.Reason.UNKNOWN_ENUM_VALUE));
+
+    assertThat(((LogRecord.Unknown) newerRecords.getFirst()).asMap())
+        .containsEntry("bpmnElementType", "FUTURE_BPMN_ELEMENT");
 
     // 3. Unrecognized enum literal from the same (or older) broker fails as malformed
     final var sameBrokerMeta =
@@ -652,12 +756,19 @@ final class LogRecordReaderTest {
                 .valueType(ValueType.PROCESS_INSTANCE)
                 .intent(ProcessInstanceIntent.ELEMENT_ACTIVATED)
                 .brokerVersion(current));
-    assertThatThrownBy(
-            () ->
-                LogRecordReader.readAll(
-                    PARTITION_ID, RawLogRecord.readFrom(singleRecord(sameBrokerMeta, piVal))))
-        .isInstanceOf(MalformedLogEntryException.class)
-        .hasCauseInstanceOf(RuntimeException.class);
+    try (var reader =
+        LogRecordReader.open(
+            PARTITION_ID, RawLogRecord.readFrom(singleRecord(sameBrokerMeta, piVal)))) {
+      final var view = reader.next();
+      assertThat(view).isNotNull();
+      assertThat(view.asMap()).containsEntry("bpmnElementType", "FUTURE_BPMN_ELEMENT");
+      assertThatThrownBy(view::decode)
+          .isInstanceOf(MalformedLogEntryException.class)
+          .hasMessageContaining("PROCESS_INSTANCE")
+          .hasMessageContaining("offset %d", piVal.length)
+          .hasMessageNotContaining("FUTURE_BPMN_ELEMENT")
+          .hasNoCause();
+    }
 
     // 4. Genuine MsgPack corruption or non-enum schema mismatch from a newer broker still fails
     // as malformed (not Unknown)
@@ -667,7 +778,7 @@ final class LogRecordReaderTest {
                 LogRecordReader.readAll(
                     PARTITION_ID, RawLogRecord.readFrom(singleRecord(newerBrokerMeta, corruptVal))))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasCauseInstanceOf(RuntimeException.class);
+        .hasNoCause();
 
     final var wrongFieldTypeVal = MsgPackConverter.convertToMsgPack(Map.of("bpmnElementType", 123));
     assertThatThrownBy(
@@ -676,7 +787,7 @@ final class LogRecordReaderTest {
                     PARTITION_ID,
                     RawLogRecord.readFrom(singleRecord(newerBrokerMeta, wrongFieldTypeVal))))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasCauseInstanceOf(RuntimeException.class);
+        .hasNoCause();
 
     // 5. Unknown enum from a newer broker combined with truncated MsgPack (e.g. 2-entry map missing
     // its second entry, or truncated final string) fails as malformed rather than Unknown
@@ -702,10 +813,10 @@ final class LogRecordReaderTest {
                     PARTITION_ID,
                     RawLogRecord.readFrom(singleRecord(newerBrokerMeta, truncatedFinalValue))))
         .isInstanceOf(MalformedLogEntryException.class)
-        .rootCause()
-        .isInstanceOf(MsgpackReaderException.class)
-        .hasMessageContaining(
-            "but the input has only %d bytes".formatted(truncatedFinalValue.length));
+        .hasMessage(
+            "Failed to decode MsgPack record value of %d bytes at position 1",
+            truncatedFinalValue.length)
+        .hasNoCause();
 
     // 6. Unknown enum from a newer broker with trailing garbage bytes fails as malformed
     final var trailingBytesVal = new byte[piVal.length + 1];
@@ -797,6 +908,7 @@ final class LogRecordReaderTest {
               copySlice(
                   first.raw().valueBuffer(), first.raw().valueOffset(), first.raw().valueLength()))
           .isEqualTo(extendedVal);
+      assertThat(first.asMap()).containsEntry("futureField", 123);
       assertThat(first.decode()).isInstanceOf(LogRecord.Known.class);
 
       final var second = reader.next();
@@ -1049,6 +1161,13 @@ final class LogRecordReaderTest {
     for (int len = 0; len < validMeta.length; len++) {
       final var truncatedMeta = new byte[len];
       System.arraycopy(validMeta, 0, truncatedMeta, 0, len);
+      try (var cursor = RawLogRecord.readFrom(singleRecord(truncatedMeta, validVal))) {
+        final var raw = cursor.next();
+        assertThat(raw).isNotNull();
+        assertThatThrownBy(() -> LogRecordReader.asMap(raw))
+            .as("truncated RecordMetadata length %d/%d", len, validMeta.length)
+            .isInstanceOf(MalformedLogEntryException.class);
+      }
       assertThatThrownBy(
               () ->
                   LogRecordReader.readAll(
@@ -1105,7 +1224,7 @@ final class LogRecordReaderTest {
                 LogRecordReader.readAll(
                     PARTITION_ID, RawLogRecord.readFrom(new UnsafeBuffer(buf2, 0, len2))))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasCauseInstanceOf(RuntimeException.class);
+        .hasNoCause();
 
     // Invalid slice bounds directly on decode(partitionId, RawLogRecord)
     final var empty = new UnsafeBuffer(new byte[4]);

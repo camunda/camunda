@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.state.migration;
 
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.engine.state.migration.to_8_2.DecisionMigration;
 import io.camunda.zeebe.engine.state.migration.to_8_2.DecisionRequirementsMigration;
 import io.camunda.zeebe.engine.state.migration.to_8_3.MultiTenancyDecisionStateMigration;
@@ -25,19 +26,22 @@ import io.camunda.zeebe.engine.state.migration.to_8_7.IdempotentCommandDistribut
 import io.camunda.zeebe.engine.state.migration.to_8_8.PermissionStateCorrectionMigration;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.stream.api.ClusterContext;
+import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.migration.VersionCompatibilityCheck;
-import io.camunda.zeebe.util.migration.VersionCompatibilityCheck.CheckResult;
 import io.camunda.zeebe.util.migration.VersionCompatibilityCheck.CheckResult.Compatible;
 import io.camunda.zeebe.util.migration.VersionCompatibilityCheck.CheckResult.Incompatible;
 import io.camunda.zeebe.util.migration.VersionCompatibilityCheck.CheckResult.Indeterminate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+@NullMarked
 public class DbMigratorImpl implements DbMigrator {
 
   // add new migration tasks here, migrations are executed in the order they appear in the list
@@ -68,6 +72,11 @@ public class DbMigratorImpl implements DbMigrator {
           new PermissionStateCorrectionMigration());
   private static final Logger LOGGER =
       LoggerFactory.getLogger(DbMigratorImpl.class.getPackageName());
+  private static final String NEXT_MINOR_STATE_ACCEPTED_MESSAGE =
+      "{} has already run on this partition's state, and it is newer than this broker ({})."
+          + " This is expected during a rolling upgrade or a rollback. This broker can run on it"
+          + " because the cluster has not yet switched to the behavior of {}. Once it has,"
+          + " versions older than {} can no longer open this state.";
   // Be mindful of https://github.com/camunda/camunda/issues/7248. In particular, that issue
   // should be solved first, before adding any migration that can take a long time
   private final MutableMigrationTaskContext migrationTaskContext;
@@ -81,7 +90,7 @@ public class DbMigratorImpl implements DbMigrator {
       final boolean versionCheckRestrictionEnabled,
       final ClusterContext clusterContext,
       final MutableProcessingState processingState,
-      final String version) {
+      final @Nullable String version) {
     this(
         versionCheckRestrictionEnabled,
         new MigrationTaskContextImpl(clusterContext, processingState),
@@ -94,7 +103,7 @@ public class DbMigratorImpl implements DbMigrator {
       final boolean versionCheckRestrictionEnabled,
       final MutableMigrationTaskContext migrationTaskContext,
       final List<MigrationTask> migrationTasks,
-      final String currentVersion) {
+      final @Nullable String currentVersion) {
     this.versionCheckRestrictionEnabled = versionCheckRestrictionEnabled;
     this.migrationTaskContext = migrationTaskContext;
     this.migrationTasks = migrationTasks;
@@ -103,17 +112,48 @@ public class DbMigratorImpl implements DbMigrator {
 
   @Override
   public MigrationsPerformed runMigrations() {
+    final var migratedByVersion =
+        migrationTaskContext.processingState().getMigrationState().getMigratedByVersion();
+    final var checkResult = VersionCompatibilityCheck.check(migratedByVersion, currentVersion);
     var initializationOnly = false;
-    switch (checkVersionCompatibility()) {
-      case final Indeterminate.PreviousVersionUnknown unknown:
-        LOGGER.debug("Snapshot is empty, only initialization migrations will be run.");
-        initializationOnly = true;
-        break;
-      case final Compatible.SameVersion compatible:
+    switch (checkResult) {
+      case final Compatible.SameVersion same -> {
+        LOGGER.trace("Snapshot is from the same version as the current version: {}", same);
         LOGGER.debug("No migrations to run, snapshot is the same as current version");
         return MigrationsPerformed.none();
-      default:
-        break;
+      }
+      case final Compatible compatible ->
+          LOGGER.debug("Snapshot is compatible with current version: {}", compatible);
+
+      case final Indeterminate.PreviousVersionUnknown unknown -> {
+        LOGGER.trace(
+            "Snapshot is from an unknown version, not checking compatibility with current version: {}",
+            unknown);
+        LOGGER.debug("Snapshot is empty, only initialization migrations will be run.");
+        initializationOnly = true;
+      }
+      case final Indeterminate indeterminate ->
+          LOGGER.warn(
+              "Could not check compatibility of snapshot with current version: {}", indeterminate);
+
+      case final Incompatible.UseOfPreReleaseVersion preRelease ->
+          refuse("Cannot upgrade to or from a pre-release version: %s".formatted(preRelease));
+      case final Incompatible.MinorDowngrade downgrade
+          when isNextMinorStateBeforeBehaviorVersionCommit(downgrade) -> {
+        final var newerMinor =
+            "%d.%d".formatted(downgrade.from().major(), downgrade.from().minor());
+        LOGGER.info(
+            NEXT_MINOR_STATE_ACCEPTED_MESSAGE,
+            downgrade.from(),
+            downgrade.to(),
+            newerMinor,
+            newerMinor);
+        return MigrationsPerformed.none();
+      }
+      case final Incompatible incompatible ->
+          refuse(
+              "Snapshot is not compatible with current version: %s%s"
+                  .formatted(incompatible, describeNewerCommittedBehaviorVersion()));
     }
     logPreview(migrationTasks, initializationOnly);
 
@@ -142,45 +182,49 @@ public class DbMigratorImpl implements DbMigrator {
     return executedMigrations;
   }
 
-  private VersionCompatibilityCheck.CheckResult checkVersionCompatibility() {
-    final var migratedByVersion =
-        migrationTaskContext.processingState().getMigrationState().getMigratedByVersion();
-    final CheckResult checkResult =
-        VersionCompatibilityCheck.check(migratedByVersion, currentVersion);
-    switch (checkResult) {
-      case final Indeterminate.PreviousVersionUnknown previousVersionUnknown ->
-          LOGGER.trace(
-              "Snapshot is from an unknown version, not checking compatibility with current version: {}",
-              previousVersionUnknown);
-      case final Indeterminate indeterminate ->
-          LOGGER.warn(
-              "Could not check compatibility of snapshot with current version: {}", indeterminate);
-      case final Incompatible.UseOfPreReleaseVersion preRelease -> {
-        final String errorMsg =
-            "Cannot upgrade to or from a pre-release version: %s".formatted(preRelease);
-        if (versionCheckRestrictionEnabled) {
-          throw new IllegalStateException(errorMsg);
-        } else {
-          LOGGER.warn(
-              "Detected issue with migration, but ignoring as configured. Details: '{}'", errorMsg);
-        }
-      }
-      case final Incompatible incompatible -> {
-        final String errorMsg =
-            "Snapshot is not compatible with current version: %s".formatted(incompatible);
-        if (versionCheckRestrictionEnabled) {
-          throw new IllegalStateException(errorMsg);
-        } else {
-          LOGGER.warn(
-              "Detected issue with migration, but ignoring as configured. Details: '{}'", errorMsg);
-        }
-      }
-      case final Compatible.SameVersion sameVersion ->
-          LOGGER.trace("Snapshot is from the same version as the current version: {}", sameVersion);
-      case final Compatible compatible ->
-          LOGGER.debug("Snapshot is compatible with current version: {}", compatible);
+  /**
+   * State that the next minor migrated is opened as long as that minor's behavior version is not
+   * committed: after a rollback to this minor, and on a follower of this minor that installs a
+   * snapshot of a newer leader during a rolling upgrade. Not committed means the committed behavior
+   * version is not newer than this binary; nothing committed reads as {@link
+   * ClusterBehavior#UNKNOWN_VERSION}. It is decided before {@link #versionCheckRestrictionEnabled}
+   * applies, because the state is not incompatible: with the check turned off, migrations would run
+   * on the newer state and overwrite its marker.
+   */
+  private boolean isNextMinorStateBeforeBehaviorVersionCommit(
+      final Incompatible.MinorDowngrade downgrade) {
+    return downgrade.from().minor() == downgrade.to().minor() + 1
+        && committedBehaviorVersion().compareTo(downgrade.to()) <= 0;
+  }
+
+  private SemanticVersion committedBehaviorVersion() {
+    return migrationTaskContext
+        .processingState()
+        .getClusterBehaviorState()
+        .getCurrentClusterBehavior()
+        .toClusterBehavior()
+        .behaviorVersion();
+  }
+
+  /**
+   * Names a committed behavior version newer than this binary, because it is why the state of a
+   * newer minor is refused although the marker alone would allow a rollback.
+   */
+  private String describeNewerCommittedBehaviorVersion() {
+    final var committedBehaviorVersion = committedBehaviorVersion();
+    final var runningVersion = SemanticVersion.parse(currentVersion);
+    if (runningVersion.isEmpty() || committedBehaviorVersion.compareTo(runningVersion.get()) <= 0) {
+      return "";
     }
-    return checkResult;
+    return "; the behavior version %s is committed".formatted(committedBehaviorVersion);
+  }
+
+  private void refuse(final String errorMsg) {
+    if (versionCheckRestrictionEnabled) {
+      throw new IllegalStateException(errorMsg);
+    }
+    LOGGER.warn(
+        "Detected issue with migration, but ignoring as configured. Details: '{}'", errorMsg);
   }
 
   private void markMigrationsAsCompleted() {

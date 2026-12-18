@@ -95,18 +95,14 @@ test.describe('Variable History - element link and filter', () => {
       await expect(operateVariableHistoryPage.filterChip).toHaveText(
         `Filtered by: ${USER_TASK_NAME}`,
       );
-      await expect(operateVariableHistoryPage.count).toHaveText(
-        '1 of 1 change',
-      );
+      await expect(operateVariableHistoryPage.count).toHaveText('1 change');
       await expect(operateVariableHistoryPage.valueCells).toHaveText(['2']);
     });
 
     await test.step('Remove the filter', async () => {
       await operateVariableHistoryPage.removeFilter();
       await expect(operateVariableHistoryPage.filterChip).toBeHidden();
-      await expect(operateVariableHistoryPage.count).toHaveText(
-        '3 of 3 changes',
-      );
+      await expect(operateVariableHistoryPage.count).toHaveText('3 changes');
       await expect(operateVariableHistoryPage.changeRows).toHaveCount(3);
     });
   });

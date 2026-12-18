@@ -16,6 +16,13 @@ public sealed interface ModeResult {
   /** Everything the mode was asked to do is finished. */
   record Done() implements ModeResult {}
 
+  /**
+   * Another pod of the same Job, or nobody, holds the state document: this pod stops before its
+   * next destructive step, and Kubernetes retries it; the retried pod resumes from the state this
+   * pod left.
+   */
+  record Superseded(String reason) implements ModeResult {}
+
   /** A human is needed and the state is clean: the Job cleaned up, the apps can start again. */
   record NeedsHumanClean(String reason) implements ModeResult {}
 

@@ -150,7 +150,7 @@ class OperateProcessesPage {
       .getByRole('dialog')
       .getByRole('button', {name: 'Continue'});
     this.cancelProcessInstanceButton = page
-      .getByRole('button', {name: 'Cancel Instance'})
+      .getByRole('button', {name: /^Cancel instance( \d+)?$/i})
       .first();
     this.cancelProcessInstanceDialogButton = page
       .getByRole('dialog')

@@ -384,9 +384,9 @@ public interface RaftServer {
    * with an incarnation of its own. A server without data generates the incarnation and stores it
    * before it answers anything, so it has the same one when it starts again. The server does not
    * vote, poll or take entries until the leader sends it a configuration in which it is a {@link
-   * RaftMember.Type#PASSIVE} member of this incarnation; it then stores the configuration and
-   * becomes passive. A server whose stored configuration has it, for example after a restart,
-   * starts from it instead.
+   * RaftMember.Type#PASSIVE} member of this incarnation; it then becomes passive. It stores the
+   * configuration only once it is committed: a server that restarts before that starts without a
+   * configuration again. A server whose stored configuration has it starts from it instead.
    *
    * <p>The future completes when the server has started, not when it has a configuration. It fails
    * while another server of the same storage directory exists that has not been shut down.

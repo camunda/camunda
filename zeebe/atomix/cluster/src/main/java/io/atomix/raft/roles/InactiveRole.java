@@ -81,6 +81,19 @@ public class InactiveRole extends AbstractRole {
                     .build()));
       }
     }
+    // A leader of an earlier term can send a configuration that it never committed. The entries
+    // of its successor may be compacted by now, so nothing here could tell that it was abandoned.
+    if (request.term() < raft.getTerm()) {
+      return CompletableFuture.completedFuture(
+          logResponse(
+              ConfigureResponse.builder()
+                  .withStatus(RaftResponse.Status.ERROR)
+                  .withError(
+                      RaftError.Type.ILLEGAL_MEMBER_STATE,
+                      "Expected a configuration of term %d or later, but it is of term %d"
+                          .formatted(raft.getTerm(), request.term()))
+                  .build()));
+    }
     updateTermAndLeader(request.term(), request.leader());
 
     // Store the term that identifies the configuration, not the term it was disseminated under, so

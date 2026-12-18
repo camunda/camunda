@@ -13,7 +13,10 @@ import io.camunda.migration.es9.classify.IndexClassifier.Classification;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
+import io.camunda.migration.es9.es.StateDoc;
+import io.camunda.migration.es9.es.SupersededException;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.IndexInfo;
 import java.io.IOException;
@@ -37,19 +40,33 @@ public final class MigrateExecutor {
   private final IndexDeleter deleter;
   private final IndexClassifier classifier;
   private final IndexCopier copier;
+  private final Fence fence;
 
   public MigrateExecutor(
       final ClusterInspector inspector,
       final IndexDeleter deleter,
       final IndexClassifier classifier,
-      final IndexCopier copier) {
+      final IndexCopier copier,
+      final Fence fence) {
     this.inspector = inspector;
     this.deleter = deleter;
     this.classifier = classifier;
     this.copier = copier;
+    this.fence = fence;
   }
 
   public ModeResult run(final Group group) throws IOException {
+    try {
+      return migrate(group);
+    } catch (final SupersededException e) {
+      LOG.warn("stopping, this pod no longer holds the state: {}", e.reason());
+      return e.sameJobOrMissing()
+          ? new ModeResult.Superseded(ReasonCode.SUPERSEDED.with(e.reason()))
+          : new ModeResult.NeedsHumanUnclean(ReasonCode.SUPERSEDED.with(e.reason()));
+    }
+  }
+
+  private ModeResult migrate(final Group group) throws IOException {
     final var classified = classify();
     final var cleanupResult = cleanup(group, classified);
     if (!cleanupResult.unknownStreams().isEmpty()) {
@@ -61,9 +78,10 @@ public final class MigrateExecutor {
       if (!copier.copy(index)) {
         return new ModeResult.NeedsHumanUnclean(
             ReasonCode.COPY_NOT_VERIFIED.with(
-                index + " could not be verified after two attempts to copy it"));
+                index + " could not be verified after the allowed attempts to copy it"));
       }
     }
+    fence.write(doc -> doc.withOutcome(StateDoc.DONE));
     return new ModeResult.Done();
   }
 

@@ -1246,8 +1246,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     // Unregister protocol listeners, if they are this server's: on a shared protocol, the ones of
     // a server that was not allowed to start are the handlers of the server that runs.
     if (handlersRegistered) {
-      handlersRegistered = false;
       unregisterHandlers(protocol);
+      handlersRegistered = false;
     }
 
     // Stop the current role before closing the log. A running role may have queued tasks on the

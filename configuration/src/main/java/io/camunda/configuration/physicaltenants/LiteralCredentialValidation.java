@@ -13,10 +13,11 @@ import io.camunda.configuration.ConfigurationSecretReference;
 import io.camunda.configuration.ConfigurationValues;
 import io.camunda.configuration.SecretReferenceProperties;
 import io.camunda.configuration.UnifiedConfigurationException;
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
@@ -84,9 +85,9 @@ final class LiteralCredentialValidation {
       final Map<String, Camunda> resolved,
       final boolean rejectLiteralCredentials) {
     final var binder = Binder.get(environment);
-    final List<String> literals = new ArrayList<>();
+    final Set<String> literals = new LinkedHashSet<>();
     final List<String> legacy = legacyCredentials(environment);
-    collect(root, Camunda.PREFIX, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, literals);
+    collect(root, root, Camunda.PREFIX, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, literals);
     resolved.forEach(
         (physicalTenantId, camunda) -> {
           if (camunda != root) {
@@ -94,7 +95,31 @@ final class LiteralCredentialValidation {
                 PhysicalTenantResolver.PHYSICAL_TENANTS_PREFIX + "." + physicalTenantId;
             final var own =
                 binder.bind(prefix, Bindable.ofInstance(new Camunda())).orElseGet(Camunda::new);
-            collect(own, prefix, physicalTenantId, literals);
+            collect(own, camunda, prefix, physicalTenantId, literals);
+            // A tenant can mark an inherited argument as a credential without overriding its value.
+            own.getData()
+                .getExporters()
+                .forEach(
+                    (id, exporter) -> {
+                      if (exporter.getCredentialArguments() == null) {
+                        return;
+                      }
+                      final var effective = camunda.getData().getExporters().get(id);
+                      if (effective != null) {
+                        ConfigurationValues.walk(
+                            effective,
+                            (path, field, value) -> {
+                              final var property = "data.exporters." + id + "." + path;
+                              if (SecretReferenceProperties.isCredential(camunda, property)
+                                  && !literals.contains(prefix + "." + property)
+                                  && !value.isBlank()
+                                  && !ConfigurationSecretReference.isReference(value)) {
+                                literals.add(Camunda.PREFIX + "." + property);
+                              }
+                              return value;
+                            });
+                      }
+                    });
           }
         });
     if (literals.isEmpty() && legacy.isEmpty()) {
@@ -126,17 +151,23 @@ final class LiteralCredentialValidation {
                 ConfigurationSecretReference.PREFIX));
   }
 
+  /**
+   * @param own the properties to check
+   * @param resolved the tenant's resolved configuration, to look up each exporter's class
+   */
   private static void collect(
-      final Camunda camunda,
+      final Camunda own,
+      final Camunda resolved,
       final String prefix,
       final String physicalTenantId,
-      final List<String> literals) {
+      final Set<String> literals) {
     ConfigurationValues.walk(
-        camunda,
+        own,
         (property, field, value) -> {
-          if (field != null
-              && SecretReferenceProperties.acceptsReference(field)
-              && SecretReferenceProperties.isCredential(field)
+          if ((field != null
+                      && SecretReferenceProperties.acceptsReference(field)
+                      && SecretReferenceProperties.isCredential(field)
+                  || SecretReferenceProperties.isCredential(resolved, property))
               && PhysicalTenantResolver.isReadFromTenant(physicalTenantId, property)
               && !value.isBlank()
               && !ConfigurationSecretReference.isReference(value)) {

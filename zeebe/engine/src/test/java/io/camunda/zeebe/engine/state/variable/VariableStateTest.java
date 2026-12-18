@@ -298,6 +298,8 @@ public final class VariableStateTest {
     setVariableLocal(parent, wrapString("parentVar1"), asMsgPack("1"));
     setVariableLocal(child, wrapString("childVar1"), asMsgPack("2"));
     setVariableLocal(child, wrapString("childVar2"), asMsgPack("3"));
+    declareScope(parent, child2);
+    setVariableLocal(child2, wrapString("childVar1"), asMsgPack("4"));
 
     // when
     variableState.removeAllVariables(child);
@@ -306,6 +308,7 @@ public final class VariableStateTest {
     final DirectBuffer document = variableState.getVariablesAsDocument(child);
 
     assertEquality(document, "{'parentVar1': 1}");
+    assertEquality(variableState.getVariablesLocalAsDocument(child2), "{'childVar1': 4}");
   }
 
   @Test
