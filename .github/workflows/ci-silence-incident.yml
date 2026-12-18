@@ -82,12 +82,11 @@ jobs:
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false # we rely on step outputs, no need for environment variables
-          # NEXUS_USR/PSW are the ci-github-actions LDAP machine account, named for the
-          # service it was first used against. It holds the Editor role in Grafana.
+          # An LDAP machine account used only here; it holds the Editor role in Grafana.
           secrets: |
             secret/data/products/camunda/ci/github-actions SLACK_C8_MONOREPO_NOTIFICATIONS_BOT_TOKEN;
-            secret/data/github.com/organizations/camunda NEXUS_USR | grafana-user;
-            secret/data/github.com/organizations/camunda NEXUS_PSW | grafana-password;
+            secret/data/products/camunda/ci/grafana USER | grafana-user;
+            secret/data/products/camunda/ci/grafana PASSWORD | grafana-password;
 
       - name: Create silence
         env:

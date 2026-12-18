@@ -85,8 +85,8 @@ def request(url, credentials, method="GET", body=None):
             # identity it was handed.
             if "Basic" in error.headers.get("WWW-Authenticate", ""):
                 fail(
-                    f"The LDAP middleware rejected the account. Check NEXUS_USR/NEXUS_PSW under "
-                    f"secret/data/github.com/organizations/camunda, and that the account is "
+                    f"The LDAP middleware rejected the account. Check USER/PASSWORD under "
+                    f"secret/data/products/camunda/ci/grafana, and that the account is "
                     f"matched by the middleware's search filter. Response: {detail}"
                 )
             fail(
