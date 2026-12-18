@@ -782,17 +782,9 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   @Test
   void shouldWaitForARedSourceInsteadOfHoldingWhenTheSwapAlreadyStarted() throws Exception {
     // given: the pod died before it deleted the source, which is red now because a node restarted
-    restore(DATED);
     final var tmp = TmpCopy.tmpName(DATED);
-    final var dying = crashBefore("es/indices.delete", 1, DATED);
-    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
     final var url = elasticsearchUrl();
-    // opening an index that no node may hold leaves its primaries unassigned, with the data on disk
-    http("POST", url + "/" + DATED + "/_close", null);
-    putSettings(
-        url + "/" + DATED + "/_settings",
-        "{\"index.routing.allocation.require._name\":\"nowhere\"}");
-    http("POST", url + "/" + DATED + "/_open?wait_for_active_shards=0&timeout=1s", null);
+    swapStartedAndSourceRed();
     // the same outage took the replicas of the copy: the source is allocated again during the
     // first wait, and the copy during the second
     final var waits = new AtomicInteger();
@@ -825,6 +817,50 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
     assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
     assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldReadTheStateAgainWhenTheSourceRecoversBeforeItDecidesToHold() throws Exception {
+    // given: the swap started and the source is red when the state is read, but it has recovered
+    // when the pod looks at it again, so that the unreadable source was read as a changed one
+    swapStartedAndSourceRed();
+    final var url = elasticsearchUrl();
+    final var catCalls = new AtomicInteger();
+    final var restarted =
+        new ElasticsearchClient(
+            new HookedTransport(
+                client._transport(),
+                "es/cat.indices",
+                request -> {
+                  // the 1st call reads the source with the state, the 2nd asks whether it is red
+                  if (catCalls.incrementAndGet() == 2) {
+                    allocateAgain(url + "/" + DATED + "/_settings");
+                    client.cluster().health(h -> h.index(DATED).waitForStatus(HealthStatus.Yellow));
+                  }
+                }));
+
+    // when
+    final var copied = copier(restarted, QUICKLY_NOT_GREEN).copy(DATED);
+
+    // then: no HOLD, which outlives the Job, and the swap went on from the source it found
+    assertThat(copied).isTrue();
+    assertThat(TestFences.acquired(client, JOB).state().hold()).isNull();
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  /** The pod died before it deleted the source, and the source is red since a node restarted. */
+  private void swapStartedAndSourceRed() throws Exception {
+    restore(DATED);
+    final var dying = crashBefore("es/indices.delete", 1, DATED);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    final var url = elasticsearchUrl();
+    // opening an index that no node may hold leaves its primaries unassigned, with the data on disk
+    http("POST", url + "/" + DATED + "/_close", null);
+    putSettings(
+        url + "/" + DATED + "/_settings",
+        "{\"index.routing.allocation.require._name\":\"nowhere\"}");
+    http("POST", url + "/" + DATED + "/_open?wait_for_active_shards=0&timeout=1s", null);
   }
 
   private static void setReplicas(final String index, final int replicas) throws IOException {
