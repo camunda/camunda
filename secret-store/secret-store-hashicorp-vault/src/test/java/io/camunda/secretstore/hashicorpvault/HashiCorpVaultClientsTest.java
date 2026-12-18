@@ -10,6 +10,7 @@ package io.camunda.secretstore.hashicorpvault;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.secretstore.SecretStoreUnavailableException;
 import io.github.jopenlibs.vault.VaultException;
 import java.io.IOException;
 import java.net.http.HttpTimeoutException;
@@ -215,6 +216,56 @@ final class HashiCorpVaultClientsTest {
           .hasRootCauseInstanceOf(HttpTimeoutException.class);
       assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
     }
+  }
+
+  @Test
+  void shouldBoundAWholeCallEvenWhenTheBodyNeverEnds() throws Exception {
+    // given: Vault sends the headers at once and then stalls, which the driver's own timeout does
+    // not cover
+    try (final var vault = StubVault.http().stallingBody();
+        final var clients =
+            new HashiCorpVaultClients(
+                withCallTimeout(config(vault.address("http")), Duration.ofMillis(500)))) {
+      final var client = clients.create("store-token");
+      final long start = System.nanoTime();
+
+      // when
+      assertThatThrownBy(
+              () -> clients.bounded("read", () -> client.logical().read(clients.fullPath("a"))))
+          // then
+          .isInstanceOf(SecretStoreUnavailableException.class)
+          .hasMessageContaining("did not read within the call timeout");
+      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+    }
+  }
+
+  @Test
+  void shouldHandOverTheDriversOwnFailureFromABoundedCall() throws Exception {
+    // given
+    try (final var vault = StubVault.http().answering(500, "{\"errors\":[\"boom\"]}");
+        final var clients = new HashiCorpVaultClients(config(vault.address("http")))) {
+      final var client = clients.create("store-token");
+
+      // when
+      assertThatThrownBy(
+              () -> clients.bounded("read", () -> client.logical().read(clients.fullPath("a"))))
+          // then: the caller can still classify it
+          .isInstanceOfSatisfying(
+              VaultException.class, e -> assertThat(e.getHttpStatusCode()).isEqualTo(500));
+    }
+  }
+
+  @Test
+  void shouldRefuseABoundedCallOnceClosed() throws Exception {
+    // given
+    final var clients = new HashiCorpVaultClients(config("http://localhost:1"));
+    clients.close();
+
+    // when
+    assertThatThrownBy(() -> clients.bounded("sign in", () -> "never"))
+        // then
+        .isInstanceOf(SecretStoreUnavailableException.class)
+        .hasMessageContaining("closed");
   }
 
   @Test

@@ -16,6 +16,10 @@ import org.jspecify.annotations.Nullable;
  * <p>No credential is accepted here by design: only where one is read from (a file or an
  * environment variable name).
  *
+ * <p>Only the Kubernetes method is free of a credential in the Camunda configuration. AppRole needs
+ * a {@code secret_id}, which the operator must provide in a file or an environment variable, and
+ * token sign-in needs the token itself.
+ *
  * @param address the base URL of the HashiCorp Vault (or OpenBao) server, for example {@code
  *     https://vault.example.com:8200}
  * @param allowInsecure allow a plain {@code http} address, for local development only
@@ -31,7 +35,8 @@ import org.jspecify.annotations.Nullable;
  *     pathPrefix}, instead of its own entry; {@code null} keeps one entry per reference
  * @param field the field read from each entry when every reference is its own entry
  * @param authMethod how the store signs in
- * @param authMount the mount path of the auth method
+ * @param authMount the mount path of the auth method; token sign-in makes no call, so it is not
+ *     used for it
  * @param role the Kubernetes role name, or the AppRole {@code role_id}
  * @param secretIdFile AppRole: the file holding the {@code secret_id}
  * @param secretIdEnv AppRole: the environment variable holding the {@code secret_id}
@@ -40,10 +45,10 @@ import org.jspecify.annotations.Nullable;
  * @param tokenEnv token sign-in: the environment variable holding the token
  * @param caBundlePath a PEM file with the CA certificates to trust for {@code address}, instead of
  *     the JVM's; {@code null} for the JVM's
- * @param callTimeout upper bound on connecting to Vault and on waiting for each answer's headers;
- *     reading an answer's body is not bounded. The background resolution calls this store from an
- *     IO-bound actor thread shared with every partition's exporter, so an unbounded call there
- *     stalls exporting broker-wide (camunda/camunda#62869)
+ * @param callTimeout how long a call to Vault is waited for, reading the whole answer included:
+ *     past it the caller stops waiting and requests an interrupt of the call. The background
+ *     resolution calls this store from an IO-bound actor thread shared with every partition's
+ *     exporter, so an unbounded call there stalls exporting broker-wide (camunda/camunda#62869)
  */
 public record HashiCorpVaultStoreConfig(
     String address,

@@ -22,6 +22,8 @@ import java.security.KeyStore;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -29,6 +31,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A local HTTP(S) server standing in for HashiCorp Vault: it records every request and answers each
@@ -54,7 +57,11 @@ final class StubVault implements AutoCloseable {
   private final CountDownLatch received = new CountDownLatch(1);
   private volatile int status = 200;
   private volatile String body = OK_BODY;
+  private final Map<String, Answer> routes = new ConcurrentHashMap<>();
+  private final ConcurrentLinkedQueue<Answer> queued = new ConcurrentLinkedQueue<>();
   private volatile boolean hanging;
+  private volatile boolean stallingBody;
+  private volatile @Nullable String location;
 
   private StubVault(final HttpServer server) {
     this.server = server;
@@ -90,6 +97,41 @@ final class StubVault implements AutoCloseable {
     return this;
   }
 
+  /**
+   * Answers requests whose path starts with {@code pathPrefix} with {@code status} and {@code
+   * body}.
+   */
+  StubVault answering(final String pathPrefix, final int status, final String body) {
+    routes.put(pathPrefix, new Answer(status, body));
+    return this;
+  }
+
+  /** Answers every request from now on with a redirect, which a client must not follow. */
+  StubVault redirectingTo(final int status, final String location) {
+    this.status = status;
+    this.body = "";
+    this.location = location;
+    return this;
+  }
+
+  /**
+   * Answers the next request, whatever its path, with {@code status} and {@code body}; queued
+   * answers are used in order, before any other.
+   */
+  StubVault answeringNextWith(final int status, final String body) {
+    queued.add(new Answer(status, body));
+    return this;
+  }
+
+  /**
+   * Sends the headers of every answer, then stalls instead of sending the body, until the stub is
+   * closed: a call that only bounds waiting for headers never ends.
+   */
+  StubVault stallingBody() {
+    stallingBody = true;
+    return this;
+  }
+
   /** Never answers a request, until the stub is closed. */
   StubVault hanging() {
     hanging = true;
@@ -122,26 +164,49 @@ final class StubVault implements AutoCloseable {
 
   private void handle(final HttpExchange exchange) throws IOException {
     try (exchange) {
-      exchange.getRequestBody().readAllBytes();
+      final var requestBody =
+          new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
       requests.add(
           new Request(
               exchange.getRequestMethod(),
               exchange.getRequestURI().getRawPath(),
               exchange.getProtocol(),
               Map.copyOf(exchange.getRequestHeaders()),
-              exchange.getRemoteAddress().getPort()));
+              exchange.getRemoteAddress().getPort(),
+              requestBody));
       received.countDown();
       if (hanging) {
         released.await();
         return;
       }
-      final var bytes = body.getBytes(StandardCharsets.UTF_8);
+      final var answer = answerFor(exchange.getRequestURI().getRawPath());
+      final var bytes = answer.body().getBytes(StandardCharsets.UTF_8);
       exchange.getResponseHeaders().add("Content-Type", "application/json");
-      exchange.sendResponseHeaders(status, bytes.length);
+      final var redirect = location;
+      if (redirect != null) {
+        exchange.getResponseHeaders().add("Location", redirect);
+      }
+      exchange.sendResponseHeaders(answer.status(), bytes.length + (stallingBody ? 1 : 0));
       exchange.getResponseBody().write(bytes);
+      exchange.getResponseBody().flush();
+      if (stallingBody) {
+        released.await();
+      }
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
     }
+  }
+
+  private Answer answerFor(final String rawPath) {
+    final var next = queued.poll();
+    if (next != null) {
+      return next;
+    }
+    return routes.entrySet().stream()
+        .filter(route -> rawPath.startsWith(route.getKey()))
+        .map(Map.Entry::getValue)
+        .findFirst()
+        .orElseGet(() -> new Answer(status, body));
   }
 
   private static InetSocketAddress loopback() {
@@ -152,13 +217,15 @@ final class StubVault implements AutoCloseable {
    * @param headers as the JDK server keeps them: names with the first letter upper case, the rest
    *     lower case
    * @param clientPort the port the request came from, the same for requests on one connection
+   * @param body the request body
    */
   record Request(
       String method,
       String rawPath,
       String protocol,
       Map<String, List<String>> headers,
-      int clientPort) {
+      int clientPort,
+      String body) {
 
     boolean hasHeader(final String name) {
       return headers.containsKey(name);
@@ -168,4 +235,6 @@ final class StubVault implements AutoCloseable {
       return headers.getOrDefault(name, List.of());
     }
   }
+
+  private record Answer(int status, String body) {}
 }

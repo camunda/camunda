@@ -4,10 +4,14 @@ dependencies {
   implementation(project(":camunda-secret-store-api"))
   implementation(libs.org.jspecify.jspecify)
   implementation(libs.io.github.jopenlibs.vault.java.driver)
+  implementation(libs.org.slf4j.slf4j.api)
 
   testImplementation(libs.org.junit.jupiter.junit.jupiter.api)
   testRuntimeOnly(libs.org.junit.jupiter.junit.jupiter.engine)
   testImplementation(libs.org.assertj.assertj.core)
+  testImplementation(project(":zeebe-test-util"))
+  testImplementation(libs.org.apache.logging.log4j.log4j.api)
+  testImplementation(libs.org.awaitility.awaitility)
 }
 
 description = "Camunda Secret Store HashiCorp Vault Implementation"
