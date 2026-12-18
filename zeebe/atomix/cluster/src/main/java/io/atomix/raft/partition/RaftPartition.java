@@ -35,14 +35,12 @@ import io.camunda.zeebe.util.health.HealthMonitorable;
 import io.camunda.zeebe.util.health.HealthReport;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
-import java.io.IOException;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -54,7 +52,6 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   public static final String PARTITION_NAME_FORMAT = "%s-partition-%d";
   private static final Logger LOG = LoggerFactory.getLogger(RaftPartition.class);
   private static final String PARTITION_COMPONENT_NAME_FORMAT = "RaftPartition-%d";
-  private static final Set<File> STARTING_DIRECTORIES = ConcurrentHashMap.newKeySet();
 
   private final PartitionId partitionId;
   private final RaftPartitionConfig config;
@@ -159,26 +156,11 @@ public final class RaftPartition implements Partition, HealthMonitorable {
       final PartitionManagementService managementService,
       final ReceivableSnapshotStore snapshotStore,
       final Function<RaftPartitionServer, CompletableFuture<RaftPartitionServer>> start) {
-    final File directory;
-    try {
-      directory = dataDirectory.getCanonicalFile();
-    } catch (final IOException e) {
-      return CompletableFuture.failedFuture(e);
-    }
-    // Cover construction until DefaultRaftServer takes ownership synchronously in start().
-    if (!STARTING_DIRECTORIES.add(directory)) {
+    if (DefaultRaftServer.isDirectoryInUse(dataDirectory)) {
       return CompletableFuture.failedFuture(
-          new IllegalStateException("Already starting a server on " + directory));
+          new IllegalStateException("A server is still running on " + dataDirectory));
     }
-    try {
-      if (DefaultRaftServer.isDirectoryInUse(directory)) {
-        return CompletableFuture.failedFuture(
-            new IllegalStateException("A server is still running on " + directory));
-      }
-      return replaceServer(managementService, snapshotStore, start);
-    } finally {
-      STARTING_DIRECTORIES.remove(directory);
-    }
+    return replaceServer(managementService, snapshotStore, start);
   }
 
   private synchronized CompletableFuture<RaftPartition> replaceServer(
