@@ -21,7 +21,8 @@ import java.io.IOException;
 
 /**
  * Selects the runtime instruction by its {@code type} value. A missing {@code type} means {@code
- * TERMINATE_PROCESS_INSTANCE}, because clients before 8.9 send a terminate instruction without it.
+ * TERMINATE_PROCESS_INSTANCE}, because {@code type} is optional on the terminate instruction since
+ * 8.9.
  */
 public class ProcessInstanceCreationRuntimeInstructionDeserializer
     extends JsonDeserializer<ProcessInstanceCreationRuntimeInstruction> {
