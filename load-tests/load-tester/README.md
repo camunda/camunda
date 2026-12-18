@@ -49,7 +49,7 @@ a scheme like `https:` or with `//`) is printed without user info, query and fra
 path as written, which is shown as `/****` when it has more than plain text and percent escapes. It
 is masked when it has no host or a port above 65535, and so is an address with an `@` that is not
 its single user info separator. A value that is neither plain text nor an address that can be parsed
-is masked.
+is masked. A control character in a property name, like a line break, is printed as `?`.
 
 ## Camunda clients
 
