@@ -132,7 +132,7 @@ final class ProcessInstanceArchiverJobTest extends ArchiverJobRecordingMetricsAb
                 processInstanceTemplate.getFullQualifiedName() + "2024-01-01",
                 Map.of(ListViewTemplate.PROCESS_INSTANCE_KEY, List.of("1", "2", "3")),
                 Map.of(),
-                Map.of("joinRelation", List.of("processInstance")),
+                Map.of("joinRelation", List.of("processInstance", "variable", "activity")),
                 executor),
             // then move process instances
             new DocumentMove(
@@ -198,7 +198,7 @@ final class ProcessInstanceArchiverJobTest extends ArchiverJobRecordingMetricsAb
                 processInstanceTemplate.getFullQualifiedName() + "2024-01-01",
                 Map.of(ListViewTemplate.PROCESS_INSTANCE_KEY, List.of("1", "2", "3")),
                 Map.of(),
-                Map.of("joinRelation", List.of("processInstance")),
+                Map.of("joinRelation", List.of("processInstance", "variable", "activity")),
                 executor),
             // then move process instances
             new DocumentMove(
@@ -280,7 +280,7 @@ final class ProcessInstanceArchiverJobTest extends ArchiverJobRecordingMetricsAb
                 destination,
                 batchKeys,
                 Map.of(),
-                Map.of("joinRelation", List.of("processInstance")),
+                Map.of("joinRelation", List.of("processInstance", "variable", "activity")),
                 executor),
             // descendants of the roots, but not the roots themselves nor the legacy instance
             new DocumentMove(

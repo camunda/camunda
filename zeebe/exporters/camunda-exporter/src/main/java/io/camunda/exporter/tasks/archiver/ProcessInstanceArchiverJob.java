@@ -108,16 +108,6 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
     // 4. Then archive the remaining `joinRelation=processInstance` docs (root process instances and
     // legacy process instances)
     return archiveProcessDependants(batch)
-        .thenComposeAsync(
-            v ->
-                archive(
-                    templateDescriptor,
-                    batch,
-                    Map.of(),
-                    Map.of(
-                        ListViewTemplate.JOIN_RELATION,
-                        List.of(ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION))),
-            getExecutor())
         .thenComposeAsync(ignored -> archiveDescendantProcessInstances(batch), getExecutor())
         .thenComposeAsync(
             ignored ->
@@ -176,6 +166,20 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
             Map.of(
                 ListViewTemplate.JOIN_RELATION,
                 List.of(ListViewTemplate.ACTIVITIES_JOIN_RELATION))));
+
+    // also we ensure we have a catch-all to archive anything else that isn't a process instance,
+    // variable, or activity.
+    dependentFutures.add(
+        archive(
+            getTemplateDescriptor(),
+            batch,
+            Map.of(),
+            Map.of(
+                ListViewTemplate.JOIN_RELATION,
+                List.of(
+                    ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION,
+                    ListViewTemplate.VARIABLES_JOIN_RELATION,
+                    ListViewTemplate.ACTIVITIES_JOIN_RELATION))));
 
     return CompletableFuture.allOf(dependentFutures.toArray(CompletableFuture[]::new));
   }
