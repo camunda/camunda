@@ -39,6 +39,12 @@ public class TaskTemplate extends AbstractTemplateDescriptor
   public static final String IMPLEMENTATION = "implementation";
   public static final String PRIORITY = "priority";
 
+  // matches {prefix}-task-8.5.0_ only, not the archived task indices or other indices whose
+  // prefix contains "-task-"
+  public static boolean isRuntimeIndex(final String indexName) {
+    return indexName.endsWith("-" + INDEX_NAME + "-" + INDEX_VERSION + "_");
+  }
+
   @Override
   public String getIndexName() {
     return INDEX_NAME;

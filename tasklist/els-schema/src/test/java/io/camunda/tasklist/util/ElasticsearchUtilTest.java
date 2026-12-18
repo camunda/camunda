@@ -21,20 +21,32 @@ import static org.mockito.Mockito.when;
 import io.camunda.tasklist.exceptions.PersistenceException;
 import io.camunda.tasklist.exceptions.TasklistRuntimeException;
 import java.io.IOException;
+import java.util.List;
+import java.util.Map;
 import org.apache.lucene.search.TotalHits;
+import org.elasticsearch.ElasticsearchException;
+import org.elasticsearch.action.DocWriteRequest;
+import org.elasticsearch.action.DocWriteRequest.OpType;
+import org.elasticsearch.action.DocWriteResponse.Result;
 import org.elasticsearch.action.admin.indices.refresh.RefreshRequest;
 import org.elasticsearch.action.admin.indices.refresh.RefreshResponse;
+import org.elasticsearch.action.bulk.BulkItemResponse;
 import org.elasticsearch.action.bulk.BulkRequest;
 import org.elasticsearch.action.bulk.BulkResponse;
+import org.elasticsearch.action.delete.DeleteRequest;
 import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.action.search.ClearScrollRequest;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.action.search.SearchScrollRequest;
 import org.elasticsearch.action.support.WriteRequest.RefreshPolicy;
+import org.elasticsearch.action.update.UpdateRequest;
+import org.elasticsearch.action.update.UpdateResponse;
 import org.elasticsearch.client.IndicesClient;
 import org.elasticsearch.client.RequestOptions;
 import org.elasticsearch.client.RestHighLevelClient;
+import org.elasticsearch.index.shard.ShardId;
+import org.elasticsearch.rest.RestStatus;
 import org.elasticsearch.search.SearchHit;
 import org.elasticsearch.search.SearchHits;
 import org.elasticsearch.xcontent.XContentType;
@@ -282,5 +294,191 @@ class ElasticsearchUtilTest {
                     esClient, bulkRequest, RefreshPolicy.NONE, maxBulkRequestSize))
         .isInstanceOf(PersistenceException.class)
         .hasMessageContaining("Error when processing bulk request against Elasticsearch");
+  }
+
+  @Test
+  void shouldSkipMissingDocumentOfRuntimeTaskIndex() throws Exception {
+    // given a prefix that itself contains "-task-"
+    final RestHighLevelClient esClient = givenBulkFailsWithDocumentMissing("acme-task-task-8.5.0_");
+
+    // when / then
+    assertThatCode(
+            () ->
+                ElasticsearchUtil.processBulkRequest(esClient, bulkUpdate("acme-task-task-8.5.0_")))
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"acme-task-task-variable-8.3.0_", "acme-task-task-8.5.0_2026-12-10"})
+  void shouldFailOnMissingDocumentOfOtherIndex(final String index) throws Exception {
+    // given
+    final RestHighLevelClient esClient = givenBulkFailsWithDocumentMissing(index);
+
+    // when / then
+    assertThatThrownBy(() -> ElasticsearchUtil.processBulkRequest(esClient, bulkUpdate(index)))
+        .isInstanceOf(PersistenceException.class);
+  }
+
+  @Test
+  void shouldDeleteVariablesOfSkippedTask() throws Exception {
+    // given task 1 was removed; its completion variable and one of task 12 were written
+    final RestHighLevelClient esClient = mock(RestHighLevelClient.class);
+    final var cause =
+        new ElasticsearchException(
+            "Elasticsearch exception [type=document_missing_exception, reason=[1]: document missing]");
+    when(esClient.bulk(any(BulkRequest.class), eq(RequestOptions.DEFAULT)))
+        .thenReturn(
+            new BulkResponse(
+                new BulkItemResponse[] {
+                  BulkItemResponse.failure(
+                      0,
+                      OpType.UPDATE,
+                      new BulkItemResponse.Failure(
+                          "acme-task-task-8.5.0_", "_doc", "1", cause, RestStatus.NOT_FOUND)),
+                  variableWritten(1, "1-a"),
+                  variableWritten(2, "12-a")
+                },
+                1))
+        .thenReturn(new BulkResponse(new BulkItemResponse[0], 1));
+
+    // when
+    ElasticsearchUtil.processBulkRequest(
+        esClient,
+        bulkUpdate("acme-task-task-8.5.0_").add(variableUpsert("1-a")).add(variableUpsert("12-a")));
+
+    // then
+    final ArgumentCaptor<BulkRequest> requests = ArgumentCaptor.forClass(BulkRequest.class);
+    verify(esClient, times(2)).bulk(requests.capture(), eq(RequestOptions.DEFAULT));
+    assertThat(requests.getAllValues().get(1).requests())
+        .singleElement()
+        .satisfies(
+            request -> {
+              assertThat(request).isInstanceOf(DeleteRequest.class);
+              assertThat(request.index()).isEqualTo("acme-task-task-variable-8.3.0_");
+              assertThat(request.id()).isEqualTo("1-a");
+            });
+  }
+
+  @Test
+  void shouldKeepVariablesOfTaskRestoredLaterInBulk() throws Exception {
+    // given task 1 is missing for ASSIGNED, then MIGRATED restores it and COMPLETED writes a
+    // variable
+    final RestHighLevelClient esClient = mock(RestHighLevelClient.class);
+    when(esClient.bulk(any(BulkRequest.class), eq(RequestOptions.DEFAULT)))
+        .thenAnswer(invocation -> respondAsIfTaskMissing(invocation.getArgument(0)));
+
+    // when
+    ElasticsearchUtil.processBulkRequest(esClient, assignMigrateComplete());
+
+    // then
+    verify(esClient, times(1)).bulk(any(BulkRequest.class), eq(RequestOptions.DEFAULT));
+  }
+
+  @Test
+  void shouldKeepVariablesOfTaskRestoredInLaterSplitRequest() throws Exception {
+    // given the same records, each sent in its own request because of the size limit
+    final RestHighLevelClient esClient = mock(RestHighLevelClient.class);
+    when(esClient.bulk(any(BulkRequest.class), eq(RequestOptions.DEFAULT)))
+        .thenAnswer(invocation -> respondAsIfTaskMissing(invocation.getArgument(0)));
+    final BulkRequest bulkRequest = assignMigrateComplete();
+    final long maxBulkRequestSize =
+        bulkRequest.requests().stream().mapToLong(DocWriteRequest::ramBytesUsed).max().orElseThrow()
+            + 1;
+
+    // when
+    ElasticsearchUtil.processBulkRequest(
+        esClient, bulkRequest, RefreshPolicy.NONE, maxBulkRequestSize);
+
+    // then
+    final ArgumentCaptor<BulkRequest> requests = ArgumentCaptor.forClass(BulkRequest.class);
+    verify(esClient, times(3)).bulk(requests.capture(), eq(RequestOptions.DEFAULT));
+    assertThat(requests.getAllValues())
+        .flatMap(BulkRequest::requests)
+        .noneMatch(DeleteRequest.class::isInstance);
+  }
+
+  // similar-sized requests, so a size limit just above the largest fits only one per request
+  private static BulkRequest assignMigrateComplete() {
+    final Map<String, Object> padded = Map.of("name", "x".repeat(1000));
+    return new BulkRequest()
+        .add(new UpdateRequest("acme-task-task-8.5.0_", "1").doc(padded))
+        .add(new UpdateRequest("acme-task-task-8.5.0_", "1").doc(padded).upsert(padded))
+        .add(new UpdateRequest("acme-task-task-variable-8.3.0_", "1-a").doc(padded).upsert(padded));
+  }
+
+  // a plain update of the runtime task fails as missing, every other write succeeds
+  private static BulkResponse respondAsIfTaskMissing(final BulkRequest bulkRequest) {
+    final List<DocWriteRequest<?>> requests = bulkRequest.requests();
+    final BulkItemResponse[] items = new BulkItemResponse[requests.size()];
+    for (int i = 0; i < requests.size(); i++) {
+      final DocWriteRequest<?> request = requests.get(i);
+      if (request instanceof final UpdateRequest update
+          && update.upsertRequest() == null
+          && request.index().equals("acme-task-task-8.5.0_")) {
+        final var cause =
+            new ElasticsearchException(
+                "Elasticsearch exception [type=document_missing_exception, reason=[1]: document missing]");
+        items[i] =
+            BulkItemResponse.failure(
+                i,
+                OpType.UPDATE,
+                new BulkItemResponse.Failure(
+                    request.index(), "_doc", request.id(), cause, RestStatus.NOT_FOUND));
+      } else {
+        items[i] =
+            BulkItemResponse.success(
+                i,
+                OpType.UPDATE,
+                new UpdateResponse(
+                    new ShardId(request.index(), "uuid", 0),
+                    "_doc",
+                    request.id(),
+                    1,
+                    1,
+                    1,
+                    Result.UPDATED));
+      }
+    }
+    return new BulkResponse(items, 1);
+  }
+
+  private static BulkItemResponse variableWritten(final int itemId, final String id) {
+    return BulkItemResponse.success(
+        itemId,
+        OpType.UPDATE,
+        new UpdateResponse(
+            new ShardId("acme-task-task-variable-8.3.0_", "uuid", 0),
+            "_doc",
+            id,
+            1,
+            1,
+            1,
+            Result.CREATED));
+  }
+
+  private static UpdateRequest variableUpsert(final String id) {
+    return new UpdateRequest("acme-task-task-variable-8.3.0_", id)
+        .doc(Map.of("value", "true"))
+        .upsert(Map.of("value", "true"));
+  }
+
+  private static BulkRequest bulkUpdate(final String index) {
+    return new BulkRequest().add(new UpdateRequest(index, "1").doc(Map.of("state", "COMPLETED")));
+  }
+
+  private static RestHighLevelClient givenBulkFailsWithDocumentMissing(final String index)
+      throws IOException {
+    final RestHighLevelClient esClient = mock(RestHighLevelClient.class);
+    // shaped like a parsed server response, which carries the error type in the message
+    final var cause =
+        new ElasticsearchException(
+            "Elasticsearch exception [type=document_missing_exception, reason=[1]: document missing]");
+    final var failure =
+        new BulkItemResponse.Failure(index, "_doc", "1", cause, RestStatus.NOT_FOUND);
+    when(esClient.bulk(any(BulkRequest.class), eq(RequestOptions.DEFAULT)))
+        .thenReturn(
+            new BulkResponse(
+                new BulkItemResponse[] {BulkItemResponse.failure(0, OpType.UPDATE, failure)}, 1));
+    return esClient;
   }
 }

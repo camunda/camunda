@@ -46,6 +46,8 @@ class ProcessDefinitionDeletionProcessorTest {
 
   @Mock private DraftVariableStore draftVariableStore;
 
+  @Mock private TaskDataRefresher taskDataRefresher;
+
   @Test
   void createProcessDefinitionDeleteRequests() {
     final String processDefinitionId = "processId";

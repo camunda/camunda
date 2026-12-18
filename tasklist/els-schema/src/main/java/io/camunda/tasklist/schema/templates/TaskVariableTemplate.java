@@ -32,6 +32,16 @@ public class TaskVariableTemplate extends AbstractTemplateDescriptor implements 
   public static final String TENANT_ID = "tenantId";
   public static final String PROCESS_INSTANCE_KEY = "processInstanceKey";
 
+  // matches {prefix}-task-variable-8.3.0_ only, not the archived task variable indices
+  public static boolean isRuntimeIndex(final String indexName) {
+    return indexName.endsWith("-" + INDEX_NAME + "-" + INDEX_VERSION + "_");
+  }
+
+  // task variable ids are "{taskId}-{name}"
+  public static boolean belongsToTask(final String variableId, final String taskId) {
+    return variableId.startsWith(taskId + "-");
+  }
+
   @Override
   public String getIndexName() {
     return INDEX_NAME;

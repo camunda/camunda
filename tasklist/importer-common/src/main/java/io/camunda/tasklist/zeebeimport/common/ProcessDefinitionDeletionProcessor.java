@@ -54,11 +54,15 @@ public class ProcessDefinitionDeletionProcessor {
 
   @Autowired private DraftVariableStore draftVariableStore;
 
+  @Autowired private TaskDataRefresher taskDataRefresher;
+
   public <T> List<T> createProcessDefinitionDeleteRequests(
       String processDefinitionId,
       BiFunction<String, String, T>
           deleteRequestBuilder // (indexName, documentId) to DeleteRequest mapper
       ) {
+    // task data imported by other readers right before this record must be found and deleted too
+    taskDataRefresher.refresh();
     final Map<String, String> taskIdsToIndex =
         taskStore.getTaskIdsWithIndexByProcessDefinitionId(processDefinitionId);
     final List<String> taskIds = new LinkedList<>(taskIdsToIndex.keySet());

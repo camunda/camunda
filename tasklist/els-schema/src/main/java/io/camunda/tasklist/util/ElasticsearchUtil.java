@@ -25,6 +25,8 @@ import io.camunda.tasklist.exceptions.NotFoundException;
 import io.camunda.tasklist.exceptions.PersistenceException;
 import io.camunda.tasklist.exceptions.TasklistRuntimeException;
 import io.camunda.tasklist.schema.indices.IndexDescriptor;
+import io.camunda.tasklist.schema.templates.TaskTemplate;
+import io.camunda.tasklist.schema.templates.TaskVariableTemplate;
 import io.camunda.tasklist.schema.templates.TemplateDescriptor;
 import io.camunda.tasklist.tenant.TenantAwareElasticsearchClient;
 import java.io.IOException;
@@ -51,6 +53,7 @@ import org.elasticsearch.action.admin.indices.refresh.RefreshResponse;
 import org.elasticsearch.action.bulk.BulkItemResponse;
 import org.elasticsearch.action.bulk.BulkRequest;
 import org.elasticsearch.action.bulk.BulkResponse;
+import org.elasticsearch.action.delete.DeleteRequest;
 import org.elasticsearch.action.search.ClearScrollRequest;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
@@ -67,6 +70,7 @@ import org.elasticsearch.index.query.QueryBuilders;
 import org.elasticsearch.index.reindex.BulkByScrollResponse;
 import org.elasticsearch.index.reindex.DeleteByQueryRequest;
 import org.elasticsearch.index.reindex.ReindexRequest;
+import org.elasticsearch.rest.RestStatus;
 import org.elasticsearch.search.SearchHit;
 import org.elasticsearch.search.SearchHits;
 import org.elasticsearch.search.aggregations.Aggregations;
@@ -285,7 +289,11 @@ public abstract class ElasticsearchUtil {
       final BulkRequest bulkRequest,
       final RefreshPolicy refreshPolicy)
       throws PersistenceException {
-    processLimitedBulkRequest(esClient, bulkRequest, refreshPolicy);
+    final Set<String> skippedTaskIds = new HashSet<>();
+    processLimitedBulkRequest(esClient, bulkRequest, refreshPolicy, skippedTaskIds);
+    if (!skippedTaskIds.isEmpty()) {
+      deleteVariablesOfSkippedTasks(esClient, bulkRequest, refreshPolicy, skippedTaskIds);
+    }
   }
 
   public static void processBulkRequest(
@@ -294,11 +302,40 @@ public abstract class ElasticsearchUtil {
       final RefreshPolicy refreshPolicy,
       final long maxBulkRequestSizeInBytes)
       throws PersistenceException {
+    final Set<String> skippedTaskIds = new HashSet<>();
     if (bulkRequest.estimatedSizeInBytes() > maxBulkRequestSizeInBytes) {
       divideLargeBulkRequestAndProcess(
-          esClient, bulkRequest, refreshPolicy, maxBulkRequestSizeInBytes);
+          esClient, bulkRequest, refreshPolicy, maxBulkRequestSizeInBytes, skippedTaskIds);
     } else {
-      processLimitedBulkRequest(esClient, bulkRequest, refreshPolicy);
+      processLimitedBulkRequest(esClient, bulkRequest, refreshPolicy, skippedTaskIds);
+    }
+    if (!skippedTaskIds.isEmpty()) {
+      deleteVariablesOfSkippedTasks(esClient, bulkRequest, refreshPolicy, skippedTaskIds);
+    }
+  }
+
+  // a skipped task update means the task was removed; completion variables written in the same
+  // bulk would have no task to belong to
+  private static void deleteVariablesOfSkippedTasks(
+      final RestHighLevelClient esClient,
+      final BulkRequest bulkRequest,
+      final RefreshPolicy refreshPolicy,
+      final Set<String> skippedTaskIds)
+      throws PersistenceException {
+    final BulkRequest deleteRequest = new BulkRequest();
+    for (final DocWriteRequest<?> request : bulkRequest.requests()) {
+      if (TaskVariableTemplate.isRuntimeIndex(request.index())
+          && skippedTaskIds.stream()
+              .anyMatch(taskId -> TaskVariableTemplate.belongsToTask(request.id(), taskId))) {
+        deleteRequest.add(new DeleteRequest(request.index(), request.id()));
+      }
+    }
+    if (!deleteRequest.requests().isEmpty()) {
+      LOGGER.info(
+          "Deleting {} variables of removed tasks {}",
+          deleteRequest.requests().size(),
+          skippedTaskIds);
+      processLimitedBulkRequest(esClient, deleteRequest, refreshPolicy, new HashSet<>());
     }
   }
 
@@ -306,7 +343,8 @@ public abstract class ElasticsearchUtil {
       final RestHighLevelClient esClient,
       final BulkRequest bulkRequest,
       final RefreshPolicy refreshPolicy,
-      final long maxBulkRequestSizeInBytes)
+      final long maxBulkRequestSizeInBytes,
+      final Set<String> skippedTaskIds)
       throws PersistenceException {
     LOGGER.debug(
         "Bulk request has {} bytes > {} max bytes ({} requests). Will divide it into smaller bulk requests.",
@@ -335,7 +373,7 @@ public abstract class ElasticsearchUtil {
             "Submit bulk of {} requests, size {} bytes.",
             limitedBulkRequest.requests().size(),
             limitedBulkRequest.estimatedSizeInBytes());
-        processLimitedBulkRequest(esClient, limitedBulkRequest, refreshPolicy);
+        processLimitedBulkRequest(esClient, limitedBulkRequest, refreshPolicy, skippedTaskIds);
         limitedBulkRequest = new BulkRequest();
         limitedBulkRequest.add(nextRequest);
       }
@@ -346,14 +384,15 @@ public abstract class ElasticsearchUtil {
           "Submit bulk of {} requests, size {} bytes.",
           limitedBulkRequest.requests().size(),
           limitedBulkRequest.estimatedSizeInBytes());
-      processLimitedBulkRequest(esClient, limitedBulkRequest, refreshPolicy);
+      processLimitedBulkRequest(esClient, limitedBulkRequest, refreshPolicy, skippedTaskIds);
     }
   }
 
   private static void processLimitedBulkRequest(
       final RestHighLevelClient esClient,
       BulkRequest bulkRequest,
-      final RefreshPolicy refreshPolicy)
+      final RefreshPolicy refreshPolicy,
+      final Set<String> skippedTaskIds)
       throws PersistenceException {
     if (bulkRequest.requests().size() > 0) {
       try {
@@ -362,7 +401,15 @@ public abstract class ElasticsearchUtil {
         final BulkResponse bulkItemResponses = esClient.bulk(bulkRequest, RequestOptions.DEFAULT);
         final BulkItemResponse[] items = bulkItemResponses.getItems();
         for (final BulkItemResponse responseItem : items) {
-          if (responseItem.isFailed()) {
+          if (responseItem.isFailed() && isMissingRuntimeTask(responseItem)) {
+            LOGGER.info(
+                "Skipped update of task [{}]: it was already removed", responseItem.getId());
+            skippedTaskIds.add(responseItem.getId());
+          } else if (!responseItem.isFailed()
+              && TaskTemplate.isRuntimeIndex(responseItem.getIndex())) {
+            // a later record of the bulk restored the task, e.g. MIGRATED
+            skippedTaskIds.remove(responseItem.getId());
+          } else if (responseItem.isFailed()) {
             LOGGER.error(
                 String.format(
                     "%s failed for type [%s] and id [%s]: %s",
@@ -383,6 +430,12 @@ public abstract class ElasticsearchUtil {
             "Error when processing bulk request against Elasticsearch: " + ex.getMessage(), ex);
       }
     }
+  }
+
+  private static boolean isMissingRuntimeTask(final BulkItemResponse responseItem) {
+    return TaskTemplate.isRuntimeIndex(responseItem.getIndex())
+        && responseItem.getFailure().getStatus() == RestStatus.NOT_FOUND
+        && responseItem.getFailureMessage().contains("document_missing_exception");
   }
 
   public static void executeUpdate(
