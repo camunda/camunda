@@ -401,6 +401,28 @@ final class MigrateExecutorTest {
   }
 
   @Test
+  void shouldExitUncleanWhenATemporaryCopyWithoutAReadableMarkerIsLeftForTheGroup()
+      throws IOException {
+    // given: the marker is unreadable, so it is no interrupted copy, and it is no pre-8 index
+    classified();
+    when(inspector.markers())
+        .thenReturn(new MarkerScan(Set.of(), List.of()))
+        .thenReturn(
+            new MarkerScan(Set.of(), List.of(new TmpMarked("es9-migration-tmp-operate-x", null))));
+    inGroup(Group.OC, "operate-x");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.LEFTOVER_STATE.code())
+        .contains("es9-migration-tmp-operate-x");
+    verify(fence, never()).delete();
+  }
+
+  @Test
   void shouldIgnoreWhatIsLeftInTheOtherGroup() throws IOException {
     // given
     classifiedAndLeftOver(classification("optimize-live", 5, Action.COPY, Group.OPTIMIZE));
