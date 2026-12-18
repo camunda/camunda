@@ -1,6 +1,6 @@
 {
   "commandValue" : {
-    "type" : "object<UnifiedRecordValue>",
+    "type" : "raw",
     "hasDefault" : true
   },
   "intent" : {

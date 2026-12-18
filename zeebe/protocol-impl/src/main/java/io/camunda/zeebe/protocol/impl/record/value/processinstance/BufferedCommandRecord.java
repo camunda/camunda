@@ -9,118 +9,82 @@ package io.camunda.zeebe.protocol.impl.record.value.processinstance;
 
 import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
 
-import io.camunda.zeebe.msgpack.property.EnumProperty;
-import io.camunda.zeebe.msgpack.property.IntegerProperty;
-import io.camunda.zeebe.msgpack.property.LongProperty;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
-import io.camunda.zeebe.msgpack.spec.MsgPackReader;
-import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
-import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.msgpack.pojo.*;
+import io.camunda.zeebe.protocol.impl.encoding.EmbeddedRecordValues;
 import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.value.BufferedCommandRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
-import org.agrona.concurrent.UnsafeBuffer;
+import io.camunda.zeebe.util.buffer.BufferUtil;
+import org.agrona.DirectBuffer;
 
-public final class BufferedCommandRecord extends UnifiedRecordValue
-    implements BufferedCommandRecordValue {
-
-  private static final StringValue PROCESS_INSTANCE_KEY_KEY = new StringValue("processInstanceKey");
-  private static final StringValue PROCESS_DEFINITION_KEY_KEY =
-      new StringValue("processDefinitionKey");
-  private static final StringValue TENANT_ID_KEY = new StringValue("tenantId");
-  private static final StringValue COMMAND_KEY_KEY = new StringValue("commandKey");
-  private static final StringValue VALUE_TYPE_KEY = new StringValue("valueType");
-  private static final StringValue INTENT_KEY = new StringValue("intent");
-  private static final StringValue COMMAND_VALUE_KEY = new StringValue("commandValue");
-  private static final StringValue STORAGE_ORDINAL_KEY = new StringValue("storageOrdinal");
-
-  private final LongProperty processInstanceKeyProperty =
-      new LongProperty(PROCESS_INSTANCE_KEY_KEY, -1);
-  private final LongProperty processDefinitionKeyProperty =
-      new LongProperty(PROCESS_DEFINITION_KEY_KEY, -1);
-  private final StringProperty tenantIdProperty =
-      new StringProperty(TENANT_ID_KEY, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
-  private final LongProperty commandKeyProperty = new LongProperty(COMMAND_KEY_KEY, -1);
-  private final EnumProperty<ValueType> valueTypeProperty =
-      new EnumProperty<>(VALUE_TYPE_KEY, ValueType.class, ValueType.NULL_VAL);
-  private final IntegerProperty intentProperty = new IntegerProperty(INTENT_KEY, Intent.NULL_VAL);
-  private final ObjectProperty<UnifiedRecordValue> commandValueProperty =
-      new ObjectProperty<>(COMMAND_VALUE_KEY, new UnifiedRecordValue(10));
-  private final IntegerProperty storageOrdinalProperty =
-      new IntegerProperty(STORAGE_ORDINAL_KEY, 0);
-
-  private final MsgPackWriter commandValueWriter = new MsgPackWriter();
-  private final MsgPackReader commandValueReader = new MsgPackReader();
-
-  public BufferedCommandRecord() {
-    super(8);
-    declareProperty(processInstanceKeyProperty)
-        .declareProperty(processDefinitionKeyProperty)
-        .declareProperty(tenantIdProperty)
-        .declareProperty(commandKeyProperty)
-        .declareProperty(valueTypeProperty)
-        .declareProperty(intentProperty)
-        .declareProperty(commandValueProperty)
-        .declareProperty(storageOrdinalProperty);
-  }
+@MsgpackObject
+public final class BufferedCommandRecord extends MsgpackBufferValue<BufferedCommandRecord>
+    implements MsgpackRecordValue, BufferedCommandRecordValue {
+  long processInstanceKey = -1;
+  long processDefinitionKey = -1;
+  DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  long commandKey = -1;
+  ValueType valueType = ValueType.NULL_VAL;
+  int intent = Intent.NULL_VAL;
+  @Raw DirectBuffer commandValue = EmbeddedRecordValues.EMPTY_MAP;
+  int storageOrdinal = 0;
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   @Override
   public long getProcessInstanceKey() {
-    return processInstanceKeyProperty.getValue();
+    return processInstanceKey;
   }
 
   public BufferedCommandRecord setProcessInstanceKey(final long processInstanceKey) {
-    processInstanceKeyProperty.setValue(processInstanceKey);
+    this.processInstanceKey = processInstanceKey;
     return this;
   }
 
   @Override
   public long getProcessDefinitionKey() {
-    return processDefinitionKeyProperty.getValue();
+    return processDefinitionKey;
   }
 
   public BufferedCommandRecord setProcessDefinitionKey(final long processDefinitionKey) {
-    processDefinitionKeyProperty.setValue(processDefinitionKey);
+    this.processDefinitionKey = processDefinitionKey;
     return this;
   }
 
   @Override
   public String getTenantId() {
-    return bufferAsString(tenantIdProperty.getValue());
+    return bufferAsString(tenantId);
   }
 
   public BufferedCommandRecord setTenantId(final String tenantId) {
-    tenantIdProperty.setValue(tenantId);
+    this.tenantId = BufferUtil.wrapString(tenantId);
     return this;
   }
 
   @Override
   public long getCommandKey() {
-    return commandKeyProperty.getValue();
+    return commandKey;
   }
 
   public BufferedCommandRecord setCommandKey(final long commandKey) {
-    commandKeyProperty.setValue(commandKey);
+    this.commandKey = commandKey;
     return this;
   }
 
   @Override
   public ValueType getValueType() {
-    return valueTypeProperty.getValue();
+    return valueType;
   }
 
   public BufferedCommandRecord setValueType(final ValueType valueType) {
-    valueTypeProperty.setValue(valueType);
+    this.valueType = valueType;
     return this;
   }
 
   @Override
   public Intent getIntent() {
-    final int intentValue = intentProperty.getValue();
+    final int intentValue = intent;
     if (intentValue < 0 || intentValue > Short.MAX_VALUE) {
       throw new IllegalStateException(
           String.format(
@@ -131,61 +95,37 @@ public final class BufferedCommandRecord extends UnifiedRecordValue
   }
 
   public BufferedCommandRecord setIntent(final Intent intent) {
-    intentProperty.setValue(intent.value());
+    this.intent = intent.value();
     return this;
   }
 
   @Override
   public MsgpackRecordValue getCommandValue() {
-    final var valueType = getValueType();
-    if (valueType == ValueType.NULL_VAL) {
-      return null;
-    }
-
-    final var storedCommandValue = commandValueProperty.getValue();
-    if (storedCommandValue.isEmpty()) {
-      return storedCommandValue;
-    }
-
-    final var concreteCommandValue = MsgpackRecordValue.fromValueType(valueType);
-    if (concreteCommandValue == null) {
-      throw new IllegalStateException(
-          "Expected to read the command value, but its value type `"
-              + valueType.name()
-              + "` has no known record value class");
-    }
-
-    final var commandValueBuffer = new UnsafeBuffer(0, 0);
-    final int encodedLength = storedCommandValue.getEncodedLength();
-    commandValueBuffer.wrap(new byte[encodedLength]);
-    storedCommandValue.write(commandValueWriter.wrap(commandValueBuffer, 0));
-
-    concreteCommandValue.wrap(commandValueBuffer);
-    return concreteCommandValue;
+    return EmbeddedRecordValues.decode(valueType, commandValue);
   }
 
   public BufferedCommandRecord setCommandValue(final MsgpackRecordValue commandValue) {
-    if (commandValue == null) {
-      commandValueProperty.reset();
-      return this;
-    }
-
-    final var valueBuffer = new UnsafeBuffer(0, 0);
-    final int encodedLength = commandValue.getLength();
-    valueBuffer.wrap(new byte[encodedLength]);
-
-    commandValue.write(valueBuffer, 0);
-    commandValueProperty.getValue().read(commandValueReader.wrap(valueBuffer, 0, encodedLength));
+    this.commandValue = EmbeddedRecordValues.encode(commandValue);
     return this;
   }
 
   @Override
   public int getStorageOrdinal() {
-    return storageOrdinalProperty.getValue();
+    return storageOrdinal;
   }
 
   public BufferedCommandRecord setStorageOrdinal(final int storageOrdinal) {
-    storageOrdinalProperty.setValue(storageOrdinal);
+    this.storageOrdinal = storageOrdinal;
     return this;
+  }
+
+  @Override
+  protected MsgpackCodec<BufferedCommandRecord> codec() {
+    return BufferedCommandRecordCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<BufferedCommandRecord> ops() {
+    return BufferedCommandRecordOps.INSTANCE;
   }
 }

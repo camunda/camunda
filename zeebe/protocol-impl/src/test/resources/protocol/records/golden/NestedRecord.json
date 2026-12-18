@@ -4,7 +4,7 @@
     "hasDefault" : true
   },
   "recordValue" : {
-    "type" : "object<UnifiedRecordValue>",
+    "type" : "raw",
     "hasDefault" : true
   },
   "valueType" : {

@@ -164,6 +164,7 @@ final class ImplRecordValuePopulator {
 
   enum FieldKind {
     IGNORE,
+    AUTH_INFO,
     ENCODED,
     DEFAULT
   }
@@ -172,7 +173,13 @@ final class ImplRecordValuePopulator {
   static Map<String, FieldKind> fieldKinds(final ClassInfo info) {
     final var fields = new HashMap<String, FieldKind>();
     for (final var field : info.getDeclaredFieldInfo()) {
-      if (field.hasAnnotation(Ignore.class)) {
+      if (field.hasAnnotation(Raw.class) && field.getName().equals("authInfo")) {
+        fields.put(field.getName(), FieldKind.AUTH_INFO);
+      } else if (field.hasAnnotation(Raw.class)
+          && (field.getName().equals("commandValue") || field.getName().equals("recordValue"))) {
+        // Without a matching concrete payload, keep the default empty map.
+        fields.put(field.getName(), FieldKind.IGNORE);
+      } else if (field.hasAnnotation(Ignore.class)) {
         fields.put(field.getName(), FieldKind.IGNORE);
       } else if (field.hasAnnotation(Document.class)
           || field.hasAnnotation(Raw.class)
@@ -197,7 +204,11 @@ final class ImplRecordValuePopulator {
     } else if (current instanceof final RequiredBuffer holder) {
       holder.set(randomBuffer(kind, random));
     } else if (type == DirectBuffer.class) {
-      field.set(target, randomBuffer(kind, random));
+      if (kind == FieldKind.AUTH_INFO) {
+        field.set(target, BufferUtil.createCopy(random.nextObject(AuthInfo.class)));
+      } else {
+        field.set(target, randomBuffer(kind, random));
+      }
     } else if (type.isEnum()) {
       final var values = enumConstantsFor(type);
       field.set(target, values[random.nextInt(values.length)]);
