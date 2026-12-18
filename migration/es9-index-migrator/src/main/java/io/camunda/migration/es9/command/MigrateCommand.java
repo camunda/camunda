@@ -17,6 +17,7 @@ import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.es.StateStore;
+import io.camunda.migration.es9.es.SystemFeatureMigrator;
 import io.camunda.migration.es9.migrate.IndexCopier;
 import io.camunda.migration.es9.migrate.MigrateExecutor;
 import io.camunda.migration.es9.migrate.Quiescence;
@@ -62,7 +63,8 @@ public final class MigrateCommand implements Mode {
                   new IndexOperations(client, retrier, settings), inspector, deleter, fence),
               fence,
               new Quiescence(inspector, settings),
-              new IlmControl(client, retrier, settings))
+              new IlmControl(client, retrier, settings),
+              new SystemFeatureMigrator(client, retrier, settings))
           .run(group);
     }
   }

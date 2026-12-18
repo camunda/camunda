@@ -28,6 +28,7 @@ public enum ReasonCode {
   QUIESCENCE_TIMEOUT("quiescence_timeout"),
   ILM_NOT_STOPPED("ilm_not_stopped"),
   ILM_NOT_STARTED("ilm_not_started"),
+  SYSTEM_FEATURES_ERROR("system_features_error"),
   SUPERSEDED("superseded");
 
   private final String code;

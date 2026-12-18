@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -31,6 +32,8 @@ import io.camunda.migration.es9.es.IlmControl;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.SupersededException;
+import io.camunda.migration.es9.es.SystemFeatureMigrator;
+import io.camunda.migration.es9.es.SystemFeatureMigrator.Outcome;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.IndexInfo;
 import io.camunda.migration.es9.model.TmpCopy;
@@ -54,8 +57,10 @@ final class MigrateExecutorTest {
   private final Fence fence = mock(Fence.class);
   private final Quiescence quiescence = mock(Quiescence.class);
   private final IlmControl ilm = mock(IlmControl.class);
+  private final SystemFeatureMigrator systemFeatures = mock(SystemFeatureMigrator.class);
   private final MigrateExecutor executor =
-      new MigrateExecutor(inspector, deleter, classifier, copier, fence, quiescence, ilm);
+      new MigrateExecutor(
+          inspector, deleter, classifier, copier, fence, quiescence, ilm, systemFeatures);
 
   @BeforeEach
   void noHold() throws IOException {
@@ -63,6 +68,7 @@ final class MigrateExecutorTest {
     when(quiescence.await()).thenReturn(Optional.empty());
     when(ilm.stop()).thenReturn(true);
     when(ilm.start()).thenReturn(true);
+    when(systemFeatures.migrate()).thenReturn(Outcome.DONE);
   }
 
   @Test
@@ -133,6 +139,71 @@ final class MigrateExecutorTest {
     // then
     assertThat(result).isEqualTo(new ModeResult.Done());
     verifyNoInteractions(ilm);
+  }
+
+  @Test
+  void shouldMigrateTheSystemFeaturesAfterTheCopyInTheOptimizeGroupOnly() throws IOException {
+    // given
+    classified(classification("optimize-live", 5, Action.COPY, Group.OPTIMIZE));
+    when(copier.copy("optimize-live")).thenReturn(true);
+
+    // when
+    final var optimize = executor.run(Group.OPTIMIZE);
+    final var oc = executor.run(Group.OC);
+
+    // then
+    assertThat(optimize).isEqualTo(new ModeResult.Done());
+    assertThat(oc).isEqualTo(new ModeResult.Done());
+    final var order = inOrder(copier, systemFeatures, fence);
+    order.verify(copier).copy("optimize-live");
+    order.verify(systemFeatures).migrate();
+    order.verify(fence).write(any());
+    verify(systemFeatures, times(1)).migrate();
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheSystemFeaturesMigrationFails() throws IOException {
+    // given
+    classified();
+    when(systemFeatures.migrate()).thenReturn(Outcome.ERROR);
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.SYSTEM_FEATURES_ERROR.code());
+    verify(fence, never()).write(any());
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheSystemFeaturesMigrationTimesOut() throws IOException {
+    // given
+    classified();
+    when(systemFeatures.migrate()).thenReturn(Outcome.TIMEOUT);
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.QUIESCENCE_TIMEOUT.code());
+  }
+
+  @Test
+  void shouldNotMigrateTheSystemFeaturesWhenACopyCannotBeVerified() throws IOException {
+    // given
+    classified(classification("optimize-live", 5, Action.COPY, Group.OPTIMIZE));
+    when(copier.copy("optimize-live")).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    verifyNoInteractions(systemFeatures);
   }
 
   @Test

@@ -30,6 +30,9 @@ public final class MigratorSettings {
   /** The apps are down while ILM changes its mode, so the bound is short. */
   public static final Duration DEFAULT_ILM_TIMEOUT = Duration.ofMinutes(1);
 
+  /** A migration of the system indices is short, and the apps are down while it runs. */
+  public static final Duration DEFAULT_SYSTEM_FEATURES_TIMEOUT = Duration.ofMinutes(10);
+
   // For the current largest index of 218 GB at the default recovery throttle of 40 MB/s is about 90
   // minutes per replica. Set it to 4 times that to account for slower recoveries and multiple
   // replicas.
@@ -63,6 +66,13 @@ public final class MigratorSettings {
 
   /** How long ILM may take to reach STOPPED or RUNNING, for each. For example {@code 1m}. */
   public static final String ILM_TIMEOUT_VARIABLE = VARIABLE_PREFIX + "_ILM_TIMEOUT";
+
+  /**
+   * How long {@code migrate --group=optimize} waits for the migration of the system indices, both
+   * for one that runs already and for the one it starts. For example {@code 10m}.
+   */
+  public static final String SYSTEM_FEATURES_TIMEOUT_VARIABLE =
+      VARIABLE_PREFIX + "_SYSTEM_FEATURES_TIMEOUT";
 
   private final Environment environment;
 
@@ -98,6 +108,10 @@ public final class MigratorSettings {
 
   public Duration ilmTimeout() {
     return duration(ILM_TIMEOUT_VARIABLE, DEFAULT_ILM_TIMEOUT);
+  }
+
+  public Duration systemFeaturesTimeout() {
+    return duration(SYSTEM_FEATURES_TIMEOUT_VARIABLE, DEFAULT_SYSTEM_FEATURES_TIMEOUT);
   }
 
   private Duration duration(final String variable, final Duration defaultValue) {
