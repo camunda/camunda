@@ -23,6 +23,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -94,5 +95,34 @@ final class DefaultRaftServerShutdownTest {
     assertThat(first).succeedsWithin(Duration.ofSeconds(10));
     assertThat(second).succeedsWithin(Duration.ofSeconds(10));
     verify(context, times(1)).close();
+  }
+
+  @Test
+  void shouldNotCompleteASecondShutdownWhileTheFirstOneStillCloses() throws InterruptedException {
+    // given a shutdown that is closing the context
+    final var closing = new CountDownLatch(1);
+    final var closed = new CountDownLatch(1);
+    doAnswer(
+            invocation -> {
+              closing.countDown();
+              closed.await();
+              threadContext.close();
+              return null;
+            })
+        .when(context)
+        .close();
+    final var first = server.shutdown();
+    assertThat(closing.await(10, TimeUnit.SECONDS)).isTrue();
+
+    // when
+    final var second = server.shutdown();
+
+    // then the caller cannot delete or reopen the directory before it is released
+    assertThat(second).isNotDone();
+    assertThat(DefaultRaftServer.isDirectoryInUse(directory.toFile())).isTrue();
+    closed.countDown();
+    assertThat(first).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(second).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(DefaultRaftServer.isDirectoryInUse(directory.toFile())).isFalse();
   }
 }
