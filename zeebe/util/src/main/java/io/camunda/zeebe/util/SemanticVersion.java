@@ -41,9 +41,16 @@ public record SemanticVersion(
       new ConcurrentHashMap<>(16);
 
   /**
-   * @see <a
-   *     href="https://semver.org/spec/v2.0.0.html#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string">
-   *     Suggested Regex to parse SemVer </a>
+   * Matches a semver string as suggested by <a
+   * href="https://semver.org/spec/v2.0.0.html#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string">semver.org</a>,
+   * except that each pre-release and build metadata identifier is matched as a plain character
+   * class, and the leading-zero rule for numeric pre-release identifiers is checked in {@link
+   * #hasValidPreReleaseIdentifiers(String)}.
+   *
+   * <p>The suggested regex nests one alternation per identifier, so the regex engine keeps a stack
+   * frame for every nested repetition; a version with thousands of identifiers would overflow the
+   * stack instead of being accepted or rejected. As an identifier can never contain a dot, the
+   * repetitions can be possessive, which needs no additional stack.
    */
   private static final Pattern PATTERN =
       Pattern.compile(
@@ -51,8 +58,8 @@ public record SemanticVersion(
               ^(?<major>0|[1-9]\\d*)\
               \\.(?<minor>0|[1-9]\\d*)\
               \\.(?<patch>0|[1-9]\\d*)\
-              (?:-(?<preRelease>(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?\
-              (?:\\+(?<buildMetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$""");
+              (?:-(?<preRelease>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*+))?\
+              (?:\\+(?<buildMetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*+))?$""");
 
   public SemanticVersion {
     if (major < 0) {
@@ -103,16 +110,34 @@ public record SemanticVersion(
 
   private static @Nullable SemanticVersion doParse(final String version) {
     final var matcher = PATTERN.matcher(version);
-    if (matcher.matches()) {
-      final var major = Integer.parseInt(matcher.group("major"));
-      final var minor = Integer.parseInt(matcher.group("minor"));
-      final var patch = Integer.parseInt(matcher.group("patch"));
-      final var preRelease = matcher.group("preRelease");
-      final var buildMetadata = matcher.group("buildMetadata");
-      return new SemanticVersion(major, minor, patch, preRelease, buildMetadata);
-    } else {
+    if (!matcher.matches()) {
       return null;
     }
+
+    final var preRelease = matcher.group("preRelease");
+    if (preRelease != null && !hasValidPreReleaseIdentifiers(preRelease)) {
+      return null;
+    }
+
+    final var major = Integer.parseInt(matcher.group("major"));
+    final var minor = Integer.parseInt(matcher.group("minor"));
+    final var patch = Integer.parseInt(matcher.group("patch"));
+    final var buildMetadata = matcher.group("buildMetadata");
+    return new SemanticVersion(major, minor, patch, preRelease, buildMetadata);
+  }
+
+  /**
+   * @return whether every dot-separated numeric identifier of {@code preRelease} has no leading
+   *     zero, i.e. {@code 0} or a non-zero digit followed by any digits, e.g. {@code alpha.1} is
+   *     valid but {@code alpha.01} is not. Identifiers with letters or hyphens are always valid.
+   */
+  private static boolean hasValidPreReleaseIdentifiers(final String preRelease) {
+    for (final var identifier : preRelease.split("\\.")) {
+      if (isNumeric(identifier) && identifier.length() > 1 && identifier.charAt(0) == '0') {
+        return false;
+      }
+    }
+    return true;
   }
 
   @Override

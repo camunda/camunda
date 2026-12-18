@@ -61,6 +61,48 @@ final class SemanticVersionTest {
   }
 
   @Test
+  void shouldParseVersionsWithManyPreReleaseIdentifiers() {
+    // given - the stack needed to match a version must not grow with its number of identifiers
+    final var preRelease = "a.".repeat(100_000) + "a";
+
+    // when
+    final var version = SemanticVersion.parse("8.11.0-" + preRelease);
+
+    // then
+    assertThat(version).contains(new SemanticVersion(8, 11, 0, preRelease, null));
+  }
+
+  @Test
+  void shouldParseVersionsWithManyBuildMetadataIdentifiers() {
+    // given - the stack needed to match a version must not grow with its number of identifiers
+    final var buildMetadata = "a.".repeat(100_000) + "a";
+
+    // when
+    final var version = SemanticVersion.parse("8.11.0+" + buildMetadata);
+
+    // then
+    assertThat(version).contains(new SemanticVersion(8, 11, 0, null, buildMetadata));
+  }
+
+  @Test
+  void shouldParsePreReleaseIdentifiersWithDigitsAndLetters() {
+    // an identifier that is not purely numeric may start with any digits, even a zero
+    assertThat(SemanticVersion.parse("8.12.3-alpha.10rc"))
+        .contains(new SemanticVersion(8, 12, 3, "alpha.10rc", null));
+    assertThat(SemanticVersion.parse("8.12.3-0a.10rc"))
+        .contains(new SemanticVersion(8, 12, 3, "0a.10rc", null));
+    assertThat(SemanticVersion.parse("8.12.3-0.10.a-1"))
+        .contains(new SemanticVersion(8, 12, 3, "0.10.a-1", null));
+  }
+
+  @Test
+  void shouldNotParsePreReleaseIdentifiersWithLeadingZeroes() {
+    assertThat(SemanticVersion.parse("8.12.3-01")).isEmpty();
+    assertThat(SemanticVersion.parse("8.12.3-alpha.01")).isEmpty();
+    assertThat(SemanticVersion.parse("8.12.3-alpha.010.beta")).isEmpty();
+  }
+
+  @Test
   void shouldCompareBasicVersions() {
     assertThat(new SemanticVersion(1, 2, 3, null, null))
         .isLessThan(new SemanticVersion(1, 2, 4, null, null))
