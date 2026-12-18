@@ -12,16 +12,22 @@ import static io.camunda.gateway.mapping.http.validator.RequestValidator.validat
 import io.camunda.gateway.protocol.model.RoleCreateRequest;
 import io.camunda.gateway.protocol.model.RoleUpdateRequest;
 import io.camunda.security.api.model.authz.EntityType;
+import io.camunda.security.validation.IdentifierValidator;
 import io.camunda.security.validation.RoleValidator;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.http.ProblemDetail;
 
 public final class RoleRequestValidator {
 
   private final RoleValidator roleValidator;
+  private final IdentifierValidator identifierValidator;
 
-  public RoleRequestValidator(final RoleValidator roleValidator) {
+  public RoleRequestValidator(
+      final RoleValidator roleValidator, final IdentifierValidator identifierValidator) {
     this.roleValidator = roleValidator;
+    this.identifierValidator = identifierValidator;
   }
 
   public Optional<ProblemDetail> validateCreateRequest(final RoleCreateRequest request) {
@@ -31,6 +37,15 @@ public final class RoleRequestValidator {
   public Optional<ProblemDetail> validateUpdateRequest(
       final String roleId, final RoleUpdateRequest request) {
     return validate(() -> roleValidator.validate(roleId, request.getName()));
+  }
+
+  public Optional<ProblemDetail> validateRoleId(final String roleId) {
+    return validate(
+        () -> {
+          final List<String> violations = new ArrayList<>();
+          identifierValidator.validateId(roleId, "roleId", violations);
+          return violations;
+        });
   }
 
   public Optional<ProblemDetail> validateMemberRequest(

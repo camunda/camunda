@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.gateway.rest.controller.tenant;
 
+import static io.camunda.gateway.mapping.http.validator.RequestValidator.validateWithPathParameter;
 import static io.camunda.zeebe.gateway.rest.mapper.RestErrorMapper.mapErrorToResponse;
 
 import io.camunda.gateway.mapping.http.ResponseMapper;
@@ -72,7 +73,9 @@ public class TenantController {
     this.serviceRegistry = serviceRegistry;
     this.authenticationProvider = authenticationProvider;
     tenantMapper =
-        new TenantMapper(new TenantRequestValidator(new TenantValidator(identifierValidator)));
+        new TenantMapper(
+            new TenantRequestValidator(
+                new TenantValidator(identifierValidator), identifierValidator));
   }
 
   @CamundaPostMapping
@@ -142,7 +145,9 @@ public class TenantController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String tenantId,
       @RequestBody(required = false) final TenantUserSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toTenantMemberQuery(query)
+    return validateWithPathParameter(
+            tenantMapper.validateTenantId(tenantId),
+            SearchQueryRequestMapper.toTenantMemberQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             tenantQuery -> searchUsersInTenant(physicalTenantId, tenantId, tenantQuery));
@@ -237,7 +242,9 @@ public class TenantController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String tenantId,
       @RequestBody(required = false) final MappingRuleSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toMappingRuleQuery(query)
+    return validateWithPathParameter(
+            tenantMapper.validateTenantId(tenantId),
+            SearchQueryRequestMapper.toMappingRuleQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             mappingRuleQuery ->
@@ -286,7 +293,9 @@ public class TenantController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String tenantId,
       @RequestBody(required = false) final TenantGroupSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toTenantMemberQuery(query)
+    return validateWithPathParameter(
+            tenantMapper.validateTenantId(tenantId),
+            SearchQueryRequestMapper.toTenantMemberQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             tenantQuery -> searchGroupIdsInTenant(physicalTenantId, tenantId, tenantQuery));
@@ -312,7 +321,8 @@ public class TenantController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String tenantId,
       @RequestBody(required = false) final RoleSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toRoleQuery(query)
+    return validateWithPathParameter(
+            tenantMapper.validateTenantId(tenantId), SearchQueryRequestMapper.toRoleQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             roleQuery -> searchRolesInTenant(physicalTenantId, tenantId, roleQuery));
@@ -324,7 +334,9 @@ public class TenantController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String tenantId,
       @RequestBody(required = false) final TenantClientSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toTenantMemberQuery(query)
+    return validateWithPathParameter(
+            tenantMapper.validateTenantId(tenantId),
+            SearchQueryRequestMapper.toTenantMemberQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             tenantQuery -> searchClientsInTenant(physicalTenantId, tenantId, tenantQuery));
