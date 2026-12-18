@@ -1,0 +1,10 @@
+{
+  "inputCollection" : {
+    "type" : "list<binary>",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

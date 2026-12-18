@@ -1,0 +1,50 @@
+{
+  "alternative" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "caseKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "nextStageIds" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "start" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "state" : {
+    "type" : "enum<CaseStageState>",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

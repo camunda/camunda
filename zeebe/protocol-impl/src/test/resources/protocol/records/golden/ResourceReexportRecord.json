@@ -1,0 +1,10 @@
+{
+  "resourceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

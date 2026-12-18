@@ -196,6 +196,7 @@ final class OpsRenderer {
       if (p.canBeUnset()) {
         body.append(
             fill(
+                p,
                 """
                     if ($unsetA || $unsetB) {
                       throw Decoding.unset($key);
@@ -204,9 +205,7 @@ final class OpsRenderer {
                 "$unsetA",
                 p.unset("a"),
                 "$unsetB",
-                p.unset("b"),
-                "$key",
-                p.keyLiteral()));
+                p.unset("b")));
       }
       final var template =
           """

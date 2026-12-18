@@ -1,0 +1,18 @@
+{
+  "changedAttributes" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "priority" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "retries" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "timeout" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

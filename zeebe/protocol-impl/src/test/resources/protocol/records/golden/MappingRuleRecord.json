@@ -1,0 +1,22 @@
+{
+  "claimName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "claimValue" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "mappingRuleId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "mappingRuleKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

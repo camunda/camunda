@@ -1,0 +1,14 @@
+{
+  "model" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "provider" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "systemPrompt" : {
+    "type" : "list<object<AgentHistoryMessageContent>>",
+    "hasDefault" : true
+  }
+}

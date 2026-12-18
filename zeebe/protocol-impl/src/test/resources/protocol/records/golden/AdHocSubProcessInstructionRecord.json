@@ -1,0 +1,26 @@
+{
+  "activateElements" : {
+    "type" : "list<object<AdHocSubProcessActivateElementInstruction>>",
+    "hasDefault" : true
+  },
+  "adHocSubProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "cancelRemainingInstances" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "completionConditionFulfilled" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

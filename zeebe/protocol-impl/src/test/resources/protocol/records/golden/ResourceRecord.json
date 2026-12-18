@@ -1,0 +1,38 @@
+{
+  "checksum" : {
+    "type" : "binary",
+    "hasDefault" : true
+  },
+  "deploymentKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "resource" : {
+    "type" : "binary",
+    "hasDefault" : true
+  },
+  "resourceId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "resourceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "resourceName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "version" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "versionTag" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

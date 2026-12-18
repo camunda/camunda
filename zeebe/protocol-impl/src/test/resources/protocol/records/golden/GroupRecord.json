@@ -1,0 +1,26 @@
+{
+  "description" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "entityId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "entityType" : {
+    "type" : "enum<EntityType>",
+    "hasDefault" : true
+  },
+  "groupId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "groupKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

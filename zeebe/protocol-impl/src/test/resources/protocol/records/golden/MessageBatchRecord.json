@@ -1,0 +1,6 @@
+{
+  "messageKeys" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  }
+}

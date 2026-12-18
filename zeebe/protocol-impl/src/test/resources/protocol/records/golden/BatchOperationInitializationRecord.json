@@ -1,0 +1,18 @@
+{
+  "batchOperationKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "searchQueryPageSize" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "searchResultCursor" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

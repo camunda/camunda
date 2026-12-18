@@ -1,0 +1,18 @@
+{
+  "ancestorScopeKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "ancestorScopeKeys" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "variableInstructions" : {
+    "type" : "list<object<ProcessInstanceModificationVariableInstruction>>",
+    "hasDefault" : true
+  }
+}

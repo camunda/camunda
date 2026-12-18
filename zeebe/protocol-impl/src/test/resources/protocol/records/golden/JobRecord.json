@@ -1,0 +1,126 @@
+{
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "businessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "changedAttributes" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "customHeaders" : {
+    "type" : "raw",
+    "hasDefault" : true
+  },
+  "deadline" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "elementType" : {
+    "type" : "enum<BpmnElementType>",
+    "hasDefault" : true
+  },
+  "errorCode" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "errorMessage" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "isUserTaskMigration" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "jobKind" : {
+    "type" : "enum<JobKind>",
+    "hasDefault" : true
+  },
+  "jobLeaseToken" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "jobListenerEventType" : {
+    "type" : "enum<JobListenerEventType>",
+    "hasDefault" : true
+  },
+  "priority" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionVersion" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "recurringTime" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "result" : {
+    "type" : "object<JobResult>",
+    "hasDefault" : true
+  },
+  "retries" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "retryBackoff" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "secretReferences" : {
+    "type" : "list<object<JobSecretReference>>",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tags" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "timeout" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "type" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "worker" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

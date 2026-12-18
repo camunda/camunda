@@ -1,0 +1,42 @@
+{
+  "authorizations" : {
+    "type" : "list<object<AuthorizationRecord>>",
+    "hasDefault" : true
+  },
+  "defaultTenant" : {
+    "type" : "object<TenantRecord>",
+    "hasDefault" : true
+  },
+  "groupMembers" : {
+    "type" : "list<object<GroupRecord>>",
+    "hasDefault" : true
+  },
+  "groups" : {
+    "type" : "list<object<GroupRecord>>",
+    "hasDefault" : true
+  },
+  "mappingRules" : {
+    "type" : "list<object<MappingRuleRecord>>",
+    "hasDefault" : true
+  },
+  "roleMembers" : {
+    "type" : "list<object<RoleRecord>>",
+    "hasDefault" : true
+  },
+  "roles" : {
+    "type" : "list<object<RoleRecord>>",
+    "hasDefault" : true
+  },
+  "tenantMembers" : {
+    "type" : "list<object<TenantRecord>>",
+    "hasDefault" : true
+  },
+  "tenants" : {
+    "type" : "list<object<TenantRecord>>",
+    "hasDefault" : true
+  },
+  "users" : {
+    "type" : "list<object<UserRecord>>",
+    "hasDefault" : true
+  }
+}

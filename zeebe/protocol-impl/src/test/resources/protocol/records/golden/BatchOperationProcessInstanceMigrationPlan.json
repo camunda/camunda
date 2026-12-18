@@ -1,0 +1,10 @@
+{
+  "mappingInstructions" : {
+    "type" : "list<object<ProcessInstanceMigrationMappingInstruction>>",
+    "hasDefault" : true
+  },
+  "targetProcessDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

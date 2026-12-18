@@ -1,0 +1,54 @@
+{
+  "authInfo" : {
+    "type" : "object<AuthInfo>",
+    "hasDefault" : true
+  },
+  "commandValue" : {
+    "type" : "object<UnifiedRecordValue>",
+    "hasDefault" : true
+  },
+  "completionDeferred" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "distributionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "field:commandValueReader" : {
+    "type" : "MsgPackReader",
+    "hasDefault" : true
+  },
+  "field:commandValueWriter" : {
+    "type" : "MsgPackWriter",
+    "hasDefault" : true
+  },
+  "hooks" : {
+    "type" : "list<object<CommandDistributionHook>>",
+    "hasDefault" : true
+  },
+  "intent" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "partitionId" : {
+    "type" : "int",
+    "hasDefault" : false
+  },
+  "queueId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "referenceKey" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "startTime" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "valueType" : {
+    "type" : "enum<ValueType>",
+    "hasDefault" : true
+  }
+}
