@@ -7,6 +7,7 @@
  */
 package io.camunda.search.schema;
 
+import static io.camunda.search.schema.utils.SchemaManagerITInvocationProvider.CONFIG_PREFIX;
 import static io.camunda.search.schema.utils.SchemaManagerITInvocationProvider.ELASTICSEARCH_NETWORK_ALIAS;
 import static io.camunda.search.schema.utils.SchemaManagerITInvocationProvider.OPENSEARCH_NETWORK_ALIAS;
 import static io.camunda.search.schema.utils.SchemaTestUtil.assertMappingsMatch;
@@ -15,8 +16,10 @@ import static io.camunda.search.schema.utils.SchemaTestUtil.searchEngineClientFr
 import static io.camunda.search.schema.utils.SchemaTestUtil.startupWithRetry;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.Maps;
 import io.camunda.search.schema.config.SearchEngineConfiguration;
+import io.camunda.search.schema.utils.NonAdditiveSchemaChanges;
 import io.camunda.search.schema.utils.SchemaManagerITInvocationProvider;
 import io.camunda.search.test.utils.SearchClientAdapter;
 import io.camunda.webapps.schema.descriptors.IndexDescriptor;
@@ -28,8 +31,10 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
@@ -41,7 +46,7 @@ import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.output.Slf4jLogConsumer;
-import org.testcontainers.containers.wait.strategy.HttpWaitStrategy;
+import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
@@ -53,6 +58,10 @@ class SchemaUpdateIT {
   private static String currentMinorVersion; // e.g. "8.9"
 
   private static String previousMinorSnapshotVersion; // e.g. "8.8-SNAPSHOT"
+
+  private static final String PREVIOUS_VERSION_PREFIX = CONFIG_PREFIX;
+
+  private static final String CURRENT_VERSION_PREFIX = "current-version";
 
   @BeforeAll
   static void beforeAll() {
@@ -77,13 +86,11 @@ class SchemaUpdateIT {
     try (final var previousVersionContainer =
         new GenericContainer<>("camunda/camunda:%s".formatted(previousMinorSnapshotVersion))
             .withNetwork(Network.SHARED)
-            .withExposedPorts(9600)
-            .waitingFor(
-                new HttpWaitStrategy()
-                    .forPort(9600)
-                    .forPath("/actuator/health")
-                    .withReadTimeout(Duration.ofSeconds(120)))
-            .withEnv("SPRING_PROFILES_ACTIVE", "broker,standalone")
+            .withCreateContainerCmdModifier(
+                cmd -> cmd.withEntrypoint("/usr/local/camunda/bin/schema"))
+            .withStartupCheckStrategy(
+                new OneShotStartupCheckStrategy().withTimeout(Duration.ofMinutes(2)))
+            .withLogConsumer(new Slf4jLogConsumer(LOG))
             .withEnv("CAMUNDA_DATA_SECONDARYSTORAGE_TYPE", databaseType.toString())
             .withEnv("CAMUNDA_DATA_SECONDARYSTORAGE_%s_URL".formatted(databaseType.name()), url)
             .withEnv(
@@ -94,7 +101,6 @@ class SchemaUpdateIT {
                 "CAMUNDA_DATA_SECONDARYSTORAGE_%s_INDEXPREFIX".formatted(databaseType.name()),
                 indexPrefix)) {
       previousVersionContainer.start();
-      previousVersionContainer.followOutput(new Slf4jLogConsumer(LOG));
     }
   }
 
@@ -192,6 +198,57 @@ class SchemaUpdateIT {
           assertThat(index.get("aliases").fieldNames().next())
               .isEqualTo(matchingIndexDescriptor.getAlias());
         });
+  }
+
+  /**
+   * After a rollback, the previous version runs on the schema the current version created. That
+   * only works if the current version adds to the previous version's schema: every index keeps its
+   * name and version part, and every field, field parameter and analysis setting keeps its value.
+   */
+  @TestTemplate
+  void shouldOnlyAddToPreviousVersionSchema(
+      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
+      throws IOException {
+    // given
+    final var previousIndices = indicesWithoutPrefix(searchClientAdapter, PREVIOUS_VERSION_PREFIX);
+
+    // when
+    createCurrentVersionSchema(config, CURRENT_VERSION_PREFIX);
+    final var currentIndices = indicesWithoutPrefix(searchClientAdapter, CURRENT_VERSION_PREFIX);
+
+    // then
+    assertThat(previousIndices).isNotEmpty();
+    assertThat(NonAdditiveSchemaChanges.between(previousIndices, currentIndices))
+        .describedAs(
+            """
+            Changes the previous version (%s) can't run on after a rollback. Only add new \
+            indices, fields and settings; to change a field, add a new one instead.""",
+            previousMinorSnapshotVersion)
+        .isEmpty();
+  }
+
+  private static void createCurrentVersionSchema(
+      final SearchEngineConfiguration config, final String indexPrefix) throws IOException {
+    config.connect().setIndexPrefix(indexPrefix);
+    final var indexDescriptors =
+        new IndexDescriptors(indexPrefix, config.connect().getTypeEnum().isElasticSearch());
+    try (final var searchEngineClient = searchEngineClientFromConfig(config);
+        final SchemaManager schemaManager =
+            createSchemaManager(
+                searchEngineClient,
+                indexDescriptors.indices(),
+                indexDescriptors.templates(),
+                config)) {
+      schemaManager.startupOnce();
+    }
+  }
+
+  private static Map<String, JsonNode> indicesWithoutPrefix(
+      final SearchClientAdapter searchClientAdapter, final String indexPrefix) throws IOException {
+    return searchClientAdapter.getAllIndicesAsNode(indexPrefix).entrySet().stream()
+        .collect(
+            Collectors.toMap(
+                index -> index.getKey().substring(indexPrefix.length() + 1), Map.Entry::getValue));
   }
 
   private static Optional<IndexDescriptor> getMatchingIndexDescriptor(

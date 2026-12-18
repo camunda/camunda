@@ -1,0 +1,49 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "key": {
+        "type": "long"
+      },
+      "name": {
+        "type": "keyword",
+        "fields": {
+          "text": {
+            "type": "text"
+          },
+          "raw": {
+            "type": "keyword"
+          }
+        }
+      },
+      "address": {
+        "properties": {
+          "city": {
+            "type": "keyword"
+          }
+        }
+      },
+      "path": {
+        "type": "text",
+        "analyzer": "path_tree"
+      }
+    }
+  },
+  "settings": {
+    "index": {
+      "analysis": {
+        "analyzer": {
+          "path_tree": {
+            "tokenizer": "path_hierarchy"
+          }
+        },
+        "tokenizer": {
+          "path_hierarchy": {
+            "type": "path_hierarchy",
+            "delimiter": "/"
+          }
+        }
+      }
+    }
+  }
+}
