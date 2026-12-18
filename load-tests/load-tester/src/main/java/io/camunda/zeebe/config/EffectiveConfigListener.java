@@ -48,6 +48,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static final List<String> PREFIXES = List.of("camundaclient", "loadtester");
   private static final Pattern NOT_ALPHANUMERIC = Pattern.compile("[^a-z0-9]");
   private static final Pattern IGNORED_IN_NAMES = Pattern.compile("[-_]");
+  private static final String NAME_BOUNDARIES = ".[-_";
   private static final Pattern SECRET =
       Pattern.compile(
           "password|passphrase|secret|token|credential|private[-_.]?key|api[-_.]?key"
@@ -78,7 +79,8 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   static String describe(final ConfigurableEnvironment environment) {
     return configuredKeys(environment).stream()
-        .map(key -> key + "=" + printable(environment, key))
+        .map(key -> entry(environment, key))
+        .distinct()
         .collect(Collectors.joining(", "));
   }
 
@@ -109,10 +111,23 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
         || SECRET.matcher(IGNORED_IN_NAMES.matcher(key).replaceAll("")).find();
   }
 
-  private static String printable(final ConfigurableEnvironment environment, final String key) {
+  private static String entry(final ConfigurableEnvironment environment, final String key) {
     if (isSecret(key)) {
-      return MASKED;
+      return secretPrefix(key) + "=" + MASKED;
     }
+    return key + "=" + printable(environment, key);
+  }
+
+  private static String secretPrefix(final String key) {
+    for (var end = 1; end < key.length(); end++) {
+      if (NAME_BOUNDARIES.indexOf(key.charAt(end)) >= 0 && isSecret(key.substring(0, end))) {
+        return key.substring(0, end);
+      }
+    }
+    return key;
+  }
+
+  private static String printable(final ConfigurableEnvironment environment, final String key) {
     final var value = String.valueOf(environment.getProperty(key));
     final var isAddress = ADDRESS_LIKE.matcher(value).find() || !PLAIN.matcher(value).matches();
     return isAddress ? addressWithoutCredentials(value) : value;

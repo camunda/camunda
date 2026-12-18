@@ -48,8 +48,8 @@ class EffectiveConfigListenerApplicationYamlTest {
         .contains("camunda.client.execution-threads=0")
         .contains("camunda.client.max-http-connections=100")
         .contains("camunda.client.worker.defaults.max-jobs-active=30")
-        .contains("camunda.client.auth.client-secret=****")
-        .contains("camunda.client.auth.method=****")
+        .contains("camunda.client.auth=****")
+        .doesNotContain("camunda.client.auth.")
         .doesNotContain(SECRET);
   }
 

@@ -138,7 +138,16 @@ class EffectiveConfigListenerTest {
     // then
     assertThat(description)
         .doesNotContain(SECRET)
-        .contains(secretKeys.stream().map(key -> key + "=****").toList());
+        .contains(
+            "camunda.client.auth=****",
+            "camunda.clients.main.auth=****",
+            "camunda.client.mtls=****",
+            "camunda.clients.main.mtls=****",
+            "camunda.client.cluster-variables=****",
+            "camunda.clients.main.cluster-variables=****",
+            "load-tester.optimize.client-secret=****",
+            "load-tester.optimize.apiKey=****")
+        .doesNotContain("key-passphrase", "client-assertion", "a-field-added-later");
   }
 
   @Test
@@ -165,7 +174,8 @@ class EffectiveConfigListenerTest {
     // then
     assertThat(description)
         .doesNotContain(SECRET)
-        .contains(secretVariables.stream().map(name -> name + "=****").toList());
+        .contains("CAMUNDA_CLIENT_AUTH=****", "CAMUNDA_CLIENT_MTLS=****")
+        .doesNotContain("PASSPHRASE", "CERT_PATH");
   }
 
   @Test
@@ -357,6 +367,37 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldNotPrintTheNamesBelowACredentialSetting() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.cluster-variables.variables[0].value." + SECRET, "true")
+            .withProperty("camunda.clients.main.cluster-variables.global.db-" + SECRET, "x")
+            .withProperty("camunda.client.auth.nested." + SECRET, "x")
+            .withProperty("camunda.client.mtls." + SECRET + ".key", "x")
+            .withProperty("load-tester.optimize.password." + SECRET, "x");
+    environment
+        .getPropertySources()
+        .addFirst(
+            new SystemEnvironmentPropertySource(
+                "systemEnvironment",
+                Map.of("CAMUNDA_CLIENT_CLUSTERVARIABLES_VARIABLES_0__VALUE_S3CR3T_SENTINEL", "x")));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .doesNotContainIgnoringCase(SECRET)
+        .doesNotContainIgnoringCase("s3cr3t_sentinel")
+        .contains("camunda.client.cluster-variables=****")
+        .contains("camunda.clients.main.cluster-variables=****")
+        .contains("camunda.client.auth=****")
+        .contains("camunda.client.mtls=****")
+        .contains("load-tester.optimize.password=****");
+  }
+
+  @Test
   void shouldMaskCredentialsWrittenWithRelaxedBindingSpellings() {
     // given
     final var environment =
@@ -375,10 +416,10 @@ class EffectiveConfigListenerTest {
     assertThat(description)
         .doesNotContain(SECRET)
         .contains("load-tester.optimize.client-se-cret=****")
-        .contains("camunda.client.m-tls.key=****")
-        .contains("camunda.client.m_tls.key-pass_phrase=****")
-        .contains("camunda.client.au-th.method=****")
-        .contains("camunda.clients.main.cluster-var-iables.global.value=****")
+        .contains("camunda.client.m-tls=****")
+        .contains("camunda.client.m_tls=****")
+        .contains("camunda.client.au-th=****")
+        .contains("camunda.clients.main.cluster-var-iables=****")
         .contains("camunda.client.worker.defaults.na-me=benchmark-worker");
   }
 

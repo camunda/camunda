@@ -40,11 +40,13 @@ Every value under the `auth`, `mtls` and `cluster-variables` settings of a clien
 new credential setting there is masked too. So are the values of other properties whose name
 contains `password`, `secret`, `token`, `passphrase`, `credential`, `private-key` or `api-key`. A
 name is also checked without its hyphens and underscores, as Spring Boot ignores them when it binds
-a property, so `client-se-cret` is masked like `client-secret`. Any other value is printed as it is
-only when it is plain text. An address (a value that contains `://` or starts with a scheme like
-`https:` or with `//`) is printed without user info, query and fragment. It is masked when it has no
-host or a port above 65535, and so is an address with an `@` that is not its single user info
-separator. A value that is neither plain text nor an address that can be parsed is masked.
+a property, so `client-se-cret` is masked like `client-secret`. A masked property is listed only up
+to the part of its name that makes it a credential, as a name below it can be data, like the name of
+a cluster variable, so all of `auth` is one entry `camunda.client.auth=****`. Any other value is
+printed as it is only when it is plain text. An address (a value that contains `://` or starts with
+a scheme like `https:` or with `//`) is printed without user info, query and fragment. It is masked
+when it has no host or a port above 65535, and so is an address with an `@` that is not its single
+user info separator. A value that is neither plain text nor an address that can be parsed is masked.
 
 ## Camunda clients
 
