@@ -13,6 +13,7 @@ import io.camunda.cluster.PartitionId;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -55,7 +56,10 @@ public final class PlacementSimulationMain {
       }
     }
     final var simulation = new PlacementSimulationMain();
-    if (List.of(args).contains("--profile")) {
+    if (List.of(args).contains("--leadership")) {
+      simulation.compareLeadership(baseSeed, trials, 9);
+      simulation.compareLeadership(baseSeed, trials, 10);
+    } else if (List.of(args).contains("--profile")) {
       for (final int tenants : new int[] {50, 100, 500}) {
         simulation.profile(baseSeed, trials, tenants, 10);
         simulation.profile(baseSeed, trials, tenants, 8);
@@ -63,6 +67,63 @@ public final class PlacementSimulationMain {
     } else {
       simulation.runAll(baseSeed, trials);
     }
+  }
+
+  private void compareLeadership(final long seed, final int trials, final int brokers) {
+    final var topology = new TopologySpec("single", List.of(new ZoneSpec("zone-a", brokers, 3)));
+    System.out.println(brokers + " brokers, RF 3: mean peak estimated load / mean load (1 = even)");
+    System.out.println("tenants actual-overhead count shares planned-at-30%");
+    for (final int tenants : TENANT_COUNTS) {
+      final var totals = new LinkedHashMap<Integer, double[]>();
+      for (int i = 0; i < trials; i++) {
+        final var workload = PlacementWorkload.generate(new Random(seed + i), tenants);
+        final var baseline = buildBaseline(topology, workload, 0.80);
+        final var zone = baseline.states().getFirst();
+        final var layout = zone.placement();
+        final var desired =
+            new DesiredZone(
+                zone.brokers(), baseline.capacity(), 3, workload.shares(), workload.partitions());
+        final var estimate = new LinkedHashMap<PartitionId, MemberId>();
+        PreferredLeaderAssignment.assign(layout, desired, List.of(), Map.of())
+            .forEach((id, metadata) -> estimate.put(id, metadata.getPrimary().orElseThrow()));
+        final var plans =
+            List.of(
+                PreferredLeaderAssignment.selectPrimaries(
+                    layout, Map.of(), Map.of(), Map.of(), id -> 1L),
+                PreferredLeaderAssignment.selectPrimaries(
+                    layout, Map.of(), Map.of(), Map.of(), desired::shareOf),
+                estimate);
+        for (final int actual : new int[] {30, 40, 50}) {
+          final var peaks = totals.computeIfAbsent(actual, ignored -> new double[plans.size()]);
+          for (int p = 0; p < plans.size(); p++) {
+            peaks[p] += peakRatio(layout, desired, actual, plans.get(p));
+          }
+        }
+      }
+      totals.forEach(
+          (actual, peaks) ->
+              System.out.printf(
+                  Locale.ROOT,
+                  "%d %d%% %.4f %.4f %.4f%n",
+                  tenants,
+                  actual,
+                  peaks[0] / trials,
+                  peaks[1] / trials,
+                  peaks[2] / trials));
+    }
+  }
+
+  private static double peakRatio(
+      final ZonePlacement layout,
+      final DesiredZone desired,
+      final int overhead,
+      final Map<PartitionId, MemberId> primary) {
+    final var loads =
+        PlacementSupport.computeLoads(desired.brokers(), layout.assignments(), desired);
+    loads.replaceAll((broker, load) -> 100 * load);
+    primary.forEach((id, broker) -> loads.merge(broker, overhead * desired.shareOf(id), Long::sum));
+    final var stats = loads.values().stream().mapToLong(Long::longValue).summaryStatistics();
+    return stats.getMax() / stats.getAverage();
   }
 
   private void profile(final long seed, final int trials, final int tenants, final int target) {
@@ -365,26 +426,8 @@ public final class PlacementSimulationMain {
 
   private static void printHeader(final String title) {
     System.out.println("=== " + title + " ===");
-    System.out.printf(
-        Locale.ROOT,
-        "%-15s %4s %5s | %8s %8s | %7s %7s | %6s %6s | %6s %6s | %5s %5s %5s | %7s %4s %4s%n",
-        "topology",
-        "tnts",
-        "runs",
-        "incCpy",
-        "fullCpy",
-        "unrCpy",
-        "unrTnt",
-        "incPk%",
-        "fulPk%",
-        "incSD",
-        "fulSD",
-        "uncov",
-        "incFl",
-        "fulFl",
-        "avgEval",
-        "cap",
-        "fbk");
+    System.out.println(
+        "topology        tnts  runs |   incCpy  fullCpy |  unrCpy  unrTnt | incPk% fulPk% |  incSD  fulSD | uncov incFl fulFl | avgEval  cap  fbk");
   }
 
   private static void printRow(
