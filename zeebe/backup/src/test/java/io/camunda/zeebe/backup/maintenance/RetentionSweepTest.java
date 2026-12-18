@@ -237,7 +237,7 @@ final class RetentionSweepTest {
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {1, 3})
+  @ValueSource(ints = {0, 1, 3})
   void shouldRejectAParentEndingAtTheWrongForkPosition(final int records) {
     // given: the whole parent object belongs to the stretch, so its last position must be 2
     final var log = new Log();
@@ -926,6 +926,8 @@ final class RetentionSweepTest {
     // given
     final var log = new Log();
     log.snapshot(ROOT, 3, 6);
+    final var unknown = LOG_ID.segmentsPrefix(ROOT) + "!unknown.seg";
+    log.store.put(unknown, new byte[0]);
     final var stale = log.segment(ROOT, 1);
     final var advertised = log.segment(ROOT, 3);
     final var required = log.segment(ROOT, 4);
@@ -945,7 +947,7 @@ final class RetentionSweepTest {
     log.sweep();
 
     // then
-    assertThat(log.keys()).contains(recent, required).doesNotContain(stale);
+    assertThat(log.keys()).contains(unknown, recent, required).doesNotContain(stale);
     log.sweep(GRACE, log.now.plus(GRACE));
     assertThat(log.keys()).contains(advertised, required, later).doesNotContain(recent);
   }
