@@ -59,7 +59,8 @@ public interface StorageOrdinalManagementRecordValue extends RecordValue {
 
   /**
    * @return the scope id of the strategy that issued the storage ordinal, for example {@code
-   *     global}, or {@code 4} for partition 4, or an empty string if it is not set
+   *     global}, {@code partition:<partitionId>}, {@code key:<processDefinitionKey>} or {@code
+   *     processId:<bpmnProcessId>}, or an empty string if it is not set
    */
   String getIssuedByStrategyScope();
 

@@ -13,7 +13,6 @@ import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.time.InstantSource;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -123,14 +122,14 @@ public final class StorageOrdinalManagementBehaviours {
 
   /**
    * Returns the strategy that manages the given active storage ordinal. When more than one strategy
-   * applies, the one with the lowest priority value wins. The result is empty when no strategy
+   * applies, the first one in the configured list wins. The result is empty when no strategy
    * applies.
    */
   public Optional<StorageOrdinalRolloverStrategy> maybeGetRolloverUsingStrategy(
       final StorageOrdinalManagementRecord ordinalRecord) {
     return rolloverStrategies.stream()
         .filter(strategy -> strategy.shouldApply(ordinalRecord))
-        .min(Comparator.comparingInt(StorageOrdinalRolloverStrategy::getPriority));
+        .findFirst();
   }
 
   /** Returns a copy of the stored storage ordinal, or empty if it is not in the state. */

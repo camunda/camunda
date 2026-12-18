@@ -7,7 +7,10 @@
  */
 package io.camunda.zeebe.engine.processing.storageordinals;
 
+import org.jspecify.annotations.NullMarked;
+
 /** Helpers to classify and describe storage ordinals. */
+@NullMarked
 public final class StorageOrdinalUtils {
 
   /**
@@ -31,6 +34,15 @@ public final class StorageOrdinalUtils {
   public static boolean isReservedOrdinal(final int storageOrdinal) {
     return storageOrdinal >= MIN_RESERVED_STORAGE_ORDINAL
         && storageOrdinal <= MAX_RESERVED_STORAGE_ORDINAL;
+  }
+
+  /**
+   * Returns true when the storage ordinal is inside the dynamic range, thus above {@link
+   * #MAX_RESERVED_STORAGE_ORDINAL}. A value below {@link #MIN_RESERVED_STORAGE_ORDINAL} is not a
+   * reserved storage ordinal and not a dynamic one.
+   */
+  public static boolean isDynamicOrdinal(final int storageOrdinal) {
+    return storageOrdinal > MAX_RESERVED_STORAGE_ORDINAL;
   }
 
   /**

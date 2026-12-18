@@ -38,8 +38,9 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
   private final StringProperty issuedByStrategyProp = new StringProperty("issuedByStrategy", "");
 
   /**
-   * The scope id of the strategy that issued the storage ordinal, for example global, or 4 for
-   * partition 4, or key:<process-definition-key> or processId:<bpmnProcessId> for definition scope
+   * The scope id of the strategy that issued the storage ordinal, for example {@code global},
+   * {@code partition:<partitionId>}, {@code key:<processDefinitionKey>} or {@code
+   * processId:<bpmnProcessId>}.
    */
   private final StringProperty issuedByStrategyScopeProp =
       new StringProperty("issuedByStrategyScope", "");

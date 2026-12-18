@@ -37,7 +37,27 @@ final class StorageOrdinalUtilsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {0, 1, 11, 1001})
+  @ValueSource(ints = {1001, 1002, 2000, Integer.MAX_VALUE})
+  void shouldTreatOrdinalAboveReservedRangeAsDynamic(final int storageOrdinal) {
+    // when
+    final var dynamic = StorageOrdinalUtils.isDynamicOrdinal(storageOrdinal);
+
+    // then
+    assertThat(dynamic).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {Integer.MIN_VALUE, -1, 0, 1, 500, 1000})
+  void shouldNotTreatOrdinalUpToEndOfReservedRangeAsDynamic(final int storageOrdinal) {
+    // when
+    final var dynamic = StorageOrdinalUtils.isDynamicOrdinal(storageOrdinal);
+
+    // then
+    assertThat(dynamic).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {-2, 0, 1, 11, 1001})
   void shouldDescribeStorageOrdinalAsItsNumber(final int storageOrdinal) {
     // when
     final var text = describeStorageOrdinal(storageOrdinal);

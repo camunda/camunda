@@ -262,33 +262,28 @@ final class StorageOrdinalManagementBehavioursTest {
   }
 
   @Test
-  void shouldPreferStrategyWithLowestPriorityValue() {
+  void shouldUseTheFirstStrategyThatApplies() {
     // given
-    final var globalStrategy =
-        applicableStrategy(StorageOrdinalRolloverStrategy.GLOBAL_SCOPE_PRIORITY);
-    final var partitionStrategy =
-        applicableStrategy(StorageOrdinalRolloverStrategy.PARTITION_SCOPE_PRIORITY);
+    final var notApplicable = mock(StorageOrdinalRolloverStrategy.class);
+    final var firstApplicable = applicableStrategy();
+    final var secondApplicable = applicableStrategy();
     final var ordinal = new StorageOrdinalManagementRecord().setStorageOrdinal(11);
 
     // when
-    final var globalFirst =
+    final var found =
         new StorageOrdinalManagementBehaviours(
-                managementState, List.of(globalStrategy, partitionStrategy), InstantSource.system())
-            .maybeGetRolloverUsingStrategy(ordinal);
-    final var partitionFirst =
-        new StorageOrdinalManagementBehaviours(
-                managementState, List.of(partitionStrategy, globalStrategy), InstantSource.system())
+                managementState,
+                List.of(notApplicable, firstApplicable, secondApplicable),
+                InstantSource.system())
             .maybeGetRolloverUsingStrategy(ordinal);
 
     // then
-    assertThat(globalFirst).containsSame(partitionStrategy);
-    assertThat(partitionFirst).containsSame(partitionStrategy);
+    assertThat(found).containsSame(firstApplicable);
   }
 
-  private static StorageOrdinalRolloverStrategy applicableStrategy(final int priority) {
+  private static StorageOrdinalRolloverStrategy applicableStrategy() {
     final var applicable = mock(StorageOrdinalRolloverStrategy.class);
     when(applicable.shouldApply(any())).thenReturn(true);
-    when(applicable.getPriority()).thenReturn(priority);
     return applicable;
   }
 }

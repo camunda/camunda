@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
@@ -78,6 +79,55 @@ final class FixedStorageOrdinalRolloverStrategyTest {
   }
 
   @Test
+  void shouldIssueStorageOrdinalsInTheConfiguredOrder() {
+    // given a pool that is not sorted and has a repeated value that is not adjacent
+    final var strategyWithUnsortedOrdinals =
+        new FixedStorageOrdinalRolloverStrategy(List.of(33, 11, 22, 11), clock);
+
+    // when
+    final var first = strategyWithUnsortedOrdinals.getNextStorageOrdinal(null);
+    final var afterFirst =
+        strategyWithUnsortedOrdinals.getNextStorageOrdinal(record(33, 0L, "fixed", "global"));
+    final var afterSecond =
+        strategyWithUnsortedOrdinals.getNextStorageOrdinal(record(11, 0L, "fixed", "global"));
+    final var afterLast =
+        strategyWithUnsortedOrdinals.getNextStorageOrdinal(record(22, 0L, "fixed", "global"));
+
+    // then
+    assertThat(List.of(first, afterFirst, afterSecond, afterLast)).containsExactly(33, 11, 22, 33);
+  }
+
+  @Test
+  void shouldRejectNullStorageOrdinals() {
+    // when / then
+    assertThatThrownBy(() -> new FixedStorageOrdinalRolloverStrategy(null, clock))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("storageOrdinals cannot be null");
+  }
+
+  @Test
+  void shouldRejectStorageOrdinalsThatContainNull() {
+    // given
+    final List<Integer> storageOrdinals = Arrays.asList(11, null, 22);
+
+    // when / then
+    assertThatThrownBy(() -> new FixedStorageOrdinalRolloverStrategy(storageOrdinals, clock))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("storageOrdinals cannot contain null");
+  }
+
+  @Test
+  void shouldRejectNullClock() {
+    // given
+    final var storageOrdinals = List.of(11);
+
+    // when / then
+    assertThatThrownBy(() -> new FixedStorageOrdinalRolloverStrategy(storageOrdinals, null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("clock cannot be null");
+  }
+
+  @Test
   void shouldRejectEmptyStorageOrdinals() {
     // given
     final List<Integer> storageOrdinals = List.of();
@@ -94,8 +144,6 @@ final class FixedStorageOrdinalRolloverStrategyTest {
     assertThat(strategy.getShortCode()).isEqualTo("fixed");
     assertThat(strategy.getScope()).isEqualTo("global");
     assertThat(strategy.getScopeId()).isEqualTo("global");
-    assertThat(strategy.getPriority())
-        .isEqualTo(StorageOrdinalRolloverStrategy.GLOBAL_SCOPE_PRIORITY);
     assertThat(strategy.isReservedAllocation()).isTrue();
   }
 
@@ -179,6 +227,51 @@ final class FixedStorageOrdinalRolloverStrategyTest {
   }
 
   @Test
+  void shouldNeverBeDueWhenThePoolHasOnlyOneDistinctStorageOrdinal() {
+    // given a pool that repeats one storage ordinal, which is active for a long time
+    final var strategyWithOneDistinctOrdinal =
+        new FixedStorageOrdinalRolloverStrategy(List.of(11, 11), clock);
+    final var active = record(11, 0L, "fixed", "global");
+    now.set(100 * ROLLOVER_DELAY);
+
+    // when
+    final var due = strategyWithOneDistinctOrdinal.getNextRolloverDue(active);
+    final var shouldRollover = strategyWithOneDistinctOrdinal.shouldRollover(active);
+
+    // then
+    assertThat(due).isEqualTo(Long.MAX_VALUE);
+    assertThat(shouldRollover).isFalse();
+  }
+
+  @Test
+  void shouldNeverBeDueWhenTheDueTimeDoesNotFitInALong() {
+    // given a storage ordinal that became active so late that the delay goes past the largest long
+    final var active = record(11, 0L, "fixed", "global").setTransitionedAt(Long.MAX_VALUE - 1);
+    now.set(Long.MAX_VALUE - 1);
+
+    // when
+    final var due = strategy.getNextRolloverDue(active);
+    final var shouldRollover = strategy.shouldRollover(active);
+
+    // then
+    assertThat(due).isEqualTo(StorageOrdinalRolloverStrategy.NEVER_DUE);
+    assertThat(shouldRollover).isFalse();
+  }
+
+  @Test
+  void shouldBeDueAtTheLargestLongWhenTheDueTimeStillFits() {
+    // given
+    final var active =
+        record(11, 0L, "fixed", "global").setTransitionedAt(Long.MAX_VALUE - ROLLOVER_DELAY - 1);
+
+    // when
+    final var due = strategy.getNextRolloverDue(active);
+
+    // then
+    assertThat(due).isEqualTo(Long.MAX_VALUE - 1);
+  }
+
+  @Test
   void shouldRollOverToTheOnlyStorageOrdinalWhenAnotherOneIsActive() {
     // given a pool of one storage ordinal, and an active storage ordinal that is not in the pool
     final var strategyWithOneOrdinal = new FixedStorageOrdinalRolloverStrategy(List.of(11), clock);
@@ -197,12 +290,21 @@ final class FixedStorageOrdinalRolloverStrategyTest {
   }
 
   @Test
-  void shouldApplyToStorageOrdinalIssuedByFixedStrategy() {
+  void shouldApplyToReservedStorageOrdinalThatItIssued() {
     // when
-    final var applies = strategy.shouldApply(record(2000, 0L, "fixed", "4"));
+    final var applies = strategy.shouldApply(record(11, 0L, "fixed", "global"));
 
     // then
     assertThat(applies).isTrue();
+  }
+
+  @Test
+  void shouldNotApplyToReservedStorageOrdinalOfAnotherScope() {
+    // when
+    final var applies = strategy.shouldApply(record(11, 0L, "fixed", "partition:4"));
+
+    // then
+    assertThat(applies).isFalse();
   }
 
   @Test
@@ -226,7 +328,7 @@ final class FixedStorageOrdinalRolloverStrategyTest {
   @Test
   void shouldNotApplyToStorageOrdinalOfAnotherScope() {
     // when
-    final var applies = strategy.shouldApply(record(500, 0L, "other", "4"));
+    final var applies = strategy.shouldApply(record(500, 0L, "other", "partition:4"));
 
     // then
     assertThat(applies).isFalse();
