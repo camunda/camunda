@@ -13,6 +13,7 @@ import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -62,7 +63,7 @@ public final class CrossPartitionMessageStartLock
   }
 
   public CrossPartitionMessageStartLock setTenantId(final DirectBuffer tenantId) {
-    this.tenantId = tenantId;
+    this.tenantId = new UnsafeBuffer(tenantId);
     return this;
   }
 

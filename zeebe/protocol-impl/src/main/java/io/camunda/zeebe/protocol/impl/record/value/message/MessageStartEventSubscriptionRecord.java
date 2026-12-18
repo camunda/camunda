@@ -19,6 +19,7 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -92,7 +93,7 @@ public final class MessageStartEventSubscriptionRecord
   }
 
   public MessageStartEventSubscriptionRecord setMessageName(final DirectBuffer messageName) {
-    this.messageName = messageName;
+    this.messageName = new UnsafeBuffer(messageName);
     return this;
   }
 
@@ -107,7 +108,7 @@ public final class MessageStartEventSubscriptionRecord
   }
 
   public MessageStartEventSubscriptionRecord setCorrelationKey(final DirectBuffer correlationKey) {
-    this.correlationKey = correlationKey;
+    this.correlationKey = new UnsafeBuffer(correlationKey);
     return this;
   }
 
@@ -122,7 +123,7 @@ public final class MessageStartEventSubscriptionRecord
   }
 
   public MessageStartEventSubscriptionRecord setBusinessId(final DirectBuffer businessId) {
-    this.businessId = businessId;
+    this.businessId = new UnsafeBuffer(businessId);
     return this;
   }
 
@@ -142,12 +143,12 @@ public final class MessageStartEventSubscriptionRecord
   }
 
   public MessageStartEventSubscriptionRecord setStartEventId(final DirectBuffer startEventId) {
-    this.startEventId = startEventId;
+    this.startEventId = new UnsafeBuffer(startEventId);
     return this;
   }
 
   public MessageStartEventSubscriptionRecord setBpmnProcessId(final DirectBuffer bpmnProcessId) {
-    this.bpmnProcessId = bpmnProcessId;
+    this.bpmnProcessId = new UnsafeBuffer(bpmnProcessId);
     return this;
   }
 

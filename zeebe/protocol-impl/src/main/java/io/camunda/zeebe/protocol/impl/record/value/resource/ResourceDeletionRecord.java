@@ -14,6 +14,7 @@ import io.camunda.zeebe.protocol.record.value.ResourceDeletionRecordValue;
 import io.camunda.zeebe.protocol.record.value.ResourceType;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -82,7 +83,7 @@ public final class ResourceDeletionRecord extends MsgpackBufferValue<ResourceDel
   }
 
   public ResourceDeletionRecord setResourceId(final DirectBuffer resourceId) {
-    this.resourceId = resourceId;
+    this.resourceId = new UnsafeBuffer(resourceId);
     return this;
   }
 

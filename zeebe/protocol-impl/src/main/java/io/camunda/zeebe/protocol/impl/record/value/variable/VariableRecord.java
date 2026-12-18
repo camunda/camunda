@@ -117,7 +117,7 @@ public final class VariableRecord extends MsgpackBufferValue<VariableRecord>
   }
 
   public VariableRecord setBpmnProcessId(final DirectBuffer bpmnProcessId) {
-    this.bpmnProcessId = bpmnProcessId;
+    this.bpmnProcessId = new UnsafeBuffer(bpmnProcessId);
     return this;
   }
 

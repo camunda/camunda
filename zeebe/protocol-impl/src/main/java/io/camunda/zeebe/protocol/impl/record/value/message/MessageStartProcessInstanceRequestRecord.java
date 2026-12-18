@@ -19,6 +19,7 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -96,7 +97,7 @@ public final class MessageStartProcessInstanceRequestRecord
   }
 
   public MessageStartProcessInstanceRequestRecord setMessageName(final DirectBuffer messageName) {
-    this.messageName = messageName;
+    this.messageName = new UnsafeBuffer(messageName);
     return this;
   }
 
@@ -117,7 +118,7 @@ public final class MessageStartProcessInstanceRequestRecord
 
   public MessageStartProcessInstanceRequestRecord setCorrelationKey(
       final DirectBuffer correlationKey) {
-    this.correlationKey = correlationKey;
+    this.correlationKey = new UnsafeBuffer(correlationKey);
     return this;
   }
 
@@ -137,7 +138,7 @@ public final class MessageStartProcessInstanceRequestRecord
   }
 
   public MessageStartProcessInstanceRequestRecord setBusinessId(final DirectBuffer businessId) {
-    this.businessId = businessId;
+    this.businessId = new UnsafeBuffer(businessId);
     return this;
   }
 
@@ -169,7 +170,7 @@ public final class MessageStartProcessInstanceRequestRecord
 
   public MessageStartProcessInstanceRequestRecord setBpmnProcessId(
       final DirectBuffer bpmnProcessId) {
-    this.bpmnProcessId = bpmnProcessId;
+    this.bpmnProcessId = new UnsafeBuffer(bpmnProcessId);
     return this;
   }
 
@@ -189,7 +190,7 @@ public final class MessageStartProcessInstanceRequestRecord
   }
 
   public MessageStartProcessInstanceRequestRecord setStartEventId(final DirectBuffer startEventId) {
-    this.startEventId = startEventId;
+    this.startEventId = new UnsafeBuffer(startEventId);
     return this;
   }
 
@@ -266,7 +267,7 @@ public final class MessageStartProcessInstanceRequestRecord
   }
 
   public MessageStartProcessInstanceRequestRecord setTenantId(final DirectBuffer tenantId) {
-    this.tenantId = tenantId;
+    this.tenantId = new UnsafeBuffer(tenantId);
     return this;
   }
 

@@ -68,7 +68,7 @@ public final class TimerInstance extends MsgpackBufferValue<TimerInstance>
   }
 
   public void setHandlerNodeId(final DirectBuffer handlerNodeId) {
-    this.handlerNodeId = handlerNodeId;
+    this.handlerNodeId = new UnsafeBuffer(handlerNodeId);
   }
 
   public int getRepetitions() {

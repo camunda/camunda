@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -79,7 +80,7 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
   }
 
   public DecisionEvaluationRecord setDecisionId(final DirectBuffer decisionId) {
-    this.decisionId = decisionId;
+    this.decisionId = new UnsafeBuffer(decisionId);
     return this;
   }
 
@@ -94,7 +95,7 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
   }
 
   public DecisionEvaluationRecord setDecisionName(final DirectBuffer decisionName) {
-    this.decisionName = decisionName;
+    this.decisionName = new UnsafeBuffer(decisionName);
     return this;
   }
 
@@ -120,7 +121,7 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
 
   public DecisionEvaluationRecord setDecisionRequirementsId(
       final DirectBuffer decisionRequirementsId) {
-    this.decisionRequirementsId = decisionRequirementsId;
+    this.decisionRequirementsId = new UnsafeBuffer(decisionRequirementsId);
     return this;
   }
 
@@ -140,7 +141,7 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
   }
 
   public DecisionEvaluationRecord setDecisionOutput(final DirectBuffer decisionOutput) {
-    this.decisionOutput = decisionOutput;
+    this.decisionOutput = new UnsafeBuffer(decisionOutput);
     return this;
   }
 
@@ -155,7 +156,7 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
   }
 
   public DecisionEvaluationRecord setBpmnProcessId(final DirectBuffer bpmnProcessId) {
-    this.bpmnProcessId = bpmnProcessId;
+    this.bpmnProcessId = new UnsafeBuffer(bpmnProcessId);
     return this;
   }
 
@@ -190,7 +191,7 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
   }
 
   public DecisionEvaluationRecord setElementId(final DirectBuffer elementId) {
-    this.elementId = elementId;
+    this.elementId = new UnsafeBuffer(elementId);
     return this;
   }
 
@@ -252,7 +253,7 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
   }
 
   public DecisionEvaluationRecord setBusinessId(final DirectBuffer businessId) {
-    this.businessId = businessId;
+    this.businessId = new UnsafeBuffer(businessId);
     return this;
   }
 

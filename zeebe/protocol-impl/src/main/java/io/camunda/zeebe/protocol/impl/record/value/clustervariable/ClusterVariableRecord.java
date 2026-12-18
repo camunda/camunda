@@ -54,7 +54,7 @@ public final class ClusterVariableRecord extends MsgpackBufferValue<ClusterVaria
   }
 
   public ClusterVariableRecord setValue(final DirectBuffer value) {
-    this.value = value;
+    this.value = new UnsafeBuffer(value);
     return this;
   }
 

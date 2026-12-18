@@ -15,6 +15,7 @@ import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.record.value.UserRecordValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -73,7 +74,7 @@ public final class UserRecord extends MsgpackBufferValue<UserRecord>
   }
 
   public UserRecord setName(final DirectBuffer name) {
-    this.name = name;
+    this.name = new UnsafeBuffer(name);
     return this;
   }
 
@@ -91,7 +92,7 @@ public final class UserRecord extends MsgpackBufferValue<UserRecord>
   }
 
   public UserRecord setEmail(final DirectBuffer email) {
-    this.email = email;
+    this.email = new UnsafeBuffer(email);
     return this;
   }
 
@@ -106,7 +107,7 @@ public final class UserRecord extends MsgpackBufferValue<UserRecord>
   }
 
   public UserRecord setPassword(final DirectBuffer password) {
-    this.password = password;
+    this.password = new UnsafeBuffer(password);
     return this;
   }
 

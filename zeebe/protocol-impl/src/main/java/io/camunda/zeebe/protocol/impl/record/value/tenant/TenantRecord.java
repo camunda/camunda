@@ -16,6 +16,7 @@ import io.camunda.zeebe.protocol.record.value.EntityType;
 import io.camunda.zeebe.protocol.record.value.TenantRecordValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -74,7 +75,7 @@ public final class TenantRecord extends MsgpackBufferValue<TenantRecord>
   }
 
   public TenantRecord setName(final DirectBuffer name) {
-    this.name = name;
+    this.name = new UnsafeBuffer(name);
     return this;
   }
 

@@ -417,7 +417,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   }
 
   public UserTaskRecord setBusinessId(final DirectBuffer businessId) {
-    this.businessId = businessId;
+    this.businessId = new UnsafeBuffer(businessId);
     return this;
   }
 
@@ -437,7 +437,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   }
 
   public UserTaskRecord setDisplayName(final DirectBuffer displayName) {
-    this.displayName = displayName;
+    this.displayName = new UnsafeBuffer(displayName);
     return this;
   }
 
@@ -457,7 +457,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   }
 
   public UserTaskRecord setBpmnProcessId(final DirectBuffer bpmnProcessId) {
-    this.bpmnProcessId = bpmnProcessId;
+    this.bpmnProcessId = new UnsafeBuffer(bpmnProcessId);
     return this;
   }
 
@@ -472,7 +472,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   }
 
   public UserTaskRecord setElementId(final DirectBuffer elementId) {
-    this.elementId = elementId;
+    this.elementId = new UnsafeBuffer(elementId);
     return this;
   }
 
@@ -482,12 +482,12 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   }
 
   public UserTaskRecord setCustomHeaders(final DirectBuffer buffer) {
-    customHeaders = buffer;
+    customHeaders = new UnsafeBuffer(buffer);
     return this;
   }
 
   public UserTaskRecord setExternalFormReference(final DirectBuffer externalFormReference) {
-    this.externalFormReference = externalFormReference;
+    this.externalFormReference = new UnsafeBuffer(externalFormReference);
     return this;
   }
 
@@ -502,7 +502,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   }
 
   public UserTaskRecord setAction(final DirectBuffer action) {
-    this.action = action;
+    this.action = new UnsafeBuffer(action);
     return this;
   }
 
@@ -523,7 +523,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   }
 
   public UserTaskRecord setFollowUpDate(final DirectBuffer followUpDate) {
-    this.followUpDate = followUpDate;
+    this.followUpDate = new UnsafeBuffer(followUpDate);
     return this;
   }
 
@@ -533,7 +533,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   }
 
   public UserTaskRecord setDueDate(final DirectBuffer dueDate) {
-    this.dueDate = dueDate;
+    this.dueDate = new UnsafeBuffer(dueDate);
     return this;
   }
 
@@ -555,7 +555,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   }
 
   public UserTaskRecord setAssignee(final DirectBuffer assignee) {
-    this.assignee = assignee;
+    this.assignee = new UnsafeBuffer(assignee);
     return this;
   }
 

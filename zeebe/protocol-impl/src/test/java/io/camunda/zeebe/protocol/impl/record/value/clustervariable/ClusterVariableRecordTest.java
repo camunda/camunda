@@ -19,6 +19,19 @@ import org.junit.jupiter.api.Test;
 final class ClusterVariableRecordTest {
 
   @Test
+  void shouldKeepValueViewWhenCallerReusesWrapper() {
+    // given
+    final var buffer = new UnsafeBuffer(MsgPackConverter.convertToMsgPack("123"));
+    final var record = new ClusterVariableRecord().setValue(buffer);
+
+    // when
+    buffer.wrap(MsgPackConverter.convertToMsgPack("456"));
+
+    // then
+    assertThat(record.getValue()).isEqualTo("123");
+  }
+
+  @Test
   void shouldRoundTripFieldsViaMsgPack() {
     // given
     final var metadata = Map.of("credentialType", "OAUTH2", "version", "1");

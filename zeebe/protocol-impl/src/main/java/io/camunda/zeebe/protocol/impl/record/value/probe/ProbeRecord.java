@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -160,7 +161,7 @@ public final class ProbeRecord extends MsgpackBufferValue<ProbeRecord>
   }
 
   public ProbeRecord setWorker(final DirectBuffer worker) {
-    this.worker = worker;
+    this.worker = new UnsafeBuffer(worker);
     return this;
   }
 

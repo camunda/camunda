@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -188,7 +189,7 @@ public final class ElementInstance extends MsgpackBufferValue<ElementInstance> i
   }
 
   public void setInterruptingElementId(final DirectBuffer elementId) {
-    interruptingElementId = elementId;
+    interruptingElementId = new UnsafeBuffer(elementId);
   }
 
   public boolean isInterruptedByRuntimeInstruction() {
