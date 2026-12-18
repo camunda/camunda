@@ -221,6 +221,38 @@ final class RaftConfigurationReadTest {
   }
 
   @Test
+  void shouldAnswerTheReadsOfAListenerBeforeItReturns() {
+    // given a listener that reads the server that calls it
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var caller = followersOf(cluster, leader).getFirst();
+    final var readWhenTold = new CopyOnWriteArrayList<List<Object>>();
+    caller.addConfigurationListener(
+        view -> {
+          final var configuration = caller.configuration();
+          final var replication = caller.replicationState();
+          readWhenTold.add(
+              List.of(
+                  configuration.isDone() && replication.isDone(),
+                  view.index(),
+                  configuration.getNow(null).index()));
+        });
+
+    // when its configuration changes
+    final var members =
+        List.of(
+            member(idOf(caller), Type.ACTIVE, 0L),
+            member(idOf(followersOf(cluster, leader).getLast()), Type.ACTIVE, 0L));
+    caller.forceConfigure(members, List.of(), 7L).orTimeout(30, TimeUnit.SECONDS).join();
+
+    // then both reads were answered on the spot, with the configuration that it was told of: a
+    // read that waited for the Raft thread would wait for the listener that waits for it
+    final var forcedIndex = caller.configuration().join().index();
+    assertThat(readWhenTold).contains(List.of(true, forcedIndex, forcedIndex));
+    assertThat(readWhenTold).allSatisfy(read -> assertThat(read.getFirst()).isEqualTo(true));
+  }
+
+  @Test
   void shouldGiveTheReplicationStateOfEachMemberOnTheLeaderOnly() {
     // given three voters and a leader that replicated an entry to them
     final var cluster = startCluster(true, ID1, ID2, ID3);
@@ -282,6 +314,10 @@ final class RaftConfigurationReadTest {
         .atMost(Duration.ofSeconds(10))
         .until(
             () -> stateOf(leader, other).lastResponseTime() > otherAtPartition.lastResponseTime());
+    // a request that it took before the partition is answered once its thread ran, and the leader
+    // has the answer once its own thread ran after that
+    onRaftThread(followers.getFirst(), () -> null);
+    onRaftThread(leader, () -> null);
     final var before = stateOf(leader, silent);
     final var otherBefore = stateOf(leader, other);
     appendEntry(leader).orTimeout(10, TimeUnit.SECONDS).join();

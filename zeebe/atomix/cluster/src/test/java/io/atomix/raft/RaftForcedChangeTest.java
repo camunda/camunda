@@ -85,6 +85,8 @@ final class RaftForcedChangeTest {
     // when a voter forces the same members with a fence entry
     final var caller = cluster.voters.getFirst();
     final var fence = new FencedMember(MemberId.from("9"), 0L);
+    // no election, which would leave the forced configuration before it is asserted
+    cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
     final var done = caller.forceConfigure(members, List.of(fence), 5L);
 
     // then it completes, and every voter that is up has the forced configuration
@@ -136,6 +138,8 @@ final class RaftForcedChangeTest {
     final var members =
         List.of(
             member(idOf(caller), Type.ACTIVE, 0L), member(idOf(cluster.passive), Type.PASSIVE, 0L));
+    // no election, which would leave the forced configuration before it is asserted
+    caller.disallowCampaigning().join();
     final var done = caller.forceConfigure(members, List.of(), 3L);
 
     // then there is no voter to wait for, and it completes
@@ -162,7 +166,13 @@ final class RaftForcedChangeTest {
 
     // then the voters have it, and they elect a leader
     assertThat(done).succeedsWithin(Duration.ofSeconds(30));
-    kept.forEach(voter -> assertThat(configurationOf(voter).force()).isTrue());
+    // the leader that they elect leaves the forced configuration, its members and fences stay
+    kept.forEach(
+        voter -> {
+          assertThat(configurationOf(voter).membershipVersion()).isEqualTo(3L);
+          assertThat(configurationOf(voter).fenced())
+              .containsExactly(new FencedMember(idOf(removed), 0L));
+        });
     awaitLeader(kept);
   }
 
@@ -390,6 +400,8 @@ final class RaftForcedChangeTest {
     final var members = membersOf(cluster, Type.ACTIVE);
     final var fence = new FencedMember(MemberId.from("9"), 0L);
     final var caller = cluster.voters.getFirst();
+    // no election, which would leave the forced configuration before it is asserted
+    cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
     assertThat(caller.forceConfigure(members, List.of(fence), 2L))
         .succeedsWithin(Duration.ofSeconds(30));
     final var index = configurationOf(caller).index();
@@ -409,6 +421,8 @@ final class RaftForcedChangeTest {
     final var cluster = startClusterWithPassive(true);
     final var members = membersOf(cluster, Type.ACTIVE);
     final var caller = cluster.voters.getFirst();
+    // no election, which would leave the forced configuration and let the retry start a new one
+    cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
     assertThat(caller.forceConfigure(members, List.of(), 2L))
         .succeedsWithin(Duration.ofSeconds(30));
 
@@ -430,6 +444,8 @@ final class RaftForcedChangeTest {
     final var cluster = startClusterWithPassive(true);
     final var members = membersOf(cluster, Type.ACTIVE);
     final var caller = cluster.voters.getFirst();
+    // no election, which would leave the forced configuration and let the retry start a new one
+    cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
     assertThat(caller.forceConfigure(members, List.of(), 2L))
         .succeedsWithin(Duration.ofSeconds(30));
 
