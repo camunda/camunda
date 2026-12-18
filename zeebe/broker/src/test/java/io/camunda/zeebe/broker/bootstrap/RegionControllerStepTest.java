@@ -44,7 +44,7 @@ final class RegionControllerStepTest {
   }
 
   @Test
-  void shouldFollowTheRoleOfTheSystemPartition() {
+  void shouldFollowTheRoleOfTheSystemPartitionAndTheClusterConfiguration() {
     // given
     givenSystemPartition();
 
@@ -55,6 +55,7 @@ final class RegionControllerStepTest {
     // then
     assertThat(startup).isDone();
     verify(raftPartition).addRoleChangeListener(any(RegionController.class));
+    verify(context.getClusterConfigurationService()).addUpdateListener(any(RegionController.class));
   }
 
   @Test
@@ -71,6 +72,8 @@ final class RegionControllerStepTest {
     // then
     assertThat(shutdown).isDone();
     verify(raftPartition).removeRoleChangeListener(any(RegionController.class));
+    verify(context.getClusterConfigurationService())
+        .removeUpdateListener(any(RegionController.class));
   }
 
   @Test

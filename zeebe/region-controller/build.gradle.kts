@@ -7,6 +7,8 @@ dependencies {
   implementation(project(":zeebe-scheduler"))
   implementation(project(":zeebe-atomix-cluster"))
   implementation(project(":zeebe-atomix-membership-api"))
+  implementation(project(":camunda-cluster"))
+  implementation(project(":zeebe-cluster-config-api"))
   implementation(libs.org.slf4j.slf4j.api)
   implementation(libs.org.jspecify.jspecify)
 

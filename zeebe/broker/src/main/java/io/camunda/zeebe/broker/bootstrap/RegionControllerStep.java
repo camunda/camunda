@@ -52,6 +52,7 @@ final class RegionControllerStep extends AbstractBrokerStartupStep {
             return;
           }
           controller = newController;
+          brokerStartupContext.getClusterConfigurationService().addUpdateListener(newController);
           requireNonNull(brokerStartupContext.getSystemPartition())
               .raftPartition()
               .addRoleChangeListener(newController);
@@ -73,6 +74,7 @@ final class RegionControllerStep extends AbstractBrokerStartupStep {
     requireNonNull(brokerShutdownContext.getSystemPartition())
         .raftPartition()
         .removeRoleChangeListener(runningController);
+    brokerShutdownContext.getClusterConfigurationService().removeUpdateListener(runningController);
     concurrencyControl.runOnCompletion(
         runningController.closeAsync(),
         (ok, error) -> {

@@ -9,11 +9,19 @@ package io.camunda.zeebe.regioncontroller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.ClusterMembershipService;
+import io.atomix.cluster.Member;
+import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
+import io.camunda.zeebe.dynamic.config.state.BrokerState;
+import io.camunda.zeebe.dynamic.config.state.BrokerState.State;
+import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -23,15 +31,24 @@ import org.junit.jupiter.params.provider.EnumSource.Mode;
 
 final class RegionControllerTest {
 
+  private static final MemberId A_0 = MemberId.from("a", 0);
+  private static final MemberId A_1 = MemberId.from("a", 1);
+  private static final MemberId B_0 = MemberId.from("b", 0);
+  private static final MemberId B_1 = MemberId.from("b", 1);
+  private static final MemberId CONTROL_0 = MemberId.from("control", 0);
+
   @RegisterExtension
   private final ControlledActorSchedulerExtension scheduler =
       new ControlledActorSchedulerExtension();
 
-  private final RegionController controller =
-      new RegionController(mock(ClusterMembershipService.class));
+  private final ClusterMembershipService membership = mock(ClusterMembershipService.class);
+  private final RegionController controller = new RegionController(membership);
 
   @BeforeEach
   void setUp() {
+    final var local = member(CONTROL_0, true);
+    when(membership.getLocalMember()).thenReturn(local);
+    when(membership.getMembers()).thenReturn(Set.of(local));
     scheduler.submitActor(controller);
     scheduler.workUntilDone();
   }
@@ -75,6 +92,112 @@ final class RegionControllerTest {
 
     // then the new leader does not inherit the counts of the earlier one
     assertThat(detector()).hasValueSatisfying(d -> assertThat(d).isNotSameAs(first));
+  }
+
+  @Test
+  void shouldExpectTheBrokersOfEveryZoneThatTheConfigurationLists() {
+    // given
+    controller.onNewRole(Role.LEADER, 3);
+
+    // when
+    controller.onClusterConfigurationUpdated(
+        configuration(
+            Map.of(
+                A_0, State.ACTIVE,
+                A_1, State.ACTIVE,
+                B_0, State.ACTIVE,
+                B_1, State.ACTIVE,
+                CONTROL_0, State.ACTIVE)));
+
+    // then the control zone is a zone too
+    assertThat(zones())
+        .containsOnlyKeys("a", "b", "control")
+        .hasEntrySatisfying("a", zone -> assertThat(zone.expected()).containsOnly(A_0, A_1))
+        .hasEntrySatisfying("b", zone -> assertThat(zone.expected()).containsOnly(B_0, B_1))
+        .hasEntrySatisfying("control", zone -> assertThat(zone.expected()).containsOnly(CONTROL_0));
+  }
+
+  @Test
+  void shouldNotExpectABrokerThatLeft() {
+    // given
+    controller.onNewRole(Role.LEADER, 3);
+
+    // when
+    controller.onClusterConfigurationUpdated(
+        configuration(Map.of(A_0, State.ACTIVE, A_1, State.LEFT)));
+
+    // then
+    assertThat(zones().get("a").expected()).containsOnly(A_0);
+  }
+
+  @Test
+  void shouldExpectAJoiningBrokerOnceTheConfigurationListsIt() {
+    // given
+    controller.onNewRole(Role.LEADER, 3);
+    controller.onClusterConfigurationUpdated(configuration(Map.of(A_0, State.ACTIVE)));
+
+    // when
+    controller.onClusterConfigurationUpdated(
+        configuration(Map.of(A_0, State.ACTIVE, A_1, State.JOINING)));
+
+    // then
+    assertThat(zones().get("a").expected()).containsOnly(A_0, A_1);
+  }
+
+  @Test
+  void shouldKeepTheExpectedBrokersForTheNextLeadership() {
+    // given the configuration arrives while this broker does not lead
+    controller.onClusterConfigurationUpdated(configuration(Map.of(A_0, State.ACTIVE)));
+
+    // when
+    controller.onNewRole(Role.LEADER, 3);
+
+    // then
+    assertThat(zones().get("a").expected()).containsOnly(A_0);
+  }
+
+  @Test
+  void shouldCountTheExpectedBrokersThatSwimShowsReachableAsAlive() {
+    // given a_1 is suspected and b_0 is gone from the view
+    final var view = Set.of(member(CONTROL_0, true), member(A_0, true), member(A_1, false));
+    when(membership.getMembers()).thenReturn(view);
+    controller.onNewRole(Role.LEADER, 3);
+
+    // when
+    controller.onClusterConfigurationUpdated(
+        configuration(
+            Map.of(
+                A_0, State.ACTIVE, A_1, State.ACTIVE, B_0, State.ACTIVE, CONTROL_0, State.ACTIVE)));
+
+    // then
+    assertThat(zones())
+        .hasEntrySatisfying("a", zone -> assertThat(zone.alive()).containsOnly(A_0))
+        .hasEntrySatisfying("b", zone -> assertThat(zone.alive()).isEmpty())
+        .hasEntrySatisfying("control", zone -> assertThat(zone.alive()).containsOnly(CONTROL_0));
+  }
+
+  private Map<String, ZoneBrokers> zones() {
+    return detector().orElseThrow().zones();
+  }
+
+  private static CurrentClusterConfiguration configuration(final Map<MemberId, State> brokers) {
+    var configuration = CurrentClusterConfiguration.init();
+    for (final var broker : brokers.entrySet()) {
+      configuration =
+          configuration.updateGlobalConfiguration(
+              global ->
+                  global.addMember(
+                      broker.getKey(),
+                      BrokerState.initializeAsActive().setState(broker.getValue())));
+    }
+    return configuration;
+  }
+
+  private static Member member(final MemberId id, final boolean reachable) {
+    final var member = mock(Member.class);
+    when(member.id()).thenReturn(id);
+    when(member.isReachable()).thenReturn(reachable);
+    return member;
   }
 
   private Optional<ZoneLossDetector> detector() {
