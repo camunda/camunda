@@ -14,7 +14,7 @@ dependencyResolutionManagement {
       version("parent-spotbugs-maven-plugin", "4.10.5.0")
       version("org-junit", "6.1.3")
       version("org-assertj", "3.27.7")
-      version("error-prone", "2.53.0")
+      version("error-prone", "2.54.0")
       version("nullaway", "0.14.4")
       library("org-junit-junit-bom", "org.junit", "junit-bom").versionRef("org-junit")
       library("org-junit-jupiter-junit-jupiter-api", "org.junit.jupiter", "junit-jupiter-api")
