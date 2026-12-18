@@ -10,6 +10,8 @@ package io.camunda.migration.es9;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import com.github.dockerjava.api.model.Bind;
+import com.github.dockerjava.api.model.Volume;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
 import io.camunda.zeebe.test.util.testcontainers.TestSearchContainers;
 import java.io.IOException;
@@ -18,15 +20,15 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
-import org.testcontainers.containers.BindMode;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -41,27 +43,27 @@ public abstract class Es7MigratedClusterIT {
   protected static final String ES7 = "7.17.29";
   protected static ElasticsearchContainer elasticsearch;
   protected static ElasticsearchClient client;
+  private static String repositoryVolume;
 
   private static final String REPOSITORY_PATH = "/snapshots";
   private static final String ES8 = "8.19.23";
   private static final HttpClient HTTP = HttpClient.newHttpClient();
 
-  protected static void start(final Fixtures fixtures, final Path repository) throws Exception {
-    start(fixtures, repository, es7Client -> null);
+  protected static void start(final Fixtures fixtures) throws Exception {
+    start(fixtures, es7Client -> null);
   }
 
   /**
-   * Like {@link #start(Fixtures, Path)}, and also runs {@code onEs7} against the Elasticsearch 7
-   * that the fixtures came from, before it stops.
+   * Like {@link #start(Fixtures)}, and also runs {@code onEs7} against the Elasticsearch 7 that the
+   * fixtures came from, before it stops.
    *
    * @return what {@code onEs7} returned
    */
-  protected static <T> T start(final Fixtures fixtures, final Path repository, final OnEs7<T> onEs7)
-      throws Exception {
+  protected static <T> T start(final Fixtures fixtures, final OnEs7<T> onEs7) throws Exception {
     final T onEs7Result;
-    Files.setPosixFilePermissions(repository, PosixFilePermissions.fromString("rwxrwxrwx"));
+    repositoryVolume = createRepositoryVolume();
 
-    final var es7 = container(ES7, repository);
+    final var es7 = container(ES7);
     es7.start();
     try {
       final var url = "http://" + es7.getHttpHostAddress();
@@ -107,7 +109,7 @@ public abstract class Es7MigratedClusterIT {
       es7.stop();
     }
 
-    elasticsearch = container(ES8, repository);
+    elasticsearch = container(ES8);
     elasticsearch.start();
     http(
         "PUT",
@@ -124,6 +126,10 @@ public abstract class Es7MigratedClusterIT {
     }
     if (elasticsearch != null) {
       elasticsearch.stop();
+    }
+    if (repositoryVolume != null) {
+      DockerClientFactory.lazyClient().removeVolumeCmd(repositoryVolume).exec();
+      repositoryVolume = null;
     }
   }
 
@@ -169,11 +175,40 @@ public abstract class Es7MigratedClusterIT {
     assertThat(response.statusCode()).as("%s %s: %s", method, url, response.body()).isLessThan(300);
   }
 
-  private static ElasticsearchContainer container(final String version, final Path repository) {
-    return TestSearchContainers.createElasticsearchContainer(
-            DockerImageName.parse("docker.elastic.co/elasticsearch/elasticsearch").withTag(version))
+  private static DockerImageName image(final String version) {
+    return DockerImageName.parse("docker.elastic.co/elasticsearch/elasticsearch").withTag(version);
+  }
+
+  /**
+   * A named volume instead of a bind mount of a temp directory: the Docker daemon of a CI runner
+   * does not necessarily see the test JVM's file system, and would mount an empty directory that
+   * Elasticsearch cannot write to.
+   */
+  private static String createRepositoryVolume() {
+    final var volume = "es9-it-snapshots-" + UUID.randomUUID();
+    DockerClientFactory.lazyClient().createVolumeCmd().withName(volume).exec();
+    // a new volume belongs to root, while Elasticsearch runs as another user
+    try (final var init =
+        new GenericContainer<>(image(ES7))
+            .withCreateContainerCmdModifier(
+                cmd ->
+                    cmd.withUser("root")
+                        .withEntrypoint("chmod", "777", REPOSITORY_PATH)
+                        .getHostConfig()
+                        .withBinds(new Bind(volume, new Volume(REPOSITORY_PATH))))
+            .withStartupCheckStrategy(new OneShotStartupCheckStrategy())) {
+      init.start();
+    }
+    return volume;
+  }
+
+  private static ElasticsearchContainer container(final String version) {
+    return TestSearchContainers.createElasticsearchContainer(image(version))
         .withEnv("path.repo", REPOSITORY_PATH)
-        .withFileSystemBind(repository.toString(), REPOSITORY_PATH, BindMode.READ_WRITE);
+        .withCreateContainerCmdModifier(
+            cmd ->
+                cmd.getHostConfig()
+                    .withBinds(new Bind(repositoryVolume, new Volume(REPOSITORY_PATH))));
   }
 
   private static StandardEnvironment environment(final ElasticsearchContainer container) {
