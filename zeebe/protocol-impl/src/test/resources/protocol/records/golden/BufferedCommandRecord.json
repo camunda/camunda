@@ -4,15 +4,7 @@
     "hasDefault" : true
   },
   "commandValue" : {
-    "type" : "object<UnifiedRecordValue>",
-    "hasDefault" : true
-  },
-  "field:commandValueReader" : {
-    "type" : "MsgPackReader",
-    "hasDefault" : true
-  },
-  "field:commandValueWriter" : {
-    "type" : "MsgPackWriter",
+    "type" : "raw",
     "hasDefault" : true
   },
   "intent" : {

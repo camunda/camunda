@@ -1,10 +1,10 @@
 {
   "authInfo" : {
-    "type" : "object<AuthInfo>",
+    "type" : "raw",
     "hasDefault" : true
   },
   "commandValue" : {
-    "type" : "object<UnifiedRecordValue>",
+    "type" : "raw",
     "hasDefault" : true
   },
   "completionDeferred" : {
@@ -13,14 +13,6 @@
   },
   "distributionKey" : {
     "type" : "long",
-    "hasDefault" : true
-  },
-  "field:commandValueReader" : {
-    "type" : "MsgPackReader",
-    "hasDefault" : true
-  },
-  "field:commandValueWriter" : {
-    "type" : "MsgPackWriter",
     "hasDefault" : true
   },
   "hooks" : {

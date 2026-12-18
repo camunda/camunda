@@ -1,10 +1,6 @@
 {
   "commandValue" : {
-    "type" : "object<UnifiedRecordValue>",
-    "hasDefault" : true
-  },
-  "field:commandValueWriter" : {
-    "type" : "MsgPackWriter",
+    "type" : "raw",
     "hasDefault" : true
   },
   "intent" : {

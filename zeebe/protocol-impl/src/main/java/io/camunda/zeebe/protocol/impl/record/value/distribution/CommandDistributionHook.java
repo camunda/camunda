@@ -7,83 +7,56 @@
  */
 package io.camunda.zeebe.protocol.impl.record.value.distribution;
 
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.EnumProperty;
-import io.camunda.zeebe.msgpack.property.IntegerProperty;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
-import io.camunda.zeebe.msgpack.spec.MsgPackReader;
-import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
-import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.msgpack.pojo.*;
+import io.camunda.zeebe.protocol.impl.encoding.EmbeddedRecordValues;
 import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
-import org.agrona.concurrent.UnsafeBuffer;
+import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A command that the distributing partition writes once a command distribution reached the point
  * given by the hook's {@link Trigger}.
  */
-public final class CommandDistributionHook extends UnpackedObject {
-
-  private static final StringValue TRIGGER_KEY = new StringValue("trigger");
-  private static final StringValue VALUE_TYPE_KEY = new StringValue("valueType");
-  private static final StringValue INTENT_KEY = new StringValue("intent");
-  private static final StringValue COMMAND_VALUE_KEY = new StringValue("commandValue");
-
-  private final EnumProperty<Trigger> triggerProperty =
-      new EnumProperty<>(TRIGGER_KEY, Trigger.class);
-  private final EnumProperty<ValueType> valueTypeProperty =
-      new EnumProperty<>(VALUE_TYPE_KEY, ValueType.class, ValueType.NULL_VAL);
-  private final IntegerProperty intentProperty = new IntegerProperty(INTENT_KEY, Intent.NULL_VAL);
-  private final ObjectProperty<UnifiedRecordValue> commandValueProperty =
-      new ObjectProperty<>(COMMAND_VALUE_KEY, new UnifiedRecordValue(10));
-  private final MsgPackWriter commandValueWriter = new MsgPackWriter();
-
-  public CommandDistributionHook() {
-    super(4);
-    declareProperty(triggerProperty)
-        .declareProperty(valueTypeProperty)
-        .declareProperty(intentProperty)
-        .declareProperty(commandValueProperty);
-  }
+@MsgpackObject
+public final class CommandDistributionHook extends MsgpackBufferValue<CommandDistributionHook> {
+  @Nullable Trigger trigger;
+  ValueType valueType = ValueType.NULL_VAL;
+  int intent = Intent.NULL_VAL;
+  @Raw DirectBuffer commandValue = EmbeddedRecordValues.EMPTY_MAP;
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public Trigger getTrigger() {
-    return triggerProperty.getValue();
+    return java.util.Objects.requireNonNull(trigger);
   }
 
   public ValueType getValueType() {
-    return valueTypeProperty.getValue();
+    return valueType;
   }
 
   public Intent getIntent() {
-    return CommandDistributionRecord.toIntent(getValueType(), intentProperty.getValue());
+    return CommandDistributionRecord.toIntent(getValueType(), intent);
   }
 
   /**
    * @return the command value as a concrete instance of the record value of its value type
    */
   public MsgpackRecordValue getCommandValue() {
-    return CommandDistributionRecord.toConcreteCommandValue(
-        getValueType(), commandValueProperty.getValue(), commandValueWriter);
+    return CommandDistributionRecord.decodeCommand(valueType, commandValue);
   }
 
   public CommandDistributionHook setTrigger(final Trigger trigger) {
-    triggerProperty.setValue(trigger);
+    this.trigger = trigger;
     return this;
   }
 
   /** Sets the command that the hook triggers, its value type follows from the value. */
   public CommandDistributionHook setCommand(
       final Intent intent, final MsgpackRecordValue commandValue) {
-    valueTypeProperty.setValue(commandValue.valueType());
-    intentProperty.setValue(intent.value());
-    final var valueBuffer = new UnsafeBuffer(0, 0);
-    final int encodedLength = commandValue.getLength();
-    valueBuffer.wrap(new byte[encodedLength]);
-    commandValue.write(valueBuffer, 0);
-    final var reader = new MsgPackReader();
-    commandValueProperty.getValue().read(reader.wrap(valueBuffer, 0, encodedLength));
+    this.valueType = commandValue.valueType();
+    this.intent = intent.value();
+    this.commandValue = EmbeddedRecordValues.encode(commandValue);
     return this;
   }
 
@@ -93,5 +66,15 @@ public final class CommandDistributionHook extends UnpackedObject {
     ALL_ACKNOWLEDGED,
     /** All partitions completed the work of the distributed command, i.e. after COMPLETED. */
     ALL_COMPLETED
+  }
+
+  @Override
+  protected MsgpackCodec<CommandDistributionHook> codec() {
+    return CommandDistributionHookCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<CommandDistributionHook> ops() {
+    return CommandDistributionHookOps.INSTANCE;
   }
 }
