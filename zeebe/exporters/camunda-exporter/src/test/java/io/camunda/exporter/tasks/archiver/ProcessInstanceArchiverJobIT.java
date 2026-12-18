@@ -9,9 +9,11 @@ package io.camunda.exporter.tasks.archiver;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import io.camunda.exporter.ExporterResourceProvider;
 import io.camunda.exporter.config.ExporterConfiguration;
 import io.camunda.search.test.utils.SearchClientAdapter;
+import io.camunda.search.test.utils.TestObjectMapper;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
 import io.camunda.webapps.schema.descriptors.template.CorrelatedMessageSubscriptionTemplate;
@@ -43,9 +45,11 @@ import io.camunda.webapps.schema.entities.operation.OperationEntity;
 import io.camunda.webapps.schema.entities.post.PostImporterQueueEntity;
 import io.camunda.webapps.schema.entities.usertask.SnapshotTaskVariableEntity;
 import io.camunda.webapps.schema.entities.usertask.TaskEntity;
+import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.TestInstance;
@@ -224,6 +228,46 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
           for (final var child : childEntities) {
             verifyMoved(listViewTemplate, client, processInstance, child, "2020-01-01");
           }
+        });
+  }
+
+  @TestTemplate
+  void shouldArchiveListViewEntitiesOfProcessInstanceWithoutJoinRelation(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given - list view documents of the process instance that the activity and variable
+          // moves do not match, because they have no join relation
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+
+          final ProcessInstanceForListViewEntity processInstance =
+              processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+
+          final var flowNodeInstance = flowNodeInstanceForListViewEntity(processInstance);
+          final var variable = variableForListViewEntity(processInstance);
+
+          store(listViewTemplate, client, processInstance);
+          storeWithoutJoinRelation(listViewTemplate, client, processInstance, flowNodeInstance);
+          storeWithoutJoinRelation(listViewTemplate, client, processInstance, variable);
+
+          // read back without the field, the entities keep their default relation, which has no
+          // parent
+          flowNodeInstance.getJoinRelation().setParent(null);
+          variable.getJoinRelation().setParent(null);
+
+          client.refresh(testPrefix);
+
+          // when
+          final var archived = job.execute();
+
+          // then
+          assertThat(archived).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+
+          verifyMoved(listViewTemplate, client, processInstance, "2020-01-01");
+          verifyMoved(listViewTemplate, client, processInstance, flowNodeInstance, "2020-01-01");
+          verifyMoved(listViewTemplate, client, processInstance, variable, "2020-01-01");
         });
   }
 
@@ -507,6 +551,23 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
           // then
           assertThat(processInstanceDependent).isEqualTo(expectedProcessInstanceDependent);
         });
+  }
+
+  /**
+   * Stores the child routed to its parent like {@link #store}, but without the join relation field.
+   * Setting it to null is not enough: the join field mapping rejects an explicit null.
+   */
+  private void storeWithoutJoinRelation(
+      final IndexTemplateDescriptor templateDescriptor,
+      final SearchClientAdapter client,
+      final ExporterEntity<?> parent,
+      final ExporterEntity<?> child)
+      throws IOException {
+    final Map<String, Object> document =
+        TestObjectMapper.objectMapper().convertValue(child, new TypeReference<>() {});
+    document.remove(ListViewTemplate.JOIN_RELATION);
+    client.index(
+        child.getId(), parent.getId(), templateDescriptor.getFullQualifiedName(), document);
   }
 
   private List<DependentEntities> getProcessInstanceDependentEntities(
