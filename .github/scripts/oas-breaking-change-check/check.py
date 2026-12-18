@@ -179,13 +179,15 @@ def normalize(directory: Path) -> None:
 
 
 def oasdiff(binary: str, baseline_tree: Path, tree: Path, label: str) -> list[dict[str, Any]]:
-    """Runs oasdiff in default mode, never --flatten-allof, which silently drops `nullable: true`
-    placed next to `allOf`."""
+    """Runs oasdiff with `--flatten-allof`. Our spec wraps nearly every `$ref` property in a one-item
+    `allOf`, and without flattening oasdiff compares the `allOf` branches one at a time: a wrapped
+    `$ref` reads as a removed property, a constraint behind it as a mere composition change, and every
+    finding inside an `allOf` is downgraded to a warning. Flattened, each schema is compared as a whole."""
     step(f"diffing baseline → {label}")
     result = subprocess.run(
         [
             binary, "breaking", str(spec_entry(baseline_tree)), str(spec_entry(tree)),
-            "--severity-levels", str(LEVELS_FILE), "-f", "json",
+            "--severity-levels", str(LEVELS_FILE), "--flatten-allof", "-f", "json",
         ],
         check=True,
         stdout=subprocess.PIPE,
@@ -193,33 +195,6 @@ def oasdiff(binary: str, baseline_tree: Path, tree: Path, label: str) -> list[di
         encoding="utf-8",
     )
     return json.loads(result.stdout)
-
-
-def promotable_ids(binary: str) -> frozenset[str]:
-    """Checks oasdiff treats as `error` by default, minus the ones our severity-levels.txt decides."""
-    overridden = {line.split()[0] for line in LEVELS_FILE.read_text(encoding="utf-8").splitlines() if line.strip()}
-    step("reading oasdiff's default check levels")
-    result = subprocess.run(
-        [binary, "checks", "changelog", "-f", "json"],
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-    )
-    defaults = json.loads(result.stdout)
-    return frozenset(c["id"] for c in defaults if c["level"] == "error") - overridden
-
-
-def is_error(finding: dict[str, Any], promotable: frozenset[str]) -> bool:
-    """Our spec wraps nearly every `$ref` property in a one-item `allOf`, and oasdiff downgrades a
-    default-error check inside an `allOf` to a warning (disclaimer `all-of-not-flattened`), which
-    would hide real breaks. Count those as errors. That includes the composition checks: an added
-    `allOf` branch can carry new constraints (e.g. a `maxLength` from a shared id type) that oasdiff
-    does not report separately, so governance decides whether the change is safe."""
-    return finding.get("level") == ERR or (
-        "all-of-not-flattened" in finding.get("disclaimers", [])
-        and finding.get("id") in promotable
-    )
 
 
 def relative_source(file: str) -> str:
@@ -320,7 +295,6 @@ def check(base_ref: str, binary: str, out_dir: Path) -> Result:
         export_spec(ref, trees[name])
         normalize(trees[name])
 
-    promotable = promotable_ids(binary)
     base = oasdiff(binary, trees["baseline"], trees["base"], "base")
     head = oasdiff(binary, trees["baseline"], trees["head"], "head")
     existing = {finding.get("fingerprint") for finding in base}
@@ -329,7 +303,7 @@ def check(base_ref: str, binary: str, out_dir: Path) -> Result:
     added = [
         finding
         for finding in head
-        if is_error(finding, promotable) and finding.get("fingerprint") not in existing
+        if finding.get("level") == ERR and finding.get("fingerprint") not in existing
     ]
     result.groups = group(added)
     result.status = "breaking" if added else "none"
