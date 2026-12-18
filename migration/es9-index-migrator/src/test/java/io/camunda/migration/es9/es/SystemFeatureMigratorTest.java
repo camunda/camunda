@@ -12,6 +12,7 @@ import static co.elastic.clients.elasticsearch.migration.get_feature_upgrade_sta
 import static co.elastic.clients.elasticsearch.migration.get_feature_upgrade_status.MigrationStatus.MigrationNeeded;
 import static co.elastic.clients.elasticsearch.migration.get_feature_upgrade_status.MigrationStatus.NoMigrationNeeded;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -20,6 +21,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.ErrorResponse;
 import co.elastic.clients.elasticsearch.migration.ElasticsearchMigrationClient;
 import co.elastic.clients.elasticsearch.migration.GetFeatureUpgradeStatusResponse;
 import co.elastic.clients.elasticsearch.migration.PostFeatureUpgradeResponse;
@@ -62,6 +65,12 @@ final class SystemFeatureMigratorTest {
         .thenReturn(
             responses.getFirst(),
             responses.subList(1, responses.size()).toArray(GetFeatureUpgradeStatusResponse[]::new));
+  }
+
+  private static ElasticsearchException failure(final int status) {
+    final var response =
+        ErrorResponse.of(r -> r.status(status).error(e -> e.type("some_exception").reason("x")));
+    return new ElasticsearchException("endpoint", response);
   }
 
   private void postAccepted(final boolean accepted) throws IOException {
@@ -138,6 +147,29 @@ final class SystemFeatureMigratorTest {
 
     // then
     assertThat(outcome).isEqualTo(Outcome.ERROR);
+  }
+
+  @Test
+  void shouldReportAnErrorOnANonRetryableClientErrorOfTheMigrationRequest() throws IOException {
+    // given: for example a missing privilege
+    statuses(MigrationNeeded);
+    when(migrationClient.postFeatureUpgrade()).thenThrow(failure(403));
+
+    // when
+    final var outcome = migration.migrate();
+
+    // then
+    assertThat(outcome).isEqualTo(Outcome.ERROR);
+  }
+
+  @Test
+  void shouldNotHideAnUnexpectedFailureOfTheMigrationRequest() throws IOException {
+    // given
+    statuses(MigrationNeeded);
+    when(migrationClient.postFeatureUpgrade()).thenThrow(failure(500));
+
+    // when / then
+    assertThatThrownBy(migration::migrate).isInstanceOf(ElasticsearchException.class);
   }
 
   @Test

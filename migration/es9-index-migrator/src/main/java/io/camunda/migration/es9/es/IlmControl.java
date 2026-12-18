@@ -62,10 +62,19 @@ public final class IlmControl {
   /**
    * Starts ILM.
    *
-   * @return whether ILM is {@code RUNNING} within the bound
+   * @return whether ILM is {@code RUNNING} within the bound, and false at once when Elasticsearch
+   *     answers with a client error that no retry can change, such as a missing privilege
    */
   public boolean start() throws IOException {
-    retrier.call("start ILM", () -> client.ilm().start());
+    try {
+      retrier.call("start ILM", () -> client.ilm().start());
+    } catch (final IOException | RuntimeException e) {
+      if (!Retrier.isNonRetryableClientError(e)) {
+        throw e;
+      }
+      LOG.error("Elasticsearch rejected the request to start ILM", e);
+      return false;
+    }
     return await(LifecycleOperationMode.Running);
   }
 
