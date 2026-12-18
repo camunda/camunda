@@ -8,11 +8,9 @@
 package io.camunda.exporter.tasks.incident;
 
 import io.camunda.webapps.schema.entities.incident.IncidentEntity;
-import io.camunda.webapps.schema.entities.incident.IncidentState;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -25,18 +23,19 @@ import java.util.stream.Stream;
  */
 public interface IncidentUpdateRepository extends AutoCloseable {
 
-  CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition);
+  CompletionStage<Integer> getCountOfPendingIncidentUpdates(final IncidentQueueState queueState);
 
   /**
    * Returns the next batch of sorted pending incident updates.
    *
-   * @param fromPosition the position of the update to start from; any updates with a lower position
-   *     will be ignored
+   * @param queueState the positions already processed, for the main index and per storage ordinal;
+   *     updates at or below the position tracked for their index are ignored, and updates for
+   *     ordinals without a tracked position are read from the start
    * @param size the maximum number of pending updates to return in the batch
-   * @return a collection of pending updates, sorted by position ascending
+   * @return a batch built from the pending updates, read in ascending position order
    */
   CompletionStage<PendingIncidentUpdateBatch> getPendingIncidentsBatch(
-      final long fromPosition, final int size);
+      final IncidentQueueState queueState, final int size);
 
   /**
    * Returns a map of {@link IncidentDocument} indexed by their IDs. It will only return documents
@@ -185,26 +184,19 @@ public interface IncidentUpdateRepository extends AutoCloseable {
     }
   }
 
-  /**
-   * A batch of pending incident updates fetched from the post importer queue. The {@code
-   * highestPosition} returns the greatest position of the updates fetched, and the states are keyed
-   * by incident key.
-   */
-  record PendingIncidentUpdateBatch(
-      long highestPosition, Map<Long, IncidentState> newIncidentStates) {}
-
   class NoopIncidentUpdateRepository implements IncidentUpdateRepository {
 
     @Override
-    public CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition) {
+    public CompletionStage<Integer> getCountOfPendingIncidentUpdates(
+        final IncidentQueueState queueState) {
       return CompletableFuture.completedFuture(0);
     }
 
     @Override
     public CompletionStage<PendingIncidentUpdateBatch> getPendingIncidentsBatch(
-        final long fromPosition, final int size) {
+        final IncidentQueueState queueState, final int size) {
       return CompletableFuture.completedFuture(
-          new PendingIncidentUpdateBatch(-1, Collections.emptyMap()));
+          new PendingIncidentUpdateBatch(null, Collections.emptyMap(), Collections.emptyMap()));
     }
 
     @Override

@@ -36,7 +36,7 @@ public class PendingIncidentUpdateCountTask implements BackgroundTask {
   @Override
   public CompletionStage<Integer> execute() {
     return repository
-        .getCountOfPendingIncidentUpdates(metadata.getLastIncidentUpdatePosition())
+        .getCountOfPendingIncidentUpdates(metadata.getIncidentQueueState())
         .whenCompleteAsync(
             (res, err) -> {
               if (err == null) {

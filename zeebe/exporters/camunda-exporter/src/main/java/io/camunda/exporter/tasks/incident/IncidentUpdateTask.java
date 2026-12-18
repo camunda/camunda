@@ -213,15 +213,18 @@ public final class IncidentUpdateTask implements BackgroundTask {
     return CompletableFuture.completedFuture(processIncidents(state, batch))
         .thenComposeAsync(
             documentsUpdated -> {
+              final var newQueueState =
+                  IncidentQueueState.of(
+                      batch.highestPosition(), batch.highestStorageOrdinalPositions());
               logger.trace(
                   """
         Finished applying {} pending incident updates ({} documents updated), updating last \
-        incident update position to {}""",
+        incident update position(s) to {}.""",
                   incidentCount,
                   documentsUpdated,
-                  batch.highestPosition());
+                  newQueueState);
 
-              metadata.setLastIncidentUpdatePosition(batch.highestPosition());
+              metadata.setIncidentQueueState(newQueueState);
               batchSize.reset();
 
               metrics.recordIncidentUpdatesProcessed(incidentCount);
@@ -387,8 +390,7 @@ public final class IncidentUpdateTask implements BackgroundTask {
         });
   }
 
-  private int processIncidents(
-      final IncidentsState state, final IncidentUpdateRepository.PendingIncidentUpdateBatch batch) {
+  private int processIncidents(final IncidentsState state, final PendingIncidentUpdateBatch batch) {
     final var incidentBulkUpdate = new IncidentBulkUpdate();
     final var nonIncidentBulkUpdate = new NonIncidentBulkUpdate();
     final var updates =
@@ -474,7 +476,7 @@ public final class IncidentUpdateTask implements BackgroundTask {
   }
 
   private void seedResolvedIncidentsAsActive(
-      final IncidentsState state, final IncidentUpdateRepository.PendingIncidentUpdateBatch batch) {
+      final IncidentsState state, final PendingIncidentUpdateBatch batch) {
     for (final var incident : state.getIncidentDocuments()) {
       final var newState = batch.newIncidentStates().get(incident.incident().getKey());
       if (newState != IncidentState.RESOLVED) {
@@ -499,7 +501,7 @@ public final class IncidentUpdateTask implements BackgroundTask {
   private CompletableFuture<Void> processIncidentInBatch(
       final IncidentsState state,
       final IncidentDocument incident,
-      final IncidentUpdateRepository.PendingIncidentUpdateBatch batch,
+      final PendingIncidentUpdateBatch batch,
       final IncidentBulkUpdate incidentBulkUpdate,
       final NonIncidentBulkUpdate nonIncidentBulkUpdate) {
     final var processInstanceKey = incident.incident().getProcessInstanceKey();
@@ -829,12 +831,11 @@ public final class IncidentUpdateTask implements BackgroundTask {
             executor);
   }
 
-  private IncidentUpdateRepository.PendingIncidentUpdateBatch getPendingIncidentsBatch(
-      final IncidentsState state) {
-    final IncidentUpdateRepository.PendingIncidentUpdateBatch pendingIncidentsBatch =
+  private PendingIncidentUpdateBatch getPendingIncidentsBatch(final IncidentsState state) {
+    final PendingIncidentUpdateBatch pendingIncidentsBatch =
         await(
             repository.getPendingIncidentsBatch(
-                metadata.getLastIncidentUpdatePosition(), batchSize.current()));
+                metadata.getIncidentQueueState(), batchSize.current()));
 
     if (pendingIncidentsBatch.newIncidentStates().isEmpty()) {
       return pendingIncidentsBatch;

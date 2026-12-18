@@ -38,6 +38,8 @@ import io.camunda.zeebe.exporter.api.ExporterException;
 import io.camunda.zeebe.test.util.junit.RegressionTest;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
@@ -441,7 +443,7 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
         .thenReturn(CompletableFuture.completedFuture(buildMinimalSearchResponse()));
 
     // when
-    final var result = repository.getPendingIncidentsBatch(-1L, 100);
+    final var result = repository.getPendingIncidentsBatch(IncidentQueueState.none(), 100);
 
     // then - the queue write index is refreshed before the batch search runs, so a lagging shard
     // exposes its writes and no pending entry is skipped by the forward-only cursor
@@ -461,7 +463,7 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
         .thenReturn(CompletableFuture.failedFuture(new RuntimeException("refresh failed")));
 
     // when
-    final var result = repository.getPendingIncidentsBatch(-1L, 100);
+    final var result = repository.getPendingIncidentsBatch(IncidentQueueState.none(), 100);
 
     // then - a failed refresh must abort the batch (and let it retry) rather than search a
     // potentially stale, partially-refreshed index and advance the cursor past unseen entries
@@ -483,7 +485,10 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
         .thenReturn(CompletableFuture.completedFuture(buildMinimalSearchResponse()));
 
     // when
-    repository.getPendingIncidentsBatch(-1L, 100).toCompletableFuture().join();
+    repository
+        .getPendingIncidentsBatch(IncidentQueueState.none(), 100)
+        .toCompletableFuture()
+        .join();
 
     // then - an unavailable shard must fail the search (triggering a retry) instead of silently
     // returning partial hits and letting the cursor skip the entries on the missing shard
@@ -503,10 +508,14 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
 
     // larger than double can accurately represent, so the repository must use exact long bounds in
     // the search query to avoid skipping entries
-    final long fromPosition = (2L << 54) + 1;
+    final long mainIndexFromPosition = (2L << 54) + 1;
+    final long ordinalIndexFromPosition = (2L << 54) + 2;
 
     // when
-    final var result = repository.getPendingIncidentsBatch(fromPosition, 100);
+    final var result =
+        repository.getPendingIncidentsBatch(
+            IncidentQueueState.of(mainIndexFromPosition, Map.of(1001, ordinalIndexFromPosition)),
+            100);
 
     // then
     assertThat(result).succeedsWithin(Duration.ofSeconds(5));
@@ -515,18 +524,35 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
     verify(client).search(searchCaptor.capture(), Mockito.any(Class.class));
 
     final var searchRequest = searchCaptor.getValue();
+    final var rangeQueries =
+        flatten(Objects.requireNonNull(searchRequest.query())).filter(Query::isRange).toList();
+    assertThat(rangeQueries).hasSize(3);
+    for (final var rangeQuery : rangeQueries) {
+      final var range = rangeQuery.range().longNumber();
+      assertThat(range.lt()).isNull();
+      assertThat(range.lte()).isEqualTo(Long.MAX_VALUE);
+      assertThat(range.gte()).isNull();
+    }
 
-    final var positionRange =
-        searchRequest.query().bool().must().stream()
-            .filter(Query::isRange)
-            .map(q -> q.range().longNumber())
-            .findFirst()
-            .orElseThrow();
+    final var mainIndexPositionRange = rangeQueries.get(0).range().longNumber();
+    final var ordinalIndexPositionRange = rangeQueries.get(1).range().longNumber();
+    final var newOrdinalPositionRange = rangeQueries.get(2).range().longNumber();
 
-    assertThat(positionRange.gt()).isEqualTo(fromPosition);
-    assertThat(positionRange.lt()).isNull();
-    assertThat(positionRange.lte()).isEqualTo(Long.MAX_VALUE);
-    assertThat(positionRange.gte()).isNull();
+    assertThat(mainIndexPositionRange.gt()).isEqualTo(mainIndexFromPosition);
+    assertThat(ordinalIndexPositionRange.gt()).isEqualTo(ordinalIndexFromPosition);
+    assertThat(newOrdinalPositionRange.gt()).isEqualTo(-1);
+  }
+
+  private static Stream<Query> flatten(final Query query) {
+    if (!query.isBool()) {
+      return Stream.of(query);
+    }
+    final var bool = query.bool();
+    return Stream.concat(
+        Stream.of(query),
+        Stream.of(bool.must(), bool.filter(), bool.should(), bool.mustNot())
+            .flatMap(List::stream)
+            .flatMap(ElasticsearchIncidentUpdateRepositoryTest::flatten));
   }
 
   private RefreshResponse buildMinimalRefreshResponse() {

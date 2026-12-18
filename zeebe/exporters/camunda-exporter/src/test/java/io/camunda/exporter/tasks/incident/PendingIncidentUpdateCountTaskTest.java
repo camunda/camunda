@@ -8,7 +8,8 @@
 package io.camunda.exporter.tasks.incident;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -17,6 +18,7 @@ import io.camunda.exporter.ExporterMetadata;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.search.test.utils.TestObjectMapper;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,7 +45,7 @@ class PendingIncidentUpdateCountTaskTest {
   @Test
   void shouldUpdateMetricsWithPendingIncidentCount() {
     // given
-    when(repository.getCountOfPendingIncidentUpdates(anyLong()))
+    when(repository.getCountOfPendingIncidentUpdates(any()))
         .thenReturn(CompletableFuture.completedFuture(1234));
 
     // when
@@ -56,9 +58,25 @@ class PendingIncidentUpdateCountTaskTest {
   }
 
   @Test
+  void shouldUseIncidentQueueStateToCountPendingUpdates() {
+    // given
+    final var queueState = IncidentQueueState.of(5L, Map.of(3, 7L));
+    metadata.setIncidentQueueState(queueState);
+    when(repository.getCountOfPendingIncidentUpdates(any()))
+        .thenReturn(CompletableFuture.completedFuture(1));
+
+    // when
+    final var res = task.execute();
+
+    // then
+    assertThat(res).succeedsWithin(TIMEOUT);
+    verify(repository).getCountOfPendingIncidentUpdates(eq(queueState));
+  }
+
+  @Test
   void shouldNotUpdateMetricsWhenTaskFails() {
     // given
-    when(repository.getCountOfPendingIncidentUpdates(anyLong()))
+    when(repository.getCountOfPendingIncidentUpdates(any()))
         .thenReturn(CompletableFuture.failedFuture(new RuntimeException("test exception")));
 
     // when
