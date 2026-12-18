@@ -17,6 +17,8 @@ import io.atomix.raft.cluster.impl.RaftMemberContext;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.protocol.AbstractRaftRequest;
 import io.atomix.raft.protocol.ForceConfigureRequest;
+import io.atomix.raft.protocol.RaftResponse;
+import io.atomix.raft.protocol.TransferRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.system.Configuration;
 import java.io.IOException;
@@ -34,6 +36,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * How the leader and a candidate handle each kind of response of a member that answers as another
@@ -470,6 +474,33 @@ final class RaftIncarnationResponseTest {
     // then the snapshot replication to the new incarnation starts over
     assertThat(memberContext(leader, replaced).getSnapshotIndex()).isZero();
     assertThat(memberContext(leader, replaced).canInstall()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldRejectTransferWhenTheTargetIsRemovedOrReplacedBeforeStepDown(final boolean replace) {
+    // given
+    final var leader = electLeader();
+    final var target = followers(leader).getFirst();
+    final var transfer =
+        context(leader)
+            .getRaftRole()
+            .onTransfer(TransferRequest.builder().withMember(target).build());
+    assertThat(transfer).isNotDone();
+
+    // when - an already queued configuration change runs before the transfer callback
+    if (replace) {
+      replaceIncarnation(leader, target, 1);
+    } else {
+      appendRemoval(leader, target);
+    }
+    raft.runUntilDone(leader);
+
+    // then
+    assertThat(transfer).isCompleted();
+    assertThat(transfer.join().status()).isEqualTo(RaftResponse.Status.ERROR);
+    assertThat(transfer.join().error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(context(leader).isLeader()).isTrue();
   }
 
   @Test

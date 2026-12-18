@@ -815,12 +815,17 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     return super.onConfigure(request);
   }
 
+  private boolean isActiveMember(final MemberId member) {
+    return raft.getCluster().isMember(member)
+        && raft.getCluster().getMember(member).getType() == RaftMember.Type.ACTIVE;
+  }
+
   @Override
   public CompletableFuture<TransferResponse> onTransfer(final TransferRequest request) {
     logRequest(request);
 
-    if (!raft.getCluster().isMember(request.member())
-        || raft.getCluster().getMember(request.member()).getType() != RaftMember.Type.ACTIVE) {
+    final var target = request.member();
+    if (!isActiveMember(target)) {
       return CompletableFuture.completedFuture(
           logResponse(
               TransferResponse.builder()
@@ -829,14 +834,18 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                   .build()));
     }
 
+    final long incarnation = raft.getCluster().getMember(target).incarnation();
     final CompletableFuture<TransferResponse> future = new CompletableFuture<>();
+    // Stepping down closes the appender. Finish the committed batch first, then recheck the target.
     appender
         .appendEntries(raft.getLog().getLastIndex())
-        .whenComplete(
+        .whenCompleteAsync(
             (result, error) -> {
-              if (isRunning()) {
+              if (isRunning()
+                  && isActiveMember(target)
+                  && raft.getCluster().getMember(target).incarnation() == incarnation) {
                 if (error == null) {
-                  log.info("Transferring leadership to {}", request.member());
+                  log.info("Transferring leadership to {}", target);
                   raft.transition(RaftServer.Role.FOLLOWER);
                   future.complete(
                       logResponse(
@@ -873,7 +882,8 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                             .withError(RaftError.Type.ILLEGAL_MEMBER_STATE)
                             .build()));
               }
-            });
+            },
+            raft.getThreadContext());
     return future;
   }
 

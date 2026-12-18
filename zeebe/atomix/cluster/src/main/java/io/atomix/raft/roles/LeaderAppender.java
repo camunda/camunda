@@ -55,6 +55,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -222,27 +223,23 @@ final class LeaderAppender {
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
     request.stampIncarnation(raft.getLocalIncarnation());
     final long incarnation = member.getMember().incarnation();
-    raft.getProtocol()
-        .append(member.getMember().memberId(), request)
-        .whenCompleteAsync(
-            (response, sendError) -> {
-              final var error =
-                  raft.responseError(member.getMember().memberId(), response, sendError);
-              if (isCurrent(member, incarnation)) {
-                // Complete the append to the member.
-                final long appendLatency = System.currentTimeMillis() - timestamp;
-                metrics.appendComplete(appendLatency, member.getMember().memberId().id());
-                member.completeAppend();
-
-                if (error == null) {
-                  LOGGER.trace("Received {} from {}", response, member.getMember().memberId());
-                  handleAppendResponse(member, sizedRequest, response, appendWatermark, timestamp);
-                } else {
-                  handleAppendResponseFailure(member, request, error);
-                }
-              }
-            },
-            raft.getThreadContext());
+    final var memberId = member.getMember().memberId();
+    whenCompleteOnRaftThread(
+        raft.getProtocol().append(memberId, request),
+        (response, sendError) -> {
+          if (!isCurrent(member, incarnation)) {
+            return;
+          }
+          metrics.appendComplete(System.currentTimeMillis() - timestamp, memberId.id());
+          member.completeAppend();
+          final var error = raft.responseError(memberId, response, sendError);
+          if (error == null) {
+            LOGGER.trace("Received {} from {}", response, memberId);
+            handleAppendResponse(member, sizedRequest, response, appendWatermark, timestamp);
+          } else {
+            handleAppendResponseFailure(member, request, error);
+          }
+        });
 
     if (!request.entries().isEmpty() && hasMoreEntries(member)) {
       appendEntries(member);
@@ -670,11 +667,16 @@ final class LeaderAppender {
   // the current one already covered them. Never wait for disk on the Raft thread.
   private void flushLocal(final long index) {
     flushStartTime = System.currentTimeMillis();
-    // Use a Raft task rather than an ignored future stage: exceptions during commit must reach
-    // the Raft thread's error handler.
     localFlush = raft.getLog().flush(index);
-    localFlush.whenComplete(
-        (ignored, error) -> raft.getThreadContext().execute(() -> onLocalFlush(index, error)));
+    whenCompleteOnRaftThread(localFlush, (ignored, error) -> onLocalFlush(index, error));
+  }
+
+  // Either disk or replication can trigger a commit. whenCompleteAsync would hide a commit
+  // exception in its unused result instead of notifying the Raft thread's failure handler.
+  private <T> void whenCompleteOnRaftThread(
+      final CompletableFuture<T> future, final BiConsumer<T, Throwable> action) {
+    future.whenComplete(
+        (result, error) -> raft.getThreadContext().execute(() -> action.accept(result, error)));
   }
 
   private void onLocalFlush(final long index, final Throwable error) {
@@ -906,7 +908,12 @@ final class LeaderAppender {
 
       observeReplicationLag(member);
 
-      commitEntries();
+      try {
+        commitEntries();
+      } catch (final CommitFailedException ignored) {
+        // A synchronous force failed. RaftContext already stepped down and failed the writes.
+        return;
+      }
 
       // If there are more entries to send then attempt to send another commit.
       if (hasMoreEntries(member)) {

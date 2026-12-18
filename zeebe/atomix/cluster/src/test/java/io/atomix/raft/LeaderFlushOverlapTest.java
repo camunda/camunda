@@ -8,6 +8,7 @@
 package io.atomix.raft;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftException.AppendFailureException;
@@ -15,6 +16,8 @@ import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.impl.RaftContext;
+import io.atomix.raft.protocol.RaftResponse;
+import io.atomix.raft.protocol.TransferRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.log.CoalescedFlusher;
 import io.atomix.raft.zeebe.util.TestAppender;
@@ -115,6 +118,59 @@ final class LeaderFlushOverlapTest {
     assertPending(index);
     flushLeader();
     assertCommitted(index);
+  }
+
+  @Test
+  void shouldFinishTheCommittedBatchBeforeTransferringLeadership() throws Exception {
+    // given - the transfer waits for the first write, but a second arrives before its reply
+    startCluster(3);
+    final long first = append();
+    raft.runUntilDone(1);
+    assertThat(raft.getRaftContext(1).getLog().getLastIndex()).isEqualTo(first);
+    final var firstResponses = raft.holdResponses(leaderNumber);
+    final var transfer =
+        leader
+            .getRaftRole()
+            .onTransfer(TransferRequest.builder().withMember(MemberId.from("1")).build());
+    assertThat(transfer).isNotDone();
+    final long second = append();
+    flushLeader();
+
+    // when - the second acknowledgement commits both writes at once
+    raft.runUntilDone(1);
+    raft.runUntilDone(leaderNumber);
+    firstResponses.run();
+    raft.runUntilDone();
+
+    // then
+    assertThat(transfer).isCompleted();
+    assertThat(transfer.join().status()).isEqualTo(RaftResponse.Status.OK);
+    assertThat(leader.getRole()).isEqualTo(Role.FOLLOWER);
+    assertCommitted(first, second);
+  }
+
+  @Test
+  void shouldSurfaceCommitFailuresWhenReplicationFinishesLast() throws Exception {
+    // given - the first write is durable, and the second is still waiting for disk
+    startCluster(3);
+    final long first = append();
+    flushLeader();
+    final long second = append();
+    leader.addCommitListener(
+        index -> {
+          if (index == first) {
+            throw new IllegalStateException("injected commit listener failure");
+          }
+        });
+
+    // when - the follower acknowledges both writes
+    raft.runUntilDone(1);
+    assertThat(raft.getRaftContext(1).getLog().getLastIndex()).isEqualTo(second);
+
+    // then - the deterministic Raft executor reports uncaught exceptions as assertion failures
+    assertThatThrownBy(() -> raft.runUntilDone(leaderNumber))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("injected commit listener failure");
   }
 
   @Test
