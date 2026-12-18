@@ -10,6 +10,7 @@ package io.atomix.raft;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
@@ -55,6 +56,7 @@ final class RaftFirstConfigurationEntryTest {
 
   private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
   private final List<RaftServer> servers = new LinkedList<>();
+  private final Map<RaftServer, Long> announcedTerms = new ConcurrentHashMap<>();
   private final Map<MemberId, TestRaftServerProtocol> protocols = new ConcurrentHashMap<>();
   private int maxAppendBatchSize = new RaftPartitionConfig().getMaxAppendBatchSize();
   @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
@@ -93,6 +95,50 @@ final class RaftFirstConfigurationEntryTest {
 
     // then it is behind the initial entry and the configuration entry
     assertThat(index).isEqualTo(3L);
+    assertThat(entryTypes(leader)).containsExactly("initial", "configuration", "application");
+  }
+
+  @Test
+  void shouldRejectAnEarlyWriteUntilTheFirstConfigurationCommits() {
+    // given the leader is installed but its no-op has not reached a majority
+    final var noOp = new CompletableFuture<Void>();
+    final var configuration = new CompletableFuture<Void>();
+    for (final var id : List.of(id1, id2, id3)) {
+      protocols
+          .computeIfAbsent(id, protocolFactory::newServerProtocol)
+          .interceptDelivery(
+              VersionedAppendRequest.class,
+              (receiver, request) ->
+                  request.entries().stream().anyMatch(entry -> entry.index() >= 2)
+                      ? configuration
+                      : noOp);
+    }
+    final var announced = new CopyOnWriteArrayList<Long>();
+    final var cluster = createCluster(true, announced);
+    cluster.forEach(server -> server.bootstrap(id1, id2, id3));
+    final var leader = awaitLeaderOnly(cluster);
+    try {
+      // when an appender is obtained before the no-op and then before the configuration commits
+      assertThat(appendEntry(leader))
+          .failsWithin(Duration.ofSeconds(2))
+          .withThrowableThat()
+          .withRootCauseInstanceOf(NoLeader.class);
+      assertThat(entryTypes(leader)).containsExactly("initial");
+      noOp.complete(null);
+      Awaitility.await().until(() -> configurationIndex(leader) == 2);
+      assertThat(appendEntry(leader))
+          .failsWithin(Duration.ofSeconds(2))
+          .withThrowableThat()
+          .withRootCauseInstanceOf(NoLeader.class);
+      assertThat(announced).isEmpty();
+    } finally {
+      noOp.complete(null);
+      configuration.complete(null);
+    }
+
+    // then the first successful application write follows the committed configuration
+    assertThat(awaitLeader(cluster)).isSameAs(leader);
+    assertThat(appendEntry(leader)).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(3L);
     assertThat(entryTypes(leader)).containsExactly("initial", "configuration", "application");
   }
 
@@ -228,23 +274,36 @@ final class RaftFirstConfigurationEntryTest {
 
   private List<RaftServer> startCluster(
       final boolean systemPartition, final List<Long> announcedAtIndex) {
+    final var cluster = createCluster(systemPartition, announcedAtIndex);
+    CompletableFuture.allOf(
+            cluster.stream()
+                .map(server -> server.bootstrap(id1, id2, id3))
+                .toArray(CompletableFuture[]::new))
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    return cluster;
+  }
+
+  private List<RaftServer> createCluster(
+      final boolean systemPartition, final List<Long> announcedAtIndex) {
     final var s1 = createServer(id1, systemPartition, announcedAtIndex, List.of(id2, id3));
     final var s2 = createServer(id2, systemPartition, announcedAtIndex, List.of(id1, id3));
     final var s3 = createServer(id3, systemPartition, announcedAtIndex, List.of(id1, id2));
-    CompletableFuture.allOf(
-            s1.bootstrap(id1, id2, id3), s2.bootstrap(id1, id2, id3), s3.bootstrap(id1, id2, id3))
-        .orTimeout(30, TimeUnit.SECONDS)
-        .join();
     return List.of(s1, s2, s3);
   }
 
   private RaftServer awaitLeader(final List<RaftServer> candidates) {
-    final var leader = awaitLeaderOnly(candidates);
-    // the leadership is announced after the initial entries committed
-    Awaitility.await("the leader is ready")
+    return Awaitility.await("leadership was announced for the current term")
         .atMost(Duration.ofSeconds(20))
-        .until(() -> leader.getContext().getRaftRole() instanceof LeaderRole && leader.isLeader());
-    return leader;
+        .until(
+            () ->
+                candidates.stream()
+                    .filter(RaftServer::isLeader)
+                    .filter(
+                        server -> Long.valueOf(server.getTerm()).equals(announcedTerms.get(server)))
+                    .findFirst()
+                    .orElse(null),
+            java.util.Objects::nonNull);
   }
 
   private RaftServer awaitLeaderOnly(final List<RaftServer> candidates) {
@@ -292,6 +351,7 @@ final class RaftFirstConfigurationEntryTest {
         (role, term) -> {
           if (role == Role.LEADER) {
             announcedAtIndex.add(configurationIndexUnsafe(server));
+            announcedTerms.put(server, term);
           }
         });
     servers.add(server);
