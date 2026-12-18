@@ -96,6 +96,7 @@ public final class ClusterCfg implements ConfigurationEntry {
   private ConfigManagerCfg configManager = ConfigManagerCfg.defaultConfig();
   private @Nullable String zone;
   private SystemPartitionCfg systemPartition = new SystemPartitionCfg();
+  private FailoverCfg failover = new FailoverCfg();
 
   @Override
   public void init(final BrokerCfg globalConfig, final String brokerBase) {
@@ -284,6 +285,14 @@ public final class ClusterCfg implements ConfigurationEntry {
     this.systemPartition = systemPartition;
   }
 
+  public FailoverCfg getFailover() {
+    return failover;
+  }
+
+  public void setFailover(final FailoverCfg failover) {
+    this.failover = failover;
+  }
+
   public RaftCfg getRaft() {
     return raft;
   }
@@ -341,7 +350,8 @@ public final class ClusterCfg implements ConfigurationEntry {
         messageCompression,
         configManager,
         zone,
-        systemPartition);
+        systemPartition,
+        failover);
   }
 
   @Override
@@ -367,7 +377,8 @@ public final class ClusterCfg implements ConfigurationEntry {
         && messageCompression == that.messageCompression
         && Objects.equals(configManager, that.configManager)
         && Objects.equals(zone, that.zone)
-        && Objects.equals(systemPartition, that.systemPartition);
+        && Objects.equals(systemPartition, that.systemPartition)
+        && Objects.equals(failover, that.failover);
   }
 
   @Override
@@ -405,6 +416,8 @@ public final class ClusterCfg implements ConfigurationEntry {
         + '\''
         + ", systemPartition="
         + systemPartition
+        + ", failover="
+        + failover
         + '}';
   }
 

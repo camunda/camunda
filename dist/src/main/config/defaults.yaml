@@ -109,6 +109,27 @@ camunda: # Type: io.camunda.configuration.Camunda
     # compression helps to improve the throughput.
     # Note: When there is no latency enabling this may have a performance impact.
     compression-algorithm: "none" # Type: io.camunda.configuration.Cluster$CompressionAlgorithm, Env: CAMUNDA_CLUSTER_COMPRESSIONALGORITHM
+    failover: # Type: io.camunda.configuration.cluster.Failover  
+      # Whether the cluster fails a recovered data zone back by itself. Independent of
+      # automaticFailoverEnabled.
+      automatic-failback-enabled: true # Type: Boolean, Env: CAMUNDA_CLUSTER_FAILOVER_AUTOMATICFAILBACKENABLED
+      # Whether the cluster fails a lost data zone over by itself.
+      automatic-failover-enabled: true # Type: Boolean, Env: CAMUNDA_CLUSTER_FAILOVER_AUTOMATICFAILOVERENABLED
+      # How long after a failover or failback no automatic failover or failback starts. A manual one is not
+      # held by it.
+      cooldown: "5m" # Type: Duration, Env: CAMUNDA_CLUSTER_FAILOVER_COOLDOWN
+      # How long all brokers of a data zone have to be unreachable before the zone is declared lost, and how
+      # long they have to be alive again before it is declared recovered. Must be greater than the time the
+      # membership protocol needs to mark a broker dead.
+      detection-window: "1m" # Type: Duration, Env: CAMUNDA_CLUSTER_FAILOVER_DETECTIONWINDOW
+      # Whether this broker runs the region controller, which detects the loss and recovery of a zone and
+      # fails it over and back. This is a temporary feature flag: every broker of the cluster must use the
+      # same value. It needs the system partition.
+      enabled: false # Type: Boolean, Env: CAMUNDA_CLUSTER_FAILOVER_ENABLED
+      # How long the cluster waits after a zone is declared lost or recovered before it commits the failover
+      # or failback. Zero commits it at once.
+      recovery-time-window: "1m" # Type: Duration, Env: CAMUNDA_CLUSTER_FAILOVER_RECOVERYTIMEWINDOW
+    
     # The member id of this gateway node in the cluster. Only relevant for standalone gateway deployments.
     gateway-id: null # Type: String, Env: CAMUNDA_CLUSTER_GATEWAYID
     global-listeners: # Type: io.camunda.zeebe.broker.system.configuration.engine.GlobalListenersCfg  
