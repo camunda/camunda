@@ -7,6 +7,7 @@
  */
 package io.atomix.raft.storage.log;
 
+import static io.camunda.zeebe.test.util.TestUtil.waitUntil;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
@@ -21,9 +22,15 @@ import io.atomix.cluster.MemberId;
 import io.atomix.raft.DeterministicSingleThreadContext;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.Journal;
+import io.camunda.zeebe.util.CheckedRunnable;
 import java.io.IOError;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import org.jmock.lib.concurrent.DeterministicScheduler;
 import org.junit.jupiter.api.AfterEach;
@@ -38,10 +45,12 @@ final class CoalescedFlusherTest {
   private final CoalescedFlusher flusher =
       new CoalescedFlusher(new DeterministicSingleThreadContext(scheduler, MemberId.from("test")));
   private final Journal journal = mock(Journal.class);
+  private final AtomicLong flushedIndex = new AtomicLong();
 
   @BeforeEach
   void openJournal() {
     when(journal.isOpen()).thenReturn(true);
+    when(journal.getLastFlushedIndex()).thenAnswer(ignored -> flushedIndex.get());
   }
 
   @AfterEach
@@ -52,7 +61,7 @@ final class CoalescedFlusherTest {
   @Test
   void shouldSkipFlushForDurableIndex() throws FlushException {
     // given
-    when(journal.getLastFlushedIndex()).thenReturn(5L);
+    flushedIndex.set(5);
 
     // when
     final var covered = flusher.flush(journal, 5);
@@ -102,9 +111,75 @@ final class CoalescedFlusherTest {
   }
 
   @Test
+  void shouldAcceptAnotherRequestWhileTheForceIsBlocked() throws Exception {
+    // given
+    final var started = new CountDownLatch(1);
+    final var resume = new CountDownLatch(1);
+    doAnswer(
+            invocation -> {
+              started.countDown();
+              assertThat(resume.await(5, TimeUnit.SECONDS)).isTrue();
+              flushedIndex.set(6);
+              return null;
+            })
+        .when(journal)
+        .flush();
+    final var first = flusher.flush(journal, 6);
+    final var worker = CompletableFuture.runAsync(scheduler::runNextPendingCommand);
+
+    // when - submission must not wait for journal I/O
+    final CompletableFuture<Void> second;
+    try {
+      assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+      second = flusher.flush(journal, 7);
+      assertThat(first).isNotDone();
+      assertThat(second).isNotDone();
+    } finally {
+      resume.countDown();
+    }
+    worker.get(5, TimeUnit.SECONDS);
+
+    // then
+    assertThat(first).isCompleted();
+    assertThat(second).isNotDone();
+    runFlushThrough(7);
+    assertThat(second).isCompleted();
+    verify(journal, times(2)).flush();
+  }
+
+  @Test
+  void shouldNotAcknowledgeAReplacementWithTheForceForTheTruncatedEntry() throws Exception {
+    // given - hold the completion monitor so the force can finish but not notify its waiters
+    final var original = flusher.flush(journal, 6);
+    final var worker = new FutureTask<>(CheckedRunnable.toCallable(() -> runFlushThrough(6)));
+    final CompletableFuture<Void> replacement;
+    synchronized (flusher) {
+      final var thread = Thread.ofPlatform().start(worker);
+      waitUntil(
+          () ->
+              worker.isDone()
+                  || (flushedIndex.get() == 6 && thread.getState() == Thread.State.BLOCKED));
+      assertThat(original).isNotDone();
+
+      // when - truncate and reuse the index before the worker resumes
+      flusher.onLogTruncation(5);
+      flushedIndex.set(5);
+      replacement = flusher.flush(journal, 6);
+    }
+    worker.get(5, TimeUnit.SECONDS);
+
+    // then
+    assertThat(original).isCompletedExceptionally();
+    assertThat(replacement).isNotDone();
+    runFlushThrough(6);
+    assertThat(replacement).isCompleted();
+    verify(journal, times(2)).flush();
+  }
+
+  @Test
   void shouldCompleteDurableRequestWithoutWaitingForFailingFlush() throws FlushException {
     // given
-    when(journal.getLastFlushedIndex()).thenReturn(5L);
+    flushedIndex.set(5);
     doThrow(new FlushException(new IOException())).when(journal).flush();
     final var pending = flusher.flush(journal, 6);
 
@@ -195,7 +270,7 @@ final class CoalescedFlusherTest {
   private void runFlushThrough(final long index) throws FlushException {
     doAnswer(
             invocation -> {
-              when(journal.getLastFlushedIndex()).thenReturn(index);
+              flushedIndex.set(index);
               return null;
             })
         .when(journal)
