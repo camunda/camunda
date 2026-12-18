@@ -40,7 +40,6 @@ public final class MessageStartEventSubscription
     return this;
   }
 
-  // The nested record reads its values from the input buffer, so the input is copied first.
   @Override
   protected MsgpackCodec<MessageStartEventSubscription> codec() {
     return MessageStartEventSubscriptionCodec.INSTANCE;

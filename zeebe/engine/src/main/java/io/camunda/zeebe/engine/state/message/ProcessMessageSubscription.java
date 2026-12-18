@@ -72,7 +72,6 @@ public final class ProcessMessageSubscription extends MsgpackBufferValue<Process
     return state;
   }
 
-  // The nested record reads its values from the input buffer, so the input is copied first.
   @Override
   protected MsgpackCodec<ProcessMessageSubscription> codec() {
     return ProcessMessageSubscriptionCodec.INSTANCE;

@@ -49,7 +49,6 @@ public final class MessageSubscription extends MsgpackBufferValue<MessageSubscri
     return this;
   }
 
-  // The nested record reads its values from the input buffer, so the input is copied first.
   @Override
   protected MsgpackCodec<MessageSubscription> codec() {
     return MessageSubscriptionCodec.INSTANCE;
