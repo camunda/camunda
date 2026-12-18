@@ -155,8 +155,9 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
 
   /**
    * What the clone of the copy needs from the source once the source is deleted: its aliases as
-   * JSON, the doc count to verify the clone against, and the settings with the prefixes {@code
-   * index.blocks.} and {@code index.lifecycle.}.
+   * JSON, and the settings with the prefixes {@code index.blocks.} and {@code index.lifecycle.}.
+   * The doc count is the one of the copy when it was verified, kept in the marker for whoever reads
+   * it, and recovery does not compare it with anything.
    */
   public record CloneSpec(
       long docCount,
