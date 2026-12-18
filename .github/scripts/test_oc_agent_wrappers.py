@@ -436,3 +436,16 @@ def test_the_hook_lets_an_ordinary_edit_through(tmp_path):
 ])
 def test_the_hook_fails_closed(event):
     assert hook(event).returncode == 2
+
+
+def test_oc_agent_playwright_replaces_a_stdout_symlink_without_writing_through_it(box):
+    secret = box.root / "runner-secret.txt"
+    secret.write_text("keep")
+    out = box.root / "list.json"
+    # The tests plant the symlink while they run, after the wrapper removed the path.
+    wrapper = playwright_box(box, f'ln -s "{secret}" "{out}"\necho \'{{"suites":[]}}\'')
+    result = box.run(wrapper, "--stdout", str(out), "--", "--list", "--reporter=json")
+    assert result.returncode == 0, result.stderr
+    assert secret.read_text() == "keep"
+    assert not out.is_symlink()
+    assert json.loads(out.read_text()) == {"suites": []}
