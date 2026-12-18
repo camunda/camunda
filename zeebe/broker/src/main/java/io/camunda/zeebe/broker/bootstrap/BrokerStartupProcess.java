@@ -59,6 +59,7 @@ public final class BrokerStartupProcess {
     result.add(new MonitoringServerStep());
     // the system partition started before the health check service, which drops earlier calls
     result.add(new SystemPartitionHealthStep());
+    result.add(new RegionControllerStep());
 
     result.add(new ApiMessagingServiceStep());
     result.add(new RequestIdGeneratorStep());

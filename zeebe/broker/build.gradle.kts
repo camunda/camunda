@@ -78,6 +78,7 @@ dependencies {
   implementation(libs.io.camunda.security.library.validation)
   implementation(project(":camunda-secret-store-api"))
   implementation(project(":zeebe-rebalance"))
+  implementation(project(":zeebe-region-controller"))
   implementation(project(":camunda-service"))
   implementation(project(":camunda-search-client"))
   implementation(libs.org.agrona.agrona)

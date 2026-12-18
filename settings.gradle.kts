@@ -460,6 +460,8 @@ registerProject(":camunda-secret-store-hashicorp-vault", "secret-store/secret-st
 
 registerProject(":zeebe-rebalance", "zeebe/rebalance")
 
+registerProject(":zeebe-region-controller", "zeebe/region-controller")
+
 registerProject(":zeebe-test-util", "zeebe/test-util")
 
 registerProject(":camunda-gateway-mapping-http", "gateways/gateway-mapping-http")
