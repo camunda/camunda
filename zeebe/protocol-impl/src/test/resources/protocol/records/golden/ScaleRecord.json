@@ -1,0 +1,22 @@
+{
+  "desiredPartitionCount" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "messageCorrelationPartitions" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "redistributedPartitions" : {
+    "type" : "list<int>",
+    "hasDefault" : true
+  },
+  "relocatedPartitions" : {
+    "type" : "list<int>",
+    "hasDefault" : true
+  },
+  "scalingPosition" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

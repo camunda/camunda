@@ -1,0 +1,22 @@
+{
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "correlationKey" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

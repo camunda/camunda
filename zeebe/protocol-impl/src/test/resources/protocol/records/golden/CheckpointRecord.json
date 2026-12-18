@@ -1,0 +1,34 @@
+{
+  "checkpointTimestamp" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "contiguousWithBackupPosition" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "firstLogPosition" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "id" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "numberOfPartitions" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "position" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "snapshotId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "type" : {
+    "type" : "enum<CheckpointType>",
+    "hasDefault" : true
+  }
+}

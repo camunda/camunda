@@ -1,0 +1,22 @@
+{
+  "commandValue" : {
+    "type" : "object<UnifiedRecordValue>",
+    "hasDefault" : true
+  },
+  "field:commandValueWriter" : {
+    "type" : "MsgPackWriter",
+    "hasDefault" : true
+  },
+  "intent" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "trigger" : {
+    "type" : "enum<Trigger>",
+    "hasDefault" : false
+  },
+  "valueType" : {
+    "type" : "enum<ValueType>",
+    "hasDefault" : true
+  }
+}

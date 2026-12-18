@@ -1,0 +1,50 @@
+{
+  "data" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "deadline" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "endReason" : {
+    "type" : "enum<ProbeEndReason>",
+    "hasDefault" : true
+  },
+  "input" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "inputExpression" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "message" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "outcome" : {
+    "type" : "enum<ProbeOutcome>",
+    "hasDefault" : true
+  },
+  "probeId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "requestTimeout" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "secretReferences" : {
+    "type" : "list<object<JobSecretReference>>",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "worker" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

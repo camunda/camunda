@@ -1,0 +1,14 @@
+{
+  "signalName" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "ancestorScopeKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "inferAncestorScopeFromSourceHierarchy" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "sourceElementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "sourceElementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "targetElementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "useSourceParentKeyAsAncestorScopeKey" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "variableInstructions" : {
+    "type" : "list<object<ProcessInstanceModificationVariableInstruction>>",
+    "hasDefault" : true
+  }
+}

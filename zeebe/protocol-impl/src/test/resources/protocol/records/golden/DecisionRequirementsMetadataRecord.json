@@ -1,0 +1,42 @@
+{
+  "checksum" : {
+    "type" : "binary",
+    "hasDefault" : true
+  },
+  "decisionRequirementsId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "decisionRequirementsKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "decisionRequirementsName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "decisionRequirementsVersion" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "deploymentKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "isDuplicate" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "namespace" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "resourceName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

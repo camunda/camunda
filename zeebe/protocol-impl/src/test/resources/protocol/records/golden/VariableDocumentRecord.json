@@ -1,0 +1,18 @@
+{
+  "scopeKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "updateSemantics" : {
+    "type" : "enum<VariableDocumentUpdateSemantic>",
+    "hasDefault" : true
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  }
+}

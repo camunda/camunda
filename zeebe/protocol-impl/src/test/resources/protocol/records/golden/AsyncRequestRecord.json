@@ -1,0 +1,34 @@
+{
+  "batchOperationReference" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "intent" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "operationReference" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "requestId" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "requestStreamId" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "scopeKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "valueType" : {
+    "type" : "enum<ValueType>",
+    "hasDefault" : true
+  }
+}

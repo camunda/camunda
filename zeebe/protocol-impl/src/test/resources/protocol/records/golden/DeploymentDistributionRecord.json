@@ -1,0 +1,6 @@
+{
+  "partitionId" : {
+    "type" : "int",
+    "hasDefault" : false
+  }
+}

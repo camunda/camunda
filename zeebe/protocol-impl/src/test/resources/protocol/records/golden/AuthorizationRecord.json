@@ -1,0 +1,34 @@
+{
+  "authorizationKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "ownerId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "ownerType" : {
+    "type" : "enum<AuthorizationOwnerType>",
+    "hasDefault" : true
+  },
+  "permissionTypes" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "resourceId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "resourceMatcher" : {
+    "type" : "enum<AuthorizationResourceMatcher>",
+    "hasDefault" : false
+  },
+  "resourcePropertyName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "resourceType" : {
+    "type" : "enum<AuthorizationResourceType>",
+    "hasDefault" : true
+  }
+}

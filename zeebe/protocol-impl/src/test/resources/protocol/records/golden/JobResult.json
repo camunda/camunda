@@ -1,0 +1,34 @@
+{
+  "activateElements" : {
+    "type" : "list<object<JobResultActivateElement>>",
+    "hasDefault" : true
+  },
+  "correctedAttributes" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "corrections" : {
+    "type" : "object<JobResultCorrections>",
+    "hasDefault" : true
+  },
+  "denied" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "deniedReason" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "isCancelRemainingInstances" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "isCompletionConditionFulfilled" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "type" : {
+    "type" : "enum<JobResultType>",
+    "hasDefault" : true
+  }
+}

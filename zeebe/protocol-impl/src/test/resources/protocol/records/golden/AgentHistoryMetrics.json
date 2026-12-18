@@ -1,0 +1,26 @@
+{
+  "cacheCreationTokenCount" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "cacheReadTokenCount" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "durationMs" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "inputTokens" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "outputTokens" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "reasoningTokenCount" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

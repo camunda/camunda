@@ -1,0 +1,10 @@
+{
+  "count" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "lastUpdatedAt" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

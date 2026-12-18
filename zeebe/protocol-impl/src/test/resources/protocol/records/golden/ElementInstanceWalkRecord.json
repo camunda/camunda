@@ -1,0 +1,26 @@
+{
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "index" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "parentKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "decisionDefinitionId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "processId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "resourceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "resourceStorageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "resourceType" : {
+    "type" : "enum<HistoryDeletionType>",
+    "hasDefault" : false
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "businessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "correlationKey" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "deadline" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "messageId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "timeToLive" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  }
+}

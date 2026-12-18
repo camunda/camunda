@@ -1,0 +1,26 @@
+{
+  "ownerId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "ownerType" : {
+    "type" : "enum<AuthorizationOwnerType>",
+    "hasDefault" : true
+  },
+  "resourceId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "resourceMatcher" : {
+    "type" : "enum<AuthorizationResourceMatcher>",
+    "hasDefault" : true
+  },
+  "resourcePropertyName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "resourceType" : {
+    "type" : "enum<AuthorizationResourceType>",
+    "hasDefault" : true
+  }
+}

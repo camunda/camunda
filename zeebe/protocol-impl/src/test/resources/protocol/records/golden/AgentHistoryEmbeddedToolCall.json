@@ -1,0 +1,18 @@
+{
+  "arguments" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "toolCallId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "toolName" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

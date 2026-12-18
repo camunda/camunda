@@ -1,0 +1,6 @@
+{
+  "time" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

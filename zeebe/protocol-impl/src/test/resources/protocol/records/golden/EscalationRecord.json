@@ -1,0 +1,22 @@
+{
+  "catchElementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "escalationCode" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "throwElementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

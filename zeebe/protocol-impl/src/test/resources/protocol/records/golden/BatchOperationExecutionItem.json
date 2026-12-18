@@ -1,0 +1,10 @@
+{
+  "field:itemKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "field:storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : false
+  }
+}

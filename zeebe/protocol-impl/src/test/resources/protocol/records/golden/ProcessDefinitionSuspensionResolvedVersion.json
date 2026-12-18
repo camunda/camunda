@@ -1,0 +1,14 @@
+{
+  "outcome" : {
+    "type" : "enum<ProcessDefinitionSuspensionOutcome>",
+    "hasDefault" : false
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "version" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

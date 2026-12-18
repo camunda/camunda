@@ -1,0 +1,10 @@
+{
+  "permissionType" : {
+    "type" : "enum<PermissionType>",
+    "hasDefault" : false
+  },
+  "resourceIds" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  }
+}
