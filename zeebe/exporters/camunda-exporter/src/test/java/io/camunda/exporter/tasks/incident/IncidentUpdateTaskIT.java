@@ -44,12 +44,15 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestTemplate;
 import org.mockito.ArgumentCaptor;
 
 class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
   private static final int BATCH_SIZE = 10;
+  private static final int STORAGE_ORDINAL = 3;
+  private static final int OTHER_STORAGE_ORDINAL = 7;
 
   private ExporterMetadata exporterMetadata;
   private volatile long exportedPosition;
@@ -456,6 +459,108 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
           verify(exporterMetrics).recordIncidentUpdatesProcessed(1);
           verify(exporterMetrics).recordIncidentUpdatesDocumentsUpdated(2);
           verify(exporterMetrics, never()).recordIncidentUpdatesDuplicateIncidents(anyInt());
+        });
+  }
+
+  @TestTemplate
+  void shouldTrackStorageOrdinalPositionsAcrossRuns(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    withTask(
+        config,
+        (job, resources) -> {
+          // given - one pending update in the main queue index and one in each of two ordinal
+          // queue indices
+          final var incidentTemplate = resources.getIndexTemplateDescriptor(IncidentTemplate.class);
+          final var postImporterTemplate =
+              resources.getIndexTemplateDescriptor(PostImporterQueueTemplate.class);
+          final var mainIncident = storeProcessInstanceLevelIncident(resources, client);
+          final var ordinalIncident = storeProcessInstanceLevelIncident(resources, client);
+          final var otherOrdinalIncident = storeProcessInstanceLevelIncident(resources, client);
+
+          store(postImporterTemplate, client, newPendingIncidentUpdate(mainIncident, 2L));
+          store(
+              postImporterTemplate,
+              STORAGE_ORDINAL,
+              client,
+              newPendingIncidentUpdate(ordinalIncident, 3L).setStorageOrdinal(STORAGE_ORDINAL));
+          store(
+              postImporterTemplate,
+              OTHER_STORAGE_ORDINAL,
+              client,
+              newPendingIncidentUpdate(otherOrdinalIncident, 4L)
+                  .setStorageOrdinal(OTHER_STORAGE_ORDINAL));
+          client.refresh(testPrefix);
+
+          // when
+          final var firstRun = job.execute();
+
+          // then - every update is applied and each position is tracked separately
+          assertThat(firstRun).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(6);
+          client.refresh(testPrefix);
+          for (final var incident : List.of(mainIncident, ordinalIncident, otherOrdinalIncident)) {
+            assertThat(getFromIndex(incidentTemplate, client, incident).getState())
+                .isEqualTo(IncidentState.ACTIVE);
+          }
+          final var expectedState =
+              IncidentQueueState.of(2L, Map.of(STORAGE_ORDINAL, 3L, OTHER_STORAGE_ORDINAL, 4L));
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(expectedState);
+
+          // when - nothing new has been queued
+          final var secondRun = job.execute();
+
+          // then - the tracked positions exclude everything already applied
+          assertThat(secondRun).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(0);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(expectedState);
+        });
+  }
+
+  @TestTemplate
+  void shouldApplyLowerPositionUpdateFromStorageOrdinalNotSeenBefore(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    withTask(
+        config,
+        (job, resources) -> {
+          // given - the main index and one ordinal have already moved past position 5
+          final var incidentTemplate = resources.getIndexTemplateDescriptor(IncidentTemplate.class);
+          final var postImporterTemplate =
+              resources.getIndexTemplateDescriptor(PostImporterQueueTemplate.class);
+          final var mainIncident = storeProcessInstanceLevelIncident(resources, client);
+          final var ordinalIncident = storeProcessInstanceLevelIncident(resources, client);
+
+          store(postImporterTemplate, client, newPendingIncidentUpdate(mainIncident, 10L));
+          store(
+              postImporterTemplate,
+              STORAGE_ORDINAL,
+              client,
+              newPendingIncidentUpdate(ordinalIncident, 11L).setStorageOrdinal(STORAGE_ORDINAL));
+          client.refresh(testPrefix);
+          assertThat(job.execute()).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(4);
+          assertThat(exporterMetadata.getIncidentQueueState())
+              .isEqualTo(IncidentQueueState.of(10L, Map.of(STORAGE_ORDINAL, 11L)));
+
+          // an update for an ordinal that has not been seen yet becomes visible, below the
+          // positions already tracked
+          final var laggingIncident = storeProcessInstanceLevelIncident(resources, client);
+          store(
+              postImporterTemplate,
+              OTHER_STORAGE_ORDINAL,
+              client,
+              newPendingIncidentUpdate(laggingIncident, 5L)
+                  .setStorageOrdinal(OTHER_STORAGE_ORDINAL));
+          client.refresh(testPrefix);
+
+          // when
+          final var updated = job.execute();
+
+          // then - it is applied rather than skipped, and its ordinal is tracked from now on
+          assertThat(updated).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(2);
+          client.refresh(testPrefix);
+          assertThat(getFromIndex(incidentTemplate, client, laggingIncident).getState())
+              .isEqualTo(IncidentState.ACTIVE);
+          assertThat(exporterMetadata.getIncidentQueueState())
+              .isEqualTo(
+                  IncidentQueueState.of(
+                      10L, Map.of(STORAGE_ORDINAL, 11L, OTHER_STORAGE_ORDINAL, 5L)));
         });
   }
 
@@ -1502,6 +1607,33 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
         .setPartitionId(PARTITION_ID)
         .setKey(incidentKey)
         .setErrorMessage("An error happened");
+  }
+
+  /** Stores a process instance and a pending, process instance level incident for it. */
+  private IncidentEntity storeProcessInstanceLevelIncident(
+      final ExporterResourceProvider resources, final SearchClientAdapter client)
+      throws IOException {
+    final var listViewTemplate = resources.getIndexTemplateDescriptor(ListViewTemplate.class);
+    final var incidentTemplate = resources.getIndexTemplateDescriptor(IncidentTemplate.class);
+
+    final ProcessInstanceForListViewEntity processInstance = newProcessInstance();
+    processInstance.setTreePath(String.format("PI_%d", processInstance.getKey()));
+    store(listViewTemplate, client, processInstance);
+
+    final IncidentEntity incident =
+        newIncident()
+            .setProcessInstanceKey(processInstance.getKey())
+            .setFlowNodeInstanceKey(processInstance.getKey());
+    store(incidentTemplate, client, incident);
+    return incident;
+  }
+
+  private static PostImporterQueueEntity newPendingIncidentUpdate(
+      final IncidentEntity incident, final long position) {
+    return newPostImporterQueue("queue-" + incident.getKey())
+        .setIntent("CREATED")
+        .setKey(incident.getKey())
+        .setPosition(position);
   }
 
   private static PostImporterQueueEntity newPostImporterQueue() {

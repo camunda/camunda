@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.webapps.schema.entities.incident.IncidentState;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -119,5 +120,27 @@ class PendingIncidentUpdateBatchTest {
         .isEqualTo(
             new PendingIncidentUpdateBatch(
                 null, Map.of(ORDINAL, 100L), Map.of(1L, IncidentState.ACTIVE)));
+  }
+
+  @Test
+  void shouldTreatExplicitMainIndexOrdinalAsMainPosition() {
+    // given
+    final var updates =
+        List.of(
+            new PendingIncidentUpdate(1L, 100L, StorageOrdinalRelated.MAIN_INDEX, "CREATED"),
+            new PendingIncidentUpdate(2L, 110L, NO_ORDINAL, "CREATED"),
+            new PendingIncidentUpdate(3L, 120L, StorageOrdinalRelated.MAIN_INDEX, "CREATED"));
+
+    // when
+    final var batch = PendingIncidentUpdateBatch.from(updates);
+
+    // then
+    assertThat(batch)
+        .isEqualTo(
+            new PendingIncidentUpdateBatch(
+                120L,
+                Map.of(),
+                Map.of(
+                    1L, IncidentState.ACTIVE, 2L, IncidentState.ACTIVE, 3L, IncidentState.ACTIVE)));
   }
 }

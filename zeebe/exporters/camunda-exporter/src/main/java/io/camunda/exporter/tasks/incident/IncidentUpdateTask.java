@@ -213,15 +213,18 @@ public final class IncidentUpdateTask implements BackgroundTask {
     return CompletableFuture.completedFuture(processIncidents(state, batch))
         .thenComposeAsync(
             documentsUpdated -> {
+              final var newQueueState =
+                  IncidentQueueState.of(
+                      batch.highestPosition(), batch.highestStorageOrdinalPositions());
               logger.trace(
                   """
         Finished applying {} pending incident updates ({} documents updated), updating last \
-        incident update position to {}""",
+        incident update position(s) to {}.""",
                   incidentCount,
                   documentsUpdated,
-                  batch.highestPosition());
+                  newQueueState);
 
-              metadata.setIncidentQueueState(IncidentQueueState.of(batch.highestPosition()));
+              metadata.setIncidentQueueState(newQueueState);
               batchSize.reset();
 
               metrics.recordIncidentUpdatesProcessed(incidentCount);
