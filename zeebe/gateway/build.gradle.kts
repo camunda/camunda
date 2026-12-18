@@ -24,6 +24,7 @@ dependencies {
   implementation(libs.io.camunda.security.library.api)
   implementation(libs.io.camunda.security.library.core)
   implementation(project(":zeebe-msgpack-value"))
+  implementation(project(":zeebe-msgpack-codegen"))
   implementation(project(":zeebe-broker-client"))
   implementation(project(":zeebe-cluster-config-api"))
   implementation(project(":camunda-search-domain"))
