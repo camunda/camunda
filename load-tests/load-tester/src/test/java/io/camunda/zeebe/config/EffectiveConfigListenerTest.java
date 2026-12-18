@@ -367,6 +367,36 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldMaskCredentialsWhoseNameHasCharactersThatBindingIgnores() {
+    // given
+    final var spellings =
+        List.of(
+            "load-tester.optimize.client-se+cret",
+            "load-tester.optimize.client-se~cret",
+            "load-tester.optimize.client-se!cret",
+            "load-tester.optimize.client-se:cret",
+            "load-tester.optimize.client-se cret",
+            "load-tester.optimize.client-se/cret",
+            "camunda.client.mtls.key",
+            "camunda.client.m+tls.key",
+            "camunda.client.m~tls.key",
+            "camunda.client.au~th.method");
+
+    // when
+    final var unmasked =
+        spellings.stream()
+            .filter(
+                name -> {
+                  final var environment = new MockEnvironment().withProperty(name, SECRET);
+                  return EffectiveConfigListener.describe(environment).contains(SECRET);
+                })
+            .toList();
+
+    // then
+    assertThat(unmasked).isEmpty();
+  }
+
+  @Test
   void shouldNotLetAPropertyNameBreakTheLine() {
     // given
     final var environment =

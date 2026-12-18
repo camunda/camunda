@@ -47,7 +47,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   private static final List<String> PREFIXES = List.of("camundaclient", "loadtester");
   private static final Pattern NOT_ALPHANUMERIC = Pattern.compile("[^a-z0-9]");
-  private static final Pattern IGNORED_IN_NAMES = Pattern.compile("[-_]");
+  private static final Pattern IGNORED_IN_NAMES = Pattern.compile("[^A-Za-z0-9.]");
   private static final String NAME_BOUNDARIES = ".[-_";
   private static final Pattern SECRET =
       Pattern.compile(
