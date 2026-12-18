@@ -52,8 +52,9 @@ feature flag, and nothing about it is stored. The settings:
 
 Every hub-managed physical tenant needs its own target; there is no default.
 
-While the flag is `true`, identity setup creates nothing. The flag must not change once the
-physical tenant has started.
+While the flag is `true`, identity setup creates nothing, and the engine rejects every tenant,
+role, group, mapping rule and authorization command that is not part of a policy update. The flag
+must not change once the physical tenant has started.
 
 |      Mode       |                                       Who writes identity data                                       | Policy version of the data |
 |-----------------|------------------------------------------------------------------------------------------------------|----------------------------|

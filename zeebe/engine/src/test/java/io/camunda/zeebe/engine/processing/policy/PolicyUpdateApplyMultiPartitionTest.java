@@ -34,7 +34,10 @@ public final class PolicyUpdateApplyMultiPartitionTest {
 
   private static final int PARTITION_COUNT = 3;
 
-  @Rule public final EngineRule engine = EngineRule.multiplePartition(PARTITION_COUNT);
+  @Rule
+  public final EngineRule engine =
+      EngineRule.multiplePartition(PARTITION_COUNT)
+          .withEngineConfig(config -> config.setHubManaged(true).setHubTarget("hub-target"));
 
   @Rule
   public final RecordingExporterTestWatcher recordingExporterTestWatcher =
