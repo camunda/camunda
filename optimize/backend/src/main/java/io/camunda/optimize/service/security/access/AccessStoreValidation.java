@@ -120,13 +120,14 @@ public class AccessStoreValidation {
 
   /**
    * Rejects a member that is not in the store as not found, as the Orchestration Cluster does when
-   * an entity is added to a role or group. Users and clients live in the identity provider, so they
-   * are not checked.
+   * an entity is added to a role, group or tenant. Users and clients live in the identity provider,
+   * so they are not checked.
    */
   public void requireMemberExists(final EntityType memberType, final String memberId) {
     final boolean exists =
         switch (memberType) {
           case GROUP -> groupExists(memberId);
+          case ROLE -> roleRepository.get(memberId).isPresent();
           case MAPPING_RULE -> mappingRuleRepository.get(memberId).isPresent();
           default -> true;
         };
