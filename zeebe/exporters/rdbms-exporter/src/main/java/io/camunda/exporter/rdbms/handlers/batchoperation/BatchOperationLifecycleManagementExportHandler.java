@@ -113,15 +113,11 @@ public class BatchOperationLifecycleManagementExportHandler
    * so writes queued before the failure would be queued twice, and batch operation errors have no
    * unique key that would reject the duplicates.
    *
-   * <p>Only the lead partition of the batch operation schedules the cleanup. Every partition
-   * exports a CANCELED record for a cancel, but only the lead partition keeps the batch operation's
-   * state until it finishes, so it is the only one that always sees the cancel. If every partition
-   * updated the audit log entries, two partitions exporting the same cancels in opposite order
-   * would lock the entries in opposite order and deadlock (see #72027).
-   *
-   * <p>Another partition only dates the batch operation itself, if it has no date yet. It does so
-   * because, when it is far behind, exporting the creation recreates a batch operation the lead
-   * already deleted, and nothing else would date it. Its cancel updates the same row anyway.
+   * <p>Only the batch operation is dated here; the history cleanup of partition 1 copies the date
+   * to the audit log entries, as their only writer (see #72027). The lead partition sets the date,
+   * because it keeps the batch operation's state until it ends and so always sees the end. Another
+   * partition sets it only if it is missing: when it is far behind, exporting the creation
+   * recreates a batch operation the lead already deleted, and nothing else would date it.
    */
   private void scheduleBatchOperationForHistoryCleanup(
       final boolean leadPartition,

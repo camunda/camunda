@@ -492,7 +492,8 @@
 
   <!--
     Copies the cleanup date of finished batch operations to the audit log entries of this partition
-    that have none: entries inserted after the lead partition set the dates of the batch operation.
+    that have none. Exporters date only the batch operation, so this is the only writer of the
+    entries' cleanup dates.
   -->
   <sql id="unsetBatchOperationAuditLogFilter">
     t.PARTITION_ID = #{partitionId}

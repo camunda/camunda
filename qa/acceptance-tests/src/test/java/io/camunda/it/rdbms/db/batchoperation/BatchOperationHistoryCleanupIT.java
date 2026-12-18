@@ -79,9 +79,9 @@ public class BatchOperationHistoryCleanupIT {
   public void shouldCleanupBatchOperationAuditLogsInsertedAfterScheduling(
       final CamundaRdbmsTestApplication testApplication) {
     // GIVEN
-    // Partition 1 writes the audit log entries of a batch operation, but the lead partition sets
-    // their cleanup dates when the batch operation ends. When partition 1's exporter is behind,
-    // it inserts entries after that, without a cleanup date.
+    // Partition 1 writes the audit log entries of a batch operation, and the lead partition dates
+    // the batch operation when it ends. When partition 1's exporter is behind, it inserts entries
+    // after that.
     final var rdbmsService = testApplication.getRdbmsService();
     final var config = new RdbmsWriterConfig.Builder().partitionId(0).build();
     final var rdbmsWriter = rdbmsService.createWriter(config);

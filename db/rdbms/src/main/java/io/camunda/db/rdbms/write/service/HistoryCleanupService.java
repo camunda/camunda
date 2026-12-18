@@ -11,7 +11,6 @@ import io.camunda.db.rdbms.read.service.ProcessInstanceDbReader;
 import io.camunda.db.rdbms.write.RdbmsWriterConfig;
 import io.camunda.db.rdbms.write.RdbmsWriterMetrics;
 import io.camunda.db.rdbms.write.RdbmsWriters;
-import io.camunda.search.entities.AuditLogEntity.AuditLogEntityType;
 import io.camunda.search.entities.BatchOperationType;
 import io.camunda.zeebe.util.VisibleForTesting;
 import java.time.Duration;
@@ -129,6 +128,12 @@ public class HistoryCleanupService {
     processInstanceWriter.scheduleForHistoryCleanup(processInstanceKey, historyCleanupDate);
   }
 
+  /**
+   * Sets the cleanup date of a batch operation, but not of its audit log entries: the history
+   * cleanup of the partition that wrote them copies the date to them. If exporters updated the
+   * entries too, two transactions could lock the entries of several batch operations in opposite
+   * order and deadlock (#72027).
+   */
   public void scheduleBatchOperationForHistoryCleanup(
       final String batchOperationKey,
       final BatchOperationType batchOperationType,
@@ -142,15 +147,13 @@ public class HistoryCleanupService {
         batchOperationKey,
         historyCleanupDate);
     batchOperationWriter.scheduleForHistoryCleanup(batchOperationKey, historyCleanupDate);
-    auditLogWriter.scheduleEntityRelatedAuditLogsHistoryCleanupTime(
-        batchOperationKey, AuditLogEntityType.BATCH, historyCleanupDate);
   }
 
   /**
-   * Sets the cleanup date of a batch operation that has none, without touching its audit log
-   * entries. A partition that is not the lead uses it when it exports a cancel: if it is far
+   * Like {@link #scheduleBatchOperationForHistoryCleanup}, but keeps a date the batch operation
+   * already has. A partition that is not the lead uses it when it exports a cancel: if it is far
    * behind, it can recreate a batch operation the lead already deleted, and then no other partition
-   * would date it. The history cleanup of partition 1 copies the date to the audit log entries.
+   * would date it.
    */
   public void scheduleBatchOperationForHistoryCleanupIfUnset(
       final String batchOperationKey,
@@ -241,7 +244,8 @@ public class HistoryCleanupService {
             partitionId);
       }
 
-      // Runs before the batch operations are deleted, while their cleanup dates can still be copied
+      // The only writer of the cleanup dates of batch operation audit log entries. Runs before the
+      // batch operations are deleted, while their cleanup dates can still be copied
       final int reconciledBatchOperationAuditLogs =
           auditLogWriter.scheduleUnsetBatchOperationAuditLogsHistoryCleanupTime(
               partitionId, cleanupBatchSize);

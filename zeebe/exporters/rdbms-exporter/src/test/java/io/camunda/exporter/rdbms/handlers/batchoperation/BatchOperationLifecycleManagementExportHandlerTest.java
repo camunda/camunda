@@ -107,10 +107,9 @@ class BatchOperationLifecycleManagementExportHandlerTest {
   @Test
   void shouldOnlyDateUndatedBatchOperationWhenCanceledOnNonLeadPartition() {
     // given
-    // Partition 1 receives the same cancel of a batch operation led by partition 2. Both partitions
-    // would update the same audit log entries, so only the lead partition may do that (#72027).
-    // Partition 1 dates only the batch operation, if it has no date: when partition 1 is far
-    // behind, it recreated the batch operation after the lead deleted it.
+    // Partition 1 receives the same cancel of a batch operation led by partition 2. The lead
+    // partition dates the batch operation. Partition 1 dates it only if it has no date: when
+    // partition 1 is far behind, it recreated the batch operation after the lead deleted it.
     final var record = createRecord(BatchOperationIntent.CANCELED, 2, 1);
     final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
     when(batchOperationCache.get(batchOperationKey))

@@ -221,11 +221,26 @@ class HistoryCleanupServiceTest {
   }
 
   @Test
+  void shouldNotDateAuditLogsWhenSchedulingBatchOperationForHistoryCleanup() {
+    // given
+    // The exporter flush must not update batch operation audit log entries: the history cleanup
+    // updates them, and two writers could lock them in opposite order and deadlock (#72027).
+
+    // when
+    historyCleanupService.scheduleBatchOperationForHistoryCleanup(
+        "123", BatchOperationType.CANCEL_PROCESS_INSTANCE, CLEANUP_DATE);
+
+    // then
+    verify(batchOperationWriter).scheduleForHistoryCleanup("123", CLEANUP_DATE.plusDays(2));
+    Mockito.verifyNoInteractions(auditLogWriter);
+  }
+
+  @Test
   void shouldSetUnsetBatchOperationAuditLogCleanupDatesBeforeDeletingBatchOperations() {
     // given
-    // Audit log entries can be inserted after the lead partition set the cleanup dates of their
-    // batch operation. The cleanup copies the date to them before the batch operation is deleted,
-    // because the copy reads it from the batch operation.
+    // Exporters date only the batch operation. The cleanup copies the date to its audit log
+    // entries before the batch operation is deleted, because the copy reads it from the batch
+    // operation.
     final var inOrder = Mockito.inOrder(auditLogWriter, batchOperationWriter);
 
     // when

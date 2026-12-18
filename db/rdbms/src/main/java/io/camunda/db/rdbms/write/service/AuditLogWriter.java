@@ -109,9 +109,9 @@ public class AuditLogWriter extends ProcessInstanceDependant implements RdbmsWri
 
   /**
    * Sets the cleanup date of batch operation entries of this partition that have none, but whose
-   * batch operation has one. Only partition 1 writes these entries, and only the lead partition of
-   * the batch operation sets their cleanup dates when the batch operation ends. Entries partition 1
-   * inserts after that, because its exporter is behind the lead's, would never get a date.
+   * batch operation has one. Only partition 1 writes these entries, and exporters date only the
+   * batch operation, so that this is the only statement that updates the entries: a single writer
+   * cannot lock them in an order that conflicts with another (#72027).
    */
   public int scheduleUnsetBatchOperationAuditLogsHistoryCleanupTime(
       final int partitionId, final int limit) {
