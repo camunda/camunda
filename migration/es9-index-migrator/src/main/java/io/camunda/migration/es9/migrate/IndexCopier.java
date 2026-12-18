@@ -206,7 +206,8 @@ public final class IndexCopier {
         original.settingsForTmp(),
         withMeta(
             original.mappings(),
-            withMarker(original.meta, TmpCopy.Marker.created(source, baselines))));
+            withMarker(original.meta, TmpCopy.Marker.created(source, baselines))),
+        fence::check);
     LOG.info("created {} without replicas", tmp);
     refreshForReindex(source);
     ops.reindex(source, tmp, fence::check);

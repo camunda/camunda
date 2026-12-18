@@ -81,18 +81,24 @@ public final class IndexOperations {
   /**
    * @param settings the settings as the JSON body of the creation
    */
-  public void create(final String index, final String settings, final TypeMapping mappings)
+  public void create(
+      final String index,
+      final String settings,
+      final TypeMapping mappings,
+      final Precondition precondition)
       throws IOException {
     retrier.callNonIdempotent(
         "create " + index,
-        () ->
-            client
-                .indices()
-                .create(
-                    c ->
-                        c.index(index)
-                            .settings(s -> s.withJson(new StringReader(settings)))
-                            .mappings(mappings)));
+        () -> {
+          precondition.check();
+          return client
+              .indices()
+              .create(
+                  c ->
+                      c.index(index)
+                          .settings(s -> s.withJson(new StringReader(settings)))
+                          .mappings(mappings));
+        });
   }
 
   /**
