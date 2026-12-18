@@ -38,6 +38,7 @@ import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.api.similarity.EmbeddingModelAdapter;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
+import io.camunda.process.test.api.testresult.ImmutableProcessTestResult;
 import io.camunda.process.test.impl.client.CamundaClockClient;
 import io.camunda.process.test.impl.client.CamundaManagementClient;
 import io.camunda.process.test.impl.configuration.CamundaProcessTestRuntimeConfiguration;
@@ -47,7 +48,6 @@ import io.camunda.process.test.impl.proxy.CamundaProcessTestContextProxy;
 import io.camunda.process.test.impl.proxy.TestCaseRunnerProxy;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
-import io.camunda.process.test.impl.testresult.ProcessTestResultImpl;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.time.Duration;
@@ -330,7 +330,8 @@ public class ExecutionListenerTest {
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append);
 
-    when(camundaProcessTestResultCollector.collect()).thenReturn(new ProcessTestResultImpl());
+    when(camundaProcessTestResultCollector.collect())
+        .thenReturn(ImmutableProcessTestResult.builder().build());
 
     // when
     listener.beforeTestClass(testContext);

@@ -15,18 +15,22 @@
  */
 package io.camunda.process.test.api.testCases;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.time.Duration;
 import java.util.Optional;
+import org.immutables.value.Value;
 
-/** The result of a test case run. */
+/** The result of running a single {@link TestCase}. */
+@Value.Immutable
+@JsonDeserialize(builder = ImmutableTestCaseRunResult.Builder.class)
 public interface TestCaseRunResult {
 
   /**
-   * Returns the test case that was run.
+   * Returns the name of the test case that was run.
    *
-   * @return the test case
+   * @return the name of the test case
    */
-  TestCase getTestCase();
+  String getName();
 
   /**
    * Returns the time it took to run the test case.
@@ -36,11 +40,12 @@ public interface TestCaseRunResult {
   Duration getDuration();
 
   /**
-   * Returns whether the test case passed, i.e. all its instructions were executed successfully.
+   * Returns the status of the test case run.
    *
-   * @return {@code true} if the test case passed, {@code false} if an instruction failed
+   * @return {@link TestCaseRunStatus#PASSED} if all instructions were executed successfully, or
+   *     {@link TestCaseRunStatus#FAILED} if an instruction failed
    */
-  boolean isPassed();
+  TestCaseRunStatus getStatus();
 
   /**
    * Returns the failure of the test case.

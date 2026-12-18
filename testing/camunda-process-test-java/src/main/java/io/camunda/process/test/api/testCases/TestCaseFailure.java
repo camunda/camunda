@@ -15,7 +15,12 @@
  */
 package io.camunda.process.test.api.testCases;
 
-/** The failure of a test case run, caused by an instruction that could not be executed. */
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import org.immutables.value.Value;
+
+/** The failure of a test case: the instruction that failed and why. */
+@Value.Immutable
+@JsonDeserialize(builder = ImmutableTestCaseFailure.Builder.class)
 public interface TestCaseFailure {
 
   /**

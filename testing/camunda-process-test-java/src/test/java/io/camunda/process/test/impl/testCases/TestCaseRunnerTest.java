@@ -36,6 +36,7 @@ import io.camunda.process.test.api.testCases.ImmutableTestCase;
 import io.camunda.process.test.api.testCases.TestCase;
 import io.camunda.process.test.api.testCases.TestCaseInstruction;
 import io.camunda.process.test.api.testCases.TestCaseRunResult;
+import io.camunda.process.test.api.testCases.TestCaseRunStatus;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
 import io.camunda.process.test.api.testCases.instructions.ImmutableAssertIncidentInstruction;
 import io.camunda.process.test.api.testCases.instructions.ImmutableAssertProcessInstanceInstruction;
@@ -186,8 +187,8 @@ public class TestCaseRunnerTest {
     final TestCaseRunResult result = runner.execute(testCase);
 
     // then
-    assertThat(result.getTestCase()).isEqualTo(testCase);
-    assertThat(result.isPassed()).isTrue();
+    assertThat(result.getName()).isEqualTo(testCase.getName());
+    assertThat(result.getStatus()).isEqualTo(TestCaseRunStatus.PASSED);
     assertThat(result.getDuration()).isGreaterThanOrEqualTo(Duration.ZERO);
     assertThat(result.getFailure()).isEmpty();
   }
@@ -202,7 +203,7 @@ public class TestCaseRunnerTest {
         runner.execute(ImmutableTestCase.builder().name("test").build());
 
     // then
-    assertThat(result.isPassed()).isTrue();
+    assertThat(result.getStatus()).isEqualTo(TestCaseRunStatus.PASSED);
     assertThat(result.getFailure()).isEmpty();
   }
 
@@ -228,7 +229,7 @@ public class TestCaseRunnerTest {
     final TestCaseRunResult result = runner.execute(testCase);
 
     // then
-    assertThat(result.isPassed()).isFalse();
+    assertThat(result.getStatus()).isEqualTo(TestCaseRunStatus.FAILED);
     assertThat(result.getFailure())
         .hasValueSatisfying(
             failure -> {
@@ -254,7 +255,7 @@ public class TestCaseRunnerTest {
     final TestCaseRunResult result = runner.execute(createTestCase(instruction));
 
     // then
-    assertThat(result.isPassed()).isFalse();
+    assertThat(result.getStatus()).isEqualTo(TestCaseRunStatus.FAILED);
     assertThat(result.getFailure())
         .hasValueSatisfying(
             failure -> {
@@ -276,7 +277,7 @@ public class TestCaseRunnerTest {
 
     // when / then
     assertThatCode(() -> runner.run(testCase)).doesNotThrowAnyException();
-    assertThat(runner.execute(testCase).isPassed()).isTrue();
+    assertThat(runner.execute(testCase).getStatus()).isEqualTo(TestCaseRunStatus.PASSED);
   }
 
   @Test
@@ -295,7 +296,7 @@ public class TestCaseRunnerTest {
     assertThatThrownBy(() -> runner.run(testCase)).isSameAs(assertionError);
 
     final TestCaseRunResult result = runner.execute(testCase);
-    assertThat(result.isPassed()).isFalse();
+    assertThat(result.getStatus()).isEqualTo(TestCaseRunStatus.FAILED);
     assertThat(result.getFailure())
         .hasValueSatisfying(
             failure -> assertThat(failure.getMessage()).isEqualTo("expected failure"));

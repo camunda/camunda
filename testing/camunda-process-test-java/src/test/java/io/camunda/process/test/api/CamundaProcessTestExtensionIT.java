@@ -62,6 +62,7 @@ import io.camunda.process.test.api.testCases.ImmutableTestCase;
 import io.camunda.process.test.api.testCases.TestCase;
 import io.camunda.process.test.api.testCases.TestCaseInstruction;
 import io.camunda.process.test.api.testCases.TestCaseRunResult;
+import io.camunda.process.test.api.testCases.TestCaseRunStatus;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
 import io.camunda.process.test.api.testCases.TestCaseSource;
 import io.camunda.process.test.api.testCases.instructions.ImmutableCreateProcessInstanceInstruction;
@@ -715,8 +716,8 @@ public class CamundaProcessTestExtensionIT {
       final TestCaseRunResult result = testCaseRunner.execute(testCase);
 
       // then
-      assertThat(result.getTestCase()).isEqualTo(testCase);
-      assertThat(result.isPassed()).isTrue();
+      assertThat(result.getName()).isEqualTo(testCase.getName());
+      assertThat(result.getStatus()).isEqualTo(TestCaseRunStatus.PASSED);
       assertThat(result.getDuration()).isPositive();
       assertThat(result.getFailure()).isEmpty();
     }
@@ -736,8 +737,8 @@ public class CamundaProcessTestExtensionIT {
       final TestCaseRunResult result = testCaseRunner.execute(testCase);
 
       // then
-      assertThat(result.isPassed()).isFalse();
-      assertThat(result.getTestCase()).isEqualTo(testCase);
+      assertThat(result.getStatus()).isEqualTo(TestCaseRunStatus.FAILED);
+      assertThat(result.getName()).isEqualTo(testCase.getName());
       assertThat(result.getDuration()).isPositive();
       assertThat(result.getFailure())
           .hasValueSatisfying(

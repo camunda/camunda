@@ -22,12 +22,15 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.node.IntNode;
+import com.fasterxml.jackson.databind.node.NullNode;
 import io.camunda.client.api.search.enums.IncidentErrorType;
 import io.camunda.client.api.search.filter.VariableFilter;
 import io.camunda.client.api.search.response.ElementInstance;
-import io.camunda.client.api.search.response.Incident;
-import io.camunda.client.api.search.response.MessageSubscription;
 import io.camunda.client.api.search.response.ProcessInstance;
+import io.camunda.process.test.api.testresult.ElementInstanceResult;
+import io.camunda.process.test.api.testresult.IncidentResult;
+import io.camunda.process.test.api.testresult.MessageSubscriptionResult;
 import io.camunda.process.test.api.testresult.ProcessInstanceTestResult;
 import io.camunda.process.test.api.testresult.ProcessTestResult;
 import io.camunda.process.test.impl.assertions.CamundaDataSource;
@@ -54,11 +57,13 @@ public class CamundaProcessResultCollectorTest {
   private static final ProcessInstance PROCESS_INSTANCE_1 =
       ProcessInstanceBuilder.newActiveProcessInstance(1L)
           .setProcessDefinitionId("process-a")
+          .setProcessDefinitionVersion(1)
           .build();
 
   private static final ProcessInstance PROCESS_INSTANCE_2 =
       ProcessInstanceBuilder.newActiveProcessInstance(2L)
           .setProcessDefinitionId("process-b")
+          .setProcessDefinitionVersion(2)
           .build();
 
   @Mock private CamundaDataSource camundaDataSource;
@@ -127,9 +132,13 @@ public class CamundaProcessResultCollectorTest {
     // then
     assertThat(result.getProcessInstanceTestResults())
         .hasSize(2)
-        .extracting(ProcessInstanceTestResult::getProcessInstance)
-        .extracting(ProcessInstance::getProcessInstanceKey, ProcessInstance::getProcessDefinitionId)
-        .contains(tuple(1L, "process-a"), tuple(2L, "process-b"));
+        .extracting(
+            ProcessInstanceTestResult::getProcessInstanceKey,
+            ProcessInstanceTestResult::getProcessDefinitionId,
+            ProcessInstanceTestResult::getProcessDefinitionVersion,
+            ProcessInstanceTestResult::getState)
+        .containsExactly(
+            tuple("1", "process-a", 1, "ACTIVE"), tuple("2", "process-b", 2, "ACTIVE"));
 
     assertThat(result.getProcessInstanceTestResults())
         .allMatch(processInstanceResult -> processInstanceResult.getVariables().isEmpty())
@@ -156,8 +165,8 @@ public class CamundaProcessResultCollectorTest {
 
     assertThat(result.getProcessInstanceTestResults().get(0).getVariables())
         .hasSize(2)
-        .containsEntry("var-1", "1")
-        .containsEntry("var-2", "2");
+        .containsEntry("var-1", IntNode.valueOf(1))
+        .containsEntry("var-2", IntNode.valueOf(2));
 
     // assert that it collects only global variables
     variableFilterCaptor.getValue().accept(variableFilter);
@@ -184,9 +193,9 @@ public class CamundaProcessResultCollectorTest {
     // then
     assertThat(result.getProcessInstanceTestResults().get(0).getVariables())
         .hasSize(3)
-        .containsEntry("var-1", "1")
-        .containsEntry("var-2", null)
-        .containsEntry("var-3", null);
+        .containsEntry("var-1", IntNode.valueOf(1))
+        .containsEntry("var-2", NullNode.getInstance())
+        .containsEntry("var-3", NullNode.getInstance());
   }
 
   @Test
@@ -252,16 +261,21 @@ public class CamundaProcessResultCollectorTest {
 
     assertThat(result.getProcessInstanceTestResults().get(0).getActiveIncidents())
         .hasSize(2)
-        .extracting(Incident::getErrorType, Incident::getErrorMessage, Incident::getElementId)
+        .extracting(
+            IncidentResult::getErrorType,
+            IncidentResult::getErrorMessage,
+            IncidentResult::getElementId)
         .contains(
-            tuple(IncidentErrorType.JOB_NO_RETRIES, "No retries left.", "A"),
-            tuple(IncidentErrorType.EXTRACT_VALUE_ERROR, "Failed to evaluate expression.", "B"));
+            tuple("JOB_NO_RETRIES", "No retries left.", "A"),
+            tuple("EXTRACT_VALUE_ERROR", "Failed to evaluate expression.", "B"));
 
     assertThat(result.getProcessInstanceTestResults().get(1).getActiveIncidents())
         .hasSize(1)
-        .extracting(Incident::getErrorType, Incident::getErrorMessage, Incident::getElementId)
-        .contains(
-            tuple(IncidentErrorType.UNHANDLED_ERROR_EVENT, "No error catch event found.", "C"));
+        .extracting(
+            IncidentResult::getErrorType,
+            IncidentResult::getErrorMessage,
+            IncidentResult::getElementId)
+        .contains(tuple("UNHANDLED_ERROR_EVENT", "No error catch event found.", "C"));
   }
 
   @Test
@@ -296,12 +310,12 @@ public class CamundaProcessResultCollectorTest {
 
     assertThat(result.getProcessInstanceTestResults().get(0).getActiveElementInstances())
         .hasSize(2)
-        .extracting(ElementInstance::getElementId, ElementInstance::getElementName)
+        .extracting(ElementInstanceResult::getElementId, ElementInstanceResult::getElementName)
         .contains(tuple("A", "element_A"), tuple("B", "element_B"));
 
     assertThat(result.getProcessInstanceTestResults().get(1).getActiveElementInstances())
         .hasSize(2)
-        .extracting(ElementInstance::getElementId, ElementInstance::getElementName)
+        .extracting(ElementInstanceResult::getElementId, ElementInstanceResult::getElementName)
         .contains(tuple("C", "element_C"), tuple("D", "element_D"));
   }
 
@@ -335,18 +349,18 @@ public class CamundaProcessResultCollectorTest {
     assertThat(result.getProcessInstanceTestResults().get(0).getActiveMessageSubscriptions())
         .hasSize(2)
         .extracting(
-            MessageSubscription::getMessageName,
-            MessageSubscription::getCorrelationKey,
-            MessageSubscription::getElementId)
+            MessageSubscriptionResult::getMessageName,
+            MessageSubscriptionResult::getCorrelationKey,
+            MessageSubscriptionResult::getElementId)
         .contains(
             tuple("message-a", "key-a", "element-a"), tuple("message-b", "key-b", "element-b"));
 
     assertThat(result.getProcessInstanceTestResults().get(1).getActiveMessageSubscriptions())
         .hasSize(1)
         .extracting(
-            MessageSubscription::getMessageName,
-            MessageSubscription::getCorrelationKey,
-            MessageSubscription::getElementId)
+            MessageSubscriptionResult::getMessageName,
+            MessageSubscriptionResult::getCorrelationKey,
+            MessageSubscriptionResult::getElementId)
         .contains(tuple("message-c", "key-c", "element-c"));
   }
 }
