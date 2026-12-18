@@ -13,8 +13,6 @@ import io.camunda.optimize.dto.optimize.query.businessvalue.BusinessValueOvervie
 import io.camunda.optimize.dto.optimize.query.businessvalue.BusinessValueOverviewResponseDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.businessvalue.BusinessValueOverviewReadService;
-import io.camunda.optimize.service.security.SessionService;
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,24 +28,19 @@ public class BusinessValueOverviewRestService {
   public static final String OVERVIEW_SUB_PATH = "/overview";
 
   private final BusinessValueOverviewReadService readService;
-  private final SessionService sessionService;
 
-  public BusinessValueOverviewRestService(
-      final BusinessValueOverviewReadService readService, final SessionService sessionService) {
+  public BusinessValueOverviewRestService(final BusinessValueOverviewReadService readService) {
     this.readService = readService;
-    this.sessionService = sessionService;
   }
 
   @GetMapping(OVERVIEW_SUB_PATH)
-  public BusinessValueOverviewResponseDto getOverview(
-      @RequestParam("range") final String range, final HttpServletRequest request) {
-    final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
+  public BusinessValueOverviewResponseDto getOverview(@RequestParam("range") final String range) {
     final MetricRange metricRange;
     try {
       metricRange = MetricRange.fromId(range);
     } catch (final IllegalArgumentException e) {
       throw new BadRequestException(e.getMessage(), e);
     }
-    return readService.getOverview(userId, metricRange);
+    return readService.getOverview(metricRange);
   }
 }

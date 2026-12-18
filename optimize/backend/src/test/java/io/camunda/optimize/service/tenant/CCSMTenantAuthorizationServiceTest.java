@@ -16,7 +16,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
-import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.service.security.CCSMTokenService;
 import io.camunda.optimize.service.security.access.StoreTenantResolver;
@@ -209,37 +208,18 @@ public class CCSMTenantAuthorizationServiceTest {
   }
 
   private void assertTenantAuthorization(final String authorizedTenantId) {
-    assertThat(
-            underTest.isAuthorizedToSeeTenant(
-                TEST_USER_ID, IdentityType.USER, authorizedTenantId, ZEEBE_DATA_SOURCE))
-        .isTrue();
-    assertThat(
-            underTest.isAuthorizedToSeeTenant(TEST_USER_ID, IdentityType.USER, authorizedTenantId))
-        .isTrue();
+    assertThat(underTest.isAuthorizedToSeeTenant(authorizedTenantId)).isTrue();
   }
 
   private void assertNoTenantAuthorization(final String unauthorizedTenantId) {
-    assertThat(
-            underTest.isAuthorizedToSeeTenant(
-                TEST_USER_ID, IdentityType.USER, unauthorizedTenantId))
-        .isFalse();
-    assertThat(
-            underTest.isAuthorizedToSeeTenant(
-                TEST_USER_ID, IdentityType.USER, unauthorizedTenantId, ZEEBE_DATA_SOURCE))
-        .isFalse();
+    assertThat(underTest.isAuthorizedToSeeTenant(unauthorizedTenantId)).isFalse();
   }
 
   private void assertTenantAuthorization(final List<String> authorizedTenantIds) {
-    assertThat(
-            underTest.isAuthorizedToSeeAllTenants(
-                TEST_USER_ID, IdentityType.USER, authorizedTenantIds))
-        .isTrue();
+    assertThat(underTest.isAuthorizedToSeeAllTenants(authorizedTenantIds)).isTrue();
   }
 
   private void assertNoTenantAuthorization(final List<String> unauthorizedTenantIds) {
-    assertThat(
-            underTest.isAuthorizedToSeeAllTenants(
-                TEST_USER_ID, IdentityType.USER, unauthorizedTenantIds))
-        .isFalse();
+    assertThat(underTest.isAuthorizedToSeeAllTenants(unauthorizedTenantIds)).isFalse();
   }
 }

@@ -73,9 +73,8 @@ public class DefinitionRestService {
   }
 
   @GetMapping()
-  public List<DefinitionResponseDto> getDefinitions(final HttpServletRequest request) {
-    final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
-    return definitionService.getFullyImportedDefinitions(userId);
+  public List<DefinitionResponseDto> getDefinitions() {
+    return definitionService.getFullyImportedDefinitions();
   }
 
   @GetMapping("/{type}")
@@ -186,10 +185,8 @@ public class DefinitionRestService {
   }
 
   @GetMapping("/_groupByTenant")
-  public List<TenantWithDefinitionsResponseDto> getDefinitionsGroupedByTenant(
-      final HttpServletRequest request) {
-    final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
-    return definitionService.getDefinitionsGroupedByTenant(userId);
+  public List<TenantWithDefinitionsResponseDto> getDefinitionsGroupedByTenant() {
+    return definitionService.getDefinitionsGroupedByTenant();
   }
 
   /**
@@ -207,11 +204,9 @@ public class DefinitionRestService {
       @PathVariable("type") final DefinitionType type,
       @RequestParam(name = "key", required = false) final String key,
       @RequestParam(name = "version", required = false) final String version,
-      @RequestParam(name = "tenantId", required = false) final String tenantId,
-      final HttpServletRequest request) {
-    final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
+      @RequestParam(name = "tenantId", required = false) final String tenantId) {
     final Optional<DefinitionOptimizeResponseDto> definitionDto =
-        definitionService.getDefinitionWithXml(type, userId, key, version, tenantId);
+        definitionService.getDefinitionWithXml(type, key, version, tenantId);
 
     if (definitionDto.isEmpty()) {
       logAndThrowNotFoundException(type, key, version);
@@ -265,7 +260,7 @@ public class DefinitionRestService {
     if (collectionId != null) {
       return collectionScopeService.getCollectionDefinitions(type, userId, collectionId);
     } else {
-      return definitionService.getFullyImportedDefinitions(type, userId);
+      return definitionService.getFullyImportedDefinitions(type);
     }
   }
 

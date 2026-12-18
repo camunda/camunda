@@ -7,7 +7,6 @@
  */
 package io.camunda.optimize.service.security;
 
-import io.camunda.optimize.dto.optimize.DefinitionType;
 import io.camunda.optimize.dto.optimize.RoleType;
 import io.camunda.optimize.dto.optimize.query.report.ReportDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.combined.CombinedReportDataDto;
@@ -49,7 +48,7 @@ public class ReportAuthorizationService {
   public Optional<RoleType> getAuthorizedRole(
       final String userId, final ReportDefinitionDto<?> report) {
     final Optional<RoleType> authorizedRole = getAuthorizedReportRole(userId, report);
-    return authorizedRole.filter(role -> isAuthorizedToAccessReportDefinition(userId, report));
+    return authorizedRole.filter(role -> isAuthorizedToAccessReportDefinition(report));
   }
 
   private Optional<RoleType> getAuthorizedReportRole(
@@ -63,8 +62,7 @@ public class ReportAuthorizationService {
     } else if (report.getData() instanceof ProcessReportDataDto
         && ((ProcessReportDataDto) report.getData()).isInstantPreviewReport()) {
       role =
-          isAuthorizedToAccessProcessReportDefinition(
-                  userId, (ProcessReportDataDto) report.getData())
+          isAuthorizedToAccessProcessReportDefinition((ProcessReportDataDto) report.getData())
               ? RoleType.VIEWER
               : null;
     } else if (Optional.ofNullable(report.getOwner())
@@ -75,25 +73,22 @@ public class ReportAuthorizationService {
     return Optional.ofNullable(role);
   }
 
-  public boolean isAuthorizedToAccessReportDefinition(
-      final String userId, final ReportDefinitionDto<?> report) {
+  public boolean isAuthorizedToAccessReportDefinition(final ReportDefinitionDto<?> report) {
     final boolean authorizedToAccessDefinition;
     if (report instanceof SingleProcessReportDefinitionRequestDto) {
       final ProcessReportDataDto reportData =
           ((SingleProcessReportDefinitionRequestDto) report).getData();
-      authorizedToAccessDefinition =
-          isAuthorizedToAccessProcessReportDefinition(userId, reportData);
+      authorizedToAccessDefinition = isAuthorizedToAccessProcessReportDefinition(reportData);
     } else if (report instanceof SingleDecisionReportDefinitionRequestDto) {
       final DecisionReportDataDto reportData =
           ((SingleDecisionReportDefinitionRequestDto) report).getData();
-      authorizedToAccessDefinition =
-          isAuthorizedToAccessDecisionReportDefinition(userId, reportData);
+      authorizedToAccessDefinition = isAuthorizedToAccessDecisionReportDefinition(reportData);
     } else if (report instanceof CombinedReportDefinitionRequestDto) {
       final CombinedReportDataDto reportData =
           ((CombinedReportDefinitionRequestDto) report).getData();
       authorizedToAccessDefinition =
           reportReader.getAllSingleProcessReportsForIdsOmitXml(reportData.getReportIds()).stream()
-              .allMatch(r -> isAuthorizedToAccessProcessReportDefinition(userId, r.getData()));
+              .allMatch(r -> isAuthorizedToAccessProcessReportDefinition(r.getData()));
     } else {
       throw new OptimizeRuntimeException(
           "Unsupported report type: " + report.getClass().getSimpleName());
@@ -102,26 +97,17 @@ public class ReportAuthorizationService {
   }
 
   private boolean isAuthorizedToAccessDecisionReportDefinition(
-      final String userId, final DecisionReportDataDto reportData) {
-    if (userId == null) {
-      throw new IllegalArgumentException("userId cannot be null");
-    }
+      final DecisionReportDataDto reportData) {
     if (reportData == null) {
       throw new IllegalArgumentException("reportData cannot be null");
     }
 
     return definitionAuthorizationService.isAuthorizedToAccessDefinition(
-        userId,
-        DefinitionType.DECISION,
-        reportData.getDecisionDefinitionKey(),
-        reportData.getTenantIds());
+        reportData.getDecisionDefinitionKey(), reportData.getTenantIds());
   }
 
   private boolean isAuthorizedToAccessProcessReportDefinition(
-      final String userId, final ProcessReportDataDto reportData) {
-    if (userId == null) {
-      throw new IllegalArgumentException("userId cannot be null");
-    }
+      final ProcessReportDataDto reportData) {
     if (reportData == null) {
       throw new IllegalArgumentException("reportData cannot be null");
     }
@@ -130,9 +116,6 @@ public class ReportAuthorizationService {
         .allMatch(
             definition ->
                 definitionAuthorizationService.isAuthorizedToAccessDefinition(
-                    userId,
-                    DefinitionType.PROCESS,
-                    definition.getKey(),
-                    definition.getTenantIds()));
+                    definition.getKey(), definition.getTenantIds()));
   }
 }

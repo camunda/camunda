@@ -9,7 +9,6 @@ package io.camunda.optimize.service.variable;
 
 import static io.camunda.optimize.service.util.ValidationHelper.ensureNotEmpty;
 
-import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.ReportConstants;
 import io.camunda.optimize.dto.optimize.query.report.ReportDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.SingleReportDefinitionDto;
@@ -93,14 +92,12 @@ public class ProcessVariableService {
     return processVariableReader.getVariableNames(processVariableNameRequestDto);
   }
 
-  public List<String> getVariableValues(
-      final String userId, final ProcessVariableValueRequestDto requestDto) {
+  public List<String> getVariableValues(final ProcessVariableValueRequestDto requestDto) {
     ensureNotEmpty("process definition key", requestDto.getProcessDefinitionKey());
     ensureNotEmpty("variable name", requestDto.getName());
     ensureNotEmpty("variable type", requestDto.getType());
 
-    if (!tenantAuthorizationService.isAuthorizedToSeeAllTenants(
-        userId, IdentityType.USER, requestDto.getTenantIds())) {
+    if (!tenantAuthorizationService.isAuthorizedToSeeAllTenants(requestDto.getTenantIds())) {
       throw new ForbiddenException(
           "Current user is not authorized to access data of all provided tenants");
     }

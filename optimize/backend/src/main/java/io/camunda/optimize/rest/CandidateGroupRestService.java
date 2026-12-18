@@ -64,10 +64,8 @@ public class CandidateGroupRestService {
 
   @PostMapping(CANDIDATE_GROUP_DEFINITION_SEARCH_SUB_PATH)
   public IdentitySearchResultResponseDto searchCandidateGroups(
-      @Valid @RequestBody final AssigneeCandidateGroupDefinitionSearchRequestDto requestDto,
-      final HttpServletRequest request) {
-    final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
-    return assigneeCandidateGroupService.searchForCandidateGroupsAsUser(userId, requestDto);
+      @Valid @RequestBody final AssigneeCandidateGroupDefinitionSearchRequestDto requestDto) {
+    return assigneeCandidateGroupService.searchForCandidateGroupsAsUser(requestDto);
   }
 
   @PostMapping(CANDIDATE_GROUP_REPORTS_SEARCH_SUB_PATH)

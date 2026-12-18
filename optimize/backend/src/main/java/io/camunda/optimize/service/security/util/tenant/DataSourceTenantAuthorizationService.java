@@ -7,20 +7,11 @@
  */
 package io.camunda.optimize.service.security.util.tenant;
 
-import io.camunda.optimize.dto.optimize.IdentityType;
 import java.util.List;
 
 public interface DataSourceTenantAuthorizationService {
 
-  boolean isAuthorizedToSeeAllTenants(
-      final String identityId, final IdentityType identityType, final List<String> tenantIds);
+  boolean isAuthorizedToSeeAllTenants(final List<String> tenantIds);
 
-  boolean isAuthorizedToSeeTenant(
-      final String identityId, final IdentityType identityType, final String tenantId);
-
-  boolean isAuthorizedToSeeTenant(
-      final String identityId,
-      final IdentityType identityType,
-      final String tenantId,
-      final String dataSourceName);
+  boolean isAuthorizedToSeeTenant(final String tenantId);
 }

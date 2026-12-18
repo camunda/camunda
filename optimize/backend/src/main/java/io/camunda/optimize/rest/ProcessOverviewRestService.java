@@ -55,10 +55,8 @@ public class ProcessOverviewRestService {
       final @RequestParam(name = SORT_BY, required = false) String sortBy,
       final @RequestParam(name = SORT_ORDER, required = false) SortOrder sortOrder,
       final HttpServletRequest request) {
-    final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
     final List<ProcessOverviewResponseDto> processOverviewResponseDtos =
-        processOverviewService.getAllProcessOverviews(
-            userId, request.getHeader(X_OPTIMIZE_CLIENT_LOCALE));
+        processOverviewService.getAllProcessOverviews(request.getHeader(X_OPTIMIZE_CLIENT_LOCALE));
     final ProcessOverviewSorter processOverviewSorter =
         new ProcessOverviewSorter(sortBy, sortOrder);
     return processOverviewSorter.applySort(processOverviewResponseDtos);
