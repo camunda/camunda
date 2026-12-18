@@ -9,9 +9,12 @@ plugins {
 dependencies {
   api(project(":zeebe-cluster-behavior-api"))
   api(project(":zeebe-cluster-gossip-api"))
+  // GossipClusterMembers takes the ClusterMembershipService of the cluster
+  api(project(":zeebe-atomix-membership-api"))
   // LocalViewTracker extends Actor, so the broker that submits it needs the scheduler to compile
   api(project(":zeebe-scheduler"))
   implementation(project(":camunda-cluster"))
+  implementation(project(":zeebe-atomix-utils"))
   implementation(project(":zeebe-cluster-behavior-encoding"))
   implementation(project(":zeebe-msgpack-core"))
   implementation(project(":zeebe-util"))
