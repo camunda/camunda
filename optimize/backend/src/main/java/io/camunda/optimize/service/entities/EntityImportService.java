@@ -24,6 +24,7 @@ import io.camunda.optimize.dto.optimize.rest.export.dashboard.DashboardDefinitio
 import io.camunda.optimize.dto.optimize.rest.export.report.CombinedProcessReportDefinitionExportDto;
 import io.camunda.optimize.dto.optimize.rest.export.report.ReportDefinitionExportDto;
 import io.camunda.optimize.dto.optimize.rest.export.report.SingleProcessReportDefinitionExportDto;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.collection.CollectionService;
 import io.camunda.optimize.service.entities.dashboard.DashboardImportService;
 import io.camunda.optimize.service.entities.report.ReportImportService;
@@ -70,6 +71,7 @@ public class EntityImportService {
     validateNoAgenticControlEntities(entitiesToImport);
     validateNoBusinessValueEntities(entitiesToImport);
     validateNoAgentInsightsEntities(entitiesToImport);
+    validateNoAgentRunReports(entitiesToImport);
     return importValidatedEntities(collectionId, entitiesToImport);
   }
 
@@ -109,6 +111,7 @@ public class EntityImportService {
         getAndValidateCollectionExistsAndIsAccessibleOrFail(userId, collectionId);
     validateCompletenessOrFail(entitiesToImport);
     validateNoAgentInsightsEntities(entitiesToImport);
+    validateNoAgentRunReports(entitiesToImport);
 
     final List<ReportDefinitionExportDto> reportsToImport =
         retrieveAllReportsToImport(entitiesToImport);
@@ -275,6 +278,26 @@ public class EntityImportService {
                 (DASHBOARD.equals(exportDto.getExportEntityType())
                     && ((DashboardDefinitionExportDto) exportDto).isAgentInsightsDashboard()))) {
       throw new OptimizeValidationException("Cannot import agent insights dashboards.");
+    }
+  }
+
+  private void validateNoAgentRunReports(final Set<OptimizeEntityExportDto> entitiesToImport) {
+    final List<String> rejectedReports =
+        entitiesToImport.stream()
+            .filter(exportDto -> SINGLE_PROCESS_REPORT.equals(exportDto.getExportEntityType()))
+            .map(SingleProcessReportDefinitionExportDto.class::cast)
+            .filter(exportDto -> !exportDto.getData().getAgentRunOnlyParts().isEmpty())
+            .map(
+                exportDto ->
+                    exportDto.getId()
+                        + " ("
+                        + String.join(", ", exportDto.getData().getAgentRunOnlyParts())
+                        + ")")
+            .toList();
+    if (!rejectedReports.isEmpty()) {
+      throw new BadRequestException(
+          "Cannot import reports that use parts only the agent insights reports may use: "
+              + String.join("; ", rejectedReports));
     }
   }
 }

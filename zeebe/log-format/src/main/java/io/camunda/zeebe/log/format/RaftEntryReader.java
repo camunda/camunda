@@ -89,8 +89,8 @@ public final class RaftEntryReader {
    *
    * <p>The buffer must hold exactly one entry; trailing bytes are only accepted for schema versions
    * newer than this reader's. An entry type from such a newer version decodes as {@link
-   * RaftEntry.Unknown}. The returned entry does not depend on this reader's state, but its
-   * application data is a zero-copy view over {@code buffer}.
+   * RaftEntry.Unknown}. The returned entry does not depend on this reader's state, but application
+   * data and unknown entry bodies are zero-copy views over {@code buffer}.
    *
    * @throws MalformedLogEntryException if the bytes are truncated, have trailing bytes, or do not
    *     encode a valid Raft entry
@@ -111,8 +111,13 @@ public final class RaftEntryReader {
           requireInitialEntryEnd(buffer);
           yield new RaftEntry.Initial(raftLogEntry.term());
         }
-        // the entry body belongs to a newer schema version and is deliberately left undecoded
-        case UNKNOWN -> new RaftEntry.Unknown(raftLogEntry.term(), raftLogEntry.typeRaw());
+        case UNKNOWN -> {
+          final int offset = raftLogEntry.limit();
+          yield new RaftEntry.Unknown(
+              raftLogEntry.term(),
+              raftLogEntry.typeRaw(),
+              new UnsafeBuffer(buffer, offset, buffer.capacity() - offset));
+        }
       };
     } catch (final IndexOutOfBoundsException e) {
       throw new MalformedLogEntryException("Truncated Raft entry", e);

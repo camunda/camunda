@@ -65,7 +65,11 @@ pom-only commit — the Gradle side almost never auto-picks-up a pom change.
   in `maven-surefire-plugin` / `maven-failsafe-plugin` config must stay mirrored by the
   Gradle `test`/`it` task filters (`IT*`, `*IT`, `*ITCase` split). A pattern change on the
   Maven side with no matching edit on the Gradle side causes tests to run in the wrong task
-  (or not at all).
+  (or not at all). The `test`/`it` split only exists in modules that opt in with
+  `buildlogic.integration-test-conventions` (or `buildlogic.integration-test-module-conventions`
+  for IT-only modules). A module with IT-named tests but no such plugin fails its
+  `verifyIntegrationTestOptIn` check (wired into `testClasses`) instead of silently running them
+  in `test`, so apply the plugin when adding the first IT class.
 - **JVM args / system properties in surefire config** — `<argLine>`, `<systemPropertyVariables>`
   changes need mirroring into the Gradle `test`/`it` task's `jvmArgs`/`systemProperty(...)`.
   Easy to miss for CI-only properties (heap size, temp dir, feature flags) — the test passes

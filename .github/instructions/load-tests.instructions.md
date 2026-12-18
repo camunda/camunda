@@ -12,9 +12,9 @@ applyTo: "load-tests/**,.github/workflows/*load-test*,.github/workflows/*load_te
   no REST API, so REST and data availability changes do not apply to it), and the PR description
   must say so. A skipped backport turns the next backport of the same files into a conflict.
 - `load-tests/setup/**`: never backport. Update the versioned `stable-*` folder on `main` instead.
-- `.github/workflows/` on stable branches (thin wrappers that sparse-checkout
-  `load-tests/setup/stable-8X` from `main`): backport only when the wrapper shell itself changes,
-  not when setup values change.
+- `.github/workflows/` on stable branches (thin wrappers that build their images and deploy
+  through `camunda-load-test-deploy.yml@main`): backport only when the wrapper shell itself
+  changes, not when setup values change.
 
 ## Configuration policy: test what we ship
 
@@ -60,7 +60,7 @@ observability flags) still carry the `CUSTOMIZATION:` comment.
 4. **Makefile flag precedence**: a flag added with `+=` to
    `additional_load_test_setup_configuration` or `additional_load_test_configuration` in a
    `load-tests/setup/*/Makefile` is silently dropped when CI passes the same variable on the `make`
-   command line, as `camunda-load-test.yml` always does. GNU Make ignores later `+=` once a variable
+   command line, as `.github/scripts/load-test-install-camunda-platform.sh` always does. GNU Make ignores later `+=` once a variable
    has command-line origin, even when the value is empty. Route computed defaults through a
    dedicated accumulator (see `_load_test_setup_flags` in `load-tests/setup/common.mk`) and verify with
    `make -n <target> ... additional_load_test_setup_configuration="--set foo=bar"`. A plain

@@ -8,6 +8,7 @@ import buildlogic.projectVersionToken
 
 plugins {
   id("buildlogic.client-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.netty-tcnative-runtime-conventions")
   id("buildlogic.openapi-conventions")
 }

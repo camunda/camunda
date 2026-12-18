@@ -351,8 +351,7 @@ public final class VariableBehavior {
           stateWriter.appendFollowUpEvent(
               variableInstance.getKey(), VariableIntent.UPDATED, variableRecord);
           variableEvents.add(
-              new VariableEvent(
-                  currentScope, VariableIntent.UPDATED, getVariableRecordCopy(variableRecord)));
+              new VariableEvent(currentScope, VariableIntent.UPDATED, variableRecord.getName()));
         }
 
         // The propagation stops at the first scope where the variable exists. But we have
@@ -475,14 +474,12 @@ public final class VariableBehavior {
       stateWriter.appendFollowUpEvent(key, VariableIntent.CREATED, record);
       event =
           Optional.of(
-              new VariableEvent(
-                  record.getScopeKey(), VariableIntent.CREATED, getVariableRecordCopy(record)));
+              new VariableEvent(record.getScopeKey(), VariableIntent.CREATED, record.getName()));
     } else if (!variableInstance.getValue().equals(record.getValueBuffer())) {
       stateWriter.appendFollowUpEvent(variableInstance.getKey(), VariableIntent.UPDATED, record);
       event =
           Optional.of(
-              new VariableEvent(
-                  record.getScopeKey(), VariableIntent.UPDATED, getVariableRecordCopy(record)));
+              new VariableEvent(record.getScopeKey(), VariableIntent.UPDATED, record.getName()));
     }
 
     return event;
@@ -490,13 +487,6 @@ public final class VariableBehavior {
 
   private void applyEntryToRecord(final DocumentEntry entry) {
     variableRecord.setName(entry.getName()).setValue(entry.getValue());
-  }
-
-  private VariableRecord getVariableRecordCopy(final VariableRecord variableRecord) {
-    final VariableRecord variableRecordCopy = new VariableRecord();
-    variableRecordCopy.copyFrom(variableRecord);
-
-    return variableRecordCopy;
   }
 
   /**

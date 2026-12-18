@@ -83,9 +83,8 @@ rootPomVersion.let { versionFromMaven ->
     }
 }
 
-// Aggregator projects do not apply the Java conventions and therefore do not have the lifecycle
-// tasks used by the shared CI commands. Register local placeholders after each project has been
-// configured instead of mutating subprojects from the root project.
+// Shared CI shards can target projects without a test suite. Use plain tasks for placeholders
+// so IDEs don't treat them as test runners.
 gradle.lifecycle.afterProject {
     if ("test" !in tasks.names) {
         tasks.register("test") {
@@ -94,9 +93,20 @@ gradle.lifecycle.afterProject {
         }
     }
     if ("it" !in tasks.names) {
+        // Running :<module>:it must fail when IT-named tests were added without opting in, like the
+        // testClasses guard, instead of the placeholder reporting success without compiling them.
+        val optInGuard =
+            if ("verifyIntegrationTestOptIn" in tasks.names) {
+                tasks.named("verifyIntegrationTestOptIn")
+            } else {
+                null
+            }
         tasks.register("it") {
             group = "verification"
             description = "No-op placeholder (module has no integration tests)"
+            if (optInGuard != null) {
+                dependsOn(optInGuard)
+            }
         }
     }
 }

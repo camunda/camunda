@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Resolves the previous minor's zeebe-db with its own dependencies. This is a standalone project
+  without a parent so that the dependencyManagement of zeebe-parent cannot replace the old
+  release's dependency versions (for example rocksdbjni). It is run with -f by
+  zeebe/zb-db/src/previous-minor/check.sh.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.camunda.zeebe.db.previousminor</groupId>
+  <artifactId>resolve-previous-minor</artifactId>
+  <version>1</version>
+  <packaging>pom</packaging>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-db</artifactId>
+      <version>${previous.minor.version}</version>
+    </dependency>
+  </dependencies>
+</project>
