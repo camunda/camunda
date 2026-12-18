@@ -27,6 +27,7 @@ import co.elastic.clients.transport.Endpoint;
 import co.elastic.clients.transport.TransportOptions;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.migration.es9.classify.IndexClassifier;
@@ -610,6 +611,67 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         .startsWith(ReasonCode.SWAP_CONFLICT.code());
     assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(2);
     assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
+  }
+
+  @Test
+  void shouldCopyAgainWhenTheMarkerOfACompleteCopyLacksWhatTheCloneNeeds() throws Exception {
+    // given: the pod died after the copy was complete, and its marker lost the clone spec
+    restore(DATED);
+    final var dying = crashBefore("es/indices.put_settings", 2);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    dropTheCloneSpecFromTheMarker();
+    final var counters = new Counters();
+    final var restarted = countingClient(counters);
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then: the source is still there, so the copy was deleted and made again from it
+    assertThat(copied).isTrue();
+    assertThat(counters.creates).hasValue(1);
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldHoldAndKeepBothWhenTheMarkerOfAStartedSwapLacksWhatTheCloneNeeds() throws Exception {
+    // given: the pod died before it deleted the source, and the marker lost the clone spec
+    restore(DATED);
+    final var dying = crashBefore("es/indices.delete", 1, DATED);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    dropTheCloneSpecFromTheMarker();
+
+    // when
+    final var copy = (ThrowingCallable) () -> copier().copy(DATED);
+
+    // then: a clone could not restore the aliases, blocks and ILM settings, so a human decides
+    assertThatThrownBy(copy)
+        .isInstanceOfSatisfying(
+            HoldException.class,
+            e -> assertThat(e.reason()).startsWith(ReasonCode.UNRECOVERABLE_SWAP.code()));
+    assertThat(TestFences.acquired(client, JOB).state().hold())
+        .startsWith(ReasonCode.UNRECOVERABLE_SWAP.code());
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
+  }
+
+  /** Leaves the marker of the temporary copy as an older or damaged one would be: no clone spec. */
+  private static void dropTheCloneSpecFromTheMarker() throws Exception {
+    final var tmp = TmpCopy.tmpName(DATED);
+    final var marker =
+        (ObjectNode)
+            JSON.readTree(state(tmp).mappings().meta().get(TmpCopy.Marker.KEY).toJson().toString());
+    marker.remove(
+        List.of(
+            TmpCopy.Marker.DOC_COUNT,
+            TmpCopy.Marker.ALIASES,
+            TmpCopy.Marker.BLOCKS,
+            TmpCopy.Marker.LIFECYCLE));
+    http(
+        "PUT",
+        elasticsearchUrl() + "/" + tmp + "/_mapping",
+        JSON.writeValueAsString(Map.of("_meta", Map.of(TmpCopy.Marker.KEY, marker))));
   }
 
   /** A client of a restarted pod that counts the requests that would redo a step. */
