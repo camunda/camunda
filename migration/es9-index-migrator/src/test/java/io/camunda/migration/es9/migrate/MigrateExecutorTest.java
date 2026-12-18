@@ -128,6 +128,65 @@ final class MigrateExecutorTest {
   }
 
   @Test
+  void shouldExitUncleanWhenTheClusterIsNotQuietAndATemporaryCopyHasNoReadableMarker()
+      throws IOException {
+    // given
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+    markers(new MarkerScan(Set.of(), List.of(new TmpMarked("es9-migration-tmp-operate-x", null))));
+    inGroup(Group.OC, "operate-x");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.QUIESCENCE_TIMEOUT.code())
+        .contains("es9-migration-tmp-operate-x");
+  }
+
+  @Test
+  void shouldLeaveIlmAloneWhenItDoesNotStopAndATemporaryCopyHasNoReadableMarker()
+      throws IOException {
+    // given
+    when(ilm.stop()).thenReturn(false);
+    markers(new MarkerScan(Set.of(), List.of(new TmpMarked("es9-migration-tmp-operate-x", null))));
+    inGroup(Group.OC, "operate-x");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    verify(ilm, never()).start();
+  }
+
+  @Test
+  void shouldExitUncleanWhenATemporaryCopyWithAMarkerOfAnotherGroupIsLeftForTheGroup()
+      throws IOException {
+    // given: the name belongs to the oc group, the marker points at a source of the other group
+    classified();
+    final var odd =
+        new TmpMarked(
+            "es9-migration-tmp-operate-x",
+            new TmpCopy.Marker("optimize-y", Map.of("0", 1L), true, false));
+    when(inspector.markers())
+        .thenReturn(new MarkerScan(Set.of(), List.of()))
+        .thenReturn(new MarkerScan(Set.of(), List.of(odd)));
+    inGroup(Group.OC, "operate-x");
+    inGroup(Group.OPTIMIZE, "optimize-y");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.LEFTOVER_STATE.code())
+        .contains("es9-migration-tmp-operate-x");
+  }
+
+  @Test
   void shouldLeaveIlmAloneWhenItDoesNotStopAndAnEarlierRunLeftAnInterruptedCopy()
       throws IOException {
     // given
