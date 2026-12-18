@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.agrona.DirectBuffer;
 import org.agrona.collections.IntArrayList;
+import org.agrona.collections.LongArrayList;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -37,7 +39,7 @@ public final class IncidentRecord extends MsgpackBufferValue<IncidentRecord>
   long variableScopeKey = -1L;
   DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
   final List<List<Long>> elementInstancePath = new ArrayList<>();
-  final List<Long> processDefinitionPath = new ArrayList<>();
+  final LongArrayList processDefinitionPath = new LongArrayList();
   final IntArrayList callingElementPath = new IntArrayList();
   final UnknownProperties unknownProperties = new UnknownProperties();
 
@@ -104,7 +106,7 @@ public final class IncidentRecord extends MsgpackBufferValue<IncidentRecord>
   }
 
   public IncidentRecord setElementId(final DirectBuffer elementId) {
-    this.elementId = elementId;
+    this.elementId = new UnsafeBuffer(elementId);
     return this;
   }
 
@@ -119,7 +121,7 @@ public final class IncidentRecord extends MsgpackBufferValue<IncidentRecord>
   }
 
   public IncidentRecord setBpmnProcessId(final DirectBuffer directBuffer) {
-    bpmnProcessId = directBuffer;
+    bpmnProcessId = new UnsafeBuffer(directBuffer);
     return this;
   }
 
@@ -157,12 +159,16 @@ public final class IncidentRecord extends MsgpackBufferValue<IncidentRecord>
 
   @Override
   public List<Long> getProcessDefinitionPath() {
-    return new ArrayList<>(processDefinitionPath);
+    final var path = new ArrayList<Long>(processDefinitionPath.size());
+    for (int i = 0; i < processDefinitionPath.size(); i++) {
+      path.add(processDefinitionPath.getLong(i));
+    }
+    return path;
   }
 
   public IncidentRecord setProcessDefinitionPath(final List<Long> processDefinitionPath) {
     this.processDefinitionPath.clear();
-    this.processDefinitionPath.addAll(processDefinitionPath);
+    processDefinitionPath.forEach(this.processDefinitionPath::addLong);
     return this;
   }
 
@@ -207,7 +213,7 @@ public final class IncidentRecord extends MsgpackBufferValue<IncidentRecord>
   }
 
   public IncidentRecord setErrorMessage(final DirectBuffer errorMessage) {
-    this.errorMessage = errorMessage;
+    this.errorMessage = new UnsafeBuffer(errorMessage);
     return this;
   }
 
