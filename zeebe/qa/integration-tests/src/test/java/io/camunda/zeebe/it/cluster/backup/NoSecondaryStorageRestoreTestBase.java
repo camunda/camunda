@@ -397,20 +397,7 @@ abstract class NoSecondaryStorageRestoreTestBase implements ClockSupport {
 
     // then - only the backup's partitions are restored, and the group routes over them again
     assertOnlyInstancesRestored(backedUp);
-    InProcessRestoreTestUtil.assertOnlyRestoredPartitionDirectories(
-        broker.getWorkingDirectory(),
-        DEFAULT_PHYSICAL_TENANT_ID,
-        PARTITION_COUNT,
-        SCALED_PARTITION_COUNT);
-    final var restoredClusterActuator = ClusterActuator.of(broker);
-    await("the group routes over the backup's partitions")
-        .timeout(Duration.ofSeconds(60))
-        .untilAsserted(
-            () ->
-                InProcessRestoreTestUtil.assertRoutesOverPartitions(
-                    restoredClusterActuator, PARTITION_COUNT));
-    InProcessRestoreTestUtil.assertNewInstancesLandOnPartitions(
-        broker, PROCESS_ID, PARTITION_COUNT);
+    assertRestoredOnlyThePartitionsBeforeTheScaleUp();
   }
 
   @Test
@@ -448,23 +435,7 @@ abstract class NoSecondaryStorageRestoreTestBase implements ClockSupport {
 
     // then - only the backup's partitions are restored, up to `to`
     assertOnlyInstancesRestored(createdUntilTo);
-    InProcessRestoreTestUtil.assertOnlyRestoredPartitionDirectories(
-        broker.getWorkingDirectory(),
-        DEFAULT_PHYSICAL_TENANT_ID,
-        PARTITION_COUNT,
-        SCALED_PARTITION_COUNT);
-
-    // and - the group routes over them again. After the standalone restore the broker takes the
-    // routing state from the restored data once it is up, so it settles shortly after.
-    final var restoredClusterActuator = ClusterActuator.of(broker);
-    await("the group routes over the backup's partitions")
-        .timeout(Duration.ofSeconds(60))
-        .untilAsserted(
-            () ->
-                InProcessRestoreTestUtil.assertRoutesOverPartitions(
-                    restoredClusterActuator, PARTITION_COUNT));
-    InProcessRestoreTestUtil.assertNewInstancesLandOnPartitions(
-        broker, PROCESS_ID, PARTITION_COUNT);
+    assertRestoredOnlyThePartitionsBeforeTheScaleUp();
   }
 
   @Test
@@ -559,6 +530,69 @@ abstract class NoSecondaryStorageRestoreTestBase implements ClockSupport {
         IllegalStateException.class,
         "Cannot restore: backup %d was taken with %d partitions, but %d partitions are expected"
             .formatted(lastBackup, SCALED_PARTITION_COUNT, PARTITION_COUNT));
+  }
+
+  @Test
+  void shouldRestoreAMarkerBeforeAScaleUpAndScaleUpAgain() throws Exception {
+    // given - a marker taken with the 2 partitions
+    final List<Long> createdBeforeMarker = new ArrayList<>();
+    final Instant from;
+    final Instant markerTimestamp;
+    try (final var client = broker.newClientBuilder().build()) {
+      deployTestProcess(client);
+      createdBeforeMarker.addAll(createInstances(client));
+      takeAndAwaitBackup();
+      from = currentTime(broker);
+
+      createdBeforeMarker.addAll(createInstances(client));
+      markerTimestamp = awaitMarker();
+      createInstances(client);
+    }
+
+    // and - the cluster is scaled up to 3 partitions, and the backup that holds the log up to the
+    // marker is only taken after that, so it records 3 partitions
+    scaleUp(ClusterActuator.of(broker), SCALED_PARTITION_COUNT);
+    try (final var client = broker.newClientBuilder().build()) {
+      InProcessRestoreTestUtil.createInstancesOnEveryPartition(
+          client, PROCESS_ID, SCALED_PARTITION_COUNT);
+    }
+    takeAndAwaitBackup();
+
+    // when - restoring the marker scales the cluster back down to the partitions it was taken with
+    configuredPartitionCount = SCALED_PARTITION_COUNT;
+    restore(RestoreRequest.timeRange(from, markerTimestamp));
+
+    // then - the 2 partitions end at the marker, and partition 3 is dropped
+    assertOnlyInstancesRestored(createdBeforeMarker);
+    assertRestoredOnlyThePartitionsBeforeTheScaleUp();
+
+    // when - the restored cluster is scaled up again
+    scaleUp(ClusterActuator.of(broker), SCALED_PARTITION_COUNT);
+
+    // then - the partition the restore dropped is added back, and processes again
+    assertRestoredEveryPartitionAfterAScaleUp();
+  }
+
+  /**
+   * Asserts that only the partitions from before the scale up are restored, and that the group
+   * routes over them again. After the standalone restore the broker takes the routing state from
+   * the restored data once it is up, so the routing settles shortly after.
+   */
+  private void assertRestoredOnlyThePartitionsBeforeTheScaleUp() {
+    InProcessRestoreTestUtil.assertOnlyRestoredPartitionDirectories(
+        broker.getWorkingDirectory(),
+        DEFAULT_PHYSICAL_TENANT_ID,
+        PARTITION_COUNT,
+        SCALED_PARTITION_COUNT);
+    final var restoredClusterActuator = ClusterActuator.of(broker);
+    await("the group routes over the restored partitions")
+        .timeout(Duration.ofSeconds(60))
+        .untilAsserted(
+            () ->
+                InProcessRestoreTestUtil.assertRoutesOverPartitions(
+                    restoredClusterActuator, PARTITION_COUNT));
+    InProcessRestoreTestUtil.assertNewInstancesLandOnPartitions(
+        broker, PROCESS_ID, PARTITION_COUNT);
   }
 
   private void assertRestoredEveryPartitionAfterAScaleUp() {
