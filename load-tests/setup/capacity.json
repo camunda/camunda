@@ -1,15 +1,14 @@
 {
-  "setup": "3 brokers, 4 CPU / 4 GB each, scenario stress, Optimize on, window 15 to 45 minutes after ready",
-  "measured": "2026-12-16 to 2026-12-17, 3 clusters per entry, https://github.com/camunda/camunda/issues/73728",
+  "setup": "3 brokers, 4 CPU / 4 GB each, scenario stress, Optimize on, 3 clusters per entry, window 15 to 45 minutes after ready",
   "default-rate": 550,
   "variants": [
-    {"storage": "elasticsearch", "protocol": "grpc", "rate": 650, "note": "held 650 on 3 of 3, 700 broke 2 of 3", "source": "https://github.com/camunda/camunda/issues/73728#issuecomment-7778079872"},
-    {"storage": "elasticsearch", "protocol": "rest", "rate": 650, "note": "held 650 on 3 of 3 with up to 97% CPU throttled, 600 held cleaner", "source": "https://github.com/camunda/camunda/issues/73728#issuecomment-7798601363"},
-    {"storage": "none", "protocol": "grpc", "rate": 650, "note": "already ran at 650", "source": "https://github.com/camunda/camunda/issues/73728"},
-    {"storage": "none", "protocol": "rest", "rate": 650, "note": "already ran at 650", "source": "https://github.com/camunda/camunda/issues/73728"},
-    {"storage": "opensearch", "protocol": "grpc", "rate": 650, "note": "held 650 on 3 of 3", "source": "https://github.com/camunda/camunda/pull/73849"},
-    {"storage": "opensearch", "protocol": "rest", "rate": 550, "note": "650 reached 619 to 649, 550 held on 3 of 3", "source": "https://github.com/camunda/camunda/pull/73849"},
-    {"storage": "postgresql", "protocol": "grpc", "rate": 650, "note": "held 650 on 3 of 3, one cluster at 96% CPU throttled", "source": "https://github.com/camunda/camunda/pull/73849"},
-    {"storage": "postgresql", "protocol": "rest", "rate": 550, "note": "650 reached 576 to 606, 550 held on 3 of 3", "source": "https://github.com/camunda/camunda/pull/73849"}
+    {"storage": "elasticsearch", "protocol": "grpc", "rate": 650, "last-measured": "2026-12-16", "note": "held 650 on 3 of 3, 700 broke 2 of 3", "source": "https://github.com/camunda/camunda/issues/73728#issuecomment-7778079872"},
+    {"storage": "elasticsearch", "protocol": "rest", "rate": 650, "last-measured": "2026-12-16", "note": "held 650 on 3 of 3 with up to 97% CPU throttled, 600 held cleaner", "source": "https://github.com/camunda/camunda/issues/73728#issuecomment-7798601363"},
+    {"storage": "none", "protocol": "grpc", "rate": 650, "last-measured": "2026-12-17", "note": "not measured, already ran at 650", "source": "https://github.com/camunda/camunda/issues/73728"},
+    {"storage": "none", "protocol": "rest", "rate": 650, "last-measured": "2026-12-17", "note": "not measured, already ran at 650", "source": "https://github.com/camunda/camunda/issues/73728"},
+    {"storage": "opensearch", "protocol": "grpc", "rate": 650, "last-measured": "2026-12-17", "note": "held 650 on 3 of 3", "source": "https://github.com/camunda/camunda/pull/73849"},
+    {"storage": "opensearch", "protocol": "rest", "rate": 550, "last-measured": "2026-12-17", "note": "650 reached 619 to 649, 550 held on 3 of 3", "source": "https://github.com/camunda/camunda/pull/73849"},
+    {"storage": "postgresql", "protocol": "grpc", "rate": 650, "last-measured": "2026-12-17", "note": "held 650 on 3 of 3, one cluster at 96% CPU throttled", "source": "https://github.com/camunda/camunda/pull/73849"},
+    {"storage": "postgresql", "protocol": "rest", "rate": 550, "last-measured": "2026-12-17", "note": "650 reached 576 to 606, 550 held on 3 of 3", "source": "https://github.com/camunda/camunda/pull/73849"}
   ]
 }
