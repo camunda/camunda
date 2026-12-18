@@ -34,10 +34,9 @@ The starter uses two clients:
 
 ## Worker completion metrics
 
-`worker_job_completions_total` counts each completion request when its future finishes, even if
-an earlier request is still pending. Filter by `outcome="success"` for successful completions.
-`worker_job_completions_pending` now counts outstanding requests, not queued results. The worker
-no longer queues futures, so it no longer exports `worker_job_completion_tracking_dropped_total`.
+`worker_job_completions_total{outcome}` counts completion requests when their future completes;
+failures carry an `error` tag. `worker_job_completions_pending` is the number of requests sent
+and not yet answered.
 
 ## Build docker images for benchmark application
 
