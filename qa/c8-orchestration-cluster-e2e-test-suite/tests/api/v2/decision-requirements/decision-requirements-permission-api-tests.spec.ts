@@ -262,4 +262,25 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       expect(await res.text()).toContain(`id="${readableDrdId}"`);
     }).toPass(defaultAssertionOptions);
   });
+
+  test('Get decision requirements XML - forbidden when READ is granted on other decision requirements only', async ({
+    request,
+  }) => {
+    await expect(async () => {
+      // given
+      const decisionRequirementsKey = restrictedDrdKey;
+
+      // when
+      const res = await getDecisionRequirementsXml(
+        request,
+        decisionRequirementsKey,
+        userWithReadPermissionToken,
+      );
+
+      // then
+      // The XML lookup checks READ against the decision requirements id, so read
+      // access to the readable one does not extend to the restricted one.
+      await assertForbiddenRequest(res, READ_FORBIDDEN_DETAIL);
+    }).toPass(defaultAssertionOptions);
+  });
 });
