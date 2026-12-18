@@ -357,6 +357,41 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldMaskAddressesWithAPortThatIsOutOfRange() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.rest-address", "http://user:48151623")
+            .withProperty("camunda.client.grpc-address", "https://user:48151623/api")
+            .withProperty("load-tester.optimize.base-url", "http://user:65536")
+            .withProperty("load-tester.optimize.keycloak-url", "http://user:99999999999999999999");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .doesNotContain("48151623", "65536", "99999999999999999999")
+        .contains("camunda.client.rest-address=****")
+        .contains("camunda.client.grpc-address=****")
+        .contains("load-tester.optimize.base-url=****")
+        .contains("load-tester.optimize.keycloak-url=****");
+  }
+
+  @Test
+  void shouldPrintAddressesWithTheHighestValidPort() {
+    // given
+    final var environment =
+        new MockEnvironment().withProperty("camunda.client.rest-address", "http://gateway:65535");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEqualTo("camunda.client.rest-address=http://gateway:65535");
+  }
+
+  @Test
   void shouldMaskAddressesThatHaveASchemeButNoSlashesAfterIt() {
     // given
     final var addresses =

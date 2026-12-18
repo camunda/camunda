@@ -55,6 +55,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._:/,+*-]*");
   private static final Pattern ADDRESS_LIKE =
       Pattern.compile("^\\s*(//|[A-Za-z][A-Za-z0-9+.-]*:)|://");
+  private static final int MAX_PORT = 65_535;
   private static final String MASKED = "****";
 
   @Override
@@ -116,7 +117,8 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
       final var uri = new URI(value.strip());
       final var userInfoSeparators = uri.getRawUserInfo() == null ? 0 : 1;
       final var misplacedAtSign = value.chars().filter(c -> c == '@').count() != userInfoSeparators;
-      if (!misplacedAtSign && uri.getScheme() != null && uri.getHost() != null) {
+      final var validPort = uri.getPort() <= MAX_PORT;
+      if (!misplacedAtSign && validPort && uri.getScheme() != null && uri.getHost() != null) {
         final var port = uri.getPort() < 0 ? "" : ":" + uri.getPort();
         final var path = Objects.requireNonNullElse(uri.getRawPath(), "");
         return uri.getScheme()
