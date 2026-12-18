@@ -97,6 +97,7 @@ final class RaftConfigurationReadTest {
           .untilAsserted(
               () -> {
                 assertThat(told.get(idOf(server)).getLast().committed()).isTrue();
+                assertThat(told.get(idOf(server)).getLast().index()).isPositive();
                 assertThat(server.configuration().join())
                     .isEqualTo(told.get(idOf(server)).getLast());
               });
@@ -317,6 +318,61 @@ final class RaftConfigurationReadTest {
   }
 
   @Test
+  void shouldCompleteReadsSubmittedOnEitherSideOfShutdown() throws Exception {
+    // given a running server whose Raft thread is busy
+    final var server = createServer(ID1, true, ID2);
+    server.startWithoutConfiguration().orTimeout(5, TimeUnit.SECONDS).join();
+    final var busy = new CompletableFuture<Void>();
+    final var release = new CompletableFuture<Void>();
+    server
+        .getContext()
+        .getThreadContext()
+        .execute(
+            () -> {
+              busy.complete(null);
+              release.orTimeout(10, TimeUnit.SECONDS).join();
+            });
+    try {
+      busy.get(5, TimeUnit.SECONDS);
+      // when shutdown is queued between two reads
+      final var before = server.replicationState();
+      final var shutdown = server.shutdown();
+      final var after = server.configuration();
+      final var replication = server.replicationState();
+      release.complete(null);
+
+      // then the earlier read completes and later reads fail instead of being silently dropped
+      assertThat(before.get(5, TimeUnit.SECONDS)).isEmpty();
+      shutdown.get(5, TimeUnit.SECONDS);
+      assertThat(after).isCompletedExceptionally();
+      assertThat(replication).isCompletedExceptionally();
+    } finally {
+      release.complete(null);
+    }
+  }
+
+  @Test
+  void shouldIsolateBothMemberSetsFromTheirSourcesAndReaders() {
+    // given the same mutable members are used to build a joint view
+    final var source = new DefaultRaftMember(ID1, Type.ACTIVE, Instant.now(), 7);
+    final var view =
+        new RaftConfigurationView(
+            2, 1, false, false, List.of(source), List.of(source), List.of(), 1);
+    final var hash = view.hashCode();
+
+    // when the source changes and a reader also mutates a returned member
+    source.update(Type.PASSIVE, Instant.now());
+    ((DefaultRaftMember) view.members().iterator().next()).update(Type.INACTIVE, Instant.now());
+    ((DefaultRaftMember) view.oldMembers().iterator().next()).update(Type.INACTIVE, Instant.now());
+
+    // then the view remains stable for other readers
+    assertThat(view.members()).extracting(RaftMember::getType).containsExactly(Type.ACTIVE);
+    assertThat(view.oldMembers()).extracting(RaftMember::getType).containsExactly(Type.ACTIVE);
+    assertThat(view.hashCode()).isEqualTo(hash);
+    assertThat(source.getType()).isEqualTo(Type.PASSIVE);
+  }
+
+  @Test
   void shouldTellApartViewsWhoseMembersDifferInTypeOrIncarnation() {
     // given the view of a configuration
     final var before =
@@ -377,25 +433,9 @@ final class RaftConfigurationReadTest {
   }
 
   private RaftServer awaitLeader(final List<RaftServer> candidates) {
-    final var leader = new AtomicReference<RaftServer>();
-    Awaitility.await("a leader is elected")
-        .atMost(Duration.ofSeconds(30))
-        .until(
-            () -> {
-              candidates.stream()
-                  .filter(server -> server.getRole() == Role.LEADER)
-                  .findAny()
-                  .ifPresent(leader::set);
-              return leader.get() != null;
-            });
-    Awaitility.await("the leader is ready")
-        .atMost(Duration.ofSeconds(20))
-        .until(
-            () ->
-                leader.get().getContext().getRaftRole() instanceof LeaderRole
-                    && leader.get().isLeader());
-    appendEntry(leader.get()).orTimeout(10, TimeUnit.SECONDS).join();
-    return leader.get();
+    final var leader = RaftTestLeader.await(candidates);
+    appendEntry(leader).orTimeout(10, TimeUnit.SECONDS).join();
+    return leader;
   }
 
   private CompletableFuture<ReconfigureResponse> sendReconfigure(

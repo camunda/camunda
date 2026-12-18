@@ -8,6 +8,7 @@
 package io.atomix.raft.cluster;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -19,9 +20,7 @@ import java.util.stream.Collectors;
  * change after it was made.
  *
  * @param index the index of the configuration entry; 0 for the initial configuration
- * @param term the term that is stored with the configuration. It is the term of the entry on the
- *     member that appended it, and the term of the leadership that sent the configuration on a
- *     member that received it, so two members can differ.
+ * @param term the term of the configuration entry, or zero for the initial configuration
  * @param committed whether the configuration is committed in the view of this member. A forced
  *     configuration is committed at once.
  * @param forced whether the configuration skipped the joint phase, without a quorum
@@ -43,9 +42,33 @@ public record RaftConfigurationView(
     long membershipVersion) {
 
   public RaftConfigurationView {
-    members = List.copyOf(members);
-    oldMembers = List.copyOf(oldMembers);
+    members = copyMembers(members);
+    oldMembers = copyMembers(oldMembers);
     fenced = List.copyOf(fenced);
+  }
+
+  // A RaftMember is mutable. Neither the original member nor a listener's copy can be allowed
+  // to change the snapshot that other listeners read or the keys used for equality.
+  private static List<RaftMember> copyMembers(final Collection<RaftMember> source) {
+    return source.stream()
+        .<RaftMember>map(
+            member ->
+                new DefaultRaftMember(
+                    member.memberId(),
+                    member.getType(),
+                    member.getLastUpdated(),
+                    member.incarnation()))
+        .toList();
+  }
+
+  @Override
+  public Collection<RaftMember> members() {
+    return copyMembers(members);
+  }
+
+  @Override
+  public Collection<RaftMember> oldMembers() {
+    return copyMembers(oldMembers);
   }
 
   // RaftMember is equal by id only, so a replacement or a demotion would not make views differ.

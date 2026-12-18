@@ -19,6 +19,7 @@ package io.atomix.raft.roles;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftException;
 import io.atomix.raft.RaftException.AppendFailureException;
 import io.atomix.raft.RaftException.CommitFailedException;
@@ -654,12 +655,22 @@ final class LeaderAppender {
     appendEntries(member);
   }
 
+  private void invalidateConfigurationIfUnavailable(
+      final RaftMemberContext member, final RaftResponse response) {
+    // A replica can restart with the same incarnation before it stores the configuration it
+    // acknowledged. Retry configuration on the next heartbeat, before another append or install.
+    if (response.error() != null && response.error().type() == RaftError.Type.UNAVAILABLE) {
+      member.setConfigTerm(0);
+      member.setConfigIndex(0);
+    }
+  }
+
   /** Handles an ERROR install response. */
-  @SuppressWarnings("unused")
   private void handleInstallResponseError(
       final RaftMemberContext member,
       final InstallRequest request,
       final InstallResponse response) {
+    invalidateConfigurationIfUnavailable(member, response);
     LOGGER.warn(
         "Failed to send {} to member {}, with {}. Restart sending snapshot.",
         request,
@@ -733,8 +744,8 @@ final class LeaderAppender {
 
     sendFencedNotices();
 
-    // If there are no other active members in the cluster, simply complete the append operation.
-    if (raft.getCluster().getReplicationTargets().isEmpty()) {
+    // Fenced targets receive notices only, so no append response will complete a heartbeat.
+    if (raft.getCluster().getReplicationTargets().stream().noneMatch(this::canReplicateTo)) {
       return CompletableFuture.completedFuture(null);
     }
 
@@ -973,9 +984,7 @@ final class LeaderAppender {
     }
 
     // A fenced member gets no entries. It gets the fenced notice instead, see sendFencedNotices.
-    if (raft.isSystemPartition()
-        && raft.getCluster()
-            .isFencedAndLeft(member.getMember().memberId(), member.getMember().incarnation())) {
+    if (!canReplicateTo(member)) {
       return;
     }
 
@@ -1017,6 +1026,12 @@ final class LeaderAppender {
     }
   }
 
+  private boolean canReplicateTo(final RaftMemberContext member) {
+    return !raft.isSystemPartition()
+        || !raft.getCluster()
+            .isFenced(member.getMember().memberId(), member.getMember().incarnation());
+  }
+
   private boolean hasMoreEntries(final RaftMemberContext member) {
     // If the member's nextIndex is an entry in the local log then more entries can be sent.
     return !member.hasReplicationContext() || member.hasNextEntry();
@@ -1026,6 +1041,7 @@ final class LeaderAppender {
       final RaftMemberContext member,
       final SizedAppendRequest sizedRequest,
       final AppendResponse response) {
+    invalidateConfigurationIfUnavailable(member, response);
     // If we've received a greater term, update the term and transition back to follower.
     if (response.term() > raft.getTerm()) {
       LOGGER.info(
