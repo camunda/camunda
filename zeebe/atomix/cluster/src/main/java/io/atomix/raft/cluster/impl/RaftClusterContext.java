@@ -82,9 +82,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private volatile boolean startedWithoutConfiguration;
   private final List<Consumer<RaftConfigurationView>> configurationListeners =
       new CopyOnWriteArrayList<>();
-  // The configuration that the listeners were told of last, to tell them once for each state
-  private long publishedIndex = -1;
-  private boolean publishedCommitted;
+  private RaftConfigurationView lastPublished;
 
   public RaftClusterContext(final MemberId localMemberId, final RaftContext raft) {
     final Instant time = Instant.now();
@@ -395,7 +393,8 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   /**
    * Adds a listener that is called, on the Raft thread, with the configuration of this member each
    * time it changes: when a configuration is appended or received, when it is reverted, and when it
-   * commits. Each (index, committed) state is told once, in this order.
+   * commits. Consecutive notifications of the same view are suppressed. It is called with null when
+   * the member drops the only configuration that it had.
    */
   public void addConfigurationListener(final Consumer<RaftConfigurationView> listener) {
     configurationListeners.add(listener);
@@ -445,13 +444,16 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   private void publishConfiguration() {
-    final var view = configurationView();
-    if (view == null
-        || (view.index() == publishedIndex && view.committed() == publishedCommitted)) {
+    if (configurationListeners.isEmpty()) {
+      lastPublished = null;
       return;
     }
-    publishedIndex = view.index();
-    publishedCommitted = view.committed();
+    // null once the member has no configuration any more, as a read gives it then
+    final var view = configuration == null ? null : configurationView();
+    if (Objects.equals(view, lastPublished)) {
+      return;
+    }
+    lastPublished = view;
     for (final var listener : configurationListeners) {
       try {
         listener.accept(view);
@@ -1031,6 +1033,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
       if (configuration == null) {
         pruneMembersNotInConfiguration();
         raft.transition(Type.INACTIVE);
+        publishConfiguration();
         return;
       }
     }
