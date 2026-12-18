@@ -45,8 +45,55 @@ public final class HubManagedIdentityCommandTest {
     assertRejectedAsNotFromHub(rejection);
   }
 
+  @Test
+  public void shouldRejectAUserCreatedThroughTheIdentityApi() {
+    // when
+    final var rejection =
+        ENGINE
+            .user()
+            .newUser(uid("user"))
+            .withName("name")
+            .withEmail("user@example.com")
+            .withPassword("password")
+            .expectRejection()
+            .create();
+
+    // then
+    assertRejectedAsUserFromIdentityProvider(rejection);
+  }
+
+  @Test
+  public void shouldRejectAUserUpdatedThroughTheIdentityApi() {
+    // when
+    final var rejection =
+        ENGINE
+            .user()
+            .updateUser()
+            .withUsername(uid("user"))
+            .withName("new")
+            .expectRejection()
+            .update();
+
+    // then
+    assertRejectedAsUserFromIdentityProvider(rejection);
+  }
+
+  @Test
+  public void shouldRejectAUserDeletedThroughTheIdentityApi() {
+    // when
+    final var rejection = ENGINE.user().deleteUser(uid("user")).expectRejection().delete();
+
+    // then
+    assertRejectedAsUserFromIdentityProvider(rejection);
+  }
+
   private static void assertRejectedAsNotFromHub(final Record<?> rejection) {
     assertRejectedWithoutEvents(rejection, "to be part of a policy update from Hub");
+  }
+
+  private static void assertRejectedAsUserFromIdentityProvider(final Record<?> rejection) {
+    assertRejectedWithoutEvents(
+        rejection, "the users of a hub-managed physical tenant come from its identity provider");
   }
 
   private static void assertRejectedWithoutEvents(

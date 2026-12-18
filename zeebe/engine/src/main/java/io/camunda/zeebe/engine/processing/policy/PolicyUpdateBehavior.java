@@ -83,6 +83,22 @@ public final class PolicyUpdateBehavior {
   }
 
   /**
+   * Rejects a user command while Hub manages the physical tenant. Its users come from its identity
+   * provider, and Hub never sends users, so no user command may change its identity data.
+   */
+  public Optional<Rejection> checkUserCommandAllowed(final TypedRecord<?> command) {
+    if (!hubManaged) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new Rejection(
+            RejectionType.FORBIDDEN,
+            ("Expected to process command %s.%s, but the users of a hub-managed physical tenant"
+                    + " come from its identity provider")
+                .formatted(command.getValueType(), command.getIntent())));
+  }
+
+  /**
    * Rejects an identity command of a policy update that is no longer open. The update ended when an
    * earlier identity command of it could not be applied, and its remaining identity commands must
    * not change the identity state.

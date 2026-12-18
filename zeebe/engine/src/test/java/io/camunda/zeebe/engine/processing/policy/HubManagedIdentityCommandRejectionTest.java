@@ -18,6 +18,7 @@ import io.camunda.zeebe.protocol.impl.record.value.authorization.MappingRuleReco
 import io.camunda.zeebe.protocol.impl.record.value.authorization.RoleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.group.GroupRecord;
 import io.camunda.zeebe.protocol.impl.record.value.tenant.TenantRecord;
+import io.camunda.zeebe.protocol.impl.record.value.user.UserRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
@@ -27,6 +28,7 @@ import io.camunda.zeebe.protocol.record.intent.IdentitySetupIntent;
 import io.camunda.zeebe.protocol.record.intent.MappingRuleIntent;
 import io.camunda.zeebe.protocol.record.intent.RoleIntent;
 import io.camunda.zeebe.protocol.record.intent.TenantIntent;
+import io.camunda.zeebe.protocol.record.intent.UserIntent;
 import io.camunda.zeebe.protocol.record.value.AuthorizationOwnerType;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceMatcher;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
@@ -60,6 +62,9 @@ public final class HubManagedIdentityCommandRejectionTest {
   private static final String NOT_FROM_HUB =
       "Expected command %s.%s to be part of a policy update from Hub, as Hub manages the identity"
           + " data of this physical tenant, but it is not";
+  private static final String USER_FROM_IDENTITY_PROVIDER =
+      "Expected to process command %s.%s, but the users of a hub-managed physical tenant come from"
+          + " its identity provider";
 
   @Parameter(0)
   public String name;
@@ -114,7 +119,10 @@ public final class HubManagedIdentityCommandRejectionTest {
                 command()
                     .identitySetup(
                         IdentitySetupIntent.INITIALIZE,
-                        new IdentitySetupRecord().setDefaultTenant(tenant()))));
+                        new IdentitySetupRecord().setDefaultTenant(tenant()))),
+        user(UserIntent.CREATE, () -> command().user(UserIntent.CREATE, user())),
+        user(UserIntent.UPDATE, () -> command().user(UserIntent.UPDATE, user())),
+        user(UserIntent.DELETE, () -> command().user(UserIntent.DELETE, user())));
   }
 
   @Test
@@ -148,6 +156,11 @@ public final class HubManagedIdentityCommandRejectionTest {
 
   private static Object[] hub(final Enum<?> intent, final Supplier<RecordToWrite> commandSupplier) {
     return new Object[] {name(intent), commandSupplier, NOT_FROM_HUB};
+  }
+
+  private static Object[] user(
+      final Enum<?> intent, final Supplier<RecordToWrite> commandSupplier) {
+    return new Object[] {name(intent), commandSupplier, USER_FROM_IDENTITY_PROVIDER};
   }
 
   private static String name(final Enum<?> intent) {
@@ -187,6 +200,14 @@ public final class HubManagedIdentityCommandRejectionTest {
         .setResourceMatcher(AuthorizationResourceMatcher.ID)
         .setResourceId(uid("process"))
         .setPermissionTypes(Set.of(PermissionType.READ_PROCESS_DEFINITION));
+  }
+
+  private static UserRecord user() {
+    return new UserRecord()
+        .setUsername(uid("user"))
+        .setName("user")
+        .setEmail("user@example.com")
+        .setPassword("password");
   }
 
   private static String uid(final String prefix) {
