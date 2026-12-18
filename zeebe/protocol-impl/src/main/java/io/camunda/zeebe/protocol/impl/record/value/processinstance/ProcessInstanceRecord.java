@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.agrona.DirectBuffer;
 import org.agrona.collections.IntArrayList;
+import org.agrona.collections.LongArrayList;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
@@ -73,7 +74,7 @@ public final class ProcessInstanceRecord extends MsgpackBufferValue<ProcessInsta
   long parentElementInstanceKey = -1L;
   DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
   final List<List<Long>> elementInstancePath = new ArrayList<>();
-  final List<Long> processDefinitionPath = new ArrayList<>();
+  final LongArrayList processDefinitionPath = new LongArrayList();
   final IntArrayList callingElementPath = new IntArrayList();
   final List<DirectBuffer> tags = new ArrayList<>();
   long rootProcessInstanceKey = -1L;
@@ -197,12 +198,16 @@ public final class ProcessInstanceRecord extends MsgpackBufferValue<ProcessInsta
 
   @Override
   public List<Long> getProcessDefinitionPath() {
-    return new ArrayList<>(processDefinitionPath);
+    final var path = new ArrayList<Long>(processDefinitionPath.size());
+    for (int i = 0; i < processDefinitionPath.size(); i++) {
+      path.add(processDefinitionPath.getLong(i));
+    }
+    return path;
   }
 
   public ProcessInstanceRecord setProcessDefinitionPath(final List<Long> processDefinitionPath) {
     this.processDefinitionPath.clear();
-    this.processDefinitionPath.addAll(processDefinitionPath);
+    processDefinitionPath.forEach(this.processDefinitionPath::addLong);
     return this;
   }
 
@@ -255,7 +260,7 @@ public final class ProcessInstanceRecord extends MsgpackBufferValue<ProcessInsta
   }
 
   public ProcessInstanceRecord setBusinessId(final DirectBuffer businessId) {
-    this.businessId = businessId;
+    this.businessId = new UnsafeBuffer(businessId);
     return this;
   }
 
@@ -324,7 +329,7 @@ public final class ProcessInstanceRecord extends MsgpackBufferValue<ProcessInsta
   }
 
   public ProcessInstanceRecord setBpmnProcessId(final DirectBuffer directBuffer) {
-    bpmnProcessId = directBuffer;
+    bpmnProcessId = new UnsafeBuffer(directBuffer);
     return this;
   }
 
