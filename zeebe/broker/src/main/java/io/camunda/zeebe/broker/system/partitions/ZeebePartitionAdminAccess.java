@@ -281,8 +281,10 @@ class ZeebePartitionAdminAccess implements PartitionAdminAccess {
           "partition " + partitionId + ": no migrated-by-version recorded yet");
     }
 
-    // Same comparison DbMigratorImpl itself uses to gate migrations — kept consistent so this
-    // read-only status check never disagrees with the engine's own compatibility decision.
+    // Same comparison DbMigratorImpl itself uses to gate migrations, with one known exception:
+    // DbMigratorImpl also opens state of the next minor while that minor's behavior version is not
+    // committed, which this check still reports as UNKNOWN until
+    // https://github.com/camunda/camunda/issues/73870 is done.
     final var result = VersionCompatibilityCheck.check(migratedByVersion, VersionUtil.getVersion());
     return switch (result) {
       case Compatible.SameVersion same -> migratedAndSnapshotted(same.version().toString());

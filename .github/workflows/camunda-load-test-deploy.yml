@@ -1,7 +1,7 @@
 # description: Reusable workflow that scaffolds a load test with newLoadTest.sh and installs it
 #              with `make install` on a GKE cluster. It builds nothing: the images come from
 #              the image-tag input.
-# called-by: camunda-load-test.yml
+# called-by: camunda-load-test.yml (main, and every stable branch through @main)
 # type: CI
 # owner: @camunda/reliability-testing
 #

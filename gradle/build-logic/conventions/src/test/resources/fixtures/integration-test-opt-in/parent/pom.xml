@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Stub of the monorepo parent POM; java-conventions reads the error-prone checks from it. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.camunda</groupId>
+  <artifactId>fixture-parent</artifactId>
+  <version>1.0</version>
+  <properties>
+    <error-prone.checks></error-prone.checks>
+  </properties>
+</project>

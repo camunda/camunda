@@ -24,7 +24,8 @@ public enum ReasonCode {
   UNRECOVERABLE_SWAP("unrecoverable_swap"),
   SWAP_CONFLICT("swap_conflict"),
   FRESH_NONEMPTY_INDEX("fresh_nonempty_index"),
-  COPY_NOT_VERIFIED("copy_not_verified");
+  COPY_NOT_VERIFIED("copy_not_verified"),
+  SUPERSEDED("superseded");
 
   private final String code;
 

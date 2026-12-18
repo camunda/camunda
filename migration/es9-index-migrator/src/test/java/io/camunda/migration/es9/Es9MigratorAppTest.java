@@ -42,6 +42,7 @@ final class Es9MigratorAppTest {
     assertThat(ExitCode.of(new ModeResult.Done()).code()).isEqualTo(0);
     assertThat(ExitCode.of(new ModeResult.NeedsHumanClean("r")).code()).isEqualTo(10);
     assertThat(ExitCode.of(new ModeResult.NeedsHumanUnclean("r")).code()).isEqualTo(20);
+    assertThat(ExitCode.of(new ModeResult.Superseded("r")).code()).isEqualTo(75);
   }
 
   @Test
@@ -60,7 +61,8 @@ final class Es9MigratorAppTest {
         .isNotIn(
             ExitCode.DONE.code(),
             ExitCode.NEEDS_HUMAN_CLEAN.code(),
-            ExitCode.NEEDS_HUMAN_UNCLEAN.code());
+            ExitCode.NEEDS_HUMAN_UNCLEAN.code(),
+            ExitCode.SUPERSEDED.code());
   }
 
   @ParameterizedTest

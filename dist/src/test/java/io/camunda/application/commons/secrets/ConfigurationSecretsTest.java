@@ -27,6 +27,8 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -91,6 +93,55 @@ class ConfigurationSecretsTest {
     assertThat(resolver.forPhysicalTenant("tenanta").getLicense().getKey())
         .isEqualTo("license-key");
     configurationSecrets.stores().close();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "secret:first, secret:second",
+    "secret:first, literal",
+    "literal, secret:second",
+    "secret:first, secret:first"
+  })
+  void shouldRejectAmbiguousExporterArgumentsWhenEitherIsAReference(
+      final String dotted, final String nested) throws IOException {
+    // given
+    writeSecret("root", "first", "first-value");
+    writeSecret("root", "second", "second-value");
+    final var environment = exporterEnvironment(dotted, nested);
+    final var camunda = bind(environment);
+    final var configurationSecrets = new ConfigurationSecrets(environment);
+
+    // when / then
+    try {
+      assertThatThrownBy(() -> configurationSecrets.resolve(camunda))
+          .hasMessageContaining("Physical tenant 'default'")
+          .hasMessageContaining("data.exporters.custom.args.auth.token")
+          .hasMessageContaining("ambiguous")
+          .hasMessageNotContaining("first-value")
+          .hasMessageNotContaining("second-value")
+          .hasMessageNotContaining("literal");
+    } finally {
+      configurationSecrets.destroy();
+    }
+  }
+
+  @Test
+  void shouldKeepBothExporterArgumentsWhenNeitherIsAReference() throws IOException {
+    // given
+    writeSecret("root", "unrelated", "value");
+    final var environment = exporterEnvironment("dotted", "nested");
+    final var camunda = bind(environment);
+    final var configurationSecrets = new ConfigurationSecrets(environment);
+
+    // when / then
+    try {
+      configurationSecrets.resolve(camunda);
+      assertThat(camunda.getData().getExporters().get("custom").getArgs())
+          .containsEntry("auth.token", "dotted")
+          .containsEntry("auth", Map.of("token", "nested"));
+    } finally {
+      configurationSecrets.destroy();
+    }
   }
 
   @Test
@@ -461,6 +512,19 @@ class ConfigurationSecretsTest {
       throws IOException {
     Files.createDirectories(secrets.resolve(store));
     Files.writeString(secrets.resolve(store).resolve(name), value);
+  }
+
+  private MockEnvironment exporterEnvironment(final String dotted, final String nested) {
+    return environment(
+        Map.of(
+            "camunda.secrets.internal-config.file.path",
+            secrets.resolve("root").toString(),
+            "camunda.data.exporters.custom.class-name",
+            "com.acme.Exporter",
+            "camunda.data.exporters.custom.args.[auth.token]",
+            dotted,
+            "camunda.data.exporters.custom.args.auth.token",
+            nested));
   }
 
   private static MockEnvironment environment(final Map<String, Object> properties) {

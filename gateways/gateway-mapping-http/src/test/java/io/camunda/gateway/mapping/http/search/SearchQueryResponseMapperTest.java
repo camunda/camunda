@@ -449,7 +449,8 @@ class SearchQueryResponseMapperTest {
             50, // priority
             null, // tags
             false, // suspended
-            null); // displayName
+            null, // displayName
+            List.of()); // variables
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -538,7 +539,8 @@ class SearchQueryResponseMapperTest {
         50, // priority
         null, // tags
         false, // suspended
-        null); // displayName
+        null, // displayName
+        List.of()); // variables
   }
 
   @Test
@@ -572,7 +574,8 @@ class SearchQueryResponseMapperTest {
             50, // priority
             null, // tags
             false, // suspended
-            "Review loan for Alice"); // displayName
+            "Review loan for Alice", // displayName
+            List.of()); // variables
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -612,7 +615,8 @@ class SearchQueryResponseMapperTest {
             50, // priority
             null, // tags
             false, // suspended
-            null); // displayName
+            null, // displayName
+            List.of()); // variables
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -1329,7 +1333,8 @@ class SearchQueryResponseMapperTest {
             50, // priority
             null, // tags
             false, // suspended
-            null); // displayName
+            null, // displayName
+            List.of()); // variables
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -1369,7 +1374,8 @@ class SearchQueryResponseMapperTest {
             50, // priority
             null, // tags
             true, // suspended
-            null); // displayName
+            null, // displayName
+            List.of()); // variables
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -1409,7 +1415,8 @@ class SearchQueryResponseMapperTest {
             50, // priority
             null, // tags
             false, // suspended
-            null); // displayName
+            null, // displayName
+            List.of()); // variables
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);

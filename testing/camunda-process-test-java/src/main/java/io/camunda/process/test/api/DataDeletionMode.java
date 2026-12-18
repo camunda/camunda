@@ -20,6 +20,9 @@ public enum DataDeletionMode {
   /** Purges the full cluster state after each test (default). */
   CLUSTER_PURGE,
 
+  /** Cancels the active process instances that were started during the test case. */
+  CANCEL_PROCESS_INSTANCES,
+
   /** Skips runtime data deletion after each test. */
   NONE
 }

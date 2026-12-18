@@ -14,9 +14,6 @@ inputs:
   vault-address:
     description: Vault URL to retrieve secrets from
     required: false
-  vault-jwt-role:
-    description: 'Vault JWT role; the job needs id-token: write'
-    required: false
   vault-jwt-path:
     description: 'Vault JWT auth backend path'
     required: false
@@ -90,6 +87,7 @@ runs:
         path: ${{ inputs.vault-jwt-path }}
         role: smx-gha-c8run
         jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
+        exportEnv: false
         secrets: |
           secret/data/products/smx/ci/nexus-c8run USER | NEXUS_USERNAME;
           secret/data/products/smx/ci/nexus-c8run PASSWORD | NEXUS_PASSWORD;
@@ -142,7 +140,7 @@ runs:
       if: ${{ inputs.source-build == 'true' }}
       with:
         vault-address: ${{ inputs.vault-address }}
-        vault-jwt-role: ${{ inputs.vault-jwt-role }}
+        vault-jwt-role: smx-gha-c8run
         vault-jwt-path: ${{ inputs.vault-jwt-path }}
         vault-jwt-audience: ${{ inputs.vault-jwt-audience }}
 

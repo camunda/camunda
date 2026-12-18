@@ -15,6 +15,7 @@ import io.camunda.zeebe.broker.exporter.util.ControlledTestExporter;
 import io.camunda.zeebe.broker.exporter.util.ExternalExporter;
 import io.camunda.zeebe.broker.exporter.util.TestExporterFactory;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
+import io.camunda.zeebe.exporter.api.CredentialArguments;
 import io.camunda.zeebe.exporter.api.Exporter;
 import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.protocol.record.Record;
@@ -24,6 +25,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.bytebuddy.ByteBuddy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -211,11 +213,137 @@ final class ExporterRepositoryTest {
    * <p>NOTE: this class must also be public in order for the generated external exporter to
    * subclass it
    */
+  @Test
+  void shouldReplaceTheArgumentsOfAnExporter() throws ExporterLoadException {
+    // given
+    final var current =
+        repository.validateAndAddExporterDescriptor(
+            "exporter", ArgumentsCheckingExporter.class, Map.of("key", "value"));
+
+    // when
+    final var replaced = repository.replaceArguments("exporter", Map.of("key", "new"));
+
+    // then
+    assertThat(repository.getExporters().get("exporter")).isSameAs(replaced);
+    assertThat(replaced.getConfiguration().arguments()).isEqualTo(Map.of("key", "new"));
+    assertThat(replaced.isSameTypeAs(current)).isTrue();
+  }
+
+  @Test
+  void shouldKeepTheArgumentsWhenTheExporterRejectsTheNewOnes() throws ExporterLoadException {
+    // given
+    final var current =
+        repository.validateAndAddExporterDescriptor(
+            "exporter", ArgumentsCheckingExporter.class, Map.of("key", "value"));
+
+    // when
+    assertThatThrownBy(() -> repository.replaceArguments("exporter", Map.of("invalid", true)))
+        .isInstanceOf(ExporterLoadException.class)
+        .hasCauseInstanceOf(IllegalArgumentException.class);
+
+    // then
+    assertThat(repository.getExporters().get("exporter")).isSameAs(current);
+  }
+
+  @Test
+  void shouldNotReplaceTheArgumentsOfAnExporterThatIsNotLoaded() {
+    // when / then
+    assertThatThrownBy(() -> repository.replaceArguments("exporter", Map.of()))
+        .isInstanceOf(ExporterLoadException.class);
+    assertThat(repository.getExporters()).isEmpty();
+  }
+
+  @Test
+  void shouldReplaceTheArgumentsOfAnExternalExporter(final @TempDir File tempDir) throws Exception {
+    // given
+    final var exporterClass = ExternalExporter.createUnloadedExporterClass();
+    final var jarFile = exporterClass.toJar(new File(tempDir, "exporter.jar"));
+    final var config = new ExporterCfg();
+    config.setClassName(ExternalExporter.EXPORTER_CLASS_NAME);
+    config.setJarPath(jarFile.getAbsolutePath());
+    config.setArgs(Map.of("foo", 1));
+    final var current = repository.load("external", config);
+
+    // when
+    final var replaced = repository.replaceArguments("external", Map.of("foo", 2));
+
+    // then
+    assertThat(replaced.newInstance().getClass()).isSameAs(current.newInstance().getClass());
+  }
+
+  @Test
+  void shouldHaveNoDeclaredCredentialsWithoutAnExporterClass() {
+    // given
+    final var descriptor = new ExporterDescriptor("unassigned");
+
+    // when / then
+    assertThat(descriptor.credentialArguments()).isEmpty();
+  }
+
+  @Test
+  void shouldGiveTheCredentialArgumentsTheExporterDeclares() throws ExporterLoadException {
+    // when
+    final var descriptor =
+        repository.validateAndAddExporterDescriptor(
+            "exporter", CredentialDeclaringExporter.class, null);
+
+    // then
+    assertThat(descriptor.credentialArguments()).contains(Set.of("auth.token", "password"));
+  }
+
+  @Test
+  void shouldTellAnExporterThatDeclaresNoCredentialArgumentsFromOneThatDoesntSay()
+      throws ExporterLoadException {
+    // when
+    final var declaresNone =
+        repository.validateAndAddExporterDescriptor("none", NoCredentialsExporter.class, null);
+    final var doesntSay =
+        repository.validateAndAddExporterDescriptor("minimal", MinimalExporter.class, null);
+
+    // then
+    assertThat(declaresNone.credentialArguments()).contains(Set.of());
+    assertThat(doesntSay.credentialArguments()).isEmpty();
+  }
+
+  @Test
+  void shouldGiveACredentialArgumentThatIsDeclaredTwiceOnce() throws ExporterLoadException {
+    // when
+    final var descriptor =
+        repository.validateAndAddExporterDescriptor("twice", TwiceDeclaringExporter.class, null);
+
+    // then
+    assertThat(descriptor.credentialArguments()).contains(Set.of("password"));
+  }
+
+  @Test
+  void shouldGiveASubclassTheCredentialArgumentsOfTheExporterItExtends()
+      throws ExporterLoadException {
+    // when
+    final var descriptor =
+        repository.validateAndAddExporterDescriptor(
+            "subclass", CredentialDeclaringSubclass.class, null);
+
+    // then
+    assertThat(descriptor.credentialArguments()).contains(Set.of("auth.token", "password"));
+  }
+
   public static class TclValidationExporter implements Exporter {
 
     @Override
     public void configure(final Context context) throws Exception {
       Thread.currentThread().getContextClassLoader().loadClass("com.acme.Config");
+    }
+
+    @Override
+    public void export(final Record<?> record) {}
+  }
+
+  public static class ArgumentsCheckingExporter implements Exporter {
+    @Override
+    public void configure(final Context context) {
+      if (context.getConfiguration().getArguments().containsKey("invalid")) {
+        throw new IllegalArgumentException("invalid arguments");
+      }
     }
 
     @Override
@@ -228,6 +356,26 @@ final class ExporterRepositoryTest {
       throw new IllegalStateException("what");
     }
 
+    @Override
+    public void export(final Record<?> record) {}
+  }
+
+  @CredentialArguments({"auth.token", "password"})
+  public static class CredentialDeclaringExporter implements Exporter {
+    @Override
+    public void export(final Record<?> record) {}
+  }
+
+  public static class CredentialDeclaringSubclass extends CredentialDeclaringExporter {}
+
+  @CredentialArguments({"password", "password"})
+  public static class TwiceDeclaringExporter implements Exporter {
+    @Override
+    public void export(final Record<?> record) {}
+  }
+
+  @CredentialArguments({})
+  public static class NoCredentialsExporter implements Exporter {
     @Override
     public void export(final Record<?> record) {}
   }
