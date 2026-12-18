@@ -32,6 +32,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -225,6 +226,11 @@ final class InMemoryAccessStore {
     @Override
     public List<TenantDto> getAll() {
       return List.copyOf(tenants.values());
+    }
+
+    @Override
+    public List<TenantDto> getByIds(final Collection<String> tenantIds) {
+      return tenantIds.stream().map(tenants::get).filter(Objects::nonNull).toList();
     }
 
     @Override

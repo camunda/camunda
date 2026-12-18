@@ -11,6 +11,7 @@ import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.CslManagementIdentityCondition;
 import io.camunda.optimize.service.security.access.StoreAuthorizationScopeAdapter;
@@ -123,9 +124,14 @@ public class OptimizeCamundaSecurityConfig {
       final MappingRuleRepository mappingRuleRepository,
       final GroupRepository groupRepository,
       final RoleRepository roleRepository,
+      final TenantRepository tenantRepository,
       final CamundaSecurityLibraryProperties securityProperties) {
     return new StoreMembershipAdapter(
-        mappingRuleRepository, groupRepository, roleRepository, securityProperties);
+        mappingRuleRepository,
+        groupRepository,
+        roleRepository,
+        tenantRepository,
+        securityProperties);
   }
 
   /** The grants CSL checks against, read from Optimize's access store when the store decides. */
