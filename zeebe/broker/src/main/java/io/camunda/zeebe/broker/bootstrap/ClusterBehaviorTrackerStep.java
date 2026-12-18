@@ -7,7 +7,6 @@
  */
 package io.camunda.zeebe.broker.bootstrap;
 
-import io.camunda.zeebe.clusterbehavior.CapabilityCatalog;
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.clusterbehavior.localview.LocalViewFile;
 import io.camunda.zeebe.clusterbehavior.localview.LocalViewTracker;
@@ -16,14 +15,13 @@ import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.util.FileUtil;
-import io.camunda.zeebe.util.VersionUtil;
 import java.io.IOException;
 import java.nio.file.Path;
 
 /**
  * Starts the broker's {@link ClusterBehaviorTracker}, which the partitions of every physical tenant
- * share. The supported set holds every capability in this binary's {@link CapabilityCatalog}, with
- * the binary's version as behavior version.
+ * share. Its supported set is the one this binary supports, from {@link
+ * ClusterBehavior#supportedByThisBinary()}.
  *
  * <p>The tracker is a {@link LocalViewTracker}. It keeps the broker's view of the enabled
  * capabilities in a {@link LocalViewFile} in the broker's data directory, next to the cluster
@@ -57,11 +55,9 @@ public final class ClusterBehaviorTrackerStep extends AbstractBrokerStartupStep 
       return;
     }
 
-    final var supported =
-        ClusterBehavior.of(
-            VersionUtil.getSemanticVersion().orElse(ClusterBehavior.UNKNOWN_VERSION),
-            CapabilityCatalog.values());
-    final var localViewTracker = new LocalViewTracker(supported, new LocalViewFile(dataDirectory));
+    final var localViewTracker =
+        new LocalViewTracker(
+            ClusterBehavior.supportedByThisBinary(), new LocalViewFile(dataDirectory));
 
     concurrencyControl.runOnCompletion(
         brokerStartupContext
