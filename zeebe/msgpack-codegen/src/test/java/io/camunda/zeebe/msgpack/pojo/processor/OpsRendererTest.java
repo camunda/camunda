@@ -122,6 +122,6 @@ final class OpsRendererTest {
       final Presence presence,
       final ListElement element) {
     return new Property(
-        "\"" + field + "\"", type, field, javaType, false, presence, false, PojoKind.NONE, element);
+        field, type, field, javaType, false, presence, false, PojoKind.NONE, element);
   }
 }
