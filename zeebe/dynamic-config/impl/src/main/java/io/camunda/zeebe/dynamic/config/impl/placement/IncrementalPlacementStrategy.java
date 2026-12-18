@@ -9,7 +9,6 @@ package io.camunda.zeebe.dynamic.config.impl.placement;
 
 import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
-import io.camunda.zeebe.dynamic.config.impl.placement.PlacementSupport.CapacityPolicy;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -26,14 +25,13 @@ import org.jspecify.annotations.Nullable;
  * and improves balance after broker changes with positive squared-load gain moves under a
  * deterministic candidate-evaluation budget.
  */
-final class IncrementalPlacementStrategy implements PlacementStrategy {
+final class IncrementalPlacementStrategy {
 
   static final long DEFAULT_MAX_CANDIDATE_EVALUATIONS = 500_000L;
 
   private static final Tolerance PEAK_TOLERANCE = new Tolerance(2.0, 0.05);
   private static final Tolerance VARIANCE_TOLERANCE = new Tolerance(2.0, 0.50);
 
-  private final FullGreedyPlacementStrategy fullGreedy = new FullGreedyPlacementStrategy();
   private final long maxCandidateEvaluations;
 
   IncrementalPlacementStrategy() {
@@ -48,8 +46,21 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
     this.maxCandidateEvaluations = maxCandidateEvaluations;
   }
 
-  @Override
-  public ZonePlacement plan(final ZoneState current, final DesiredZone desired) {
+  ZonePlacement planFromScratch(final DesiredZone desired) {
+    PlacementSupport.validateFeasibilityLowerBounds(desired);
+    final var target = fromScratch(desired, CapacityPolicy.ENFORCE).toPlacement();
+    PlacementSupport.verifyTargetInvariants(target, desired);
+    return target;
+  }
+
+  private WorkingState fromScratch(final DesiredZone desired, final CapacityPolicy policy) {
+    final var empty = ZoneState.empty();
+    final var state = WorkingState.retainExisting(empty, desired);
+    new ZonePlanner(empty, desired).placeMissingReplicas(state, policy);
+    return state;
+  }
+
+  ZonePlacement plan(final ZoneState current, final DesiredZone desired) {
     return planWithStats(current, desired).placement();
   }
 
@@ -121,6 +132,11 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
     }
   }
 
+  private enum CapacityPolicy {
+    ENFORCE,
+    ALLOW_OVERLOAD
+  }
+
   private enum PlanSource {
     INCREMENTAL,
     FULL_GREEDY_FALLBACK
@@ -156,7 +172,12 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
 
     private PlanResult plan() {
       final var original = WorkingState.retainExisting(current, desired);
-      placeMissingReplicas(original);
+      final boolean canRepair =
+          hasBrokerChanges
+              || !increasedShareTenants.isEmpty()
+              || original.maxLoad() > desired.brokerCapacity();
+      placeMissingReplicas(
+          original, canRepair ? CapacityPolicy.ALLOW_OVERLOAD : CapacityPolicy.ENFORCE);
 
       boolean tenantOnly =
           !increasedShareTenants.isEmpty() && original.maxLoad() > desired.brokerCapacity();
@@ -197,68 +218,34 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
       return finish(target);
     }
 
-    private void placeMissingReplicas(final WorkingState state) {
+    private void placeMissingReplicas(
+        final WorkingState state, final CapacityPolicy capacityPolicy) {
       final int rf = desired.replicationFactor();
       final var missing = new ArrayList<PartitionId>();
-      for (final PartitionId partitionId : desired.partitions()) {
-        if (state.hostsOf(partitionId).size() < rf) {
-          missing.add(partitionId);
+      for (final var partition : desired.partitions()) {
+        if (state.hostsOf(partition).size() < rf) {
+          missing.add(partition);
         }
-      }
-      if (missing.isEmpty()) {
-        return;
       }
 
-      // Pure tenant additions must fit without moving existing replicas or exceeding capacity.
-      final CapacityPolicy capacityPolicy =
-          !hasBrokerChanges
-                  && increasedShareTenants.isEmpty()
-                  && state.maxLoad() <= desired.brokerCapacity()
-              ? CapacityPolicy.ENFORCE
-              : CapacityPolicy.ALLOW_OVERLOAD;
-      final List<PartitionId> orderedMissing =
-          PlacementSupport.sortPartitionsByShareDescending(missing, desired);
-
-      for (final PartitionId partitionId : orderedMissing) {
-        final long share = desired.shareOf(partitionId);
-        final Set<MemberId> hosts = state.hostsOf(partitionId);
-        while (hosts.size() < rf) {
-          sortDestinations(state);
-          final MemberId chosen =
-              selectPlacementBroker(hosts, state, partitionId, share, capacityPolicy);
-          state.addReplica(partitionId, chosen, share);
+      final Comparator<MemberId> byLoad = (left, right) -> compareDestinations(left, right, state);
+      for (final var partition :
+          PlacementSupport.sortPartitionsByShareDescending(missing, desired)) {
+        final long share = desired.shareOf(partition);
+        final var selected =
+            GreedyReplicaSelector.select(desired.brokers(), state.hostsOf(partition), rf, byLoad);
+        for (final var broker : selected) {
+          if (capacityPolicy == CapacityPolicy.ENFORCE
+              && state.loadOf(broker) > desired.brokerCapacity() - share) {
+            throw InfeasiblePlacementException.noPlanFound(
+                "could not place partition "
+                    + partition
+                    + " without moving existing replicas or exceeding broker capacity "
+                    + desired.brokerCapacity());
+          }
+          state.addReplica(partition, broker, share);
         }
       }
-    }
-
-    private MemberId selectPlacementBroker(
-        final Set<MemberId> hosts,
-        final WorkingState state,
-        final PartitionId partitionId,
-        final long share,
-        final CapacityPolicy capacityPolicy) {
-      final long capacity = desired.brokerCapacity();
-      MemberId fallbackLowest = null;
-      for (final MemberId broker : brokersAscending) {
-        if (hosts.contains(broker)) {
-          continue;
-        }
-        if (fallbackLowest == null) {
-          fallbackLowest = broker;
-        }
-        if (state.loadOf(broker) <= capacity - share) {
-          return broker;
-        }
-      }
-      if (capacityPolicy == CapacityPolicy.ENFORCE) {
-        throw InfeasiblePlacementException.noPlanFound(
-            "could not place partition "
-                + partitionId
-                + " without moving existing replicas or exceeding broker capacity "
-                + capacity);
-      }
-      return Objects.requireNonNull(
-          fallbackLowest, "No eligible broker left for partition " + partitionId);
     }
 
     private Set<PartitionId> partitionsOfIncreasedTenants() {
@@ -331,15 +318,10 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
 
     private BalanceGoal balanceGoal() {
       final long capacity = desired.brokerCapacity();
-      final var referenceLayout =
-          PlacementSupport.greedyDescendingShareLayout(desired, CapacityPolicy.ALLOW_OVERLOAD);
-      final var referenceLoads =
-          PlacementSupport.computeLoads(desired.brokers(), referenceLayout, desired);
-      final double maxPeakPct =
-          PEAK_TOLERANCE.upperBound(PlacementSupport.peakUtilizationPct(referenceLoads, capacity));
+      final var reference = fromScratch(desired, CapacityPolicy.ALLOW_OVERLOAD);
+      final double maxPeakPct = PEAK_TOLERANCE.upperBound(reference.peakUtilizationPct(capacity));
       final double maxVariancePctSq =
-          VARIANCE_TOLERANCE.upperBound(
-              PlacementSupport.utilizationVariancePctSq(referenceLoads, capacity));
+          VARIANCE_TOLERANCE.upperBound(reference.utilizationVariancePctSq(capacity));
 
       return new BalanceGoal(
           capacity,
@@ -422,7 +404,7 @@ final class IncrementalPlacementStrategy implements PlacementStrategy {
 
     private PlanResult fallbackToFullGreedyOrThrow(final String detail) {
       try {
-        final ZonePlacement fallbackTarget = fullGreedy.plan(current, desired);
+        final ZonePlacement fallbackTarget = planFromScratch(desired);
         return new PlanResult(
             fallbackTarget, candidateEvaluations, budgetExhausted, PlanSource.FULL_GREEDY_FALLBACK);
       } catch (final InfeasiblePlacementException fallbackFailure) {

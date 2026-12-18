@@ -25,8 +25,31 @@ import org.junit.jupiter.api.Test;
 
 final class PlacementStrategyTest {
 
-  private final FullGreedyPlacementStrategy fullGreedy = new FullGreedyPlacementStrategy();
   private final IncrementalPlacementStrategy incremental = new IncrementalPlacementStrategy();
+
+  @Test
+  void shouldSkipTheLeastLoadedBrokerWhenItAlreadyHostsThePartition() {
+    // given
+    final var light = new PartitionId("light", 1);
+    final var heavy = new PartitionId("heavy", 1);
+    final var shares = Map.of("light", 1L, "heavy", 8L);
+    final var current =
+        new ZoneState(
+            brokers(4),
+            shares,
+            new ZonePlacement(
+                Map.of(
+                    light, Set.of(MemberId.from(0), MemberId.from(3)),
+                    heavy, Set.of(MemberId.from(1), MemberId.from(2)))));
+    final var desired = new DesiredZone(brokers(3), 10L, 2, shares, Set.of(light, heavy));
+
+    // when
+    final var target = incremental.plan(current, desired);
+
+    // then
+    assertThat(target.hostsOf(light)).containsExactlyInAnyOrder(MemberId.from(0), MemberId.from(1));
+    assertThat(target.copiedReplicasFrom(current.placement())).isEqualTo(1);
+  }
 
   @Test
   void shouldMatchFullGreedyOnInitialPlacement() {
@@ -41,7 +64,7 @@ final class PlacementStrategyTest {
     final var desired = new DesiredZone(brokers, 50L, 3, shares, partitions);
 
     // when
-    final var fullTarget = fullGreedy.plan(ZoneState.empty(), desired);
+    final var fullTarget = incremental.planFromScratch(desired);
     final var incResult = incremental.planWithStats(ZoneState.empty(), desired);
 
     // then
@@ -83,8 +106,8 @@ final class PlacementStrategyTest {
     // when
     final var initialA = incremental.plan(ZoneState.empty(), desiredA);
     final var initialB = incremental.plan(ZoneState.empty(), desiredB);
-    final var fullA = fullGreedy.plan(ZoneState.empty(), desiredA);
-    final var fullB = fullGreedy.plan(ZoneState.empty(), desiredB);
+    final var fullA = incremental.planFromScratch(desiredA);
+    final var fullB = incremental.planFromScratch(desiredB);
 
     // then
     assertThat(initialA).isEqualTo(initialB);
@@ -408,7 +431,8 @@ final class PlacementStrategyTest {
       assertThat(loads.get(added)).as("added broker %s must be populated", added).isPositive();
     }
     assertThat(target.copiedReplicasFrom(initialPlacement))
-        .isLessThan(fullGreedy.plan(current, scaledDesired).copiedReplicasFrom(initialPlacement));
+        .isLessThan(
+            incremental.planFromScratch(scaledDesired).copiedReplicasFrom(initialPlacement));
   }
 
   @Test
@@ -585,7 +609,7 @@ final class PlacementStrategyTest {
           .hasMessageStartingWith("Infeasible placement:")
           .extracting(e -> ((InfeasiblePlacementException) e).reason())
           .isEqualTo(Reason.PROVEN_INFEASIBLE);
-      assertThatThrownBy(() -> fullGreedy.plan(ZoneState.empty(), infeasible))
+      assertThatThrownBy(() -> incremental.planFromScratch(infeasible))
           .isInstanceOf(InfeasiblePlacementException.class)
           .hasMessageStartingWith("Infeasible placement:")
           .extracting(e -> ((InfeasiblePlacementException) e).reason())

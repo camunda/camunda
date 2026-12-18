@@ -44,7 +44,7 @@ record PlacementWorkload(Map<String, Long> shares, Set<PartitionId> partitions) 
   }
 
   ZonePlacement placeSequentially(
-      final PlacementStrategy strategy, final Set<MemberId> brokers, final int rf) {
+      final IncrementalPlacementStrategy strategy, final Set<MemberId> brokers, final int rf) {
     ZoneState current = new ZoneState(brokers, Map.of(), ZonePlacement.empty());
     final var sharesSoFar = new LinkedHashMap<String, Long>();
     final var partitionsSoFar = new LinkedHashSet<PartitionId>();

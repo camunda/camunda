@@ -10,25 +10,18 @@ package io.camunda.zeebe.dynamic.config.impl.placement;
 import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
 import java.math.BigInteger;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** Shared validation, load accounting, metric, and full-greedy helpers for zone-local placement. */
+/** Shared validation, load accounting, and metric helpers for zone-local placement. */
 final class PlacementSupport {
 
   private PlacementSupport() {}
-
-  enum CapacityPolicy {
-    ENFORCE,
-    ALLOW_OVERLOAD
-  }
 
   static void validateFeasibilityLowerBounds(final DesiredZone desired) {
     if (desired.partitions().isEmpty()) {
@@ -98,47 +91,6 @@ final class PlacementSupport {
       }
     }
     return loads;
-  }
-
-  static Map<PartitionId, Set<MemberId>> greedyDescendingShareLayout(
-      final DesiredZone desired, final CapacityPolicy capacityPolicy) {
-    final var loads = new LinkedHashMap<MemberId, Long>(desired.brokers().size());
-    for (final MemberId broker : desired.brokers()) {
-      loads.put(broker, 0L);
-    }
-
-    final int rf = desired.replicationFactor();
-    final long capacity = desired.brokerCapacity();
-    final List<PartitionId> orderedPartitions =
-        sortPartitionsByShareDescending(desired.partitions(), desired);
-    final var layout = new LinkedHashMap<PartitionId, Set<MemberId>>(orderedPartitions.size());
-    final var brokerOrder = new ArrayList<>(desired.brokers());
-    final Comparator<MemberId> byLoadThenId =
-        Comparator.<MemberId>comparingLong(broker -> loadOf(loads, broker))
-            .thenComparing(MemberId.ID_COMPARATOR);
-
-    for (final PartitionId partitionId : orderedPartitions) {
-      final long share = desired.shareOf(partitionId);
-      brokerOrder.sort(byLoadThenId);
-      final var hosts = new LinkedHashSet<MemberId>(rf);
-      for (int i = 0; i < rf; i++) {
-        final MemberId broker = brokerOrder.get(i);
-        final long currentLoad = loadOf(loads, broker);
-        if (capacityPolicy == CapacityPolicy.ENFORCE && currentLoad > capacity - share) {
-          throw InfeasiblePlacementException.noPlanFound(
-              "full greedy descending-share placement could not fit partition "
-                  + partitionId
-                  + " (share "
-                  + share
-                  + ") within broker capacity "
-                  + capacity);
-        }
-        loads.put(broker, Math.addExact(currentLoad, share));
-        hosts.add(broker);
-      }
-      layout.put(partitionId, hosts);
-    }
-    return layout;
   }
 
   static long loadOf(final Map<MemberId, Long> loads, final MemberId broker) {

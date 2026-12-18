@@ -26,7 +26,6 @@ import net.jqwik.api.constraints.IntRange;
 /** Property-based tests checking hard invariants and behavioral contracts across random inputs. */
 final class PlacementStrategyPropertyTest {
 
-  private final FullGreedyPlacementStrategy fullGreedy = new FullGreedyPlacementStrategy();
   private final IncrementalPlacementStrategy incremental = new IncrementalPlacementStrategy();
 
   @Property(tries = 50)
@@ -46,9 +45,9 @@ final class PlacementStrategyPropertyTest {
         new DesiredZone(brokers, capacity, rf, workload.shares(), workload.partitions());
 
     // when
-    final var target = fullGreedy.plan(ZoneState.empty(), desired);
+    final var target = incremental.planFromScratch(desired);
     final var shuffledDesired = shuffleDesired(desired, new Random(seed ^ 0x9E3779B97F4A7C15L));
-    final var shuffledTarget = fullGreedy.plan(ZoneState.empty(), shuffledDesired);
+    final var shuffledTarget = incremental.planFromScratch(shuffledDesired);
 
     // then
     assertHardInvariants(target, desired);

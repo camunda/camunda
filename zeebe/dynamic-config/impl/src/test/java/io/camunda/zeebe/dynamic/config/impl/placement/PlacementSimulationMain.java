@@ -22,9 +22,9 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Standalone seeded simulation comparing {@link IncrementalPlacementStrategy} against {@link
- * FullGreedyPlacementStrategy} across realistic tenant counts, single and mixed-RF multi-zone
- * topologies, scale changes, share increases, and tenant additions.
+ * Standalone seeded simulation comparing {@link IncrementalPlacementStrategy} against its
+ * from-scratch placement across realistic tenant counts, single and mixed-RF multi-zone topologies,
+ * scale changes, share increases, and tenant additions.
  */
 public final class PlacementSimulationMain {
 
@@ -40,7 +40,6 @@ public final class PlacementSimulationMain {
               "mixed-15x2+9x1",
               List.of(new ZoneSpec("zone-a", 15, 2), new ZoneSpec("zone-b", 9, 1))));
 
-  private final FullGreedyPlacementStrategy fullGreedy = new FullGreedyPlacementStrategy();
   private final IncrementalPlacementStrategy incremental = new IncrementalPlacementStrategy();
 
   private PlacementSimulationMain() {}
@@ -291,8 +290,7 @@ public final class PlacementSimulationMain {
     final var targets = new ArrayList<ZonePlacement>(zoneCount);
     for (int i = 0; i < zoneCount; i++) {
       try {
-        final var target =
-            fullGreedy.plan(transition.initialZones().get(i), transition.desiredZones().get(i));
+        final var target = incremental.planFromScratch(transition.desiredZones().get(i));
         PlacementSupport.verifyTargetInvariants(target, transition.desiredZones().get(i));
         targets.add(target);
       } catch (final InfeasiblePlacementException e) {
