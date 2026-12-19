@@ -39,6 +39,10 @@ settings, the authentication method and the job worker defaults. The credential 
 client (`auth` apart from its method, `mtls`, `cluster-variables`, the Optimize client id and
 secret) are not listed.
 
+The extra BPMN models given as indexed environment variables (`LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_`,
+which Spring Boot cannot bind) are listed as `load-tester.starter.extra-bpmn-models`, read the way the
+starter reads them.
+
 A new setting of the load tester has to be added to the list or hidden in
 `EffectiveConfigListenerSettingsTest`, which fails otherwise. A setting of the client library has to
 be added to the list to show up in the log.

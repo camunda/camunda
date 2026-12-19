@@ -126,6 +126,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static final String LOAD_TESTER = "load-tester";
   private static final String STARTER_PREFIX = "load-tester.starter";
   private static final String STARTER_PROFILE = "starter";
+  private static final String EXTRA_BPMN_MODELS = STARTER_PREFIX + ".extra-bpmn-models";
   private static final Bindable<List<String>> TEXTS = Bindable.listOf(String.class);
   private static final Pattern CLIENT_NAME = Pattern.compile("[a-z0-9-]+");
   private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._/,-]*");
@@ -155,6 +156,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     clientPrefixes(environment)
         .forEach(prefix -> entries.putAll(valuesOf(binder, prefix, CLIENT_SETTINGS)));
     entries.putAll(valuesOf(binder, LOAD_TESTER, LOAD_TESTER_SETTINGS));
+    if (entries.getOrDefault(EXTRA_BPMN_MODELS, "").isEmpty()) {
+      extraBpmnModelsOfVariables(environment)
+          .ifPresent(models -> entries.put(EXTRA_BPMN_MODELS, models));
+    }
     if (environment.acceptsProfiles(Profiles.of(STARTER_PROFILE))) {
       maxInFlightRequests(binder)
           .ifPresent(value -> entries.put(STARTER_PREFIX + ".max-in-flight-requests", value));
@@ -213,7 +218,19 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     if (setting.isAddress()) {
       return addressWithoutCredentials(value);
     }
+    return plain(value);
+  }
+
+  private static String plain(final String value) {
     return PLAIN.matcher(value).matches() ? value : MASKED;
+  }
+
+  private static Optional<String> extraBpmnModelsOfVariables(
+      final ConfigurableEnvironment environment) {
+    final var models =
+        StarterProperties.extraBpmnModelsOfVariables(
+            name -> Objects.toString(environment.getSystemEnvironment().get(name), null));
+    return models.isEmpty() ? Optional.empty() : Optional.of(plain(String.join(",", models)));
   }
 
   private static Optional<String> maxInFlightRequests(final Binder binder) {
