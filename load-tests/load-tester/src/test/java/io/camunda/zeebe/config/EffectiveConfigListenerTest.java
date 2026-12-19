@@ -784,6 +784,34 @@ class EffectiveConfigListenerTest {
     }
   }
 
+  @Test
+  @Timeout(30)
+  void shouldDescribeASettingThatIsGivenByItsLegacyName() {
+    // given
+    final var logged = new ArrayList<String>();
+    final var listener =
+        new EffectiveConfigListener() {
+          @Override
+          void log(final String description) {
+            logged.add(description);
+          }
+        };
+
+    // when
+    try (final var ignored =
+        new SpringApplicationBuilder(WaitingForTheCluster.class)
+            .web(WebApplicationType.NONE)
+            .listeners(listener)
+            .run("--zeebe.client.job.poll-interval=7s")) {
+
+      // then
+      assertThat(logged)
+          .singleElement()
+          .asString()
+          .contains("camunda.client.worker.defaults.poll-interval=7s");
+    }
+  }
+
   private static List<String> addressesContaining(final String password) {
     final var addresses = new ArrayList<String>();
     for (final var scheme :
