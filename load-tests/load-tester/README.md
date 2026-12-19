@@ -60,6 +60,12 @@ and port, with its path shown as `/****` unless it is empty or `/`. It is `****`
 scheme or host, a port above 65535, or an `@` that is not its single user info separator, and so is
 a value that cannot be resolved.
 
+The value of a listed setting is printed as the application resolves it. A credential written into a
+listed setting, or a placeholder in it that points at one (`${camunda.client.auth.client-secret}`
+or the name of a secret environment variable), is therefore printed too, as nothing tells such a
+placeholder from any other. The listed settings are not credentials, so a credential does not
+belong in them.
+
 ## Camunda clients
 
 The starter uses two clients:
