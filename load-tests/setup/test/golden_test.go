@@ -119,8 +119,9 @@ var defaultScenarios = []scenario{
 	{Name: "opensearch-stable", Storage: "opensearch", Optimize: true, Stable: true},
 	{Name: "rdbms-stable", Storage: "postgresql", Optimize: false, Stable: true},
 	{Name: "stress", Storage: "elasticsearch", Optimize: true, Stable: false, Workload: "stress"},
-	// The stress rate depends on the storage (650 PI/s for none, 300 otherwise), see common.mk.
+	// The stress rate depends on the storage (650 PI/s for Elasticsearch and none, 550 otherwise), see common.mk.
 	{Name: "stress-none", Storage: "none", Optimize: false, Stable: false, Workload: "stress"},
+	{Name: "stress-rdbms", Storage: "postgresql", Optimize: false, Stable: false, Workload: "stress"},
 	// The stress workload scenarios above render only the load-test-setup chart. This one renders
 	// the platform chart with scenario=stress and keeps only the broker ConfigMap, so the stress
 	// overrides that land in the broker configuration (consistency checks off, 1m archiver
