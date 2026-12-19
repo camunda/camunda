@@ -66,7 +66,8 @@ public final class SnapshotArchive {
           .thenComparingLong(SnapshotManifest::lastFollowupEventPosition)
           .thenComparing(SnapshotManifest::snapshotId);
 
-  private static final Comparator<ArchivedSnapshot> NEWEST_FIRST =
+  /** Shared by discovery and retention so they agree on which snapshot supersedes another. */
+  public static final Comparator<ArchivedSnapshot> NEWEST_FIRST =
       Comparator.comparing(ArchivedSnapshot::manifest, MANIFEST_ORDER).reversed();
 
   private final ObjectStore objectStore;
