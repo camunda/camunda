@@ -1893,6 +1893,17 @@ jobs:
           maven-extra-args: -T1C -PskipFrontendBuild
       - name: Create build output log file
         run: echo "BUILD_OUTPUT_FILE_PATH=$(mktemp)" >> "$GITHUB_ENV"
+      # A slow mcr.microsoft.com pull inside Testcontainers eats the 20 min job budget before any
+      # test runs (INC-9839). Pull here with a timeout and retry instead. Keep the tag in sync
+      # with MSSQLReplicationClusterContainer.
+      - name: Pre-pull MSSQL image
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          max_attempts: 3
+          retry_wait_seconds: 30
+          timeout_minutes: 5
+          shell: bash
+          command: docker pull mcr.microsoft.com/mssql/server:2025-CU5-ubuntu-22.04
       # Run the async-replication integration tests (tag "async-repl"), split out of the
       # general RDBMS ITs job so it only runs when replication-related code actually changes.
       - name: Maven Test Build Async Replication
@@ -2058,6 +2069,18 @@ jobs:
           push: true
       - name: Create build output log file
         run: echo "BUILD_OUTPUT_FILE_PATH=$(mktemp)" >> "$GITHUB_ENV"
+      # A slow mcr.microsoft.com pull inside Testcontainers eats the failsafe fork budget
+      # (failsafe.timeout=1200) and kills the fork with no failed test (INC-9839). Pull here with
+      # a timeout and retry so a slow pull fails fast and no longer counts against that budget.
+      - name: Pre-pull Azurite image
+        if: matrix.group == 'root'
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          max_attempts: 3
+          retry_wait_seconds: 30
+          timeout_minutes: 5
+          shell: bash
+          command: docker pull mcr.microsoft.com/azure-storage/azurite
       - name: Maven Test Build Integration
         env:
           GH_TOKEN: ${{ github.token }}
