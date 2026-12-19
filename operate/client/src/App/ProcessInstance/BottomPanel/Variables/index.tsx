@@ -75,10 +75,10 @@ const Variables: React.FC<Props> = observer(
       : initialValues === undefined ||
         Object.values(initialValues).length === 0;
 
-    useEffect(() => {
-      const isSelectedInstanceRunning =
-        flowNodeMetaDataStore.isSelectedInstanceRunning;
+    const isSelectedInstanceRunning =
+      flowNodeMetaDataStore.isSelectedInstanceRunning;
 
+    useEffect(() => {
       if (!isProcessInstanceRunning) {
         setFooterVariant('disabled');
         return;
@@ -100,6 +100,7 @@ const Variables: React.FC<Props> = observer(
       initialValues,
       isViewMode,
       isRootNodeSelected,
+      isSelectedInstanceRunning,
     ]);
 
     if (displayStatus === 'no-content') {
