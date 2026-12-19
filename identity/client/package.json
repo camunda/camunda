@@ -45,7 +45,7 @@
     "react-dom": "19.3.1",
     "react-hook-form": "7.93.0",
     "react-i18next": "18.0.3",
-    "react-router-dom": "7.18.7",
+    "react-router-dom": "7.18.8",
     "react-transition-group": "4.4.5",
     "styled-components": "6.7.0",
     "zod": "4.6.7"
