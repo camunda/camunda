@@ -39,7 +39,8 @@ every `camunda.clients.<name>`) its addresses, mode, connection, request and mes
 authentication method and every job worker default. Not listed are the credentials of a client
 (`auth` apart from its method, `mtls`, `cloud`, `ca-certificate-path`, `cluster-variables`) and of
 Optimize (client id, client secret and audience), the deployment settings of a client and the
-per-worker overrides (`worker.override`).
+per-worker overrides (`worker.override`). The settings of a client under `camunda.clients` are
+printed only when its name is made of lowercase letters, digits and dashes.
 
 The extra BPMN models given as indexed environment variables (`LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_`,
 which Spring Boot cannot bind) are listed as `load-tester.starter.extra-bpmn-models`, read the way the
