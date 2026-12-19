@@ -1010,7 +1010,7 @@ first, and record the routing of a group as soon as its root cause is known.
 1. **`.codeowners` first.** Look up every failing spec of the group in
    `/tmp/nightly-fix-agent-codeowners`, main's `.codeowners` (the last matching rule wins). Do not
    use the workspace's copy: on a `stable/<version>` branch it can predate the current owners. If
-   the specs all resolve to one team other than the suite owner `@camunda/test-automation-team`,
+   the specs all resolve to one team other than the suite owner `@camunda/qa-automation-platform`,
    that team is the owner: tier `High`, source `codeowners: <the matching rule>`. Do not read the
    runbook for that group. A workflow-level failure has no failing spec, so it starts at step 2.
 2. **Otherwise, follow `skills/route.md`** in the runbook directory, when the prompt says the

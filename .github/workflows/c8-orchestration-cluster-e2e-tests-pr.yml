@@ -1,7 +1,7 @@
 # description: Runs the C8 Orchestration Cluster E2E test suite on pull requests that change it, as jobs of this check, and comments on its failures. Non-blocking: not part of the Unified CI and not a required status check.
 # test location: /qa/c8-orchestration-cluster-e2e-test-suite
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster E2E Tests PR Check
 

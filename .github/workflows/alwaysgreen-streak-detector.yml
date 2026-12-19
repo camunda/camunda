@@ -18,7 +18,7 @@
 # ~40 min). Polling every 15 min adds at most 15 min of additional delay —
 # well within the acceptable window for a streak alert.
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: AlwaysGreen Streak Detector
 
@@ -226,7 +226,7 @@ jobs:
                 while IFS= read -r owner; do
                   [[ -z "$owner" ]] && continue
                   case "$owner" in
-                    "@camunda/test-automation-team")   mentions+=("${MEDIC_TEST_AUTOMATION}") ;;
+                    "@camunda/qa-automation-platform")   mentions+=("${MEDIC_TEST_AUTOMATION}") ;;
                     "@camunda/distribution"|"@camunda/smx") mentions+=("${MEDIC_DISTRIBUTION}") ;;
                     "@camunda/core-features")           mentions+=("${MEDIC_CORE_FEATURES}") ;;
                   esac
