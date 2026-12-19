@@ -14,18 +14,17 @@ import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.event.ApplicationPreparedEvent;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.mock.env.MockEnvironment;
-import org.springframework.util.PlaceholderResolutionException;
 
 class EffectiveConfigListenerTest {
 
@@ -48,174 +47,6 @@ class EffectiveConfigListenerTest {
         .contains("load-tester.starter.threads=3")
         .contains("camunda.client.rest-address=http://gateway:8080")
         .contains("camunda.clients.query.primary=false");
-  }
-
-  @Test
-  void shouldDescribeTheValueOfAnOverridingEnvironmentVariableOnce() {
-    // given
-    final var environment =
-        new MockEnvironment().withProperty("camunda.client.rest-address", "http://yaml:8080");
-    environment
-        .getPropertySources()
-        .addFirst(
-            new SystemEnvironmentPropertySource(
-                "systemEnvironment", Map.of("CAMUNDA_CLIENT_REST_ADDRESS", "http://env:8080")));
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .contains("camunda.client.rest-address=http://env:8080")
-        .doesNotContain("CAMUNDA_CLIENT_REST_ADDRESS");
-  }
-
-  @Test
-  void shouldDescribeAnEnvironmentVariableThatNoPropertyDeclares() {
-    // given
-    final var environment = new MockEnvironment();
-    environment
-        .getPropertySources()
-        .addFirst(
-            new SystemEnvironmentPropertySource(
-                "systemEnvironment", Map.of("CAMUNDA_CLIENT_MAX_HTTP_CONNECTIONS", "50")));
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description).contains("CAMUNDA_CLIENT_MAX_HTTP_CONNECTIONS=50");
-  }
-
-  @Test
-  void shouldNotDescribeUnrelatedProperties() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("java.class.path", "/app/secret.jar")
-            .withProperty("spring.application.name", "load-tester")
-            .withProperty("camunda.data.secondary-storage.type", "elasticsearch");
-    environment
-        .getPropertySources()
-        .addFirst(
-            new SystemEnvironmentPropertySource("systemEnvironment", Map.of("PATH", "/usr/bin")));
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description).isEmpty();
-  }
-
-  @Test
-  void shouldMaskTheValueOfSecretProperties() {
-    // given
-    final var secretKeys =
-        List.of(
-            "camunda.client.auth.password",
-            "camunda.client.auth.client-secret",
-            "camunda.client.auth.token-url",
-            "camunda.client.auth.client-assertion.keystore-password",
-            "camunda.client.mtls.key-password",
-            "camunda.client.mtls.key-passphrase",
-            "camunda.client.mtls.key",
-            "camunda.clients.main.mtls.key",
-            "camunda.client.cluster-variables.variables[0].value",
-            "camunda.clients.main.cluster-variables.variables[0].value",
-            "camunda.client.auth.method",
-            "camunda.client.auth.a-field-added-later",
-            "camunda.clients.main.auth.audience",
-            "camunda.client.mtls.key-path",
-            "camunda.client.mtls.cert-path",
-            "load-tester.optimize.client-secret",
-            "load-tester.optimize.apiKey");
-    final var environment = new MockEnvironment();
-    secretKeys.forEach(key -> environment.setProperty(key, SECRET));
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContain(SECRET)
-        .contains(
-            "camunda.client.auth=****",
-            "camunda.clients.main.auth=****",
-            "camunda.client.mtls=****",
-            "camunda.clients.main.mtls=****",
-            "camunda.client.cluster-variables=****",
-            "camunda.clients.main.cluster-variables=****",
-            "load-tester.optimize.client-secret=****",
-            "load-tester.optimize.apiKey=****")
-        .doesNotContain("key-passphrase", "client-assertion", "a-field-added-later");
-  }
-
-  @Test
-  void shouldMaskTheValueOfSecretEnvironmentVariables() {
-    // given
-    final var secretVariables =
-        List.of(
-            "CAMUNDA_CLIENT_AUTH_CLIENT_SECRET",
-            "CAMUNDA_CLIENT_MTLS_KEY",
-            "CAMUNDA_CLIENT_MTLS_KEY_PASSPHRASE",
-            "CAMUNDA_CLIENT_AUTH_METHOD",
-            "CAMUNDA_CLIENT_MTLS_CERT_PATH");
-    final var environment = new MockEnvironment();
-    environment
-        .getPropertySources()
-        .addFirst(
-            new SystemEnvironmentPropertySource(
-                "systemEnvironment",
-                secretVariables.stream().collect(Collectors.toMap(name -> name, name -> SECRET))));
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContain(SECRET)
-        .contains("CAMUNDA_CLIENT_AUTH=****", "CAMUNDA_CLIENT_MTLS=****")
-        .doesNotContain("PASSPHRASE", "CERT_PATH");
-  }
-
-  @Test
-  void shouldNotMaskPropertiesOutsideTheCredentialSettings() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("camunda.client.mode", "self-managed")
-            .withProperty("camunda.client.worker.defaults.type", "benchmark-task")
-            .withProperty("camunda.client.max-http-connections", "100")
-            .withProperty("load-tester.optimize.audience", "optimize-api")
-            .withProperty("load-tester.worker.author-name", "me");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .contains("camunda.client.mode=self-managed")
-        .contains("camunda.client.worker.defaults.type=benchmark-task")
-        .contains("camunda.client.max-http-connections=100")
-        .contains("load-tester.optimize.audience=optimize-api")
-        .contains("load-tester.worker.author-name=me");
-  }
-
-  @Test
-  void shouldNotMaskPropertiesThatOnlyHaveKeyInTheirName() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("load-tester.starter.business-key", "businessKey")
-            .withProperty("load-tester.worker.correlation-key-variable-name", "correlationKey-var");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .contains("load-tester.starter.business-key=businessKey")
-        .contains("load-tester.worker.correlation-key-variable-name=correlationKey-var");
   }
 
   @Test
@@ -270,6 +101,157 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldNeverReadASettingThatIsNotListed() {
+    // given
+    final var spellings =
+        List.of(
+            "camunda.client.auth.client-secret",
+            "camunda.client.auth.password",
+            "camunda.client.auth[0]",
+            "camunda.client.auth.client-id",
+            "camunda.client.mtls.key",
+            "camunda.client.mtls[key]",
+            "camunda.client.mtls[0].key",
+            "camunda.client.m-tls.key",
+            "camunda.client.m+tls.key",
+            "camunda.client[auth].client-secret",
+            "camunda.client.cluster-variables.name",
+            "camunda.client.cluster-variables[0]",
+            "camunda.client.zeebe.gateway-url",
+            "camunda.client.ca-certificate-path",
+            "camunda.client.override-authority",
+            "camunda.client.worker.override.task.name",
+            "camunda.client.a-credential-of-a-future-release",
+            "camunda.clients.query.auth.password",
+            "load-tester.optimize.client-secret",
+            "load-tester.optimize.client-id",
+            "load-tester.optimize.audience",
+            "load-tester.starter.api-key",
+            "load-tester.starter.api+key",
+            "load-tester.a-setting-of-a-future-release");
+    final var environment = new MockEnvironment();
+    spellings.forEach(name -> environment.setProperty(name, SECRET));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEmpty();
+  }
+
+  @Test
+  void shouldDescribeAListedSettingWhicheverWayItIsSpelled() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.restAddress", "http://camel:8080")
+            .withProperty("camunda.client.grpc-add+ress", "http://odd:26500")
+            .withProperty("load-tester.starter.RATE", "7");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .isEqualTo(
+            "camunda.client.grpc-address=http://odd:26500, "
+                + "camunda.client.rest-address=http://camel:8080, "
+                + "load-tester.starter.rate=7");
+  }
+
+  @Test
+  void shouldDescribeTheValueOfAnEnvironmentVariableOverridingAProperty() {
+    // given
+    final var environment = new MockEnvironment().withProperty("load-tester.starter.threads", "3");
+    environment
+        .getPropertySources()
+        .addFirst(
+            new SystemEnvironmentPropertySource(
+                "systemEnvironment", Map.of("LOAD_TESTER_STARTER_THREADS", "5")));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEqualTo("load-tester.starter.threads=5");
+  }
+
+  @Test
+  void shouldDescribeTheEnvironmentVariablesOfASettingWithADashInItsName() {
+    // given
+    final var environment = new MockEnvironment();
+    environment
+        .getPropertySources()
+        .addFirst(
+            new SystemEnvironmentPropertySource(
+                "systemEnvironment",
+                Map.of(
+                    "CAMUNDA_CLIENT_RESTADDRESS", "http://first:8080",
+                    "CAMUNDA_CLIENT_GRPC_ADDRESS", "http://second:26500")));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .isEqualTo(
+            "camunda.client.grpc-address=http://second:26500, "
+                + "camunda.client.rest-address=http://first:8080");
+  }
+
+  @Test
+  void shouldDescribeTheSettingsOfEachNamedClient() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.clients.main.primary", "true")
+            .withProperty("camunda.clients.query.primary", "false")
+            .withProperty("camunda.clients.query.max-http-connections", "50")
+            .withProperty("camunda.clients.query.auth.client-secret", SECRET);
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .isEqualTo(
+            "camunda.clients.main.primary=true, "
+                + "camunda.clients.query.max-http-connections=50, "
+                + "camunda.clients.query.primary=false");
+  }
+
+  @Test
+  void shouldNotLetTheNameOfAClientBreakTheLine() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.clients[first\nsecond].primary", "true")
+            .withProperty("camunda.clients.Third_Name.primary", "true");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).doesNotContain("\n").doesNotContain("first").doesNotContain("Third");
+  }
+
+  @Test
+  void shouldDescribeThePlainSettingsNextToTheCredentialsOfTheSameSection() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.auth.method", "oidc")
+            .withProperty("camunda.client.auth.client-secret", SECRET)
+            .withProperty("camunda.client.auth.token-url", "https://idp/token/" + SECRET);
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEqualTo("camunda.client.auth.method=oidc");
+  }
+
+  @Test
   void shouldKeepTheDescriptionOnOneLine() {
     // given
     final var environment =
@@ -288,17 +270,10 @@ class EffectiveConfigListenerTest {
   @Test
   void shouldNotFailTheStartupWhenThePropertiesCannotBeRead() {
     // given
-    final var environment =
-        new MockEnvironment() {
-          @Override
-          public String getProperty(final String key) {
-            throw new IllegalStateException("cannot resolve " + key);
-          }
-        }.withProperty("load-tester.starter.threads", "3");
     final var listener = new EffectiveConfigListener();
 
     // when / then
-    assertThatCode(() -> listener.onApplicationEvent(preparedEventOf(environment)))
+    assertThatCode(() -> listener.onApplicationEvent(unreadableEvent("cannot read")))
         .doesNotThrowAnyException();
   }
 
@@ -367,85 +342,6 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldMaskCredentialsWhoseNameHasCharactersThatBindingIgnores() {
-    // given
-    final var spellings =
-        List.of(
-            "load-tester.optimize.client-se+cret",
-            "load-tester.optimize.client-se~cret",
-            "load-tester.optimize.client-se!cret",
-            "load-tester.optimize.client-se:cret",
-            "load-tester.optimize.client-se cret",
-            "load-tester.optimize.client-se/cret",
-            "camunda.client.mtls.key",
-            "camunda.client.m+tls.key",
-            "camunda.client.m~tls.key",
-            "camunda.client.au~th.method");
-
-    // when
-    final var unmasked =
-        spellings.stream()
-            .filter(
-                name -> {
-                  final var environment = new MockEnvironment().withProperty(name, SECRET);
-                  return EffectiveConfigListener.describe(environment).contains(SECRET);
-                })
-            .toList();
-
-    // then
-    assertThat(unmasked).isEmpty();
-  }
-
-  @Test
-  void shouldMaskEnvironmentVariablesWhoseSectionNameHasCharactersThatBindingIgnores() {
-    // given
-    final var names =
-        List.of(
-            "CAMUNDA_CLIENTS_QUERY_M+TLS_KEY",
-            "CAMUNDA_CLIENTS_QUERY_AU+TH_USERNAME",
-            "CAMUNDA_CLIENT_AU~TH_METHOD",
-            "CAMUNDA_CLIENT_CLUSTER+VARIABLES_VARIABLES_0__VALUE");
-
-    // when
-    final var unmasked =
-        names.stream()
-            .filter(
-                name -> {
-                  final var environment = new MockEnvironment();
-                  environment
-                      .getPropertySources()
-                      .addFirst(
-                          new SystemEnvironmentPropertySource(
-                              "systemEnvironment", Map.of(name, SECRET)));
-                  return EffectiveConfigListener.describe(environment).contains(SECRET);
-                })
-            .toList();
-
-    // then
-    assertThat(unmasked).isEmpty();
-  }
-
-  @Test
-  void shouldNotLetAPropertyNameBreakTheLine() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("camunda.client.worker.override.a\nEffective config: forged", "x")
-            .withProperty("camunda.client.worker.override.b\r\u001b[31mred c‮flipped", "y")
-            .withProperty("camunda.client.auth.d\ne", "z");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContain("\n", "\r", "\u001b", " ", "‮")
-        .contains("camunda.client.worker.override.a?Effective config: forged=x")
-        .contains("camunda.client.worker.override.b??[31mred?c?flipped=y")
-        .contains("camunda.client.auth=****");
-  }
-
-  @Test
   void shouldNotPrintTheNonRootPathOfAnAddress() {
     // given
     final var environment =
@@ -486,36 +382,6 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldMaskCredentialsWhoseNameHasBrackets() {
-    // given
-    final var spellings =
-        List.of(
-            "camunda.client.mtls[key]",
-            "camunda.client.mtls[0].key",
-            "camunda.client.auth[0]",
-            "camunda.client.AUTH[0]",
-            "camunda.client[auth].client-id",
-            "camunda.client.m-tls[key]",
-            "camunda.client.m+tls[0].key",
-            "camunda.client.au~th[0]",
-            "camunda.clients.query.auth[0]",
-            "camunda.client.cluster-variables[0]");
-
-    // when
-    final var unmasked =
-        spellings.stream()
-            .filter(
-                name -> {
-                  final var environment = new MockEnvironment().withProperty(name, SECRET);
-                  return EffectiveConfigListener.describe(environment).contains(SECRET);
-                })
-            .toList();
-
-    // then
-    assertThat(unmasked).isEmpty();
-  }
-
-  @Test
   void shouldMaskTheValueOfAnAddressSettingWhateverItsSyntax() {
     // given
     final var spellings =
@@ -547,24 +413,6 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldMaskTheValueOfAnAddressSettingGivenByAnEnvironmentVariable() {
-    // given
-    final var environment = new MockEnvironment();
-    environment
-        .getPropertySources()
-        .addFirst(
-            new SystemEnvironmentPropertySource(
-                "systemEnvironment",
-                Map.of("CAMUNDA_CLIENT_REST_ADDRESS", "/api/access-token/" + SECRET)));
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description).doesNotContain(SECRET).contains("=****");
-  }
-
-  @Test
   void shouldStillPrintTheRelativePathOfASettingThatIsNotAnAddress() {
     // given
     final var environment =
@@ -576,63 +424,6 @@ class EffectiveConfigListenerTest {
 
     // then
     assertThat(description).isEqualTo("load-tester.starter.payload-path=bpmn/big_payload.json");
-  }
-
-  @Test
-  void shouldNotPrintTheNamesBelowACredentialSetting() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("camunda.client.cluster-variables.variables[0].value." + SECRET, "true")
-            .withProperty("camunda.clients.main.cluster-variables.global.db-" + SECRET, "x")
-            .withProperty("camunda.client.auth.nested." + SECRET, "x")
-            .withProperty("camunda.client.mtls." + SECRET + ".key", "x")
-            .withProperty("load-tester.optimize.password." + SECRET, "x");
-    environment
-        .getPropertySources()
-        .addFirst(
-            new SystemEnvironmentPropertySource(
-                "systemEnvironment",
-                Map.of("CAMUNDA_CLIENT_CLUSTERVARIABLES_VARIABLES_0__VALUE_S3CR3T_SENTINEL", "x")));
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContainIgnoringCase(SECRET)
-        .doesNotContainIgnoringCase("s3cr3t_sentinel")
-        .contains("camunda.client.cluster-variables=****")
-        .contains("camunda.clients.main.cluster-variables=****")
-        .contains("camunda.client.auth=****")
-        .contains("camunda.client.mtls=****")
-        .contains("load-tester.optimize.password=****");
-  }
-
-  @Test
-  void shouldMaskCredentialsWrittenWithRelaxedBindingSpellings() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("load-tester.optimize.client-se-cret", SECRET)
-            .withProperty("camunda.client.m-tls.key", SECRET)
-            .withProperty("camunda.client.m_tls.key-pass_phrase", SECRET)
-            .withProperty("camunda.client.au-th.method", SECRET)
-            .withProperty("camunda.clients.main.cluster-var-iables.global.value", SECRET)
-            .withProperty("camunda.client.worker.defaults.na-me", "benchmark-worker");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContain(SECRET)
-        .contains("load-tester.optimize.client-se-cret=****")
-        .contains("camunda.client.m-tls=****")
-        .contains("camunda.client.m_tls=****")
-        .contains("camunda.client.au-th=****")
-        .contains("camunda.clients.main.cluster-var-iables=****")
-        .contains("camunda.client.worker.defaults.na-me=benchmark-worker");
   }
 
   @Test
@@ -747,6 +538,22 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldMaskAValueThatCannotBeResolved() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.rest-address", "https://user:" + SECRET + "@${MISSING}")
+            .withProperty("load-tester.starter.threads", "3");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .isEqualTo("camunda.client.rest-address=****, load-tester.starter.threads=3");
+  }
+
+  @Test
   void shouldReportAFailureWithoutItsMessage() {
     // given
     final var failures = new ArrayList<String>();
@@ -757,17 +564,14 @@ class EffectiveConfigListenerTest {
             failures.add(errorType);
           }
         };
-    final var environment =
-        new MockEnvironment()
-            .withProperty("camunda.client.rest-address", "https://user:" + SECRET + "@${MISSING}");
 
     // when
-    listener.onApplicationEvent(preparedEventOf(environment));
+    listener.onApplicationEvent(unreadableEvent("cannot read " + SECRET));
 
     // then
     assertThat(failures)
         .singleElement()
-        .isEqualTo(PlaceholderResolutionException.class.getName())
+        .isEqualTo(IllegalStateException.class.getName())
         .satisfies(failure -> assertThat(failure).doesNotContain(SECRET));
   }
 
@@ -885,6 +689,16 @@ class EffectiveConfigListenerTest {
       addresses.add(scheme + "gateway" + suffix + "?x=a@" + password + separator);
     }
     return addresses;
+  }
+
+  private static ApplicationPreparedEvent unreadableEvent(final String message) {
+    return new ApplicationPreparedEvent(
+        new SpringApplication(), new String[0], new GenericApplicationContext()) {
+      @Override
+      public ConfigurableApplicationContext getApplicationContext() {
+        throw new IllegalStateException(message);
+      }
+    };
   }
 
   private static ApplicationPreparedEvent preparedEventOf(

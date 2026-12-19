@@ -10,39 +10,42 @@ package io.camunda.zeebe.config;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationPreparedEvent;
-import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
+import org.springframework.boot.context.properties.source.ConfigurationPropertyName.Form;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.boot.context.properties.source.IterableConfigurationPropertySource;
 import org.springframework.context.ApplicationListener;
 import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.Profiles;
 
 /**
  * Logs the effective load tester and client configuration as one line at startup, so that it can be
  * compared across load test runs.
  *
- * <p>The line lists every property under {@code camunda.client}, {@code camunda.clients} and {@code
- * load-tester}, with the value the application resolves, so nothing has to be added here when a
- * property is. Values of the {@code auth}, {@code mtls} and {@code cluster-variables} settings and
- * of properties named like a secret are masked. Any other value is printed as it is only when it
- * consists of plain text. An address, which is any value of a setting named like one, is printed
- * without user info, path, query and fragment, and a value that is neither is masked, so a
- * credential cannot reach the log through the syntax of a value. In the starter, {@code
- * load-tester.starter.max-in-flight-requests} is added, as it is derived from other properties and
- * so never configured.
+ * <p>Only the settings listed in {@link #CLIENT_SETTINGS} and {@link #LOAD_TESTER_SETTINGS} are
+ * read. Each is resolved by name with Spring's binder, so every spelling of it (kebab case, camel
+ * case, environment variable, placeholders) gives the value the application uses, and a setting
+ * that is not listed, like every credential of the client, is never read. A setting that is not set
+ * does not appear. The value of an address setting is printed as scheme, host and port, and any
+ * other value only when it is plain text, so no value can put a credential or a line break in the
+ * log.
+ *
+ * <p>In the starter, {@code load-tester.starter.max-in-flight-requests} is added, as it is derived
+ * from other settings and so never configured.
  *
  * <p>It runs when the application is prepared, before any bean is created: the starter and the
  * worker wait for the cluster while their beans are created, so a later event would never be
@@ -51,25 +54,81 @@ import org.springframework.core.env.Profiles;
 @NullMarked
 public class EffectiveConfigListener implements ApplicationListener<ApplicationPreparedEvent> {
 
+  /** Settings of a client, relative to {@code camunda.client} or {@code camunda.clients.<name>}. */
+  static final List<Setting> CLIENT_SETTINGS =
+      List.of(
+          text("enabled"),
+          text("primary"),
+          text("mode"),
+          text("prefer-rest-over-grpc"),
+          address("rest-address"),
+          address("grpc-address"),
+          text("max-http-connections"),
+          text("use-client-side-load-balancing"),
+          text("execution-threads"),
+          text("request-timeout"),
+          text("keep-alive"),
+          text("connect-timeout"),
+          text("tenant-id"),
+          text("physical-tenant-id"),
+          text("auth.method"),
+          text("worker.defaults.type"),
+          text("worker.defaults.name"),
+          text("worker.defaults.enabled"),
+          text("worker.defaults.timeout"),
+          text("worker.defaults.max-jobs-active"),
+          text("worker.defaults.request-timeout"),
+          text("worker.defaults.poll-interval"),
+          text("worker.defaults.auto-complete"),
+          text("worker.defaults.stream-enabled"),
+          text("worker.defaults.stream-timeout"));
+
+  /** Settings of the load tester, relative to {@code load-tester}. */
+  static final List<Setting> LOAD_TESTER_SETTINGS =
+      List.of(
+          text("monitor-data-availability"),
+          text("monitor-data-availability-interval"),
+          text("monitor-data-availability-sampling-percentage"),
+          text("perform-read-benchmarks"),
+          text("disabled-queries"),
+          text("starter.process-id"),
+          text("starter.rate"),
+          text("starter.rate-duration"),
+          text("starter.threads"),
+          text("starter.bpmn-xml-path"),
+          text("starter.extra-bpmn-models"),
+          text("starter.business-key"),
+          text("starter.payload-path"),
+          text("starter.with-results"),
+          text("starter.with-results-timeout"),
+          text("starter.duration-limit"),
+          text("starter.start-via-message"),
+          text("starter.msg-name"),
+          text("starter.workload-model"),
+          text("worker.completion-delay"),
+          text("worker.payload-path"),
+          text("worker.send-message"),
+          text("worker.message-name"),
+          text("worker.correlation-key-variable-name"),
+          text("optimize.report-evaluation-enabled"),
+          address("optimize.base-url"),
+          address("optimize.keycloak-url"),
+          text("optimize.realm"),
+          text("optimize.process-definition-key"),
+          text("optimize.evaluation-interval"),
+          text("optimize.initial-delay"),
+          text("optimize.request-timeout"));
+
   private static final Logger LOGGER = LoggerFactory.getLogger(EffectiveConfigListener.class);
 
-  private static final List<String> PREFIXES = List.of("camundaclient", "loadtester");
-  private static final Pattern NOT_ALPHANUMERIC = Pattern.compile("[^a-z0-9]");
-  private static final Pattern IGNORED_IN_NAMES = Pattern.compile("[^A-Za-z0-9.]");
-  private static final String NAME_BOUNDARIES = ".[-_";
-  private static final Pattern SECRET =
-      Pattern.compile(
-          "password|passphrase|secret|token|credential|private[-_.]?key|api[-_.]?key"
-              + "|(^|[._\\[\\]-])(auth|mtls)([._\\[\\]-]|$)|cluster[-_.]?variables",
-          Pattern.CASE_INSENSITIVE);
-  private static final Pattern ADDRESS_SETTING =
-      Pattern.compile("(address|url|uri|endpoint)s?([._\\[\\]-]|$)", Pattern.CASE_INSENSITIVE);
-  private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._:/,+*-]*");
-  private static final Pattern UNSAFE_IN_NAMES = Pattern.compile("[\\p{C}\\p{Zl}\\p{Zp}]");
-  private static final Pattern ADDRESS_LIKE =
-      Pattern.compile("^\\s*(//|[A-Za-z][A-Za-z0-9+.-]*:)|://");
-  private static final String STARTER_PROFILE = "starter";
+  private static final String CLIENT = "camunda.client";
+  private static final String CLIENTS = "camunda.clients";
+  private static final String LOAD_TESTER = "load-tester";
   private static final String STARTER_PREFIX = "load-tester.starter";
+  private static final String STARTER_PROFILE = "starter";
+  private static final Bindable<List<String>> TEXTS = Bindable.listOf(String.class);
+  private static final Pattern CLIENT_NAME = Pattern.compile("[a-z0-9-]+");
+  private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._/,-]*");
   private static final int MAX_PORT = 65_535;
   private static final String MASKED = "****";
 
@@ -91,98 +150,80 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   }
 
   static String describe(final ConfigurableEnvironment environment) {
-    final var entries =
-        configuredKeys(environment).stream()
-            .map(key -> entry(environment, key))
-            .distinct()
-            .collect(Collectors.toCollection(ArrayList<String>::new));
+    final var binder = Binder.get(environment);
+    final var entries = new TreeMap<String, String>();
+    clientPrefixes(environment)
+        .forEach(prefix -> entries.putAll(valuesOf(binder, prefix, CLIENT_SETTINGS)));
+    entries.putAll(valuesOf(binder, LOAD_TESTER, LOAD_TESTER_SETTINGS));
     if (environment.acceptsProfiles(Profiles.of(STARTER_PROFILE))) {
-      maxInFlightRequests(environment).ifPresent(entries::add);
+      maxInFlightRequests(binder)
+          .ifPresent(value -> entries.put(STARTER_PREFIX + ".max-in-flight-requests", value));
     }
-    return String.join(", ", entries);
+    return entries.entrySet().stream()
+        .map(entry -> entry.getKey() + "=" + entry.getValue())
+        .collect(Collectors.joining(", "));
   }
 
-  private static Optional<String> maxInFlightRequests(final ConfigurableEnvironment environment) {
+  private static Setting text(final String name) {
+    return new Setting(name, false);
+  }
+
+  private static Setting address(final String name) {
+    return new Setting(name, true);
+  }
+
+  private static List<String> clientPrefixes(final ConfigurableEnvironment environment) {
+    final var clients = ConfigurationPropertyName.of(CLIENTS);
+    final var names = new TreeSet<String>();
+    for (final var source : ConfigurationPropertySources.get(environment)) {
+      if (source instanceof final IterableConfigurationPropertySource iterable) {
+        iterable.stream()
+            .filter(clients::isAncestorOf)
+            .map(name -> name.getElement(2, Form.ORIGINAL))
+            .filter(name -> CLIENT_NAME.matcher(name).matches())
+            .forEach(names::add);
+      }
+    }
+    final var prefixes = new ArrayList<String>();
+    prefixes.add(CLIENT);
+    names.forEach(name -> prefixes.add(CLIENTS + "." + name));
+    return prefixes;
+  }
+
+  private static Map<String, String> valuesOf(
+      final Binder binder, final String prefix, final List<Setting> settings) {
+    final var values = new TreeMap<String, String>();
+    for (final var setting : settings) {
+      final var name = prefix + "." + setting.name();
+      value(binder, name).ifPresent(value -> values.put(name, printable(setting, value)));
+    }
+    return values;
+  }
+
+  private static Optional<String> value(final Binder binder, final String name) {
+    try {
+      final var bound = binder.bind(name, TEXTS);
+      return bound.isBound() ? Optional.of(String.join(",", bound.get())) : Optional.empty();
+    } catch (final RuntimeException e) {
+      return Optional.of(MASKED);
+    }
+  }
+
+  private static String printable(final Setting setting, final String value) {
+    if (setting.isAddress()) {
+      return addressWithoutCredentials(value);
+    }
+    return PLAIN.matcher(value).matches() ? value : MASKED;
+  }
+
+  private static Optional<String> maxInFlightRequests(final Binder binder) {
     try {
       final var starter =
-          Binder.get(environment)
-              .bind(STARTER_PREFIX, StarterProperties.class)
-              .orElseGet(StarterProperties::new);
-      return Optional.of(
-          STARTER_PREFIX + ".max-in-flight-requests=" + starter.getMaxInFlightRequests());
-    } catch (final BindException ignored) {
+          binder.bind(STARTER_PREFIX, StarterProperties.class).orElseGet(StarterProperties::new);
+      return Optional.of(String.valueOf(starter.getMaxInFlightRequests()));
+    } catch (final RuntimeException ignored) {
       return Optional.empty();
     }
-  }
-
-  private static Collection<String> configuredKeys(final ConfigurableEnvironment environment) {
-    final var keysByName = new TreeMap<String, String>();
-    for (final var source : environment.getPropertySources()) {
-      if (source instanceof final EnumerablePropertySource<?> enumerable) {
-        Arrays.stream(enumerable.getPropertyNames())
-            .forEach(
-                key -> {
-                  final var name = normalized(key);
-                  if (PREFIXES.stream().anyMatch(name::startsWith)) {
-                    keysByName.merge(
-                        name, key, (known, other) -> known.contains(".") ? known : other);
-                  }
-                });
-      }
-    }
-    return keysByName.values();
-  }
-
-  private static String normalized(final String key) {
-    return NOT_ALPHANUMERIC.matcher(key.toLowerCase(Locale.ROOT)).replaceAll("");
-  }
-
-  private static boolean isSecret(final String key) {
-    return nameMatches(SECRET, key);
-  }
-
-  private static boolean isAddressSetting(final String key) {
-    return nameMatches(ADDRESS_SETTING, key);
-  }
-
-  private static boolean nameMatches(final Pattern pattern, final String key) {
-    return pattern.matcher(key).find()
-        || pattern.matcher(withoutIgnoredCharacters(key)).find()
-        || pattern.matcher(withoutIgnoredCharacters(key.replace('_', '.'))).find();
-  }
-
-  private static String withoutIgnoredCharacters(final String name) {
-    final var elements = name.replace('[', '.').replace(']', '.');
-    return IGNORED_IN_NAMES.matcher(elements).replaceAll("");
-  }
-
-  private static String entry(final ConfigurableEnvironment environment, final String key) {
-    if (isSecret(key)) {
-      return printableName(secretPrefix(key)) + "=" + MASKED;
-    }
-    return printableName(key) + "=" + printable(environment, key);
-  }
-
-  private static String printableName(final String name) {
-    return UNSAFE_IN_NAMES.matcher(name).replaceAll("?");
-  }
-
-  private static String secretPrefix(final String key) {
-    for (var end = 1; end < key.length(); end++) {
-      if (NAME_BOUNDARIES.indexOf(key.charAt(end)) >= 0 && isSecret(key.substring(0, end))) {
-        return key.substring(0, end);
-      }
-    }
-    return key;
-  }
-
-  private static String printable(final ConfigurableEnvironment environment, final String key) {
-    final var value = String.valueOf(environment.getProperty(key));
-    final var isAddress =
-        isAddressSetting(key)
-            || ADDRESS_LIKE.matcher(value).find()
-            || !PLAIN.matcher(value).matches();
-    return isAddress ? addressWithoutCredentials(value) : value;
   }
 
   private static String addressWithoutCredentials(final String value) {
@@ -205,4 +246,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     }
     return MASKED;
   }
+
+  /** A setting whose value is printed, named relative to its prefix. */
+  record Setting(String name, boolean isAddress) {}
 }
