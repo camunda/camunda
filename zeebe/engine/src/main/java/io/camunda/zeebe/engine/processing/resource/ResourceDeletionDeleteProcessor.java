@@ -15,6 +15,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnProcessDeletionBehavior;
 import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
+import io.camunda.zeebe.engine.processing.distribution.Deferral;
 import io.camunda.zeebe.engine.processing.historydeletion.HistoryDeletionBehavior;
 import io.camunda.zeebe.engine.processing.identity.PermissionsBehavior;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslTenantCheck;
@@ -30,6 +31,7 @@ import io.camunda.zeebe.engine.state.deployment.PersistedDecisionRequirements;
 import io.camunda.zeebe.engine.state.deployment.PersistedForm;
 import io.camunda.zeebe.engine.state.deployment.PersistedResource;
 import io.camunda.zeebe.engine.state.distribution.DistributionQueue;
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.immutable.BannedInstanceState;
 import io.camunda.zeebe.engine.state.immutable.DecisionState;
 import io.camunda.zeebe.engine.state.immutable.ElementInstanceState;
@@ -42,9 +44,12 @@ import io.camunda.zeebe.engine.state.routing.RoutingInfo;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DecisionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DecisionRequirementsRecord;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.FormRecord;
+import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.ResourceRecord;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.resource.ResourceDeletionRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
+import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.DecisionIntent;
 import io.camunda.zeebe.protocol.record.intent.DecisionRequirementsIntent;
 import io.camunda.zeebe.protocol.record.intent.FormIntent;
@@ -63,6 +68,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 public class ResourceDeletionDeleteProcessor
     implements DistributedTypedRecordProcessor<ResourceDeletionRecord> {
@@ -134,14 +141,29 @@ public class ResourceDeletionDeleteProcessor
     // A repeat on a definition that is already draining has no drain to start, so nothing is
     // distributed; the drain already runs on the instance partitions.
     if (!result.alreadyDraining) {
-      commandDistributionBehavior
-          .withKey(eventKey)
-          .inQueue(DistributionQueue.DEPLOYMENT)
-          .forPartitions(
-              result.distributionPartitions.isEmpty()
-                  ? routingInfo.desiredPartitions()
-                  : result.distributionPartitions())
-          .distribute(command);
+      final var distribution =
+          commandDistributionBehavior
+              .withKey(eventKey)
+              .inQueue(DistributionQueue.DEPLOYMENT)
+              .forPartitions(
+                  result.distributionPartitions.isEmpty()
+                      ? routingInfo.desiredPartitions()
+                      : result.distributionPartitions());
+      final var deletedProcess = result.deletedProcess();
+      if (deletedProcess == null) {
+        distribution.distribute(command);
+      } else {
+        final long processDefinitionKey = deletedProcess.getProcessDefinitionKey();
+        distribution
+            .onAllCompleted(ProcessIntent.FULLY_DELETE, deletedProcess)
+            .deferCompletion(processDefinitionKey)
+            .distribute(command);
+        if (!result.draining()) {
+          // nothing drains here, so this partition's share is complete already
+          commandDistributionBehavior.completeDeferral(
+              ValueType.RESOURCE_DELETION, ResourceDeletionIntent.DELETE, processDefinitionKey);
+        }
+      }
     }
     responseWriter.writeAcceptedResponseOnCommand(
         eventKey, ResourceDeletionIntent.DELETED, value, command);
@@ -152,10 +174,11 @@ public class ResourceDeletionDeleteProcessor
     final var value = command.getValue();
     value.setStorageOrdinal(StorageOrdinalRelated.NOT_ORDINAL_CONTROLLED);
 
-    tryDeleteResources(command, command.getKey());
+    final var result = tryDeleteResources(command, command.getKey());
 
     stateWriter.appendFollowUpEvent(command.getKey(), ResourceDeletionIntent.DELETED, value);
-    commandDistributionBehavior.acknowledgeCommand(command);
+    commandDistributionBehavior.acknowledgeCommand(
+        command, result.draining() ? Deferral.of(value.getResourceKey()) : Deferral.none());
   }
 
   @Override
@@ -286,12 +309,30 @@ public class ResourceDeletionDeleteProcessor
       final String resourceId,
       final String tenantId,
       final Runnable deletionAction) {
+    return authorizeAndDelete(
+        command,
+        eventKey,
+        permissionType,
+        resourceId,
+        tenantId,
+        () -> {
+          deletionAction.run();
+          return DeletionResult.DELETED;
+        });
+  }
+
+  private DeletionResult authorizeAndDelete(
+      final TypedRecord<ResourceDeletionRecord> command,
+      final long eventKey,
+      final PermissionType permissionType,
+      final String resourceId,
+      final String tenantId,
+      final Supplier<DeletionResult> deletionAction) {
     checkAuthorization(
         command, AuthorizationResourceType.RESOURCE, permissionType, resourceId, tenantId);
     stateWriter.appendFollowUpEvent(eventKey, ResourceDeletionIntent.DELETING, command.getValue());
     setTenantId(command, tenantId);
-    deletionAction.run();
-    return DeletionResult.DELETED;
+    return deletionAction.get();
   }
 
   private void deleteDecisionRequirements(
@@ -352,7 +393,7 @@ public class ResourceDeletionDeleteProcessor
     // drain report, so their delete is retried. See https://github.com/camunda/camunda/issues/64586
     final var pendingPartitions = processState.getPendingDeletionPartitions(processDefinitionKey);
     if (pendingPartitions.isEmpty()) {
-      return DeletionResult.NOT_DELETED;
+      return tryDeleteDrainingElsewhere(command, tenantId, processDefinitionKey);
     }
     // A still-draining partition keeps its original deleteHistory flag, so a history deletion
     // could not be honored.
@@ -361,6 +402,51 @@ public class ResourceDeletionDeleteProcessor
     }
     stateWriter.appendFollowUpEvent(eventKey, ResourceDeletionIntent.DELETING, command.getValue());
     return DeletionResult.deletedOn(pendingPartitions);
+  }
+
+  /**
+   * Handles a definition already gone here whose deletion still drains on another partition: the
+   * deletion's distribution is still found by its reference. Its FULLY_DELETE hook still holds the
+   * definition, so the request is resolved and authorized against it like a repeat while this
+   * partition drains.
+   */
+  private DeletionResult tryDeleteDrainingElsewhere(
+      final TypedRecord<ResourceDeletionRecord> command,
+      final String tenantId,
+      final long processDefinitionKey) {
+    final var drainingProcess =
+        commandDistributionBehavior
+            .findDistributionByReference(
+                DistributionReference.of(
+                    ValueType.RESOURCE_DELETION,
+                    ResourceDeletionIntent.DELETE,
+                    processDefinitionKey))
+            .flatMap(
+                distributionKey ->
+                    commandDistributionBehavior
+                        .getDistributionState()
+                        .getHook(distributionKey, Trigger.ALL_COMPLETED))
+            .map(hook -> (ProcessRecord) hook.getCommandValue())
+            .filter(process -> process.getTenantId().equals(tenantId));
+    if (drainingProcess.isEmpty()) {
+      return DeletionResult.NOT_DELETED;
+    }
+    final var process = drainingProcess.get();
+    command
+        .getValue()
+        .setResourceType(ResourceType.PROCESS_DEFINITION)
+        .setResourceId(process.getBpmnProcessId())
+        .setTenantId(process.getTenantId());
+    checkAuthorization(
+        command,
+        AuthorizationResourceType.RESOURCE,
+        PermissionType.DELETE_PROCESS,
+        process.getBpmnProcessId(),
+        process.getTenantId());
+    if (command.getValue().isDeleteHistory()) {
+      throw new ResourceDeletionInProgressException(processDefinitionKey);
+    }
+    return DeletionResult.ALREADY_DRAINING;
   }
 
   private DeletionResult tryDeleteDeployedProcess(
@@ -397,7 +483,7 @@ public class ResourceDeletionDeleteProcessor
         () -> deleteProcess(process, command));
   }
 
-  private void deleteProcess(
+  private DeletionResult deleteProcess(
       final DeployedProcess process, final TypedRecord<ResourceDeletionRecord> command) {
     // We don't add the checksum or resource in this event. The checksum is not easily available
     // and the resources are left out to prevent exceeding the maximum batch size.
@@ -405,7 +491,6 @@ public class ResourceDeletionDeleteProcessor
     final var tenantId = process.getTenantId();
     final var processRecord = process.toProcessRecord();
 
-    processRecord.setDrainPartitions(routingInfo.desiredPartitions());
     processRecord.setDeleteHistory(command.getValue().isDeleteHistory());
     // A draining version rejects new instances, so the start events move to the owner it leaves.
     startEventHandover.applyAndHandOver(
@@ -427,6 +512,7 @@ public class ResourceDeletionDeleteProcessor
     } else {
       processDefinitionMetrics.processDefinitionDraining(process.getKey());
     }
+    return DeletionResult.processDeleted(processRecord, !finalizedImmediately);
   }
 
   private void deleteHistory(final TypedRecord<ResourceDeletionRecord> command) {
@@ -585,16 +671,29 @@ public class ResourceDeletionDeleteProcessor
 
   /**
    * Whether the resource was deleted, and the partitions to distribute the deletion to; empty
-   * partitions distribute to all.
+   * partitions distribute to all. A process definition whose deletion started here carries its
+   * record, and whether this partition still drains its instances.
    */
   private record DeletionResult(
-      boolean resourceDeleted, Set<Integer> distributionPartitions, boolean alreadyDraining) {
-    private static final DeletionResult DELETED = new DeletionResult(true, Set.of(), false);
-    private static final DeletionResult NOT_DELETED = new DeletionResult(false, Set.of(), false);
-    private static final DeletionResult ALREADY_DRAINING = new DeletionResult(true, Set.of(), true);
+      boolean resourceDeleted,
+      Set<Integer> distributionPartitions,
+      boolean alreadyDraining,
+      @Nullable ProcessRecord deletedProcess,
+      boolean draining) {
+    private static final DeletionResult DELETED =
+        new DeletionResult(true, Set.of(), false, null, false);
+    private static final DeletionResult NOT_DELETED =
+        new DeletionResult(false, Set.of(), false, null, false);
+    private static final DeletionResult ALREADY_DRAINING =
+        new DeletionResult(true, Set.of(), true, null, false);
 
     private static DeletionResult deletedOn(final Set<Integer> distributionPartitions) {
-      return new DeletionResult(true, distributionPartitions, false);
+      return new DeletionResult(true, distributionPartitions, false, null, false);
+    }
+
+    private static DeletionResult processDeleted(
+        final ProcessRecord deletedProcess, final boolean draining) {
+      return new DeletionResult(true, Set.of(), false, deletedProcess, draining);
     }
   }
 
