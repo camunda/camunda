@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -27,15 +28,19 @@ import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ClusterInspector.MarkerScan;
 import io.camunda.migration.es9.es.ClusterInspector.TmpMarked;
 import io.camunda.migration.es9.es.Fence;
+import io.camunda.migration.es9.es.IlmControl;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.SupersededException;
+import io.camunda.migration.es9.es.SystemFeatureMigrator;
+import io.camunda.migration.es9.es.SystemFeatureMigrator.Outcome;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.IndexInfo;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -50,12 +55,21 @@ final class MigrateExecutorTest {
   private final IndexClassifier classifier = mock(IndexClassifier.class);
   private final IndexCopier copier = mock(IndexCopier.class);
   private final Fence fence = mock(Fence.class);
+  private final Quiescence quiescence = mock(Quiescence.class);
+  private final IlmControl ilm = mock(IlmControl.class);
+  private final SystemFeatureMigrator systemFeatures = mock(SystemFeatureMigrator.class);
   private final MigrateExecutor executor =
-      new MigrateExecutor(inspector, deleter, classifier, copier, fence);
+      new MigrateExecutor(
+          inspector, deleter, classifier, copier, fence, quiescence, ilm, systemFeatures);
 
   @BeforeEach
   void noHold() throws IOException {
     when(fence.state()).thenReturn(new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of()));
+    markers(new MarkerScan(Set.of(), List.of()));
+    when(quiescence.await()).thenReturn(Optional.empty());
+    when(ilm.stop()).thenReturn(true);
+    when(ilm.start()).thenReturn(true);
+    when(systemFeatures.migrate()).thenReturn(Outcome.DONE);
   }
 
   @Test
@@ -78,26 +92,489 @@ final class MigrateExecutorTest {
   }
 
   @Test
-  void shouldRecordTheOutcomeDoneWhenEverythingIsMigrated() throws IOException {
+  void shouldExitCleanBeforeTouchingAnythingWhenTheClusterIsNotQuiet() throws IOException {
+    // given
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then: ILM is started first, an earlier pod may have stopped it and died
+    assertThat(result)
+        .isEqualTo(
+            new ModeResult.NeedsHumanClean(
+                ReasonCode.QUIESCENCE_TIMEOUT.with("snapshots [repo/snap-1] still after PT5M")));
+    verify(ilm).start();
+    verifyNoInteractions(deleter, copier);
+    verify(fence, never()).write(any());
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheClusterIsNotQuietAndIlmCannotBeStartedAgain() throws IOException {
+    // given: an earlier pod stopped ILM and died without leaving an unfinished copy
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+    when(ilm.start()).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.ILM_NOT_STARTED.code());
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheClusterIsNotQuietAndASystemFeaturesMigrationIsRunning()
+      throws IOException {
+    // given: a pod that died in the wait left a migration of the system indices running
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+    when(systemFeatures.isRunning()).thenReturn(true);
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.QUIESCENCE_TIMEOUT.code())
+        .contains("system features");
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldExitCleanInTheOptimizeGroupWhenTheClusterIsNotQuietAndNothingIsRunning()
+      throws IOException {
+    // given
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then: ILM belongs to the oc group, the optimize run never touches it
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanClean.class);
+    verifyNoInteractions(ilm);
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheClusterIsNotQuietAndAnEarlierRunLeftAnInterruptedCopy()
+      throws IOException {
+    // given: an earlier pod died after it deleted the source and before it cloned the copy
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+    markers(new MarkerScan(Set.of(), List.of(tmpCopy("operate-gone", true))));
+    inGroup(Group.OC, "operate-gone");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then: the apps must not start, an empty index could take the source's name
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.QUIESCENCE_TIMEOUT.code())
+        .contains("operate-gone");
+    verify(ilm, never()).start();
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheClusterIsNotQuietAndATemporaryCopyHasNoReadableMarker()
+      throws IOException {
+    // given
+    when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
+    markers(new MarkerScan(Set.of(), List.of(new TmpMarked("es9-migration-tmp-operate-x", null))));
+    inGroup(Group.OC, "operate-x");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.QUIESCENCE_TIMEOUT.code())
+        .contains("es9-migration-tmp-operate-x");
+  }
+
+  @Test
+  void shouldLeaveIlmAloneWhenItDoesNotStopAndATemporaryCopyHasNoReadableMarker()
+      throws IOException {
+    // given
+    when(ilm.stop()).thenReturn(false);
+    markers(new MarkerScan(Set.of(), List.of(new TmpMarked("es9-migration-tmp-operate-x", null))));
+    inGroup(Group.OC, "operate-x");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    verify(ilm, never()).start();
+  }
+
+  @Test
+  void shouldExitUncleanWhenATemporaryCopyWithAMarkerOfAnotherGroupIsLeftForTheGroup()
+      throws IOException {
+    // given: the name belongs to the oc group, the marker points at a source of the other group
+    classified();
+    final var odd =
+        new TmpMarked(
+            "es9-migration-tmp-operate-x",
+            new TmpCopy.Marker("optimize-y", Map.of("0", 1L), true, false));
+    when(inspector.markers())
+        .thenReturn(new MarkerScan(Set.of(), List.of()))
+        .thenReturn(new MarkerScan(Set.of(), List.of(odd)));
+    inGroup(Group.OC, "operate-x");
+    inGroup(Group.OPTIMIZE, "optimize-y");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.LEFTOVER_STATE.code())
+        .contains("es9-migration-tmp-operate-x");
+  }
+
+  @Test
+  void shouldLeaveIlmAloneWhenItDoesNotStopAndAnEarlierRunLeftAnInterruptedCopy()
+      throws IOException {
+    // given
+    when(ilm.stop()).thenReturn(false);
+    markers(new MarkerScan(Set.of(), List.of(tmpCopy("operate-gone", true))));
+    inGroup(Group.OC, "operate-gone");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.ILM_NOT_STOPPED.code())
+        .contains("operate-gone");
+    verify(ilm, never()).start();
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldStopIlmBeforeDeletingOrCopyingAndStartItAfterTheOcGroup() throws IOException {
+    // given
+    final var stale = classification("operate-stale", 0, Action.DELETE, Group.OC);
+    final var live = classification("operate-live", 5, Action.COPY, Group.OC);
+    classified(stale, live);
+    when(copier.copy("operate-live")).thenReturn(true);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    final var order = inOrder(ilm, deleter, copier, fence);
+    order.verify(ilm).stop();
+    order.verify(deleter).deleteIndex("operate-stale");
+    order.verify(copier).copy("operate-live");
+    order.verify(ilm).start();
+    order.verify(fence).delete();
+  }
+
+  @Test
+  void shouldNeverTouchIlmInTheOptimizeGroup() throws IOException {
     // given
     classified();
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    verifyNoInteractions(ilm);
+  }
+
+  @Test
+  void shouldMigrateTheSystemFeaturesAfterTheCopyInTheOptimizeGroupOnly() throws IOException {
+    // given
+    classified(classification("optimize-live", 5, Action.COPY, Group.OPTIMIZE));
+    when(copier.copy("optimize-live")).thenReturn(true);
+
+    // when
+    final var optimize = executor.run(Group.OPTIMIZE);
+    final var oc = executor.run(Group.OC);
+
+    // then
+    assertThat(optimize).isEqualTo(new ModeResult.Done());
+    assertThat(oc).isEqualTo(new ModeResult.Done());
+    final var order = inOrder(copier, systemFeatures, fence);
+    order.verify(copier).copy("optimize-live");
+    order.verify(systemFeatures).migrate();
+    order.verify(fence).delete();
+    verify(systemFeatures, times(1)).migrate();
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheSystemFeaturesMigrationFails() throws IOException {
+    // given
+    classified();
+    when(systemFeatures.migrate()).thenReturn(Outcome.ERROR);
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.SYSTEM_FEATURES_ERROR.code());
+    verify(fence, never()).write(any());
+  }
+
+  @Test
+  void shouldExitUncleanWhenTheSystemFeaturesMigrationTimesOut() throws IOException {
+    // given
+    classified();
+    when(systemFeatures.migrate()).thenReturn(Outcome.TIMEOUT);
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.SYSTEM_FEATURES_TIMEOUT.code());
+  }
+
+  @Test
+  void shouldNotMigrateTheSystemFeaturesWhenACopyCannotBeVerified() throws IOException {
+    // given
+    classified(classification("optimize-live", 5, Action.COPY, Group.OPTIMIZE));
+    when(copier.copy("optimize-live")).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    verifyNoInteractions(systemFeatures);
+  }
+
+  @Test
+  void shouldExitCleanWhenIlmDoesNotStopAndIsStartedAgain() throws IOException {
+    // given
+    when(ilm.stop()).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanClean.class);
+    assertThat(((ModeResult.NeedsHumanClean) result).reason())
+        .startsWith(ReasonCode.ILM_NOT_STOPPED.code());
+    verify(ilm).start();
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldExitUncleanWhenIlmDoesNotStopAndCannotBeStartedAgain() throws IOException {
+    // given
+    when(ilm.stop()).thenReturn(false);
+    when(ilm.start()).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.ILM_NOT_STARTED.code());
+    verifyNoInteractions(deleter, copier);
+  }
+
+  @Test
+  void shouldExitUncleanAndRecordTheFailureWhenIlmCannotBeStartedAfterTheCopy() throws IOException {
+    // given
+    classified();
+    when(ilm.start()).thenReturn(false);
     final ArgumentCaptor<UnaryOperator<StateDoc>> change = ArgumentCaptor.captor();
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.ILM_NOT_STARTED.code());
+    verify(fence).write(change.capture());
+    final var doc = new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of());
+    assertThat(change.getValue().apply(doc).outcome())
+        .startsWith("failed:" + ReasonCode.ILM_NOT_STARTED.code());
+  }
+
+  @Test
+  void shouldLeaveIlmStoppedWhenACopyCannotBeVerified() throws IOException {
+    // given
+    classified(classification("operate-live", 5, Action.COPY, Group.OC));
+    when(copier.copy("operate-live")).thenReturn(false);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    verify(ilm, never()).start();
+  }
+
+  @Test
+  void shouldDeleteTheStateDocumentWhenEverythingIsMigrated() throws IOException {
+    // given
+    classified();
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    verify(fence).delete();
+    verify(fence, never()).write(any());
+  }
+
+  @Test
+  void shouldScanAgainAndStartIlmOnlyAfterTheScanIsClean() throws IOException {
+    // given
+    classified(classification("operate-live", 5, Action.COPY, Group.OC));
+    when(copier.copy("operate-live")).thenReturn(true);
+
+    // when
+    executor.run(Group.OC);
+
+    // then: once before the cleanup and the copies, once after them
+    final var order = inOrder(inspector, copier, ilm);
+    order.verify(inspector).pre8Indices();
+    order.verify(copier).copy("operate-live");
+    order.verify(inspector).pre8Indices();
+    order.verify(ilm).start();
+  }
+
+  @Test
+  void shouldExitUncleanWhenAPre8IndexOfTheGroupIsLeftAfterTheCopies() throws IOException {
+    // given
+    classifiedAndLeftOver(classification("operate-live", 5, Action.COPY, Group.OC));
+    when(copier.copy("operate-live")).thenReturn(true);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then: ILM stays stopped and nothing is recorded or deleted
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.LEFTOVER_STATE.code())
+        .contains("operate-live");
+    verify(ilm, never()).start();
+    verify(fence, never()).write(any());
+    verify(fence, never()).delete();
+  }
+
+  @Test
+  void shouldExitUncleanWhenAnUnreadablePre8IndexOfTheGroupIsLeftAfterTheCopies()
+      throws IOException {
+    // given: an index that turned red has no group in its classification
+    classifiedAndLeftOver(classification("operate-red", 5, Action.BLOCKED, null));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.LEFTOVER_STATE.code())
+        .contains("operate-red");
+    verify(fence, never()).delete();
+  }
+
+  @Test
+  void shouldExitUncleanWhenABlockedPre8IndexWithoutAGroupIsLeftInAnyRun() throws IOException {
+    // given: for example a red backing index of a data stream, which has no group
+    classifiedAndLeftOver(classification(".ds-stray-1", 5, Action.BLOCKED, null));
+
+    // when
+    final var result = executor.run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.LEFTOVER_STATE.code())
+        .contains(".ds-stray-1");
+    verify(fence, never()).delete();
+  }
+
+  @Test
+  void shouldExitUncleanWhenATemporaryCopyOrMarkerIsLeftAfterTheCopies() throws IOException {
+    // given
+    classified();
+    when(inspector.markers())
+        .thenReturn(new MarkerScan(Set.of(), List.of()))
+        .thenReturn(new MarkerScan(Set.of("operate-marked"), List.of()));
+    inGroup(Group.OC, "operate-marked");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.LEFTOVER_STATE.code())
+        .contains("operate-marked");
+    verify(fence, never()).delete();
+  }
+
+  @Test
+  void shouldExitUncleanWhenATemporaryCopyWithoutAReadableMarkerIsLeftForTheGroup()
+      throws IOException {
+    // given: the marker is unreadable, so it is no interrupted copy, and it is no pre-8 index
+    classified();
+    when(inspector.markers())
+        .thenReturn(new MarkerScan(Set.of(), List.of()))
+        .thenReturn(
+            new MarkerScan(Set.of(), List.of(new TmpMarked("es9-migration-tmp-operate-x", null))));
+    inGroup(Group.OC, "operate-x");
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    assertThat(((ModeResult.NeedsHumanUnclean) result).reason())
+        .startsWith(ReasonCode.LEFTOVER_STATE.code())
+        .contains("es9-migration-tmp-operate-x");
+    verify(fence, never()).delete();
+  }
+
+  @Test
+  void shouldIgnoreWhatIsLeftInTheOtherGroup() throws IOException {
+    // given
+    classifiedAndLeftOver(classification("optimize-live", 5, Action.COPY, Group.OPTIMIZE));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+  }
+
+  @Test
+  void shouldKeepTheStateDocumentWhenIlmCannotBeStartedAfterTheCopy() throws IOException {
+    // given
+    classified();
+    when(ilm.start()).thenReturn(false);
 
     // when
     executor.run(Group.OC);
 
     // then
-    verify(fence).write(change.capture());
-    final var doc = new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of());
-    assertThat(change.getValue().apply(doc))
-        .isEqualTo(new StateDoc("token", "job", StateDoc.DONE, null, Map.of()));
+    verify(fence, never()).delete();
   }
 
   @Test
-  void shouldExitUncleanWhenAnotherJobSupersedesAtTheEnd() throws IOException {
+  void shouldExitUncleanWhenAnotherJobHoldsTheState() throws IOException {
     // given
-    classified();
-    when(fence.write(any())).thenThrow(new SupersededException(false, "held by another job"));
+    when(fence.state()).thenThrow(new SupersededException(false, "held by another job"));
 
     // when
     final var result = executor.run(Group.OC);
@@ -109,10 +586,9 @@ final class MigrateExecutorTest {
   }
 
   @Test
-  void shouldRetryTheOwnJobWhenItIsSupersededAtTheEnd() throws IOException {
+  void shouldRetryTheOwnJobWhenItIsSupersededOrTheStateIsMissing() throws IOException {
     // given
-    classified();
-    when(fence.write(any())).thenThrow(new SupersededException(true, "the state is missing"));
+    when(fence.state()).thenThrow(new SupersededException(true, "the state is missing"));
 
     // when
     final var result = executor.run(Group.OC);
@@ -179,7 +655,7 @@ final class MigrateExecutorTest {
     classified(
         classification("big", 1000, Action.COPY, Group.OC),
         classification("small", 1, Action.COPY, Group.OC));
-    markers(
+    markersGoneAfterTheCopies(
         new MarkerScan(
             Set.of(),
             List.of(tmpCopy("gone", true), tmpCopy("small", true), tmpCopy("optimize-x", false))));
@@ -204,7 +680,7 @@ final class MigrateExecutorTest {
   void shouldResumeAnIndexWhoseCloneFinishedButStillCarriesTheMarker() throws IOException {
     // given: no temporary copy is left, only the marker on the rewritten index
     classified();
-    markers(new MarkerScan(Set.of("finished"), List.of()));
+    markersGoneAfterTheCopies(new MarkerScan(Set.of("finished"), List.of()));
     inGroup(Group.OC, "finished");
     when(copier.copy("finished")).thenReturn(true);
 
@@ -370,8 +846,16 @@ final class MigrateExecutorTest {
     verify(deleter).deleteIndex("optimize-process-instance_v8");
   }
 
-  /** Makes the inspector report these indices and the classifier classify them as given. */
+  /** The pre-8 indices the run starts with; the final scan finds none of them, they are done. */
   private void classified(final Classification... classifications) throws IOException {
+    classifiedAndLeftOver(classifications);
+    when(inspector.pre8Indices())
+        .thenReturn(Stream.of(classifications).map(Classification::index).toList())
+        .thenReturn(List.of());
+  }
+
+  /** The pre-8 indices the run starts with, which are still there for the final scan. */
+  private void classifiedAndLeftOver(final Classification... classifications) throws IOException {
     when(inspector.pre8Indices())
         .thenReturn(Stream.of(classifications).map(Classification::index).toList());
     for (final var classification : classifications) {
@@ -379,6 +863,11 @@ final class MigrateExecutorTest {
     }
     when(inspector.streamsWithPre8Backing(any())).thenReturn(Set.of());
     markers(new MarkerScan(Set.of(), List.of()));
+  }
+
+  /** The markers and temporary copies the run starts with; the final scan finds none of them. */
+  private void markersGoneAfterTheCopies(final MarkerScan scan) throws IOException {
+    when(inspector.markers()).thenReturn(scan).thenReturn(new MarkerScan(Set.of(), List.of()));
   }
 
   private void markers(final MarkerScan scan) throws IOException {

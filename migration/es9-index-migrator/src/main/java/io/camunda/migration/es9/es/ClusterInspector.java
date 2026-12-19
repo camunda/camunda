@@ -469,6 +469,50 @@ public final class ClusterInspector {
         .map(ShardSequenceNumber::maxSeqNo);
   }
 
+  /** The names of the snapshots that are running now. */
+  public List<String> runningSnapshots() throws IOException {
+    return retrier
+        .call("list the running snapshots", () -> client.snapshot().status(s -> s))
+        .snapshots()
+        .stream()
+        .map(s -> s.repository() + "/" + s.snapshot())
+        .toList();
+  }
+
+  /**
+   * The reindex and by-query tasks that run now and that this migrator did not start, such as the
+   * ones Optimize leaves behind in Elasticsearch after its pod is gone. Our own reindex tasks, and
+   * their slices, carry an {@code X-Opaque-Id} that starts with {@code es9-migration-}. A child
+   * task counts too: its parent may be a task of another action that the listing does not include.
+   */
+  public List<String> foreignWriteTasks() throws IOException {
+    final var listing =
+        retrier.call(
+            "list the write tasks",
+            () -> {
+              final var response =
+                  client.tasks().list(l -> l.actions("*reindex", "*byquery").detailed(false));
+              // a listing with failures can miss a task, and a missed task is a missed writer
+              if (!response.nodeFailures().isEmpty() || !response.taskFailures().isEmpty()) {
+                throw new IOException(
+                    "the list of write tasks is incomplete, node failures: "
+                        + response.nodeFailures()
+                        + ", task failures: "
+                        + response.taskFailures());
+              }
+              return response;
+            });
+    return listing.nodes().values().stream()
+        .flatMap(node -> node.tasks().values().stream())
+        .filter(
+            task -> {
+              final var opaqueId = task.headers().get("X-Opaque-Id");
+              return opaqueId == null || !opaqueId.startsWith("es9-migration-");
+            })
+        .map(task -> task.action() + " " + task.node() + ":" + task.id())
+        .toList();
+  }
+
   /** Whether {@code _migration/system_features} has anything left to migrate. */
   public boolean systemFeaturesNeedMigration() throws IOException {
     return retrier.call("read the system features", this::readSystemFeaturesNeedMigration);

@@ -77,6 +77,23 @@ public final class Retrier {
     }
   }
 
+  /**
+   * Whether Elasticsearch answered with a client error that no retry can change, such as a 403 for
+   * a missing privilege. A 429 is not one, it only asks to try again later.
+   */
+  public static boolean isNonRetryableClientError(final Throwable error) {
+    return switch (error) {
+      case final ElasticsearchException e -> isClientError(e.status());
+      case final TransportException e -> isClientError(e.statusCode());
+      case final ResponseException e -> isClientError(e.getResponse().getStatusCode());
+      default -> false;
+    };
+  }
+
+  private static boolean isClientError(final int status) {
+    return status >= 400 && status < 500 && status != 429;
+  }
+
   static boolean isRejected(final Throwable error) {
     return switch (error) {
       case final ElasticsearchException e -> REJECTED_STATUSES.contains(e.status());
