@@ -32,7 +32,7 @@ elasticsearch:
 opensearch:
   os2:
     # renovate: datasource=docker depName=opensearchproject/opensearch
-    - '2.19.8'  # LTS - don't remove before EOL: https://opensearch.org/blog/bridging-the-gap-recapping-the-launch-of-opensearch-long-term-support-lts/
+    - '2.19.9'  # LTS - don't remove before EOL: https://opensearch.org/blog/bridging-the-gap-recapping-the-launch-of-opensearch-long-term-support-lts/
   os3:
     # renovate: datasource=docker depName=opensearchproject/opensearch
     - '3.6.0'  # LTS - don't remove before EOL: https://opensearch.org/blog/bridging-the-gap-recapping-the-launch-of-opensearch-long-term-support-lts/
