@@ -37,7 +37,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -97,6 +99,8 @@ final class ContainerState implements AutoCloseable {
   private TestStandaloneBroker springBroker;
   private Path extractedDataDir;
   private int partitionCount = PARTITION_COUNT;
+  private final Map<String, String> oldBrokerEnv = new HashMap<>();
+  private final Map<String, Object> newBrokerProperties = new HashMap<>();
 
   CamundaClient client() {
     return client;
@@ -110,6 +114,32 @@ final class ContainerState implements AutoCloseable {
   ContainerState withNewBroker() {
     isSpring = true;
     return this;
+  }
+
+  /** Sets an environment variable on the previous-version broker container only. */
+  ContainerState withOldBrokerEnv(final String name, final String value) {
+    oldBrokerEnv.put(name, value);
+    return this;
+  }
+
+  /** Sets a Spring property on the current-version (in-process) broker only. */
+  ContainerState withNewBrokerProperty(final String key, final Object value) {
+    newBrokerProperties.put(key, value);
+    return this;
+  }
+
+  /** Builds a client scoped to the given physical tenant; the caller must close it. */
+  CamundaClient newPhysicalTenantClient(final String physicalTenantId) {
+    final var builder =
+        isSpring
+            ? springBroker.newClientBuilder()
+            : CamundaClient.newClientBuilder()
+                .grpcAddress(gateway != null ? gateway.getGrpcAddress() : broker.getGrpcAddress());
+    return builder.preferRestOverGrpc(false).physicalTenantId(physicalTenantId).build();
+  }
+
+  TestStandaloneBroker springBroker() {
+    return springBroker;
   }
 
   ContainerState withNetwork(final Network network) {
@@ -177,6 +207,7 @@ final class ContainerState implements AutoCloseable {
           .withEnv("CAMUNDA_DATABASE_TYPE", "NONE")
           .withEnv("CAMUNDA_REST_ENABLED", "false")
           .withEnv(CREATE_SCHEMA_ENV_VAR, "false");
+      oldBrokerEnv.forEach(broker::withEnv);
     }
 
     if (withRemoteDebugging) {
@@ -289,6 +320,8 @@ final class ContainerState implements AutoCloseable {
                         .setAdvertisedHost("host.testcontainers.internal");
                   }
                 });
+
+    newBrokerProperties.forEach(springBroker::withProperty);
 
     if (enableDebug) {
       springBroker.withRecordingExporter(true);
