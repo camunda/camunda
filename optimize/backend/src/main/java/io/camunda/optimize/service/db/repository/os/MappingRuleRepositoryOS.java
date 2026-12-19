@@ -9,10 +9,17 @@ package io.camunda.optimize.service.db.repository.os;
 
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 import static io.camunda.optimize.service.db.DatabaseConstants.MAPPING_RULE_INDEX_NAME;
+import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.and;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.matchAll;
+import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.term;
+import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM_NAME;
+import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM_VALUE;
+import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.MAPPING_RULE_ID;
 
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
+import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
@@ -50,6 +57,37 @@ public class MappingRuleRepositoryOS implements MappingRuleRepository {
     return response.found()
         ? Optional.ofNullable(response.source()).map(MappingRuleDto::fromDocument)
         : Optional.empty();
+  }
+
+  @Override
+  public Optional<MappingRuleDto> getByClaim(final String claimName, final String claimValue) {
+    return osClient
+        .search(
+            new SearchRequest.Builder()
+                .index(MAPPING_RULE_INDEX_NAME)
+                .query(and(term(CLAIM_NAME, claimName), term(CLAIM_VALUE, claimValue)))
+                .size(1),
+            Map.class,
+            "Could not read mapping rule for claim " + claimName + "=" + claimValue)
+        .hits()
+        .hits()
+        .stream()
+        .findFirst()
+        .flatMap(hit -> Optional.ofNullable(hit.source()))
+        .map(MappingRuleDto::fromDocument);
+  }
+
+  @Override
+  public Page<MappingRuleDto> search(final int offset, final int limit) {
+    return OpensearchReaderUtil.searchPage(
+        osClient,
+        MAPPING_RULE_INDEX_NAME,
+        matchAll(),
+        List.of(MAPPING_RULE_ID),
+        offset,
+        limit,
+        MappingRuleDto::fromDocument,
+        "Could not read mapping rules");
   }
 
   @Override

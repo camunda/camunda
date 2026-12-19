@@ -218,6 +218,35 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldRemoveAMemberFromEveryGroupButOnlyThatMember() {
+    // given
+    final String firstGroupId = uniqueId("group");
+    final String secondGroupId = uniqueId("group");
+    final String clientGroupId = uniqueId("group");
+    final String mappingRule = uniqueId("mapping-rule");
+    final GroupMemberDto other = new GroupMemberDto(EntityType.USER, uniqueId("user"));
+    // same id, other member type: must not be removed with the mapping rule
+    final GroupMemberDto client = new GroupMemberDto(EntityType.CLIENT, mappingRule);
+    groupRepository.upsert(new GroupDto(firstGroupId, "Analysts", null));
+    groupRepository.upsert(new GroupDto(secondGroupId, "Admins", null));
+    groupRepository.upsert(new GroupDto(clientGroupId, "Viewers", null));
+    groupRepository.addMember(
+        firstGroupId, new GroupMemberDto(EntityType.MAPPING_RULE, mappingRule));
+    groupRepository.addMember(firstGroupId, other);
+    groupRepository.addMember(
+        secondGroupId, new GroupMemberDto(EntityType.MAPPING_RULE, mappingRule));
+    groupRepository.addMember(clientGroupId, client);
+
+    // when
+    groupRepository.removeMemberFromAllGroups(EntityType.MAPPING_RULE, mappingRule);
+
+    // then
+    assertThat(groupRepository.getMembers(firstGroupId)).containsExactly(other);
+    assertThat(groupRepository.getMembers(secondGroupId)).isEmpty();
+    assertThat(groupRepository.getMembers(clientGroupId)).containsExactly(client);
+  }
+
+  @Test
   void shouldKeepMembershipsApartWhoseIdsConcatenateAlike() {
     // given group "<p>" with user "x-user-y" and group "<p>-user-x" with user "y"
     final String groupId = uniqueId("group");
