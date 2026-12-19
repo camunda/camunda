@@ -46,4 +46,9 @@ public class ElementInstanceWaitStateSortImpl
   public ElementInstanceWaitStateSort elementId() {
     return field("elementId");
   }
+
+  @Override
+  public ElementInstanceWaitStateSort startDate() {
+    return field("startDate");
+  }
 }

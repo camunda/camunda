@@ -11,6 +11,7 @@ import io.camunda.db.rdbms.write.RdbmsWriters;
 import io.camunda.db.rdbms.write.domain.WaitStateDbModel;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
+import java.time.temporal.ChronoUnit;
 import java.util.function.Function;
 
 public final class WaitStateFixtures extends CommonFixtures {
@@ -34,7 +35,8 @@ public final class WaitStateFixtures extends CommonFixtures {
             .processDefinitionId("process-" + generateRandomString(10))
             .details("{\"jobKey\":" + key + ",\"jobType\":\"payment\",\"retries\":3}")
             .tenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER)
-            .partitionId(PARTITION_ID);
+            .partitionId(PARTITION_ID)
+            .startDate(NOW.plus(RANDOM.nextInt(), ChronoUnit.MILLIS));
 
     return builderFunction.apply(builder).build();
   }

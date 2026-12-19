@@ -12,6 +12,7 @@ import static io.camunda.webapps.schema.descriptors.template.WaitStateTemplate.E
 import static io.camunda.webapps.schema.descriptors.template.WaitStateTemplate.ID;
 import static io.camunda.webapps.schema.descriptors.template.WaitStateTemplate.PROCESS_INSTANCE_KEY;
 import static io.camunda.webapps.schema.descriptors.template.WaitStateTemplate.ROOT_PROCESS_INSTANCE_KEY;
+import static io.camunda.webapps.schema.descriptors.template.WaitStateTemplate.START_DATE;
 
 public class WaitStateFieldSortingTransformer implements FieldSortingTransformer {
 
@@ -22,6 +23,7 @@ public class WaitStateFieldSortingTransformer implements FieldSortingTransformer
       case "processInstanceKey" -> PROCESS_INSTANCE_KEY;
       case "rootProcessInstanceKey" -> ROOT_PROCESS_INSTANCE_KEY;
       case "elementId" -> ELEMENT_ID;
+      case "startDate" -> START_DATE;
       default -> throw new IllegalArgumentException("Unknown field: " + domainField);
     };
   }

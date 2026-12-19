@@ -322,6 +322,7 @@ components:
             - processInstanceKey
             - rootProcessInstanceKey
             - elementId
+            - startDate
         order:
           $ref: 'search-models.yaml#/components/schemas/SortOrderEnum'
       required:
@@ -831,6 +832,7 @@ components:
         - rootProcessInstanceKey
         - bpmnProcessId
         - details
+        - startDate
       properties:
         rootProcessInstanceKey:
           description: Key of the root process instance.
@@ -864,6 +866,16 @@ components:
           description: Wait-state-specific details, resolved by waitStateType.
           allOf:
             - $ref: '#/components/schemas/WaitStateDetails'
+        startDate:
+          description: |
+            The date when the element instance entered this wait state. Can be null for wait
+            states that were created before this property was introduced.
+          nullable: true
+          type: string
+          format: date-time
+      x-properties-added-in-version:
+        - propertyName: startDate
+          addedInVersion: "8.11"
 
     WaitStateDetails:
       x-polymorphic-schema: true

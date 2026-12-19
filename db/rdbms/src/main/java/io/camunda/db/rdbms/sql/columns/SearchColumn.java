@@ -27,6 +27,11 @@ public interface SearchColumn<T> {
 
   String property();
 
+  /** Whether missing values sort last in both display directions instead of as the lowest value. */
+  default boolean alwaysSortNullsLast() {
+    return false;
+  }
+
   Class<T> getEntityClass();
 
   default Class getPropertyType() {

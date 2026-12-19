@@ -41,6 +41,7 @@ import io.camunda.client.protocol.rest.WaitStateElementTypeEnum;
 import io.camunda.client.protocol.rest.WaitStateTypeEnum;
 import io.camunda.client.util.ClientRestTest;
 import io.camunda.client.util.RestGatewayPaths;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -133,7 +134,9 @@ public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
                     .rootProcessInstanceKey()
                     .asc()
                     .elementId()
-                    .desc())
+                    .desc()
+                    .startDate()
+                    .asc())
         .send()
         .join();
 
@@ -143,11 +146,12 @@ public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
     final List<SearchRequestSort> sorts =
         SearchRequestSortMapper.fromElementInstanceWaitStateSearchQuerySortRequest(
             Objects.requireNonNull(request.getSort()));
-    assertThat(sorts).hasSize(4);
+    assertThat(sorts).hasSize(5);
     assertSort(sorts.get(0), "elementInstanceKey", SortOrderEnum.ASC);
     assertSort(sorts.get(1), "processInstanceKey", SortOrderEnum.DESC);
     assertSort(sorts.get(2), "rootProcessInstanceKey", SortOrderEnum.ASC);
     assertSort(sorts.get(3), "elementId", SortOrderEnum.DESC);
+    assertSort(sorts.get(4), "startDate", SortOrderEnum.ASC);
   }
 
   @Test
@@ -186,6 +190,7 @@ public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
     item.setTenantId("<default>");
     item.setBpmnProcessId("payment-process");
     item.setDetails(jobDetails);
+    item.setStartDate("2026-01-15T10:30:00.123Z");
 
     final ElementInstanceWaitStateQueryResult response = buildEmptyResponse();
     response.addItemsItem(item);
@@ -205,6 +210,7 @@ public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
     assertThat(mapped.getElementId()).isEqualTo("task-1");
     assertThat(mapped.getTenantId()).isEqualTo("<default>");
     assertThat(mapped.getBpmnProcessId()).isEqualTo("payment-process");
+    assertThat(mapped.getStartDate()).isEqualTo(OffsetDateTime.parse("2026-01-15T10:30:00.123Z"));
     assertThat(mapped.getDetails()).isInstanceOf(JobWaitStateDetails.class);
     final JobWaitStateDetails details = (JobWaitStateDetails) mapped.getDetails();
     assertThat(details.getWaitStateType()).isEqualTo(WaitStateType.JOB);
