@@ -11,6 +11,7 @@ import static io.camunda.zeebe.backup.upload.JournalHeadMovedException.seekExact
 
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.log.BackupLogView;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
@@ -24,6 +25,7 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -45,6 +47,7 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>Defers silently until {@link HistorySupplier#current()} resolves a cluster identity.
  *   <li>Ensures the history manifest exists before uploading the first segment of a history.
+ *   <li>Recovers from the store tail rather than trusting a cursor from a previous leader.
  *   <li>Checks the {@link ObjectStore} tail before declaring an {@link UploadGapException}, so a
  *       new leader that missed {@link UploadProgress} broadcasts resumes without a false gap.
  *   <li>Refuses a store tail the committed journal does not hold, e.g. after an in-place restore
@@ -72,6 +75,8 @@ public final class LogUploader {
   static final int METADATA_KEY_NON_CONTIGUOUS = 0x7001;
 
   private static final int LIST_PAGE_SIZE = 1000;
+  // Each batch gets its own replication deadline, independent of the retained journal length.
+  private static final int REPLICATION_BATCH_SIZE = 128;
 
   /**
    * How often one {@link #uploadUpTo(long)} call resolves the upload start again after compaction
@@ -86,6 +91,7 @@ public final class LogUploader {
   private final ObjectStore objectStore;
   private final Supplier<JournalReader> readerSupplier;
   private final UploadProgress uploadProgress;
+  private final long generation;
   private final Consumer<UploadedPosition> progressListener;
   private final HistorySupplier historySupplier;
   private final Supplier<InitialUploadStart> initialStartSupplier;
@@ -148,6 +154,7 @@ public final class LogUploader {
     this.objectStore = Objects.requireNonNull(objectStore, "objectStore");
     this.readerSupplier = Objects.requireNonNull(readerSupplier, "readerSupplier");
     this.uploadProgress = Objects.requireNonNull(uploadProgress, "uploadProgress");
+    generation = uploadProgress.generation();
     this.progressListener = Objects.requireNonNull(progressListener, "progressListener");
     this.historySupplier = Objects.requireNonNull(historySupplier, "historySupplier");
     this.initialStartSupplier =
@@ -225,24 +232,18 @@ public final class LogUploader {
     dropProgressOfOtherHistory(historyId, clearWatermark);
 
     try (final JournalReader reader = readerSupplier.get()) {
-      // Resolve the initial start before reading the journal head: a checkpoint index resolved to
-      // the pre-head sentinel is then always below the head.
+      // Resolving the checkpoint may block on the store. Until then assume no confirmed backup.
+      recordUnconfirmedLag(reader, progressOf(historyId));
       final InitialUploadStart initialStart = initialStart();
+      // Read the head after resolving the checkpoint so its pre-head sentinel stays below it.
       final long journalFirstIndex = reader.seekToFirst();
       final boolean journalHasEntries = reader.hasNext();
-      final var local = progressOf(historyId);
-      // Publish lag before any store I/O, so an initial outage immediately reflects the backlog.
-      recordLag(
-          reader,
-          nextIndexToUpload(local, journalFirstIndex, initialStart),
-          positionOf(local),
-          initialStart.confirmedCheckpointIndex());
 
       if (!journalHasEntries
           && journalFirstIndex <= 1L
           && uploadProgress.current().isEmpty()
           && initialStart.uploadStartIndex() <= 1L) {
-        return new UploadResult.UpToDate(0L);
+        return new UploadResult.UpToDate(0L, initialStart.confirmedBackupPosition());
       }
 
       final StartState start =
@@ -256,7 +257,8 @@ public final class LogUploader {
           || nextIndexToUpload > targetIndex
           || !hasEntryAt(reader, nextIndexToUpload)
           || reader.getNextIndex() > targetIndex) {
-        return new UploadResult.UpToDate(start.resumeAfterIndex());
+        return new UploadResult.UpToDate(
+            start.resumeAfterIndex(), initialStart.confirmedBackupPosition());
       }
 
       ensureHistoryManifest(logId, history);
@@ -264,7 +266,7 @@ public final class LogUploader {
       long lastUploadedIndex = start.resumeAfterIndex();
       OptionalLong lastPosition = start.lastPosition();
       final Continuity continuity = start.continuity();
-      boolean resetProgress = start.requiresHistoryReset();
+      boolean resetProgress = start.requiresProgressReset();
       int objectsWritten = 0;
       long totalCompressedBytes = 0L;
       UploadedPosition latestUploaded = null;
@@ -292,8 +294,8 @@ public final class LogUploader {
                 historyId.toString(), lastUploadedIndex, lastPosition, continuity.contiguous());
         final boolean accepted =
             resetProgress
-                ? uploadProgress.resetIfClearedAt(updated, clearWatermark)
-                : uploadProgress.advanceIfClearedAt(updated, clearWatermark);
+                ? uploadProgress.resetIfClearedAt(updated, clearWatermark, generation)
+                : uploadProgress.advanceIfClearedAt(updated, clearWatermark, generation);
         resetProgress = false;
         // Report what UploadProgress persisted rather than the update itself: advancing over
         // recordless entries keeps the previously uploaded position, and an ignored update keeps
@@ -327,16 +329,20 @@ public final class LogUploader {
       recordLag(
           reader, lastUploadedIndex + 1L, lastPosition, initialStart.confirmedCheckpointIndex());
       if (latestUploaded == null) {
-        return new UploadResult.UpToDate(lastUploadedIndex);
+        return new UploadResult.UpToDate(lastUploadedIndex, initialStart.confirmedBackupPosition());
       }
-      return new UploadResult.Uploaded(latestUploaded, objectsWritten, totalCompressedBytes);
+      return new UploadResult.Uploaded(
+          latestUploaded,
+          objectsWritten,
+          totalCompressedBytes,
+          initialStart.confirmedBackupPosition());
     } catch (final IOException e) {
       throw new UncheckedIOException("Failed to upload backup log for partition " + partitionId, e);
     }
   }
 
   private Optional<UploadedPosition> progressOf(final UUID historyId) {
-    return uploadProgress.current().filter(p -> p.historyId().equals(historyId.toString()));
+    return uploadProgress.verified().filter(p -> p.historyId().equals(historyId.toString()));
   }
 
   /**
@@ -348,7 +354,8 @@ public final class LogUploader {
     final var otherHistory =
         uploadProgress.current().filter(p -> !p.historyId().equals(activeHistoryId));
     if (otherHistory.isPresent()
-        && uploadProgress.clearIfMismatchedHistoryAndClearedAt(activeHistoryId, clearWatermark)) {
+        && uploadProgress.clearIfMismatchedHistoryAndClearedAt(
+            activeHistoryId, clearWatermark, generation)) {
       LOG.info(
           "Dropped upload progress {} of partition {} on switching to history {}",
           otherHistory.get(),
@@ -362,6 +369,10 @@ public final class LogUploader {
    * clearWatermark}: what it uploaded before belongs to the cleared progress.
    */
   private void ensureNotClearedSince(final long clearWatermark) {
+    if (generation != uploadProgress.generation()) {
+      throw new IllegalStateException(
+          "Leadership changed while uploading partition " + partitionId);
+    }
     final long clearedAtPosition = uploadProgress.clearedAtPosition();
     if (clearedAtPosition != clearWatermark) {
       throw new IllegalStateException(
@@ -390,32 +401,22 @@ public final class LogUploader {
     return Objects.requireNonNull(initialStartSupplier.get(), "initialStart");
   }
 
-  private static long nextIndexToUpload(
-      final Optional<UploadedPosition> local,
-      final long journalFirstIndex,
-      final InitialUploadStart initialStart) {
-    return local
-        .map(progress -> progress.index() + 1L)
-        .orElse(Math.max(journalFirstIndex, initialStart.uploadStartIndex()));
-  }
-
-  private static OptionalLong positionOf(final Optional<UploadedPosition> local) {
-    return local.map(UploadedPosition::position).orElse(OptionalLong.empty());
-  }
-
-  /** While deferred the history is unknown, so any local progress is the best lag estimate. */
+  /** While deferred the history is unknown, so use the last verified progress to estimate lag. */
   private void recordDeferredLag() {
     try (final JournalReader reader = readerSupplier.get()) {
-      final var initialStart = initialStart();
-      final var local = uploadProgress.current();
-      recordLag(
-          reader,
-          nextIndexToUpload(local, reader.seekToFirst(), initialStart),
-          positionOf(local),
-          initialStart.confirmedCheckpointIndex());
+      recordUnconfirmedLag(reader, uploadProgress.verified());
     } catch (final RuntimeException e) {
       LOG.debug("Failed to refresh deferred upload lag metrics on partition {}", partitionId, e);
     }
+  }
+
+  private void recordUnconfirmedLag(
+      final JournalReader reader, final Optional<UploadedPosition> local) {
+    recordLag(
+        reader,
+        local.map(progress -> progress.index() + 1L).orElseGet(reader::seekToFirst),
+        local.map(UploadedPosition::position).orElse(OptionalLong.empty()),
+        0L);
   }
 
   /**
@@ -502,50 +503,87 @@ public final class LogUploader {
       return new StartState(matching.index(), matching.position(), continuity, false);
     }
 
-    // Local progress is missing, belongs to another history, or lags behind compaction (e.g. after
-    // a Raft snapshot transfer while missing UploadProgress broadcasts). Verify the store first.
-    final boolean switchingHistory = anyLocal.isPresent() && local.isEmpty();
-    final OptionalLong staleStoreIndex;
-    final var cachedStaleTail = staleStoreTail;
+    // An inherited cursor is only a lookup hint: the previous leader may have used another store.
+    // Replace it atomically on recovery or first upload, so a failed write cannot lose the hint.
+    final boolean resetProgress = anyLocal.isPresent() && local.isEmpty();
+    final var sameHistory = anyLocal.filter(p -> p.historyId().equals(historyId.toString()));
+    final long diskIndex = resetProgress ? sameHistory.map(UploadedPosition::index).orElse(0L) : 0L;
+    final var cached =
+        Optional.ofNullable(staleStoreTail).filter(t -> t.historyId().equals(historyId));
     staleStoreTail = null;
-    if (cachedStaleTail != null && cachedStaleTail.historyId().equals(historyId)) {
-      staleStoreIndex = cachedStaleTail.lastIndex();
+    final Optional<StoreTail> storeTail;
+    final OptionalLong storeLastIndex;
+    if (cached.isPresent()) {
+      storeTail = Optional.empty();
+      storeLastIndex = cached.get().lastIndex();
     } else {
-      final Continuity markerlessContinuity =
-          local.isPresent() && !local.get().contiguous()
-              ? new Continuity.NonContiguous(local.get().index())
-              : Continuity.CONTIGUOUS;
-      final var storeTail = storeTailLookup.find(logId, historyId, journalFirstIndex);
-      if (storeTail.isPresent() && storeTail.get().index() >= journalFirstIndex - 1L) {
-        ensureJournalHoldsStoreTail(reader, historyId, storeTail.get(), journalFirstIndex);
-        final Continuity continuity =
-            continuityOf(storeTail.get(), markerlessContinuity)
-                .supersededBy(confirmedCheckpointIndex);
-        return recoverStoreTail(
-            logId, historyId, storeTail.get(), continuity, local, switchingHistory, clearWatermark);
-      }
-      staleStoreIndex =
+      storeTail = storeTailLookup.find(logId, historyId, journalFirstIndex - 1L);
+      storeLastIndex =
           storeTail.map(tail -> OptionalLong.of(tail.index())).orElse(OptionalLong.empty());
     }
+    final boolean storeChanged = diskIndex > storeLastIndex.orElse(0L);
+    if (storeChanged && cached.isEmpty()) {
+      LOG.warn(
+          "Ignoring persisted upload index {} of partition {}: the configured backup store ends at index {}. The store or prefix may have changed.",
+          diskIndex,
+          partitionId,
+          storeLastIndex.isPresent() ? storeLastIndex.getAsLong() : "none");
+    }
+    if (storeTail.isPresent() && storeTail.get().index() >= journalFirstIndex - 1L) {
+      final var tail = storeTail.get();
+      ensureJournalHoldsStoreTail(reader, historyId, tail, journalFirstIndex);
+      if (!verifyPrefix(logId, historyId, freshStartIndex, tail)) {
+        LOG.warn(
+            "Incomplete upload range on partition {}; replaying from index {}",
+            partitionId,
+            freshStartIndex);
+        return new StartState(
+            freshStartIndex - 1L,
+            OptionalLong.empty(),
+            rememberContinuity(
+                historyId,
+                new Continuity.NonContiguous(freshStartIndex)
+                    .supersededBy(confirmedCheckpointIndex)),
+            true);
+      }
+      final Continuity markerlessContinuity =
+          !storeChanged && sameHistory.isPresent() && !sameHistory.get().contiguous()
+              ? new Continuity.NonContiguous(sameHistory.get().index())
+              : Continuity.CONTIGUOUS;
+      final Continuity continuity =
+          continuityOf(tail, markerlessContinuity).supersededBy(confirmedCheckpointIndex);
+      return recoverStoreTail(
+          logId, historyId, tail, continuity, sameHistory, resetProgress, clearWatermark);
+    }
 
-    if (local.isEmpty() && staleStoreIndex.isEmpty()) {
+    if (storeChanged && (storeLastIndex.isEmpty() || options.allowGaps())) {
+      return new StartState(
+          journalFirstIndex - 1L,
+          OptionalLong.empty(),
+          rememberContinuity(
+              historyId,
+              new Continuity.NonContiguous(journalFirstIndex)
+                  .supersededBy(confirmedCheckpointIndex)),
+          true);
+    }
+    if (local.isEmpty() && storeLastIndex.isEmpty()) {
       return freshStart(
           historyId,
           journalFirstIndex,
           initialStart,
           freshStartIndex,
           confirmedCheckpointIndex,
-          switchingHistory);
+          resetProgress);
     }
     final long expectedNextIndex =
-        staleStoreIndex.isPresent() ? staleStoreIndex.getAsLong() + 1L : local.get().index() + 1L;
+        storeLastIndex.isPresent() ? storeLastIndex.getAsLong() + 1L : local.get().index() + 1L;
     return startAfterGap(
         historyId,
         expectedNextIndex,
         journalFirstIndex,
         freshStartIndex,
-        staleStoreIndex,
-        switchingHistory,
+        storeLastIndex,
+        resetProgress,
         confirmedCheckpointIndex);
   }
 
@@ -625,13 +663,47 @@ public final class LogUploader {
     return new IllegalStateException(message);
   }
 
+  // A copied tail alone does not prove the destination holds the retained journal. Only
+  // deliberate gaps may shorten the range, and only when the operator allows them.
+  private boolean verifyPrefix(
+      final LogId logId, final UUID historyId, final long startIndex, final StoreTail tail) {
+    final var view = new BackupLogView(objectStore, Runnable::run);
+    view.resolveLineage(logId, historyId, tail.index());
+    manifestVerifiedForHistory = historyId;
+    final long from =
+        options.allowGaps()
+            ? Math.max(startIndex, tail.nonContiguousSince().orElse(0L))
+            : startIndex;
+    if (from >= tail.firstIndex()) {
+      return true;
+    }
+    final var batch = new ArrayList<String>(REPLICATION_BATCH_SIZE);
+    final boolean covered =
+        view.forEachSegmentCovering(
+            logId,
+            historyId,
+            from,
+            tail.firstIndex() - 1L,
+            segment -> {
+              batch.add(segment.key());
+              if (batch.size() == REPLICATION_BATCH_SIZE) {
+                objectStore.awaitReplication(List.copyOf(batch));
+                batch.clear();
+              }
+            });
+    if (covered && !batch.isEmpty()) {
+      objectStore.awaitReplication(batch);
+    }
+    return covered;
+  }
+
   private StartState recoverStoreTail(
       final LogId logId,
       final UUID historyId,
       final StoreTail storeTail,
       final Continuity continuity,
       final Optional<UploadedPosition> local,
-      final boolean switchingHistory,
+      final boolean resetProgress,
       final long clearWatermark) {
     awaitReplication(logId, historyId, storeTail.segmentKey());
     rememberContinuity(historyId, continuity);
@@ -644,9 +716,9 @@ public final class LogUploader {
         local.isPresent() ? local.get().index() : "none",
         recovered.index());
     final boolean recorded =
-        switchingHistory
-            ? uploadProgress.resetIfClearedAt(recovered, clearWatermark)
-            : uploadProgress.advanceIfClearedAt(recovered, clearWatermark);
+        resetProgress
+            ? uploadProgress.resetIfClearedAt(recovered, clearWatermark, generation)
+            : uploadProgress.advanceIfClearedAt(recovered, clearWatermark, generation);
     if (!recorded) {
       ensureNotClearedSince(clearWatermark);
       // Resuming from the store tail would skip what this progress does not cover; let the next
@@ -674,11 +746,11 @@ public final class LogUploader {
       final InitialUploadStart initialStart,
       final long freshStartIndex,
       final long confirmedCheckpointIndex,
-      final boolean switchingHistory) {
+      final boolean resetProgress) {
     if (!isPreHead(initialStart.uploadStartIndex(), journalFirstIndex)
         && !isPreHead(initialStart.confirmedCheckpointIndex(), journalFirstIndex)) {
       return new StartState(
-          freshStartIndex - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, switchingHistory);
+          freshStartIndex - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, resetProgress);
     }
     final Continuity continuity =
         rememberContinuity(
@@ -691,7 +763,7 @@ public final class LogUploader {
           journalFirstIndex,
           initialStart);
     }
-    return new StartState(freshStartIndex - 1L, OptionalLong.empty(), continuity, switchingHistory);
+    return new StartState(freshStartIndex - 1L, OptionalLong.empty(), continuity, resetProgress);
   }
 
   private static boolean isPreHead(final long index, final long journalFirstIndex) {
@@ -709,7 +781,7 @@ public final class LogUploader {
       final long journalFirstIndex,
       final long freshStartIndex,
       final OptionalLong storeLastIndex,
-      final boolean switchingHistory,
+      final boolean resetProgress,
       final long confirmedCheckpointIndex) {
     final Continuity continuity =
         new Continuity.NonContiguous(journalFirstIndex).supersededBy(confirmedCheckpointIndex);
@@ -723,7 +795,7 @@ public final class LogUploader {
           expectedNextIndex,
           journalFirstIndex);
       return new StartState(
-          startIndex - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, switchingHistory);
+          startIndex - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, resetProgress);
     }
     if (!options.allowGaps()) {
       // Only this uploader adds segments to the history, so the store tail stays stale while the
@@ -741,7 +813,7 @@ public final class LogUploader {
         journalFirstIndex - 1L,
         OptionalLong.empty(),
         rememberContinuity(historyId, continuity),
-        switchingHistory);
+        resetProgress);
   }
 
   /**
@@ -769,7 +841,7 @@ public final class LogUploader {
     }
     final var sinceLocalIndex = new Continuity.NonContiguous(localIndex);
     return storeTailLookup
-        .find(logId, historyId, journalFirstIndex)
+        .find(logId, historyId, journalFirstIndex - 1L)
         .map(tail -> continuityOf(tail, sinceLocalIndex))
         .orElse(sinceLocalIndex);
   }
@@ -812,8 +884,7 @@ public final class LogUploader {
 
   /**
    * Waits until the store replicated {@code segmentKey} and, unless this uploader already awaited
-   * it, the history manifest. Each segment is awaited before the next one is uploaded, so awaiting
-   * a recovered store tail also covers the segments before it.
+   * it, the history manifest. Recovery awaits the retained prefix separately.
    */
   private void awaitReplication(final LogId logId, final UUID historyId, final String segmentKey) {
     if (historyId.equals(manifestReplicatedForHistory)) {
@@ -852,11 +923,17 @@ public final class LogUploader {
    *     pre-head index if compaction already removed it, or 0 if there is no confirmed backup. A
    *     retained checkpoint entry supersedes earlier compaction gaps; a compacted one makes uploads
    *     start a new non-contiguous range at the journal head.
+   * @param confirmedBackupPosition checkpoint position verified in the configured store, or 0
    */
-  public record InitialUploadStart(long uploadStartIndex, long confirmedCheckpointIndex) {
+  public record InitialUploadStart(
+      long uploadStartIndex, long confirmedCheckpointIndex, long confirmedBackupPosition) {
 
     /** No confirmed backup: uploads start at the journal head. */
     public static final InitialUploadStart FROM_HEAD = new InitialUploadStart(0L, 0L);
+
+    public InitialUploadStart(final long uploadStartIndex, final long confirmedCheckpointIndex) {
+      this(uploadStartIndex, confirmedCheckpointIndex, 0L);
+    }
 
     /** Starts uploading at the confirmed checkpoint {@code index} itself. */
     public static InitialUploadStart of(final long index) {
@@ -908,6 +985,10 @@ public final class LogUploader {
 
   /** Explicit outcome of one {@link #uploadUpTo(long)} invocation. */
   public sealed interface UploadResult {
+    /** The previous backup confirmed in this store when the upload began, or 0. */
+    default long confirmedBackupPosition() {
+      return 0L;
+    }
 
     /** Deferred because {@link HistorySupplier#current()} has no cluster identity yet. */
     enum Deferred implements UploadResult {
@@ -915,10 +996,18 @@ public final class LogUploader {
     }
 
     /** Already caught up through {@code lastUploadedIndex}; no object-store PUTs issued. */
-    record UpToDate(long lastUploadedIndex) implements UploadResult {}
+    record UpToDate(long lastUploadedIndex, long confirmedBackupPosition) implements UploadResult {
+      public UpToDate(final long lastUploadedIndex) {
+        this(lastUploadedIndex, 0L);
+      }
+    }
 
     /** Uploaded one or more {@code .seg} objects advancing progress to {@code position}. */
-    record Uploaded(UploadedPosition position, int objectsWritten, long compressedBytes)
+    record Uploaded(
+        UploadedPosition position,
+        int objectsWritten,
+        long compressedBytes,
+        long confirmedBackupPosition)
         implements UploadResult {}
   }
 
@@ -926,7 +1015,7 @@ public final class LogUploader {
       long resumeAfterIndex,
       OptionalLong lastPosition,
       Continuity continuity,
-      boolean requiresHistoryReset) {}
+      boolean requiresProgressReset) {}
 
   /** The resolved continuity of {@code historyId}'s uploads. */
   private record KnownContinuity(UUID historyId, Continuity continuity) {}

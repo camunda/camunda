@@ -86,7 +86,9 @@ final class UploadProgressTransitionStepTest {
     cfg.getData().getBackup().setLogUploadInterval(Duration.ofSeconds(5));
     context.setBrokerCfg(cfg);
     final var initial = UploadedPosition.of("hist-1", 7, 70, true);
-    context.getUploadProgress().advance(initial);
+    // The previous leader may still have used the old bucket during a rolling restart.
+    context.getUploadProgress().applyReplicated(initial, UploadProgress.NO_CLEAR_POSITION);
+    assertThat(context.getUploadProgress().verified()).contains(initial);
 
     // when - transition to LEADER
     step.prepareTransition(context, 1L, Role.LEADER).join();
@@ -97,6 +99,9 @@ final class UploadProgressTransitionStepTest {
         context.getUploadProgressDistributionService();
     assertThat(leaderService).isNotNull();
     assertThat(context.getUploadProgressBroadcaster()).isSameAs(leaderService);
+    assertThat(context.getUploadProgress().current()).contains(initial);
+    assertThat(context.getUploadProgress().verified()).isEmpty();
+    context.getUploadProgress().reset(initial);
 
     // when - transition LEADER -> FOLLOWER
     step.prepareTransition(context, 2L, Role.FOLLOWER).join();
@@ -108,6 +113,7 @@ final class UploadProgressTransitionStepTest {
     final UploadProgressDistributionService followerService =
         context.getUploadProgressDistributionService();
     assertThat(followerService).isNotNull().isNotSameAs(leaderService);
+    assertThat(context.getUploadProgress().verified()).isEmpty();
     assertThat(context.getUploadProgress().current()).contains(initial);
 
     // when - transition FOLLOWER -> CANDIDATE -> INACTIVE
@@ -136,7 +142,10 @@ final class UploadProgressTransitionStepTest {
     assertThat(context.getUploadProgress().current()).isEmpty();
     final var accepted = UploadedPosition.of("hist-1", 3, 30, true);
     deliver(delivery, 5L, accepted);
-    assertThat(context.getUploadProgress().current()).contains(accepted);
+    assertThat(context.getUploadProgress().verified()).contains(accepted);
+    // No message follows the live term change: reads must invalidate the old broadcast anyway.
+    when(context.getRaftPartition().term()).thenReturn(6L);
+    assertThat(context.getUploadProgress().verified()).isEmpty();
   }
 
   @Test

@@ -8,12 +8,19 @@
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import io.atomix.raft.RaftServer.Role;
+import io.camunda.zeebe.backup.api.BackupDescriptor;
+import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupStatus;
+import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
 import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.HistorySupplier;
+import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.backup.upload.LogUploadMetrics;
 import io.camunda.zeebe.backup.upload.LogUploader;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
@@ -42,8 +49,12 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -208,7 +219,9 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
 
     final var initialStart =
         new InitialUploadStartIndex(
-            latestBackupPosition(context), latestSnapshotIndex(context), readerSupplier);
+            latestBackupPosition(context, backupStore, historySupplier),
+            latestSnapshotIndex(context),
+            readerSupplier);
 
     final var metrics = new LogUploadMetrics(meterRegistry, InstantSource.system());
     final var progressBroadcaster = context.getUploadProgressBroadcaster();
@@ -359,12 +372,16 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     return new SnapshotUploads(uploader, executor, metrics, objectStore);
   }
 
-  private static LongSupplier latestBackupPosition(final PartitionTransitionContext context) {
+  private static LongSupplier latestBackupPosition(
+      final PartitionTransitionContext context,
+      final BackupStore backupStore,
+      final HistorySupplier historySupplier) {
     final ZeebeDb<ZbColumnFamilies> zeebeDb = context.getZeebeDb();
     if (zeebeDb == null) {
       return () -> -1L;
     }
-    return new LatestBackupPosition(zeebeDb);
+    return new LatestBackupPosition(
+        zeebeDb, backupStore, context.getPartitionId(), historySupplier);
   }
 
   /** Reads the latest snapshot's index without going through the snapshot store's actor. */
@@ -454,7 +471,21 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     private final ZeebeDb<ZbColumnFamilies> zeebeDb;
     private @Nullable DbCheckpointState checkpointState;
 
-    LatestBackupPosition(final ZeebeDb<ZbColumnFamilies> zeebeDb) {
+    private final BackupStore store;
+    private final int partitionId;
+    private final HistorySupplier historySupplier;
+    private @Nullable HistoryInfo checkedHistory;
+    private long checkedPosition;
+    private long confirmedPosition;
+
+    LatestBackupPosition(
+        final ZeebeDb<ZbColumnFamilies> zeebeDb,
+        final BackupStore store,
+        final int partitionId,
+        final HistorySupplier historySupplier) {
+      this.historySupplier = historySupplier;
+      this.store = store;
+      this.partitionId = partitionId;
       this.zeebeDb = zeebeDb;
     }
 
@@ -465,7 +496,59 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
         state = new DbCheckpointState(zeebeDb, zeebeDb.createContext());
         checkpointState = state;
       }
-      return state.getLatestBackupPosition();
+      final long position = state.getLatestBackupPosition();
+      if (position <= 0L) {
+        return position;
+      }
+      // RocksDB survives a store switch. A pending replica may complete on a later tick.
+      final var history = historySupplier.current().orElseThrow();
+      if (position != checkedPosition || !history.equals(checkedHistory)) {
+        final var statuses = listCheckpoint(state.getLatestBackupId());
+        final boolean present =
+            statuses.stream()
+                .filter(status -> status.statusCode() == BackupStatusCode.COMPLETED)
+                .flatMap(status -> status.descriptor().stream())
+                .anyMatch(
+                    descriptor ->
+                        descriptor.checkpointPosition() == position
+                            && matchesHistory(descriptor, history));
+        if (!present
+            && statuses.stream()
+                .anyMatch(status -> status.statusCode() == BackupStatusCode.IN_PROGRESS)) {
+          return -1L;
+        }
+        confirmedPosition = present ? position : -1L;
+        checkedPosition = position;
+        checkedHistory = history;
+      }
+      return confirmedPosition;
+    }
+
+    private static boolean matchesHistory(
+        final BackupDescriptor descriptor, final HistoryInfo history) {
+      // Legacy backups have no streaming identity.
+      if (descriptor.historyId().isEmpty()) {
+        return descriptor.clusterId().isEmpty() && descriptor.tenantId().isEmpty();
+      }
+      return descriptor.historyId().get().equals(history.historyId())
+          && descriptor.clusterId().equals(Optional.of(history.clusterId()))
+          && descriptor.tenantId().equals(Optional.of(history.tenantId()));
+    }
+
+    private List<BackupStatus> listCheckpoint(final long backupId) {
+      final var wildcard =
+          new BackupIdentifierWildcardImpl(
+              Optional.empty(), Optional.of(partitionId), CheckpointPattern.of(backupId));
+      final var lookup = store.list(wildcard, ListOptions.all());
+      try {
+        return lookup.get();
+      } catch (final InterruptedException e) {
+        lookup.cancel(true);
+        Thread.currentThread().interrupt();
+        throw new CompletionException(e);
+      } catch (final ExecutionException e) {
+        throw new CompletionException(e.getCause());
+      }
     }
   }
 }

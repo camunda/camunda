@@ -244,7 +244,7 @@ public final class StreamingBackupCoordinator {
                             .formatted(backupId)));
     final UploadedPosition uploaded =
         uploadProgress
-            .current()
+            .verified()
             .orElseThrow(
                 () ->
                     new IllegalStateException(
@@ -267,7 +267,11 @@ public final class StreamingBackupCoordinator {
     final UUID historyId = history.historyId();
     final LogId logId = new LogId(history.clusterId(), history.tenantId(), partitionId);
     final long requiredIndex = Math.max(1L, targetIndex);
-    final long previousBackupPosition = descriptor.firstLogPosition().orElse(-1L);
+    // A continuous log can include an old checkpoint whose backup exists only in another store.
+    final long previousBackupPosition =
+        descriptor.firstLogPosition().orElse(-1L) == uploadResult.confirmedBackupPosition()
+            ? uploadResult.confirmedBackupPosition()
+            : CheckpointRecord.NOT_CONTIGUOUS;
     final var tail = new UploadedTail(logId, historyId, requiredIndex);
     final var eligible = new EligibleSnapshots(logId, historyId, checkpointPosition);
     final @Nullable SnapshotManifest snapshot = selectOrUploadSnapshot(logId, tail, eligible);

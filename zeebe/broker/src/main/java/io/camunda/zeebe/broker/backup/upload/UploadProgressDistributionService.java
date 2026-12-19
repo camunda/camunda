@@ -28,9 +28,9 @@ import org.slf4j.LoggerFactory;
  * follower replicas over {@link PartitionMessagingService}.
  *
  * <p>On {@link Role#LEADER}, exposes {@link #broadcastCurrent()} and periodically re-broadcasts the
- * persisted progress so restarted or catching-up followers converge even when no new log entries
- * are arriving. On non-leader roles ({@link Role#FOLLOWER} / {@link Role#CANDIDATE}), subscribes to
- * the tenant- and partition-scoped subject, ignores broadcasts from stale Raft terms, and applies
+ * verified progress so restarted or catching-up followers converge even when no new log entries are
+ * arriving. On non-leader roles ({@link Role#FOLLOWER} / {@link Role#CANDIDATE}), subscribes to the
+ * tenant- and partition-scoped subject, ignores broadcasts from stale Raft terms, and applies
  * received progress via {@link UploadProgress#applyReplicated} on its own I/O-bound actor thread.
  */
 public final class UploadProgressDistributionService extends Actor
@@ -89,8 +89,8 @@ public final class UploadProgressDistributionService extends Actor
   }
 
   /**
-   * Returns the physical-tenant- and partition-scoped messaging subject so partitions with the same
-   * numeric ID across different physical tenants never collide.
+   * The subject is stable across broker versions and configuration changes. Followers trust the
+   * current leader's store; a new leader verifies inherited progress against its own store.
    */
   public static String subjectFor(final PartitionId partitionId) {
     Objects.requireNonNull(partitionId, "partitionId");
@@ -147,7 +147,7 @@ public final class UploadProgressDistributionService extends Actor
   private void sendCurrent() {
     final long clearedAtPosition = uploadProgress.clearedAtPosition();
     uploadProgress
-        .current()
+        .verified()
         .ifPresent(
             progress ->
                 messagingService.broadcast(
@@ -166,7 +166,13 @@ public final class UploadProgressDistributionService extends Actor
       return;
     }
     final var message = decoded.get();
-    highestSeenTerm = Math.max(highestSeenTerm, currentTermSupplier.getAsLong());
+    // A follower can observe a new leader without a role transition.
+    final long observedTerm = Math.max(message.term(), currentTermSupplier.getAsLong());
+    if (observedTerm > highestSeenTerm) {
+      final var liveTerm = currentTermSupplier;
+      uploadProgress.beginTerm(() -> liveTerm.getAsLong() <= observedTerm);
+      highestSeenTerm = observedTerm;
+    }
     if (message.term() < highestSeenTerm) {
       LOG.debug(
           "Ignoring stale-term upload progress broadcast on partition {} (msgTerm={} < currentTerm={})",
@@ -175,7 +181,6 @@ public final class UploadProgressDistributionService extends Actor
           highestSeenTerm);
       return;
     }
-    highestSeenTerm = message.term();
     try {
       uploadProgress.applyReplicated(message.progress(), message.clearedAtPosition());
     } catch (final UncheckedIOException e) {
