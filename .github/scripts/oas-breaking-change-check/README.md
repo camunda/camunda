@@ -30,19 +30,16 @@ new = ERR(baseline -> PR head) - ERR(baseline -> PR base)     (matched by oasdif
   modified): the `headers` of multipart `encoding` entries are removed (oasdiff crashes on `$ref`'d
   ones) and custom (PascalCase) string `format`s such as `ProcessInstanceKey` are dropped (SDK
   branding, not wire).
-- oasdiff runs in default mode, not `--flatten-allof`, which silently drops `nullable: true` placed
-  next to `allOf`.
-- Only ERR findings count, WARN is informational, with one promotion rule. oasdiff downgrades a
-  default-error check to WARN (disclaimer `all-of-not-flattened`) when the change sits inside an
-  `allOf`, and our spec wraps nearly every `$ref` property in a one-item `allOf`. `check.py` therefore
-  counts such a finding as ERR when oasdiff's default level for its id is `error` (read once per run
-  from `oasdiff checks changelog -f json`). That includes the composition checks (`*-all-of-*`,
-  `*-one-of-*`, `*-any-of-*`): an added `allOf` branch can bring new constraints that oasdiff does not
-  report on their own.
+- oasdiff runs with `--flatten-allof`. Our spec wraps nearly every `$ref` property in a one-item
+  `allOf`, and in default mode oasdiff compares the `allOf` branches one at a time: a wrapped `$ref`
+  reads as a removed property, a constraint behind it surfaces only as a composition change
+  (`*-all-of-added`), and every finding inside an `allOf` is downgraded to a warning. Flattened, each
+  schema is compared as a whole, so a change reads as what it is on the wire (`maxLength` set,
+  `became nullable`, ...) and no finding needs promoting.
+- Only ERR findings count, WARN is informational.
 - `severity-levels.txt` holds our deliberate overrides of oasdiff's defaults:
   `response-property-enum-value-added warn` (section 2.7), plus `response-optional-property-removed err`
-  and `response-media-type-name-specialized err`. An id listed there is never promoted, so the file
-  decides its level.
+  and `response-media-type-name-specialized err`.
 - Findings are grouped by rule id and spec location, so one shared-schema change that fans out to
   hundreds of operations reads as one finding.
 - If any step fails (e.g. oasdiff on `baseline → head`), the script exits non-zero and the job fails;
@@ -61,14 +58,11 @@ push; re-running the job reuses the old event and does not see it.
 1. **Search field converted to advanced filter** (`string`/enum to `oneOf[enum, Advanced…Filter]`)
    reports `request-property-enum-value-removed`. This is wire-compatible but SDK-breaking, and is
    created by our severity override.
-2. **Wrapping a property as `nullable: true` + `allOf: [$ref]`** can report
-   `response-required-property-removed` / `response-optional-property-removed`. It often co-occurs with
-   a real nullable change, so governance will look at it anyway.
-3. **Moving a property onto a shared type** (`type: string` to `allOf: [$ref: GroupId]`, or pulling
-   properties into a base schema) reports `request-property-all-of-added` and similar. Often it only
-   documents limits the server already enforced, but the new branch can also add real constraints
-   (e.g. `maxLength`), so it goes to governance.
-4. **Fan-out**: one shared-schema change is reported once per endpoint and status code (e.g. the
+2. **Moving a property onto a shared type** (`type: string` to `allOf: [$ref: GroupId]`, or pulling
+   properties into a base schema) reports the constraints the shared type carries (e.g.
+   `request-property-max-length-set`, `request-property-pattern-added`). Often it only documents limits
+   the server already enforced, but they can also be real new limits, so it goes to governance.
+3. **Fan-out**: one shared-schema change is reported once per endpoint and status code (e.g. the
    ProblemDetail `uri` to `uri-reference` change produced 600+ findings). The report groups them by
    root cause.
 
@@ -79,13 +73,9 @@ like any other break.
 ## Known false negatives
 
 - Schema renames. They are SDK-only breaks, out of scope for this check.
-- Path-parameter pattern changes behind `allOf` (default mode does not see them).
-- Tightening a released field again after an unreleased change moved it into an `allOf`. Example:
-  the release has `groupId: {type: string}`, the base branch already wraps it in
-  `allOf: [$ref: SharedId]` with `maxLength: 256`, and the PR lowers that to 255. Both release
-  comparisons report the same `request-property-all-of-added` (its text names the subschema, not its
-  constraints), so the PR's change is filtered out as already on the base branch. The first change
-  did go to governance.
+- Changes to an existing `pattern` on a parameter or a request or response property. oasdiff
+  cannot tell whether a regex was narrowed, so it reports them as WARN only, and the check counts
+  ERR only. Adding a `pattern` where there was none is reported.
 
 ## Limitations (phase 1)
 
