@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -159,7 +160,7 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldNeverReadASettingThatIsNotListed() {
+  void shouldNeverPrintASettingOfACredentialSectionWhicheverWayItIsSpelled() {
     // given
     final var spellings =
         List.of(
@@ -174,20 +175,18 @@ class EffectiveConfigListenerTest {
             "camunda.client.m+tls.key",
             "camunda.client[auth].client-secret",
             "camunda.client[auth]" + SECRET + ".value",
-            "camunda.client.worker.override.endpoint-handler.max-jobs-active",
             "camunda.client.cluster-variables.name",
+            "camunda.client.cluster-variables.variables[0].value",
             "camunda.client.cluster-variables[0]",
-            "camunda.client.zeebe.gateway-url",
             "camunda.client.ca-certificate-path",
-            "camunda.client.worker.override.task.name",
-            "camunda.client.a-credential-of-a-future-release",
+            "camunda.client.cloud.client-secret",
+            "camunda.client.deployment.resources",
             "camunda.clients.query.auth.password",
+            "camunda.clients.query.mtls.key-passphrase",
+            "camunda.clients[query].auth.password",
             "load-tester.optimize.client-secret",
             "load-tester.optimize.client-id",
-            "load-tester.optimize.audience",
-            "load-tester.starter.api-key",
-            "load-tester.starter.api+key",
-            "load-tester.a-setting-of-a-future-release");
+            "load-tester.optimize.audience");
     final var environment = new MockEnvironment();
     spellings.forEach(name -> environment.setProperty(name, SECRET));
 
@@ -199,23 +198,121 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldDescribeAListedSettingWhicheverWayItIsSpelled() {
+  void shouldNeverPrintASettingOfACredentialSectionGivenAsAnEnvironmentVariable() {
+    // given
+    final var variables =
+        List.of(
+            "CAMUNDA_CLIENT_AUTH_CLIENT_SECRET",
+            "CAMUNDA_CLIENT_AUTH_PASSWORD",
+            "CAMUNDA_CLIENT_MTLS_KEY",
+            "CAMUNDA_CLIENT_MTLS_KEY_PASSPHRASE",
+            "CAMUNDA_CLIENT_CLUSTER_VARIABLES_VARIABLES_0_VALUE",
+            "CAMUNDA_CLIENT_CLUSTERVARIABLES_VARIABLES_0_VALUE",
+            "CAMUNDA_CLIENT_CA_CERTIFICATE_PATH",
+            "CAMUNDA_CLIENT_CLOUD_CLIENT_SECRET",
+            "CAMUNDA_CLIENTS_QUERY_AUTH_PASSWORD",
+            "CAMUNDA_CLIENTS_QUERY_M+TLS_KEY",
+            "CAMUNDA_CLIENTS_QUERY_AU+TH_USERNAME",
+            "CAMUNDA_CLIENTS_MY_CLIENT_AUTH_CLIENT_SECRET",
+            "CAMUNDA_CLIENTS_MY_CLIENT_MTLS_KEY",
+            "LOAD_TESTER_OPTIMIZE_CLIENT_SECRET",
+            "LOAD_TESTER_OPTIMIZE_CLIENT_ID",
+            "LOAD_TESTER_OPTIMIZE_AUDIENCE");
+    final var values = new HashMap<String, Object>();
+    variables.forEach(name -> values.put(name, SECRET));
+    final var environment = new MockEnvironment();
+    environment
+        .getPropertySources()
+        .addFirst(new SystemEnvironmentPropertySource("systemEnvironment", values));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEmpty();
+  }
+
+  @Test
+  void shouldDescribeASettingThatNoListNamesSoANewSettingNeedsNoChangeHere() {
     // given
     final var environment =
         new MockEnvironment()
-            .withProperty("camunda.client.restAddress", "http://camel:8080")
-            .withProperty("camunda.client.grpc-add+ress", "http://odd:26500")
+            .withProperty("load-tester.a-setting-of-a-future-release", "7")
+            .withProperty("camunda.client.a-setting-of-a-future-release", "8")
+            .withProperty("camunda.clients.query.a-setting-of-a-future-release", "9")
+            .withProperty("camunda.client.worker.override.task.max-jobs-active", "5");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .containsExactly(
+            "camunda.client.a-setting-of-a-future-release=8",
+            "camunda.client.worker.override.task.max-jobs-active=5",
+            "camunda.clients.query.a-setting-of-a-future-release=9",
+            "load-tester.a-setting-of-a-future-release=7");
+  }
+
+  @Test
+  void shouldNotDescribeSettingsOutsideTheLoadTesterAndTheClients() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("java.class.path", "first.jar:second.jar")
+            .withProperty("spring.datasource.password", SECRET)
+            .withProperty("zeebe.client.secret", SECRET)
+            .withProperty("camunda.other.setting", "7")
+            .withProperty("load-tester-other.setting", "7");
+    environment
+        .getPropertySources()
+        .addFirst(
+            new SystemEnvironmentPropertySource(
+                "systemEnvironment", Map.of("PATH", "/usr/bin", "HOME", "/home/someone")));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEmpty();
+  }
+
+  @Test
+  void shouldDescribeASettingOnceUnderItsDashedNameWhicheverWayItIsSpelled() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.rest-address", "http://dashed:8080")
             .withProperty("load-tester.starter.RATE", "7");
+    environment
+        .getPropertySources()
+        .addFirst(
+            new SystemEnvironmentPropertySource(
+                "systemEnvironment", Map.of("CAMUNDA_CLIENT_REST_ADDRESS", "http://env:8080")));
 
     // when
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
     assertThat(description)
-        .isEqualTo(
-            "camunda.client.grpc-address=http://odd:26500, "
-                + "camunda.client.rest-address=http://camel:8080, "
-                + "load-tester.starter.rate=7");
+        .isEqualTo("camunda.client.rest-address=http://env:8080, " + "load-tester.starter.rate=7");
+  }
+
+  @Test
+  void shouldDescribeASettingOfTheLoadTesterThatOnlyAnEnvironmentVariableSetsUnderItsRoot() {
+    // given
+    final var environment = new MockEnvironment();
+    environment
+        .getPropertySources()
+        .addFirst(
+            new SystemEnvironmentPropertySource(
+                "systemEnvironment", Map.of("LOAD_TESTER_STARTER_NEW_SETTING", "7")));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEqualTo("load-tester.starter.new.setting=7");
   }
 
   @Test
@@ -236,7 +333,7 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldDescribeTheEnvironmentVariablesOfASettingWithADashInItsName() {
+  void shouldDescribeASettingThatOnlyAnEnvironmentVariableSetsUnderTheNameOfTheVariable() {
     // given
     final var environment = new MockEnvironment();
     environment
@@ -254,8 +351,8 @@ class EffectiveConfigListenerTest {
     // then
     assertThat(description)
         .isEqualTo(
-            "camunda.client.grpc-address=http://second:26500, "
-                + "camunda.client.rest-address=http://first:8080");
+            "camunda.client.grpc.address=http://second:26500, "
+                + "camunda.client.restaddress=http://first:8080");
   }
 
   @Test
@@ -370,7 +467,7 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldDescribeTheExtraBpmnModelsOfACommaSeparatedValueAsTheStarterSplitsThem() {
+  void shouldDescribeTheExtraBpmnModelsOfACommaSeparatedValueAsItIsConfigured() {
     // given
     final var environment =
         new MockEnvironment()
@@ -382,7 +479,7 @@ class EffectiveConfigListenerTest {
 
     // then
     assertThat(description)
-        .isEqualTo("load-tester.starter.extra-bpmn-models=bpmn/first.bpmn,bpmn/second.bpmn");
+        .isEqualTo("load-tester.starter.extra-bpmn-models=bpmn/first.bpmn, bpmn/second.bpmn");
   }
 
   @Test

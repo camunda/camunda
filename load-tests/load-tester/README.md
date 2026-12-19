@@ -26,28 +26,33 @@ variables (e.g. `CAMUNDA_CLIENT_GRPC_ADDRESS`, `LOAD_TESTER_STARTER_RATE`) or Sp
 ## Effective configuration in the log
 
 At startup, before any bean is created and so before the application waits for the cluster, one
-line `Effective config: ...` lists the settings that matter for comparing runs, with the value the
-application resolves. The line shows up at the default `LOG_LEVEL`.
+line `Effective config: ...` lists the settings that are set, with the value the application
+resolves. The line shows up at the default `LOG_LEVEL`.
 
-Only the settings listed in `EffectiveConfigListener` are read, one by one, with Spring Boot's own
-binder. A setting is therefore found however it is spelled (`rest-address`, `restAddress`,
-`CAMUNDA_CLIENT_REST_ADDRESS`), a placeholder is resolved, and a setting that is not listed is never
-read, so the credential settings are never in the log, whatever their name or value is, unless a
-credential is written into a listed setting (see below). The listed settings are the starter,
-worker, Optimize and monitoring settings of `load-tester`, and per client (`camunda.client` and
-every `camunda.clients.<name>`) its addresses, mode, connection, request and message settings, the
-authentication method and every job worker default. Not listed are the credentials of a client
-(`auth` apart from its method, `mtls`, `cloud`, `ca-certificate-path`, `cluster-variables`) and of
-Optimize (client id, client secret and audience), the deployment settings of a client and the
-per-worker overrides (`worker.override`). The settings of a client under `camunda.clients` are
-printed only when its name is made of lowercase letters, digits and dashes.
+Every setting that is set under `load-tester`, `camunda.client` or `camunda.clients.<name>` is
+printed, so a new setting needs no change to the listener. Each is read with Spring Boot's own
+binder, so a placeholder is resolved and a setting set by several spellings (`rest-address` in
+`application.yaml` and `CAMUNDA_CLIENT_REST_ADDRESS`) is printed once, with the value the application
+uses, under the name with the fewest parts: a dashed name when a property source has one. A setting
+that is set only by an environment variable or in camel case is printed under that name read as
+words, like `camunda.client.grpc.address` or `camunda.client.restaddress` (only the `load-tester`
+prefix is always printed as such). A name with a character
+other than lowercase letters, digits, dots and dashes is not printed.
+
+The settings in the sections that hold credentials are never read: `auth` apart from its method,
+`mtls`, `cloud`, `identity`, `cluster-variables`, `ca-certificate-path` and `deployment`, and any
+setting called `client-id`, `client-secret`, `audience` or `scope`, such as the credentials of
+Optimize. A section is found from the elements of the name without the characters that binding
+ignores, so `cluster-variables`, `CLUSTER_VARIABLES` and `clusterVariables` are the same section.
+
+A credential that a release of the client or the load tester adds under a new name is printed, as
+nothing here tells a credential from any other setting by its name. `EffectiveConfigListenerCredentialsTest`
+sets every setting of the client, by its name and by its legacy names, and of the load tester, and
+fails when one whose name looks like a credential is printed: hide it in `HIDDEN_SECTIONS` then.
 
 The extra BPMN models given as indexed environment variables (`LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_`,
 which Spring Boot cannot bind) are listed as `load-tester.starter.extra-bpmn-models`, read the way the
 starter reads them.
-
-A new setting of the load tester or of the client has to be added to the list or marked as not
-printed in `EffectiveConfigListenerSettingsTest`, which fails otherwise.
 
 Settings that are not set anywhere do not appear, which is why the HTTP connection pool size of the
 Camunda client is set in `application.yaml`. The job poll interval is not: setting it there would
@@ -59,18 +64,19 @@ model and ten times that for the open one, and the rate per second is `load-test
 over `load-tester.starter.rate-duration`.
 
 A value is printed only when it is plain text (letters, digits, spaces and `._/,-`), and is
-otherwise `****`, so it cannot hold a line break. The value of an address is printed as scheme, host
-and port, with its path shown as `/****` unless it is empty or `/`. It is `****` when it has no
-scheme or host, a port above 65535, or an `@` that is not its single user info separator, and so is
-a value that cannot be resolved. The entries of a list setting (the extra BPMN models, the tenant ids
-and the variables to fetch) are printed separated by commas, so a list with an entry that holds a
-comma is `****` as a whole: its entries could not be told apart in the line.
+otherwise `****`, so it cannot hold a line break. The value of an address, a setting whose name
+ends in `address`, `url`, `uri` or `endpoint`, or of any value that is not plain text, is printed as
+scheme, host and port, with its path shown as `/****` unless it is empty or `/`. It is `****` when it
+has no scheme or host, a port above 65535, or an `@` that is not its single user info separator, and
+so is a value that cannot be resolved. The entries of a list that is set one entry per property are
+printed separated by commas, so a list with an entry that holds a comma is `****` as a whole: its
+entries could not be told apart in the line. A list that is set as one comma separated value is
+printed as it is.
 
-The value of a listed setting is printed as the application resolves it. A credential written into a
-listed setting, or a placeholder in it that points at one (`${camunda.client.auth.client-secret}`
+The value of a printed setting is the value the application resolves. A credential written into a
+setting that is printed, or a placeholder in it that points at one (`${camunda.client.auth.client-secret}`
 or the name of a secret environment variable), is therefore printed too, as nothing tells such a
-placeholder from any other. The listed settings are not credentials, so a credential does not
-belong in them.
+placeholder from any other. A credential does not belong in such a setting.
 
 ## Camunda clients
 
