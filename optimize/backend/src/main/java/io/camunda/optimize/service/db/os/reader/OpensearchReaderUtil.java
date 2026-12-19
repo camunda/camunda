@@ -50,7 +50,13 @@ public class OpensearchReaderUtil {
       final Function<Map<String, Object>, T> toDto,
       final String errorMessage) {
     final SearchRequest.Builder request =
-        new SearchRequest.Builder().index(indexName).query(query).from(offset).size(limit);
+        new SearchRequest.Builder()
+            .index(indexName)
+            .query(query)
+            .from(offset)
+            .size(limit)
+            // an exact total, not one capped at 10,000
+            .trackTotalHits(t -> t.enabled(true));
     sortFields.forEach(
         field -> request.sort(o -> o.field(f -> f.field(field).order(SortOrder.Asc))));
     final SearchResponse<Map> response = osClient.search(request, Map.class, errorMessage);
