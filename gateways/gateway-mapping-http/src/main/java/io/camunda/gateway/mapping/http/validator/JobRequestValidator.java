@@ -45,7 +45,9 @@ public final class JobRequestValidator {
           } else if (activationRequest.getMaxJobsToActivate() < 1) {
             violations.add(
                 ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE.formatted(
-                    "maxJobsToActivate", activationRequest.getTimeout(), "greater than 0"));
+                    "maxJobsToActivate",
+                    activationRequest.getMaxJobsToActivate(),
+                    "greater than 0"));
           }
         });
   }
