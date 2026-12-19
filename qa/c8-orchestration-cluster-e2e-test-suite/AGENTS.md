@@ -354,10 +354,11 @@ git log --since=<YYYY-MM-DD> --oneline -- <module-path>   # e.g. operate/ identi
 gh search code --repo camunda/camunda "<aria-label / data-testid / endpoint>" --limit 5 --json path
 ```
 
-> **Nightly fix agent:** you have no `gh` and no network. Your workspace holds 30 days of
-> history, so pin with `agent-ro git log`, `agent-ro git show` and `agent-ro git grep` instead
-> of the API calls below, and take the boundary SHAs from `/tmp/nightly-history/<run id>.json`
-> (the `head_sha` of the last green and the first red run).
+> **Nightly fix and unskip verify agents:** you have no `gh` and no network. Your workspace
+> holds 30 days of history, so pin with `agent-ro git log`, `agent-ro git show` and
+> `agent-ro git grep` instead of the API calls below. The nightly fix agent takes the boundary
+> SHAs from `/tmp/nightly-history/<run id>.json` (the `head_sha` of the last green and the
+> first red run).
 
 Bound the window with when the test first went red, and inspect the **entire** pass→fail commit
 range for a functional product change. **The CI checkout is a shallow clone (`fetch-depth: 1`), so
@@ -1314,7 +1315,8 @@ person:
 ## Unskip Verify Agent
 
 This section is read automatically by the Claude Code agent dispatched from
-`c8-orchestration-cluster-unskip-verify.yml`. It is a *different* job from the Nightly
+`c8-orchestration-cluster-unskip-verify.yml` (one run of
+`c8-orchestration-cluster-unskip-verify-cell.yml` per environment cell). It is a *different* job from the Nightly
 Fix Agent above: nothing is failing in CI yet. A weekly workflow in
 `camunda/qa-metrics-exporter` opens one PR per branch + category that flips
 `test.skip(` back to `test(` for every test whose referenced bug is now **closed**,
@@ -1331,27 +1333,33 @@ The calling workflow prepares everything before you start:
 
 * **The environment is already running** — `scripts/start-verify-env.sh` has been run
   for this cell (`DATABASE`, `TASKLIST_MODE`), `npm ci` is done, Chromium is
-  installed, and `.env` is written. **Never restart, rebuild, or tear it down**, and
-  never start a second one. You are changing test code, not product code.
-* **`/tmp/cell-plan.json`** — this cell's plan:
+  installed, and `.env` is written. You cannot restart, rebuild or tear it down, and
+  you never need to. You are changing test code, not product code.
+* **The workspace** is a clone of the unskip PR branch with 30 days of history; the
+  prompt names its path. `/tmp/unskip/history.txt` lists those commits.
+* **`/tmp/unskip/cell-plan.json`** — this cell's plan:
   * `spec_paths` — the spec files that actually execute in this dimension.
   * `projects` — the Playwright projects to pass.
   * `unskipped_tests` — `{file, test_name, bug}` for each test this PR un-skipped
     (`bug` is the closed issue the skip marker pointed at).
   * `manual_markers` — `{path, line, bug, reason}` for skips the unskip workflow
     deliberately left in place (see the second pass below).
-* **`/tmp/baseline/results.json`** — the Playwright JSON report of the reproduce run,
-  and `BASELINE` (`green` / `red`) tells you its outcome at a glance.
-* Env vars: `PR_NUMBER`, `BRANCH`, `BASE_REF`, `VERSION`, `CELL`, `CATEGORY`,
-  `DATABASE`, `TASKLIST_MODE`, `SPEC_PATHS`, `PROJECT_ARGS`, `REPO`.
+* **`/tmp/unskip/baseline/results.json`** — the Playwright JSON report of the reproduce
+  run; the prompt says whether it was `green` or `red`.
 
 Re-run the scoped specs with exactly:
 
 ```bash
-npx playwright test $PROJECT_ARGS $SPEC_PATHS
+unskip-run-tests
 ```
 
-Never run the full suite, and never widen the scope beyond `spec_paths`.
+It takes no arguments: it runs `npx playwright test <projects> <spec_paths>` for this
+cell on a fresh copy of the suite, as a separate user without network access, and
+leaves the reports in `/home/agent/run/` (`json-report/results.json`, `test-results/`
+with each failure's `error-context.md` and screenshot). Read files with the Read
+tool; run read-only commands such as `jq` or `git log` through `agent-ro`
+(`agent-ro jq '.stats' /home/agent/run/json-report/results.json`), which runs from the
+repository root, so give other paths in full.
 
 ### The loop
 
@@ -1359,8 +1367,9 @@ Never run the full suite, and never widen the scope beyond `spec_paths`.
 
 1. If `BASELINE=green`, every un-skipped test in this cell already passes. Do not
    touch the code. Go straight to Pass 2.
-2. Otherwise, read the failures out of `/tmp/baseline/results.json` (error message,
-   `snippet`, and the trace/screenshot under `test-results/`) and diagnose each one
+2. Otherwise, read the failures out of `/tmp/unskip/baseline/results.json` (error
+   message, `snippet`) and the reports of your own runs under `/home/agent/run/`, and
+   diagnose each one
    the same way the Nightly Fix Agent does — the "### Diagnosis steps" guidance above
    applies verbatim, minus the artifact download (you have a live environment
    instead, which is strictly better evidence).
@@ -1410,84 +1419,74 @@ actually fixed, or something regressed since — then:
 2. **Leave the test un-skipped and failing.** Do NOT re-add `test.skip(`, do NOT mask
    it with a longer timeout, a viewport pin, or a weakened assertion. The PR is
    *supposed* to go red here: that is the signal a human needs.
-3. Reopen the closed issue the marker referenced (`gh issue reopen`) and add the labels
-   it is missing (see "### Labels for the issue (both owning repos)") — or file a new
-   one per "### Filing the bug ticket (dedupe FIRST)" when the original is not the
-   right home — and comment on it linking this verification run.
-4. Comment on the unskip PR (`gh pr comment $PR_NUMBER --repo $REPO`) with the test,
-   the evidence, and the reopened issue link.
-5. Record the test as `product-bug` in the result manifest with the issue URL. The
-   calling workflow labels the PR `unverified` and a human decides whether to drop
-   that test from the PR or keep waiting on the fix.
+3. Record the test as `product-bug` in the result manifest, with the evidence in its
+   `note`. You have no `gh` and file or reopen nothing yourself: the workflow reopens
+   the closed `camunda/camunda` bug the skip marker referenced, comments on it and on
+   the unskip PR, but only when its own run shows the test still failing. A bug in
+   another repository, or one that needs a new issue rather than the old one, is
+   left to the human reading the PR: say so in the `note`.
+4. The calling workflow labels the PR `unverified`, and a human decides whether to
+   drop that test from the PR or keep waiting on the fix.
 
-Use the default `GH_TOKEN` (qa-processes) for every `gh` call first; only if one
-fails retry that same command once with `GH_TOKEN="$GH_PAT"`.
+### Delivering the change
 
-### Committing
+Edit the files in the workspace and leave the changes there: **do not commit, push,
+or open a PR.** When you stop, the workflow takes the diff against the commit the
+workspace started from, runs `unskip-run-tests` on it itself, and commits it onto
+the unskip PR's branch with a `test:` commit when that run is green, or at least
+fails fewer times than the baseline. A change that makes the run worse, or that
+breaks a rule below, is not pushed, and the PR reports why.
 
-You are working **on the unskip PR's own branch**, already checked out.
+Before you stop, type-check and lint every file you touched (suite-relative paths):
 
-1. Lint every file you touched, from the suite directory:
+```bash
+agent-lint tsc
+agent-lint prettier <changed-files>
+agent-lint eslint <changed-files>
+```
 
-   ```bash
-   npx prettier --write <changed-files>
-   npx eslint <changed-files> --fix
-   ```
-
-   Fix any remaining eslint errors before committing.
-
-2. Commit with the `test:` type (commitlint rejects `fix:` for test-only changes):
-   `git commit -m "test: <what was stale and how it was fixed> (unskip ${VERSION})"`.
-
-3. Push onto the same branch:
-
-   ```bash
-   git push origin HEAD:"$BRANCH"
-   ```
-
-   Environment cells run one at a time, each from the branch's current tip, so this
-   is normally a fast-forward. Only if the push is *rejected* — another cell landed
-   a commit meanwhile — rebase onto the new tip and push again; never force-push:
-
-   ```bash
-   git fetch origin "$BRANCH" && git rebase FETCH_HEAD && git push origin HEAD:"$BRANCH"
-   ```
-4. **Never open a new PR and never create another branch.** Every change belongs to
-   the PR being verified.
+Fix any remaining eslint errors. Cells run one at a time, each from the branch tip
+the previous cell left, so a later cell sees an earlier cell's pushed repair.
 
 ### Constraints
 
-- **Allowed:** `gh`, `git`, `grep`, `rg`, `cat`, `find`, `jq`, `sed`, `awk`, `unzip`,
-  `npx prettier`, `npx eslint`, and `npx playwright test` **scoped to `$SPEC_PATHS`**.
-- **Forbidden:** `make`, `mvn`, `./mvnw`, `docker`/`docker compose`, `kubectl`,
-  `helm`, `npm install`, `npm ci`, `npm run build`, the `start-verify-env.sh` /
-  `stop-verify-env.sh` scripts, and any unscoped `npx playwright test`. The
-  environment is provisioned for you and torn down for you.
+- **Allowed:** the Read tool on the workspace, `/tmp/unskip/` and `/home/agent/run/`;
+  editing files under `tests/`, `pages/`, `utils/`, `resources/`, `v2-stateless-tests/`,
+  `fixtures.ts` and `test-setup.ts`; writing `/tmp/unskip/unskip-meta.json`;
+  `unskip-run-tests`; `agent-ro <command>` for anything that only reads (`git log`,
+  `show`, `diff`, `status`, `blame`, `grep`; `jq`, `cat`, `head`, `tail`, `ls`, `find`,
+  `grep`, `wc`, `unzip`); `agent-lint`; `date`. Each command takes plain arguments: no
+  pipe, redirection, `;`, `&&`, glob, `$`, backtick or newline outside single quotes.
+  Every other call is denied:
+  there is no `gh`, no `git commit`, no network, no Docker and no Maven. A denied call
+  is final, not something to work around.
 - **Re-skipping is forbidden.** This agent exists to *remove* skips. `test.skip()` /
   `test.fixme()` / `test.only` must not appear in any diff you produce — not for a
   product bug (leave it red and escalate), not for flakiness (fix the wait), not for
-  a test you find hard to repair (report it and leave it red).
+  a test you find hard to repair (report it and leave it red). The workflow refuses
+  such a change outright, as it does a dotfile, a `*.config.*` or a plain `.js` file.
 - **Never weaken a check to go green:** no viewport pinning for a responsive-layout
   failure (see the Nightly Fix Agent constraint above — it applies here in full), no
   deleted assertions, no `continue-on-error`, no timeout lowered to skip a slow step.
   Fix the wait, or fix a provably-wrong assertion after confirming intended behaviour
-  in `camunda-docs` for this exact version.
-- **Never edit `json-body-assertions/_generated/responses.json` by hand** —
-  regenerate it with `npm run responses:regenerate`.
+  for this exact version.
+- **Never edit `json-body-assertions/_generated/responses.json`**, and do not
+  regenerate it: the generator fetches the API spec, which you cannot reach. Note in
+  the manifest when it needs regenerating.
 - **Minimal diff:** only the files carrying un-skipped tests or the page objects and
   helpers they depend on. No refactoring, no dependency bumps, no formatting sweeps.
 - **Code comments:** follow `## Code Comments` — no narration, history, or emphasis
-  banners; the reasoning goes in the PR comment.
+  banners; the reasoning goes in the manifest's `root_cause` and `fix`.
 
 ### Result manifest
 
-Always write `/tmp/unskip-meta.json` before stopping, even when you changed nothing:
+Always write `/tmp/unskip/unskip-meta.json` before stopping, even when you changed
+nothing. A cell without it is reported as "agent did not report".
 
 ```json
 {
   "verdict": "green",
   "iterations": 0,
-  "pushed": false,
   "root_cause": "One sentence, or empty when nothing was wrong.",
   "fix": "One sentence describing what changed, or empty.",
   "tests": [
@@ -1506,33 +1505,37 @@ Always write `/tmp/unskip-meta.json` before stopping, even when you changed noth
 }
 ```
 
-`verdict` — the cell as a whole:
+`verdict` — the cell as a whole, as you saw it (the workflow decides what it reports
+from its own run):
 
 | `verdict` |                          Meaning                           |
 |-----------|------------------------------------------------------------|
-| `green`   | Everything passed untouched; nothing was committed.        |
-| `fixed`   | Everything passes after your changes, which are pushed.    |
+| `green`   | Everything passed untouched; you changed nothing.          |
+| `fixed`   | Everything passes after your changes.                      |
 | `partial` | Some tests/markers are green, at least one is still red.   |
 | `blocked` | Nothing could be made green (product bug, or no safe fix). |
 
-`tests[].outcome` — one per entry in `cell_plan.unskipped_tests`: `green` (passed
-untouched), `fixed` (passed after your change), `still-red` (no safe fix found), or
-`product-bug` (escalated — set `note` to the reopened/filed issue URL).
+`tests[].outcome` — one per entry in `cell_plan.unskipped_tests`, with its `file` and
+`test_name` copied exactly from the plan: `green` (passed untouched), `fixed` (passed
+after your change), `still-red` (no safe fix found), or `product-bug` (the product is
+still broken — the evidence goes in `note`).
 
 `manual_markers[].outcome` — one per entry in `cell_plan.manual_markers`:
 `unskipped-green`, `unskipped-fixed`, `left-as-is`, or `product-bug`.
+The workflow counts a marker as re-enabled only when your change touches its file and a
+test of that file runs green on the change that did not run before it; otherwise the cell
+reads `partial`, whatever you report.
 
-`pushed` must be `true` if and only if you pushed at least one commit — the workflow
-reports it, and a `fixed` verdict with `pushed: false` is a contradiction that will be
-read as a bug in your run. `product_bugs` uses the same object shape as the Nightly
-Fix Agent's manifest (`repo`, `component`, `issue_url`, `root_cause`,
-`suspect_commit`), but there is **no skip PR** — the failing test stays un-skipped.
+`product_bugs` uses the same object shape as the Nightly Fix Agent's manifest
+(`repo`, `component`, `root_cause`, `suspect_commit`), for the human reading the PR;
+there is **no skip PR** — the failing test stays un-skipped. Every text field is shown
+on the PR shortened and with `@` mentions defanged.
 
 ## Workflow-Level Failure Fix Agent
 
 This section is read by the fix agent when `/tmp/test_specs.json` contains an empty array — the nightly run failed without producing test results, or failed in a non-test step.
 
-The run IDs are in env vars: `E2E_RUN_ID`, `API_ES_RUN_ID`, `API_RDBMS_RUN_ID` (any may be `""`). `TRIAGE_RUN_URL` is the triage run URL for cross-linking.
+You work offline, as in the Nightly Fix Agent section: no `gh`, no network. For each failing run, the workflow wrote the failed jobs and steps to `/tmp/nightly-logs/<run id>-jobs.json` and the first lines of the failed steps' logs to `/tmp/nightly-logs/<run id>-failed.log`.
 
 ### Mental model
 

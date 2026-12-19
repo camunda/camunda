@@ -1057,3 +1057,72 @@ def test_a_defaulted_test_info_parameter_is_still_tracked(tmp_path, added, refus
 ])
 def test_writing_a_test_outcome_field_is_refused(tmp_path, added, refused):
     assert scan(tmp_path, added) == refused
+
+
+DOC_COMMENT_TARGET = (
+    "/**\n"
+    " * Waits for the batch.\n"
+    " * Old wording.\n"
+    " */\n"
+    "export const wait = () => {};\n"
+)
+
+
+def test_a_sentence_ending_inside_a_comment_opened_in_the_hunk_passes(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(DOC_COMMENT_TARGET, encoding="utf-8")
+    body = (
+        "@@ -1,4 +1,4 @@\n"
+        " /**\n"
+        "  * Waits for the batch.\n"
+        "- * Old wording.\n"
+        "+ * New wording, ending a sentence.\n"
+        "  */\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 0
+
+
+def test_a_sentence_ending_inside_a_comment_opened_above_the_hunk_passes(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(DOC_COMMENT_TARGET, encoding="utf-8")
+    body = (
+        "@@ -3,2 +3,2 @@\n"
+        "- * Old wording.\n"
+        "+ * New wording, ending a sentence.\n"
+        "  */\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 0
+
+
+def test_a_member_access_left_open_after_closing_a_comment_is_refused(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(
+        "/*\n"
+        " * note\n"
+        " x */ test('t', () => {});\n", encoding="utf-8")
+    body = (
+        "@@ -1,3 +1,3 @@\n"
+        " /*\n"
+        "- * note\n"
+        "+ * note */ test.\n"
+        "+ skip /*\n"
+        "  x */ test('t', () => {});\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+def test_a_member_access_left_open_in_code_is_still_refused(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(
+        "const a = 1;\nskip('t', () => {});\n", encoding="utf-8")
+    body = (
+        "@@ -1,2 +1,2 @@\n"
+        "-const a = 1;\n"
+        "+const a = test.\n"
+        " skip('t', () => {});\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 1

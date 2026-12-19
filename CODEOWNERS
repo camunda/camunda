@@ -274,6 +274,8 @@
 /.github/workflows/c8-orchestration-cluster-e2e-nightly-fix.yml                   @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-e2e-nightly-fix-agent.yml             @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-unskip-verify.yml                     @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify-agent.yml                @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify-cell.yml                @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-flakiness-fix.yml                     @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-flakiness-agent.yml                   @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-review-agent.yml                      @camunda/test-automation-team
