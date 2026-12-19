@@ -92,6 +92,20 @@ const List: FC = () => {
     pageSize: 50,
   });
 
+  useEffect(() => {
+    setPageNumber(1);
+  }, [
+    setPageNumber,
+    filters.result,
+    filters.operationType,
+    filters.entityType,
+    filters.relatedEntityType,
+    filters.timestampFrom,
+    filters.timestampTo,
+    debouncedActor,
+    debouncedRelatedEntityKey,
+  ]);
+
   const transformedSort = useMemo((): AuditLogSort[] => {
     if (!pageParams.sort || pageParams.sort.length === 0) {
       return DEFAULT_SORT;
