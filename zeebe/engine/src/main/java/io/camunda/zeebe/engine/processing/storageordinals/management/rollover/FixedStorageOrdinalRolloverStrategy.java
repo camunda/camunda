@@ -27,7 +27,7 @@ import org.jspecify.annotations.Nullable;
 @NullMarked
 public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinalRolloverStrategy {
 
-  static final Duration DEFAULT_ROLLOVER_DELAY = Duration.ofMillis(10_000);
+  static final Duration DEFAULT_ROLLOVER_DELAY = Duration.ofHours(1);
 
   private final List<Integer> storageOrdinals;
   private final InstantSource clock;
