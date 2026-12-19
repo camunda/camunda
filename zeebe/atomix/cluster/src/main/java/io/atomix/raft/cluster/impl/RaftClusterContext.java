@@ -65,6 +65,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private final Set<RaftMemberContext> remoteActiveMembers = new HashSet<>();
   private volatile boolean hasRemoteActiveMembers = false;
   private Configuration configuration;
+  private Configuration committedConfiguration;
   // Which life of the local member this server is: the incarnation that it stamps on its requests
   // and responses, and that peers compare with the one their configuration has for it. It belongs
   // to the data of this server and is kept in the meta store, next to the term and the vote. No
@@ -136,6 +137,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                   createInitialConfig(members);
                 }
                 raft.transition(localMember.getType());
+                checkFencedByCommittedConfiguration();
                 completeStart();
                 bootstrapFuture.complete(null);
               } catch (final Exception e) {
@@ -169,6 +171,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                   startedWithoutConfiguration = true;
                 }
                 raft.transition(localMember.getType());
+                checkFencedByCommittedConfiguration();
                 completeStart();
                 started.complete(null);
               } catch (final Exception e) {
@@ -281,6 +284,65 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     return context == null
         ? OptionalLong.empty()
         : OptionalLong.of(context.getMember().incarnation());
+  }
+
+  /**
+   * Returns true if the configuration fences the member with this id and this incarnation. Another
+   * incarnation of the same member is not fenced.
+   */
+  public boolean isFenced(final MemberId id, final long incarnation) {
+    final var current = configuration;
+    return (current != null && fences(current, id, incarnation))
+        || (current != committedConfiguration && isCommittedFence(id, incarnation));
+  }
+
+  /** A later pending change does not make an already committed fence provisional again. */
+  public boolean isCommittedFence(final MemberId id, final long incarnation) {
+    return committedConfiguration != null && fences(committedConfiguration, id, incarnation);
+  }
+
+  private static boolean fences(
+      final Configuration configuration, final MemberId id, final long incarnation) {
+    for (final var fenced : configuration.fenced()) {
+      if (fenced.incarnation() == incarnation && fenced.memberId().equals(id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether the current configuration has been persisted as committed. */
+  public boolean isConfigurationCommitted() {
+    return configuration != null && configuration == committedConfiguration;
+  }
+
+  /**
+   * Returns the newest configuration that is committed in the view of this member: the current one
+   * if it is committed, else the stored one. Must be called on the Raft thread.
+   */
+  public Configuration getCommittedConfiguration() {
+    return committedConfiguration;
+  }
+
+  /**
+   * Returns true if the configuration has this server on its fence list with the current
+   * incarnation of this server.
+   */
+  public boolean fencesLocalMember(final Configuration other) {
+    return other != null && fences(other, localMember.memberId(), getLocalIncarnation());
+  }
+
+  /**
+   * Makes the server inactive and calls the fenced listeners if the committed configuration of the
+   * system partition fences this server: after the commit of a configuration, and after a start
+   * from a stored configuration. Must be called on the Raft thread.
+   */
+  void checkFencedByCommittedConfiguration() {
+    if (raft.isSystemPartition() && fencesLocalMember(committedConfiguration)) {
+      raft.onFenced(
+          "the committed configuration at index %d fences it"
+              .formatted(committedConfiguration.index()));
+    }
   }
 
   @Override
@@ -608,6 +670,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     }
     if (configuration == null || configuration.index() < storedConfiguration.index()) {
       updateConfiguration(storedConfiguration);
+      committedConfiguration = storedConfiguration;
       // the stored configuration is committed, so the members it removed are gone
       pruneMembersNotInConfiguration();
     } else if (configuration.index() > storedConfiguration.index()) {
@@ -847,12 +910,53 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     }
   }
 
+  /**
+   * Configure can arrive before its entry. A different leader can commit a no-op or another
+   * configuration at that index without truncating anything on this replica. Resolve the actual
+   * committed membership before persisting it or acting on a fence.
+   */
+  private void reconcileConfigurationAtCommit(final Configuration stored) {
+    final var index = configuration.index();
+    if (configuration.force()
+        || index == 0
+        || (stored != null && stored.index() >= index)
+        || index < raft.getLog().getFirstIndex()) {
+      return;
+    }
+    final var logged = newestConfigurationEntry(index, index);
+    if (logged.isPresent() && logged.get().term() == configuration.term()) {
+      return;
+    }
+
+    if (startedWithoutConfiguration || (stored == null && logged.isEmpty())) {
+      // The retained prefix can contain a voter from an earlier incarnation. Only a new
+      // passive admission can let this replica take part again.
+      configuration = null;
+      localMember.update(Type.INACTIVE, Instant.now());
+      return;
+    }
+    updateConfiguration(
+        logged.orElseGet(
+            () -> newestConfigurationEntry(stored.index() + 1, index - 1).orElse(stored)));
+  }
+
   /** Commit the current configuration to disk. */
   public void commitCurrentConfiguration() {
-    // If the local stored configuration is older than the committed configuration, overwrite it.
     final var storedConfiguration = raft.getMetaStore().loadConfiguration();
+    if (raft.isSystemPartition()) {
+      reconcileConfigurationAtCommit(storedConfiguration);
+      if (configuration == null) {
+        pruneMembersNotInConfiguration();
+        raft.transition(Type.INACTIVE);
+        return;
+      }
+    }
     if (storedConfiguration == null || storedConfiguration.index() < configuration.index()) {
       raft.getMetaStore().storeConfiguration(configuration);
+    }
+    committedConfiguration = configuration;
+    if (hasLocalMember(configuration)) {
+      startedWithoutConfiguration = false;
     }
 
     // Members kept alive as replication targets while the configuration was appended but not yet
@@ -865,10 +969,14 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
     // Apply the configuration to the local server state.
     raft.transition(localMember.getType());
+
+    // A committed entry that fences this incarnation ends it, whatever the type in the entry says.
+    checkFencedByCommittedConfiguration();
   }
 
   private void pruneMembersNotInConfiguration() {
-    final var membersInConfiguration = configuration.allMembers();
+    final var membersInConfiguration =
+        configuration == null ? Set.<RaftMember>of() : configuration.allMembers();
     final var membersToRemove =
         remoteMemberContexts.values().stream()
             .map(RaftMemberContext::getMember)

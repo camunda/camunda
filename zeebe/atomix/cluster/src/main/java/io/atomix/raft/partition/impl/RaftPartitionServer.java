@@ -273,6 +273,10 @@ public class RaftPartitionServer implements HealthMonitorable {
     return server.getContext().getHealthReport();
   }
 
+  public void addFencedListener(final Runnable listener) {
+    server.addFencedListener(listener);
+  }
+
   @Override
   public void addFailureListener(final FailureListener listener) {
     server.addFailureListener(listener);
