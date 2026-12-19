@@ -41,10 +41,10 @@ public class MappingRuleAdminService {
       final AuthorizationAdminService authorizationAdminService,
       final AccessStoreValidation validation) {
     this.mappingRuleRepository = mappingRuleRepository;
-    this.validation = validation;
     this.roleRepository = roleRepository;
     this.groupRepository = groupRepository;
     this.authorizationAdminService = authorizationAdminService;
+    this.validation = validation;
   }
 
   public Page<MappingRuleDto> getMappingRules(final PaginationRequestDto pagination) {
@@ -67,25 +67,17 @@ public class MappingRuleAdminService {
             mappingRule.claimValue(),
             mappingRule.name()));
     if (mappingRuleRepository.get(mappingRule.mappingRuleId()).isPresent()) {
-      throw new OptimizeConflictException(
-          "Mapping rule '" + mappingRule.mappingRuleId() + "' already exists");
+      throw alreadyExists(mappingRule.mappingRuleId());
     }
-    if (mappingRuleRepository
-        .getByClaim(mappingRule.claimName(), mappingRule.claimValue())
-        .isPresent()) {
-      throw new OptimizeConflictException(
-          "A mapping rule for claim '"
-              + mappingRule.claimName()
-              + "' with value '"
-              + mappingRule.claimValue()
-              + "' already exists");
-    }
+    requireClaimNotMapped(mappingRule.claimName(), mappingRule.claimValue());
+    // a grant or membership racing a delete of this id can outlive it; a new mapping rule must not
+    // inherit it
     authorizationAdminService.deleteAllOf(
         AuthorizationOwnerType.MAPPING_RULE, mappingRule.mappingRuleId());
     removeMemberships(mappingRule.mappingRuleId());
+    // the check above can miss a concurrent create of the same id; the insert cannot
     if (!mappingRuleRepository.insertIfAbsent(mappingRule)) {
-      throw new OptimizeConflictException(
-          "Mapping rule '" + mappingRule.mappingRuleId() + "' already exists");
+      throw alreadyExists(mappingRule.mappingRuleId());
     }
     return mappingRule;
   }
@@ -96,6 +88,21 @@ public class MappingRuleAdminService {
     authorizationAdminService.deleteAllOf(AuthorizationOwnerType.MAPPING_RULE, mappingRuleId);
     removeMemberships(mappingRuleId);
     mappingRuleRepository.delete(mappingRuleId);
+  }
+
+  private void requireClaimNotMapped(final String claimName, final String claimValue) {
+    if (mappingRuleRepository.getByClaim(claimName, claimValue).isPresent()) {
+      throw new OptimizeConflictException(
+          "A mapping rule for claim '"
+              + claimName
+              + "' with value '"
+              + claimValue
+              + "' already exists");
+    }
+  }
+
+  private static OptimizeConflictException alreadyExists(final String mappingRuleId) {
+    return new OptimizeConflictException("Mapping rule '" + mappingRuleId + "' already exists");
   }
 
   private void removeMemberships(final String mappingRuleId) {
