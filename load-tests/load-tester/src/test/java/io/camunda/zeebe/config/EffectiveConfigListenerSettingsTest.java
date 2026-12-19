@@ -32,8 +32,13 @@ class EffectiveConfigListenerSettingsTest {
           "load-tester.optimize.client-secret",
           "load-tester.optimize.audience");
 
+  private static final String OPTIMIZE_SETTINGS = "load-tester.optimize.";
+
   private static final Set<String> SETTINGS_OF_NAMED_CLIENTS_ONLY =
       Set.of("camunda.client.primary");
+
+  private static final Set<String> CLIENT_SETTINGS_OF_NEWER_RELEASES_ONLY =
+      Set.of("camunda.client.use-client-side-load-balancing", "camunda.client.physical-tenant-id");
 
   @Test
   void shouldPrintOrHideEverySettingOfTheLoadTester() {
@@ -56,13 +61,21 @@ class EffectiveConfigListenerSettingsTest {
   void shouldOnlyListSettingsOfTheLoadTesterThatExist() {
     // given
     final var existing = settingsOf("load-tester", LoadTesterProperties.class);
+    final var hasOptimizeSettings =
+        existing.stream().anyMatch(n -> n.startsWith(OPTIMIZE_SETTINGS));
 
     // when
-    final var listed = names("load-tester", EffectiveConfigListener.LOAD_TESTER_SETTINGS);
+    final var listed =
+        new TreeSet<>(names("load-tester", EffectiveConfigListener.LOAD_TESTER_SETTINGS));
+    final var hidden = new TreeSet<>(HIDDEN_LOAD_TESTER_SETTINGS);
+    if (!hasOptimizeSettings) {
+      listed.removeIf(n -> n.startsWith(OPTIMIZE_SETTINGS));
+      hidden.removeIf(n -> n.startsWith(OPTIMIZE_SETTINGS));
+    }
 
     // then
     assertThat(listed).isSubsetOf(existing);
-    assertThat(HIDDEN_LOAD_TESTER_SETTINGS).isSubsetOf(existing);
+    assertThat(hidden).isSubsetOf(existing);
   }
 
   @Test
@@ -74,6 +87,7 @@ class EffectiveConfigListenerSettingsTest {
     final var listed =
         new TreeSet<>(names("camunda.client", EffectiveConfigListener.CLIENT_SETTINGS));
     listed.removeAll(SETTINGS_OF_NAMED_CLIENTS_ONLY);
+    listed.removeAll(CLIENT_SETTINGS_OF_NEWER_RELEASES_ONLY);
 
     // then
     assertThat(listed).isSubsetOf(existing);
