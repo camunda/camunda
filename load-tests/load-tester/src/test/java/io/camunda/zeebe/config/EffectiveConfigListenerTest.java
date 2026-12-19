@@ -233,7 +233,7 @@ class EffectiveConfigListenerTest {
     assertThat(description)
         .doesNotContain(SECRET)
         .contains("camunda.client.grpc-address=http://gateway:26500")
-        .contains("camunda.client.rest-address=https://gateway:8080/api");
+        .contains("camunda.client.rest-address=https://gateway:8080/****");
   }
 
   @Test
@@ -252,7 +252,7 @@ class EffectiveConfigListenerTest {
     // then
     assertThat(description)
         .doesNotContain(SECRET)
-        .contains("camunda.client.rest-address=https://gateway:8080/api")
+        .contains("camunda.client.rest-address=https://gateway:8080/****")
         .contains("camunda.client.grpc-address=http://gateway:26500");
   }
 
@@ -446,35 +446,43 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldPrintThePathOfAnAddressWithItsEscaping() {
+  void shouldNotPrintTheNonRootPathOfAnAddress() {
     // given
     final var environment =
         new MockEnvironment()
-            .withProperty("camunda.client.rest-address", "https://gateway:8080/base%2Fpart/api")
-            .withProperty("camunda.client.grpc-address", "https://gateway:26500/line%0Abreak");
+            .withProperty(
+                "camunda.client.rest-address", "https://gateway:8080/api/access-token/" + SECRET)
+            .withProperty("camunda.client.grpc-address", "https://gateway:26500/line%0Abreak")
+            .withProperty("load-tester.optimize.base-url", "http://optimize/a;b=c/d");
 
     // when
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
     assertThat(description)
-        .contains("camunda.client.rest-address=https://gateway:8080/base%2Fpart/api")
-        .contains("camunda.client.grpc-address=https://gateway:26500/line%0Abreak")
+        .doesNotContain(SECRET)
+        .contains("camunda.client.rest-address=https://gateway:8080/****")
+        .contains("camunda.client.grpc-address=https://gateway:26500/****")
+        .contains("load-tester.optimize.base-url=http://optimize/****")
         .doesNotContain("\n");
   }
 
   @Test
-  void shouldShowThatThePathOfAnAddressIsHiddenWhenItIsNotPlain() {
+  void shouldPrintAddressesWithoutAPathOrWithTheRootPathAsTheyAre() {
     // given
     final var environment =
         new MockEnvironment()
-            .withProperty("camunda.client.rest-address", "https://gateway:8080/a;b=c/d?e=f");
+            .withProperty("camunda.client.rest-address", "http://gateway:8080")
+            .withProperty("camunda.client.grpc-address", "http://gateway:26500/");
 
     // when
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
-    assertThat(description).isEqualTo("camunda.client.rest-address=https://gateway:8080/****");
+    assertThat(description)
+        .isEqualTo(
+            "camunda.client.grpc-address=http://gateway:26500/, "
+                + "camunda.client.rest-address=http://gateway:8080");
   }
 
   @Test

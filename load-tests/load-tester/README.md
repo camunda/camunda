@@ -49,9 +49,8 @@ masked property is listed only up to the part of its name that makes it a creden
 below it can be data, like the name of a cluster variable, so all of `auth` is one entry
 `camunda.client.auth=****`. Any other value is printed as it is only when it is plain text. An
 address (a value that contains `://` or starts with a scheme like `https:` or with `//`) is printed
-without user info, query and fragment, and with its path as written, which is shown as `/****` when
-it has more than plain text and percent escapes. It is masked when it has no host or a port above
-65535, and so is an address with an `@` that is not its single user info separator. A value that is
+without user info, query and fragment, and with its path shown as `/****` unless it is empty or
+`/`, as a path can carry a credential. It is masked when it has no host or a port above 65535, and so is an address with an `@` that is not its single user info separator. A value that is
 neither plain text nor an address that can be parsed is masked. A control character in a property
 name, like a line break, is printed as `?`.
 

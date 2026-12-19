@@ -38,10 +38,10 @@ import org.springframework.core.env.Profiles;
  * load-tester}, with the value the application resolves, so nothing has to be added here when a
  * property is. Values of the {@code auth}, {@code mtls} and {@code cluster-variables} settings and
  * of properties named like a secret are masked. Any other value is printed as it is only when it
- * consists of plain text. An address is printed without user info, query and fragment, and a value
- * that is neither is masked, so a credential cannot reach the log through the syntax of a value. In
- * the starter, {@code load-tester.starter.max-in-flight-requests} is added, as it is derived from
- * other properties and so never configured.
+ * consists of plain text. An address is printed without user info, path, query and fragment, and a
+ * value that is neither is masked, so a credential cannot reach the log through the syntax of a
+ * value. In the starter, {@code load-tester.starter.max-in-flight-requests} is added, as it is
+ * derived from other properties and so never configured.
  *
  * <p>It runs when the application is prepared, before any bean is created: the starter and the
  * worker wait for the cluster while their beans are created, so a later event would never be
@@ -63,7 +63,6 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
           Pattern.CASE_INSENSITIVE);
   private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._:/,+*-]*");
   private static final Pattern UNSAFE_IN_NAMES = Pattern.compile("[\\p{C}\\p{Zl}\\p{Zp}]");
-  private static final Pattern PATH = Pattern.compile("[\\p{L}\\p{N} ._:/,+*%~-]*");
   private static final Pattern ADDRESS_LIKE =
       Pattern.compile("^\\s*(//|[A-Za-z][A-Za-z0-9+.-]*:)|://");
   private static final String STARTER_PROFILE = "starter";
@@ -184,7 +183,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
             + "://"
             + uri.getHost()
             + port
-            + (PATH.matcher(path).matches() ? path : "/" + MASKED);
+            + (path.isEmpty() || path.equals("/") ? path : "/" + MASKED);
       }
     } catch (final URISyntaxException ignored) {
       return MASKED;
