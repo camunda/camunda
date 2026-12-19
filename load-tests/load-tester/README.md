@@ -32,6 +32,12 @@ The starter uses two clients:
    `queryCamundaClient` client (`queryClient`), so that queries do not share
    connections or threads with the load.
 
+## Worker completion metrics
+
+`worker_job_completions_total{outcome}` counts completion requests when their future completes;
+failures carry an `error` tag. `worker_job_completions_pending` is the number of requests sent
+and not yet answered.
+
 ## Build docker images for benchmark application
 
 To build the docker images for the load test application, run the following command:

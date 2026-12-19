@@ -22,15 +22,13 @@ import io.camunda.zeebe.metrics.WorkerMetricsDoc;
 import io.camunda.zeebe.metrics.WorkerMetricsDoc.WorkerMetricKeyNames;
 import io.camunda.zeebe.util.PayloadReader;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
+import io.grpc.Status.Code;
+import io.grpc.StatusRuntimeException;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
-import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,14 +41,12 @@ public class Worker {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(Worker.class);
   private static final Logger THROTTLED_LOGGER = new ThrottledLogger(LOGGER, Duration.ofSeconds(5));
-  private static final int REQUEST_FUTURES_CAPACITY = 10_000;
+  private static final Logger COMPLETION_FAILURE_LOGGER =
+      new ThrottledLogger(LOGGER, Duration.ofSeconds(5));
 
   private final CamundaClient client;
   private final WorkerProperties workerCfg;
   private final String variables;
-  private final BlockingQueue<Future<?>> requestFutures =
-      new ArrayBlockingQueue<>(REQUEST_FUTURES_CAPACITY);
-  private final ResponseChecker responseChecker;
   private final ConnectionMonitor connectionMonitor;
   private final WorkerResultMetrics resultMetrics;
 
@@ -65,7 +61,7 @@ public class Worker {
     final var jobType = resolveJobType(jobWorkerValueCustomizers);
     workerCfg = properties.getWorker();
     variables = payloadReader.readPayload(workerCfg.getPayloadPath());
-    resultMetrics = new WorkerResultMetrics(registry, jobType, requestFutures);
+    resultMetrics = new WorkerResultMetrics(registry, jobType);
 
     // Static values, registered early so they are available even if the client never connects.
     Gauge.builder(WorkerMetricsDoc.CLIENT_INFO.getName(), () -> 1)
@@ -78,7 +74,6 @@ public class Worker {
         .tag(
             WorkerMetricKeyNames.SEND_MESSAGE.asString(), String.valueOf(workerCfg.isSendMessage()))
         .register(registry);
-    responseChecker = new ResponseChecker(requestFutures, resultMetrics);
     this.connectionMonitor = connectionMonitor;
   }
 
@@ -94,7 +89,6 @@ public class Worker {
 
   @PostConstruct
   void awaitTopologyAndLogConfig() {
-    responseChecker.start();
     connectionMonitor.awaitAndPrintTopology();
     LOGGER.info(
         "Worker config: completionDelay={}, sendMessage={}, messageName={}, "
@@ -104,19 +98,6 @@ public class Worker {
         workerCfg.getMessageName(),
         workerCfg.getCorrelationKeyVariableName(),
         workerCfg.getPayloadPath());
-  }
-
-  @PreDestroy
-  void shutdown() {
-    // ResponseChecker extends Thread with a default (non-daemon) factory, so without
-    // an explicit close() it keeps the JVM alive after the Spring context stops —
-    // tests appear to pass but the forked process never exits on IDE runners.
-    responseChecker.close();
-    try {
-      responseChecker.join(Duration.ofSeconds(5).toMillis());
-    } catch (final InterruptedException e) {
-      Thread.currentThread().interrupt();
-    }
   }
 
   @JobWorker(autoComplete = false)
@@ -153,16 +134,16 @@ public class Worker {
 
     final var command = jobClient.newCompleteCommand(job.getKey()).variables(variables);
     addDelayToCompletion(workerCfg.getCompletionDelay().toMillis(), startHandlingTime);
-    if (!requestFutures.offer(command.send())) {
-      // Non-blocking: if the response-check queue is saturated, drop tracking for this
-      // completion rather than stalling the job handler thread (which would cascade into
-      // broker timeouts). We lose visibility into its eventual result — log throttled so
-      // the operator can notice sustained backpressure without flooding the log.
-      resultMetrics.recordTrackingDropped();
-      THROTTLED_LOGGER.warn(
-          "Completion-response queue full (capacity: {}); dropping future tracking",
-          REQUEST_FUTURES_CAPACITY);
-    }
+    final var completion = command.send();
+    resultMetrics.recordJobCompletionSent();
+    completion.whenComplete(
+        (ignored, error) -> {
+          resultMetrics.recordJobCompletion(error);
+          if (error instanceof final StatusRuntimeException status
+              && status.getStatus().getCode() != Code.RESOURCE_EXHAUSTED) {
+            COMPLETION_FAILURE_LOGGER.warn("Request failed", error);
+          }
+        });
   }
 
   private boolean publishMessage(final String correlationKey) {
