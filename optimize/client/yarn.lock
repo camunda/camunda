@@ -1375,19 +1375,19 @@
     "@carbon/layout" "^11.30.0"
     "@ibm/telemetry-js" "^1.5.0"
 
-"@carbon/icon-helpers@^10.86.0":
-  version "10.86.0"
-  resolved "https://registry.yarnpkg.com/@carbon/icon-helpers/-/icon-helpers-10.86.0.tgz#95b046a031427c42e649bdb487a86ed54924d7e4"
-  integrity sha512-ARHu9UdkoUfAcN308uoSvo6m5wxsrEcSMsDA/dn0pKCrzRjuvDwMyZaSuslI4E5Q2rtU/R/lZXu+aMxAt5qz9Q==
+"@carbon/icon-helpers@^10.87.0":
+  version "10.87.0"
+  resolved "https://registry.yarnpkg.com/@carbon/icon-helpers/-/icon-helpers-10.87.0.tgz#4e56f62c5103390004ed7e4daccb287387bc682a"
+  integrity sha512-NlHicCSRdY+/W3OKvLbZRZq8yMwC4iT4rwDd721u0Q6nxvAmcS5erIWJz48wWV7PjKFIo/nsJRMzqmNCMpP+7w==
   dependencies:
     "@ibm/telemetry-js" "^1.5.0"
 
 "@carbon/icons-react@^11.41.0", "@carbon/icons-react@^11.56.0":
-  version "11.93.0"
-  resolved "https://registry.yarnpkg.com/@carbon/icons-react/-/icons-react-11.93.0.tgz#9ee426d2928b22df53022101a5df9bd859cf299a"
-  integrity sha512-vw2z7hlFLQHorqbp9cIMZYTj+7A2fzGT3r94yfZsIqyuzI6wif3LqXLV9LmTCxqtyKcpSJELiiCDq3OAecIq7A==
+  version "11.94.0"
+  resolved "https://registry.yarnpkg.com/@carbon/icons-react/-/icons-react-11.94.0.tgz#b676ed086e3e1dd011bcd41d8579a04e10f3876f"
+  integrity sha512-r0shG91+/hRc2wmbRzarXu6E9vYvFlvQ07zUrZTO8Yz9uVTNbuJPqXLKgl4SmMV2xAG2owqHEUf7fUCZSWcdCw==
   dependencies:
-    "@carbon/icon-helpers" "^10.86.0"
+    "@carbon/icon-helpers" "^10.87.0"
     "@ibm/telemetry-js" "^1.5.0"
     prop-types "^15.8.1"
 
