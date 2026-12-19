@@ -16,6 +16,7 @@
 package io.camunda.process.test.impl.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -33,6 +34,8 @@ import java.util.Collections;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -212,6 +215,39 @@ public class CamundaProcessTestRuntimeBuilderImplTest {
         .hasSize(1)
         .first()
         .isInstanceOf(DummyContainerProvider.class);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = CamundaProcessTestRuntimeMode.class,
+      names = {"MANAGED", "SHARED"})
+  void shouldIgnoreRemotePhysicalTenant(final CamundaProcessTestRuntimeMode runtimeMode) {
+    // given a physical tenant that would be a conflict for a remote runtime
+    clientBuilder.physicalTenantId("clienttenant");
+
+    runtimeBuilder.withRuntimeMode(runtimeMode).withRemotePhysicalTenantId("remotetenant");
+
+    // when
+    final CamundaProcessTestRuntime runtime = runtimeBuilder.build();
+
+    // then the runtime has no physical tenant, and the client keeps its configuration
+    assertThat(runtime.getPhysicalTenantId()).isEmpty();
+    try (final CamundaClient client =
+        runtimeBuilder.getConfiguredCamundaClientBuilderFactory().get().build()) {
+      assertThat(client.getConfiguration().getPhysicalTenantId()).isEqualTo("clienttenant");
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = CamundaProcessTestRuntimeMode.class,
+      names = {"MANAGED", "SHARED"})
+  void shouldNotValidateRemotePhysicalTenant(final CamundaProcessTestRuntimeMode runtimeMode) {
+    // given an ID that is invalid for a remote runtime
+    runtimeBuilder.withRuntimeMode(runtimeMode).withRemotePhysicalTenantId("Not-Valid");
+
+    // when/then
+    assertThatNoException().isThrownBy(runtimeBuilder::build);
   }
 
   @Test

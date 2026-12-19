@@ -240,6 +240,24 @@ public interface CamundaProcessTestRuntimeBuilder {
       Duration remoteRuntimeConnectionTimeout);
 
   /**
+   * Configure the physical tenant of the remote runtime to run the tests on.
+   *
+   * <p>The runtime configures the client with this physical tenant. This isolates the test runs
+   * from the other data of the runtime, for example, the data of a local development cluster.
+   *
+   * <p>If the client is also configured with a physical tenant, it must be the same one. Only
+   * applies to a remote runtime. Other runtimes start their own cluster and ignore it.
+   *
+   * <p>The ID must be lowercase alphanumeric ({@code [a-z0-9]+}) and at most 64 characters long.
+   * Otherwise, building the remote runtime fails.
+   *
+   * @param remotePhysicalTenantId the ID of the physical tenant, or {@code null} to not use a
+   *     dedicated physical tenant
+   * @return this builder
+   */
+  CamundaProcessTestRuntimeBuilder withRemotePhysicalTenantId(String remotePhysicalTenantId);
+
+  /**
    * Enable or disable multi-tenancy in the runtime. By default, multi-tenancy is disabled.
    *
    * @param enabled set {@code true} to enable multi-tenancy

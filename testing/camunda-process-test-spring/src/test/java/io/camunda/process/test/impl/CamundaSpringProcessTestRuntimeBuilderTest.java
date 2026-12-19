@@ -261,6 +261,50 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   }
 
   @Test
+  void shouldConfigureRemotePhysicalTenant() {
+    // given
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
+    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
+        new CamundaProcessTestRuntimeConfiguration();
+
+    runtimeConfiguration.setRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE);
+    runtimeConfiguration.getRemote().setPhysicalTenantId("moonmission");
+
+    // when
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaSpringProcessTestRuntimeBuilder.buildRuntime(runtimeBuilder, runtimeConfiguration);
+
+    // then
+    assertThat(runtimeBuilder.getRemotePhysicalTenantId()).isEqualTo("moonmission");
+    assertThat(camundaRuntime.getPhysicalTenantId()).contains("moonmission");
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = CamundaProcessTestRuntimeMode.class,
+      names = {"MANAGED", "SHARED"})
+  void shouldIgnoreRemotePhysicalTenantInOtherRuntimeModes(
+      final CamundaProcessTestRuntimeMode runtimeMode) {
+    // given
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
+    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
+        new CamundaProcessTestRuntimeConfiguration();
+
+    runtimeConfiguration.setRuntimeMode(runtimeMode);
+    runtimeConfiguration.getRemote().setPhysicalTenantId("moonmission");
+
+    // when
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaSpringProcessTestRuntimeBuilder.buildRuntime(runtimeBuilder, runtimeConfiguration);
+
+    // then
+    assertThat(runtimeBuilder.getRemotePhysicalTenantId()).isNull();
+    assertThat(camundaRuntime).isNotInstanceOf(CamundaProcessTestRemoteRuntime.class);
+  }
+
+  @Test
   void shouldBuildSharedRuntime() {
     // given
     final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =

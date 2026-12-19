@@ -22,12 +22,14 @@ import io.camunda.process.test.impl.client.purge.ManagementConfigurationChangeDt
 import io.camunda.process.test.impl.client.purge.MinimalPlannedOperationsResponseDto;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.core5.http.ClassicHttpRequest;
+import org.apache.hc.core5.net.URIBuilder;
 import org.awaitility.Awaitility;
 import org.awaitility.core.ConditionTimeoutException;
 
@@ -43,17 +45,32 @@ public final class CamundaManagementClient {
   private final CloseableHttpClient httpClient = HttpClients.createDefault();
 
   private final URI camundaManagementApi;
+  private final String physicalTenantId;
 
-  private CamundaManagementClient(final URI camundaManagementApi) {
+  private CamundaManagementClient(final URI camundaManagementApi, final String physicalTenantId) {
     this.camundaManagementApi = camundaManagementApi;
+    this.physicalTenantId = physicalTenantId;
   }
 
   public static CamundaManagementClient createClient(final URI camundaManagementApi) {
-    return new CamundaManagementClient(camundaManagementApi);
+    return new CamundaManagementClient(camundaManagementApi, null);
   }
 
   /**
-   * Purges all data from the cluster and all exporters. During this time, no other cluster
+   * Creates a client that purges only the given physical tenant instead of the whole cluster.
+   *
+   * @param camundaManagementApi the address of the management API
+   * @param physicalTenantId the physical tenant to purge, or {@code null} to purge the whole
+   *     cluster
+   */
+  public static CamundaManagementClient createClient(
+      final URI camundaManagementApi, final String physicalTenantId) {
+    return new CamundaManagementClient(camundaManagementApi, physicalTenantId);
+  }
+
+  /**
+   * Purges all data from the cluster and all exporters. If the client is scoped to a physical
+   * tenant, only the data of this physical tenant is purged. During this time, no other cluster
    * operations can be attempted and will automatically fail. Since purge is an asynchronous
    * operation, purgeCluster will wait until it receives an update indicating the purge is complete.
    * Default timeout of thirty seconds.
@@ -92,12 +109,24 @@ public final class CamundaManagementClient {
   }
 
   private long startPurge() {
-    final HttpPost purgeRequest = new HttpPost(camundaManagementApi + CLUSTER_PURGE_ENDPOINT);
+    final HttpPost purgeRequest = new HttpPost(getUri(CLUSTER_PURGE_ENDPOINT));
 
     try {
       return sendRequest(purgeRequest, MinimalPlannedOperationsResponseDto.class).getChangeId();
     } catch (final IOException e) {
       throw new RuntimeException("Failed to initiate cluster purge", e);
+    }
+  }
+
+  private URI getUri(final String endpoint) {
+    final URI uri = URI.create(camundaManagementApi + endpoint);
+    if (physicalTenantId == null) {
+      return uri;
+    }
+    try {
+      return new URIBuilder(uri).addParameter("physicalTenant", physicalTenantId).build();
+    } catch (final URISyntaxException e) {
+      throw new RuntimeException("Failed to build the request for the physical tenant", e);
     }
   }
 
@@ -137,11 +166,14 @@ public final class CamundaManagementClient {
     }
   }
 
-  /** Reads the cluster topology (no auth required) to check that the cluster is usable again. */
+  /**
+   * Reads the cluster topology (no auth required) to check that the cluster is usable again. If the
+   * client is scoped to a physical tenant, only the partitions of this physical tenant count, so
+   * that another physical tenant that is not healthy doesn't block the purge.
+   */
   private boolean isClusterHealthy() {
     try {
-      final HttpGet clusterStatusRequest =
-          new HttpGet(camundaManagementApi + CLUSTER_TOPOLOGY_ENDPOINT);
+      final HttpGet clusterStatusRequest = new HttpGet(getUri(CLUSTER_TOPOLOGY_ENDPOINT));
 
       return sendRequest(clusterStatusRequest, ManagementClusterTopologyResponseDto.class)
           .isClusterHealthy();
