@@ -25,20 +25,25 @@ import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.cluster.FencedMember;
+import io.atomix.raft.cluster.MemberReplicationState;
 import io.atomix.raft.cluster.RaftCluster;
+import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.RaftStorage;
+import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.zeebe.util.health.FailureListener;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -69,6 +74,7 @@ public class DefaultRaftServer implements RaftServer {
   private volatile boolean started;
   private volatile boolean stopped = false;
   private volatile Path ownedDirectory;
+  private final Set<CompletableFuture<?>> pendingReads = ConcurrentHashMap.newKeySet();
 
   public DefaultRaftServer(final RaftContext context) {
     this.context = checkNotNull(context, "context cannot be null");
@@ -102,6 +108,62 @@ public class DefaultRaftServer implements RaftServer {
   @Override
   public void addFencedListener(final Runnable listener) {
     context.addFencedListener(listener);
+  }
+
+  @Override
+  public void addConfigurationListener(final Consumer<RaftConfigurationView> listener) {
+    context.getCluster().addConfigurationListener(listener);
+  }
+
+  @Override
+  public void removeConfigurationListener(final Consumer<RaftConfigurationView> listener) {
+    context.getCluster().removeConfigurationListener(listener);
+  }
+
+  @Override
+  public CompletableFuture<RaftConfigurationView> configuration() {
+    return readOnRaftThread(() -> context.getCluster().configurationView());
+  }
+
+  @Override
+  public CompletableFuture<List<MemberReplicationState>> replicationState() {
+    return readOnRaftThread(
+        () ->
+            context.getRaftRole() instanceof LeaderRole
+                ? context.getCluster().replicationState()
+                : List.of());
+  }
+
+  private <T> CompletableFuture<T> readOnRaftThread(final Supplier<T> read) {
+    if (stopped) {
+      return CompletableFuture.failedFuture(new IllegalStateException("The server is shut down"));
+    }
+    final var thread = context.getThreadContext();
+    if (ThreadContext.currentContext() == thread) {
+      try {
+        return CompletableFuture.completedFuture(read.get());
+      } catch (final RuntimeException error) {
+        return CompletableFuture.failedFuture(error);
+      }
+    }
+    return trackRead(CompletableFuture.supplyAsync(read, thread));
+  }
+
+  private <T> CompletableFuture<T> trackRead(final CompletableFuture<T> result) {
+    // The executor silently drops queued tasks on close. Register before rechecking stopped
+    // so either shutdown or the submitting thread always completes a racing read.
+    pendingReads.add(result);
+    result.whenComplete((ignored, error) -> pendingReads.remove(result));
+    if (stopped) {
+      result.completeExceptionally(new IllegalStateException("The server is shut down"));
+    }
+    return result;
+  }
+
+  private void stopReads() {
+    stopped = true;
+    pendingReads.forEach(
+        read -> read.completeExceptionally(new IllegalStateException("The server is shut down")));
   }
 
   @Override
@@ -193,7 +255,7 @@ public class DefaultRaftServer implements RaftServer {
     }
     CompletableFuture.runAsync(
             () -> {
-              stopped = true;
+              stopReads();
               started = false;
               // a server that fails to stop still closes and gives up its directory: one that
               // keeps it prevents every later start of the partition
@@ -306,7 +368,7 @@ public class DefaultRaftServer implements RaftServer {
                     .formatted(name(), context.getStorage().directory()));
         // it never took the requests of the server that runs, and releases what it opened
         // without writing over what the running server stored
-        stopped = true;
+        stopReads();
         CompletableFuture.runAsync(context::closeWithoutWritingStorage, context.getThreadContext())
             .whenComplete((closed, error) -> openFutureRef.get().completeExceptionally(rejection));
       } else {

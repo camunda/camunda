@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
@@ -40,8 +41,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -69,6 +72,7 @@ final class RaftStartWithoutConfigurationTest {
 
   private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
   private final List<RaftServer> servers = new LinkedList<>();
+  private boolean systemPartition;
   @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
   @TempDir private Path tmp;
 
@@ -210,6 +214,36 @@ final class RaftStartWithoutConfigurationTest {
     final var restarted = startWithoutConfiguration(INCARNATION);
     assertStillWithoutConfiguration(restarted);
     assertThat(restarted.getContext().getLocalIncarnation()).isEqualTo(INCARNATION);
+  }
+
+  @Test
+  void shouldTellItsListenersWhenItDropsTheConfigurationThatAdmittedIt() {
+    // given a server of the system partition that took a configuration at index 4, which a
+    // listener was told of
+    systemPartition = true;
+    final var server = startWithoutConfiguration(INCARNATION);
+    final var told = new CopyOnWriteArrayList<Optional<RaftConfigurationView>>();
+    server.addConfigurationListener(view -> told.add(Optional.ofNullable(view)));
+    final var members =
+        List.of(member(ID_1, Type.PASSIVE, INCARNATION), member(ID_2, Type.ACTIVE, 0));
+    assertThat(configure(configuration(members)).status()).isEqualTo(Status.OK);
+    assertThat(told).last().matches(view -> view.orElseThrow().index() == 4);
+
+    // when another entry than that configuration commits at its index
+    onRaftThread(
+        server,
+        () -> {
+          final var context = server.getContext();
+          for (int index = 1; index <= 4; index++) {
+            context.getLog().append(new RaftLogEntry(3, new InitialEntry()));
+          }
+          return context.setCommitIndex(4);
+        });
+
+    // then it has no configuration, and the listener knows
+    assertThat(server.configuration().join()).isNull();
+    assertThat(server.getRole()).isEqualTo(Role.INACTIVE);
+    assertThat(told).last().isEqualTo(Optional.empty());
   }
 
   @Test
@@ -580,6 +614,7 @@ final class RaftStartWithoutConfigurationTest {
         new RaftPartitionConfig()
             .setElectionTimeout(Duration.ofMillis(500))
             .setHeartbeatInterval(Duration.ofMillis(100));
+    partitionConfig.setSystemPartition(systemPartition);
     final var server =
         RaftServer.builder(id)
             .withMembershipService(
