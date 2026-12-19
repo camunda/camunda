@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@camunda8/orchestration-cluster-api": "10.4.8",
-    "@playwright/test": "1.65.2"
+    "@playwright/test": "1.66.0"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
