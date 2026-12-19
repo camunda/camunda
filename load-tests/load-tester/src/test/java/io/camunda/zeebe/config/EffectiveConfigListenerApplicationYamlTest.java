@@ -9,6 +9,7 @@ package io.camunda.zeebe.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -40,16 +41,18 @@ class EffectiveConfigListenerApplicationYamlTest {
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
+    assertThat(entriesOf(description))
+        .contains(
+            "load-tester.starter.threads=2",
+            "load-tester.starter.max-in-flight-requests=3000",
+            "load-tester.monitor-data-availability-interval=250ms",
+            "camunda.client.rest-address=http://localhost:8080",
+            "camunda.client.grpc-address=http://localhost:26500",
+            "camunda.client.execution-threads=0",
+            "camunda.client.max-http-connections=100",
+            "camunda.client.worker.defaults.max-jobs-active=30",
+            "camunda.client.auth.method=none");
     assertThat(description)
-        .contains("load-tester.starter.threads=2")
-        .contains("load-tester.starter.max-in-flight-requests=3000")
-        .contains("load-tester.monitor-data-availability-interval=250ms")
-        .contains("camunda.client.rest-address=http://localhost:8080")
-        .contains("camunda.client.grpc-address=http://localhost:26500")
-        .contains("camunda.client.execution-threads=0")
-        .contains("camunda.client.max-http-connections=100")
-        .contains("camunda.client.worker.defaults.max-jobs-active=30")
-        .contains("camunda.client.auth.method=none")
         .doesNotContain("client-secret")
         .doesNotContain("password")
         .doesNotContain(SECRET)
@@ -62,9 +65,8 @@ class EffectiveConfigListenerApplicationYamlTest {
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
-    assertThat(description)
-        .contains("camunda.clients.main.primary=true")
-        .contains("camunda.clients.query.primary=false");
+    assertThat(entriesOf(description))
+        .contains("camunda.clients.main.primary=true", "camunda.clients.query.primary=false");
   }
 
   @Test
@@ -75,5 +77,9 @@ class EffectiveConfigListenerApplicationYamlTest {
 
     // then
     assertThat(level).isEqualTo("INFO");
+  }
+
+  private static List<String> entriesOf(final String description) {
+    return List.of(description.split(", "));
   }
 }
