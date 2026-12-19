@@ -383,6 +383,35 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldMaskAListWithAnEntryThatHoldsACommaSoTheEntriesCanBeToldApart() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.extra-bpmn-models[0]", "bpmn/first,second.bpmn")
+            .withProperty("load-tester.starter.extra-bpmn-models[1]", "bpmn/third.bpmn");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEqualTo("load-tester.starter.extra-bpmn-models=****");
+  }
+
+  @Test
+  void shouldMaskTheExtraBpmnModelsOfAVariableThatHoldsAComma() {
+    // given
+    final var environment =
+        environmentWithVariables(
+            Map.of("LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_", "bpmn/first,second.bpmn"));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEqualTo("load-tester.starter.extra-bpmn-models=****");
+  }
+
+  @Test
   void shouldDescribeTheSettingsOfEachNamedClient() {
     // given
     final var environment =

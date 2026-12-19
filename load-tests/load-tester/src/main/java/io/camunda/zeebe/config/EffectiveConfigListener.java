@@ -229,13 +229,19 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     try {
       if (kind == Kind.LIST) {
         final var entries = binder.bind(name, TEXTS);
-        return entries.isBound() ? Optional.of(String.join(",", entries.get())) : Optional.empty();
+        return entries.isBound() ? Optional.of(joined(entries.get())) : Optional.empty();
       }
       final var text = binder.bind(name, TEXT);
       return text.isBound() ? Optional.of(text.get()) : Optional.empty();
     } catch (final RuntimeException e) {
       return Optional.of(MASKED);
     }
+  }
+
+  private static String joined(final List<String> entries) {
+    return entries.stream().anyMatch(entry -> entry.contains(","))
+        ? MASKED
+        : String.join(",", entries);
   }
 
   private static String printable(final Setting setting, final String value) {
@@ -254,7 +260,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     final var models =
         StarterProperties.extraBpmnModelsOfVariables(
             name -> Objects.toString(environment.getSystemEnvironment().get(name), null));
-    return models.isEmpty() ? Optional.empty() : Optional.of(plain(String.join(",", models)));
+    return models.isEmpty() ? Optional.empty() : Optional.of(plain(joined(models)));
   }
 
   private static Optional<String> maxInFlightRequests(final Binder binder) {
