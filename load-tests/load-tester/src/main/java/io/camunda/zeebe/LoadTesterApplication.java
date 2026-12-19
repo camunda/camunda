@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe;
 
+import io.camunda.zeebe.config.EffectiveConfigListener;
 import io.camunda.zeebe.config.LoadTesterProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -17,6 +18,12 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 public class LoadTesterApplication {
 
   public static void main(final String[] args) {
-    SpringApplication.run(LoadTesterApplication.class, args);
+    application().run(args);
+  }
+
+  static SpringApplication application() {
+    final var application = new SpringApplication(LoadTesterApplication.class);
+    application.addListeners(new EffectiveConfigListener());
+    return application;
   }
 }
