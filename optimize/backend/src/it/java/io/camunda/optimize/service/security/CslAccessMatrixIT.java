@@ -7,7 +7,9 @@
  */
 package io.camunda.optimize.service.security;
 
+import static io.camunda.optimize.service.util.configuration.ConfigurationServiceConstants.CCSM_PROFILE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import io.camunda.optimize.KeycloakTestFixture;
 import io.camunda.optimize.KeycloakTestFixture.Session;
@@ -21,6 +23,7 @@ import io.camunda.optimize.service.security.access.MappingRuleAdminService;
 import io.camunda.optimize.service.security.access.RoleAdminService;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
+import java.time.Duration;
 import java.util.List;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
@@ -35,6 +38,9 @@ public class CslAccessMatrixIT extends AbstractCslAccessIT {
 
   private static final String ADMIN_DENIED_MESSAGE =
       "no authorization to access the Optimize admin API";
+
+  private static final Duration SESSION_REFRESH_INTERVAL = Duration.ofSeconds(1);
+  private static final Duration SESSION_REFRESH_WAIT = Duration.ofSeconds(15);
 
   /** The four combinations of the two grants. Each user of the realm holds one of them. */
   private static final List<Holder> HOLDERS =
@@ -94,21 +100,26 @@ public class CslAccessMatrixIT extends AbstractCslAccessIT {
   }
 
   @Test
-  void shouldBlockAGroupMemberOnceTheGroupLosesTheGrantOrTheMember() throws Exception {
-    // given a user in a stored group that holds both grants
+  void shouldBlockAGroupMemberOnceTheUserLeavesTheGroup() throws Exception {
+    // given Optimize refreshing the groups of an open session every second
+    startAndUseNewOptimizeInstance(
+        properties().authenticationRefreshInterval(SESSION_REFRESH_INTERVAL).build(), CCSM_PROFILE);
+
+    // and a user in a stored group that holds both grants, with a session that got in
     final String user = "alice";
     final String group = Owner.GROUP.idOf(user);
     createGroup(group);
     addGroupMember(group, user);
     grant(AuthorizationOwnerType.GROUP, group, "optimize");
-    final var adminGrant = grant(AuthorizationOwnerType.GROUP, group, "optimize-admin");
+    grant(AuthorizationOwnerType.GROUP, group, "optimize-admin");
 
     try (final Session session = KeycloakTestFixture.login(appBase(), user)) {
       assertThat(session.get(ADMIN_API).statusCode()).as("member").isEqualTo(OK);
 
-      // when the user leaves the group, a new token and a new login hold nothing. The open session
-      // keeps its groups until CSL refreshes it, every authenticationRefreshInterval (PT30S)
+      // when the user leaves the group
       removeGroupMember(group, user);
+
+      // then a new token and a new login hold nothing
       assertThat(bearerStatus(user, ADMIN_API))
           .as("new token after leaving")
           .isEqualTo(UNAUTHORIZED);
@@ -118,10 +129,35 @@ public class CslAccessMatrixIT extends AbstractCslAccessIT {
             .isEqualTo(FORBIDDEN);
       }
 
-      // and when the user joins again, it is the grant of the group that gets revoked
-      addGroupMember(group, user);
-      assertThat(bearerStatus(user, ADMIN_API)).as("new token after joining again").isEqualTo(OK);
+      // and the open session loses the group once CSL refreshes it
+      await()
+          .atMost(SESSION_REFRESH_WAIT)
+          .untilAsserted(
+              () ->
+                  assertThat(session.get(ADMIN_API).statusCode())
+                      .as("session after leaving")
+                      .isEqualTo(FORBIDDEN));
+    }
+  }
+
+  @Test
+  void shouldBlockAGroupMemberOnceTheGroupLosesTheGrant() throws Exception {
+    // given a user in a stored group that holds both grants, with a session that got in
+    final String user = "alice";
+    final String group = Owner.GROUP.idOf(user);
+    createGroup(group);
+    addGroupMember(group, user);
+    grant(AuthorizationOwnerType.GROUP, group, "optimize");
+    final var adminGrant = grant(AuthorizationOwnerType.GROUP, group, "optimize-admin");
+
+    try (final Session session = KeycloakTestFixture.login(appBase(), user)) {
+      assertThat(session.get(ADMIN_API).statusCode()).as("member").isEqualTo(OK);
+      assertThat(bearerStatus(user, ADMIN_API)).as("member, bearer").isEqualTo(OK);
+
+      // when the group loses the admin grant
       revoke(adminGrant);
+
+      // then the member is blocked on the next request, with the token and with the session
       assertThat(bearerStatus(user, ADMIN_API))
           .as("token, group grant revoked")
           .isEqualTo(FORBIDDEN);

@@ -8,6 +8,7 @@
 package io.camunda.optimize;
 
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -66,6 +67,13 @@ public final class CslTestProperties {
   /** The groups of a user come from this claim of the token, and no group is stored. */
   public CslTestProperties groupsClaim(final String claim) {
     properties.put(SECURITY + "authentication.oidc.groups-claim", claim);
+    return this;
+  }
+
+  /** How often an open session reloads the groups of its user. CSL defaults to 30 seconds. */
+  public CslTestProperties authenticationRefreshInterval(final Duration interval) {
+    properties.put(
+        SECURITY + "authentication.authentication-refresh-interval", interval.toString());
     return this;
   }
 
