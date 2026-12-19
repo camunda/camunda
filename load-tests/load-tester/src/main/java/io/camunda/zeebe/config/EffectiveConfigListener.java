@@ -96,7 +96,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
           text("starter.rate-duration"),
           text("starter.threads"),
           text("starter.bpmn-xml-path"),
-          text("starter.extra-bpmn-models"),
+          list("starter.extra-bpmn-models"),
           text("starter.business-key"),
           text("starter.payload-path"),
           text("starter.with-results"),
@@ -171,11 +171,15 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   }
 
   private static Setting text(final String name) {
-    return new Setting(name, false);
+    return new Setting(name, Kind.TEXT);
   }
 
   private static Setting address(final String name) {
-    return new Setting(name, true);
+    return new Setting(name, Kind.ADDRESS);
+  }
+
+  private static Setting list(final String name) {
+    return new Setting(name, Kind.LIST);
   }
 
   private static List<String> clientPrefixes(final ConfigurableEnvironment environment) {
@@ -201,26 +205,27 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     final var values = new TreeMap<String, String>();
     for (final var setting : settings) {
       final var name = prefix + "." + setting.name();
-      value(binder, name).ifPresent(value -> values.put(name, printable(setting, value)));
+      value(binder, name, setting.kind())
+          .ifPresent(value -> values.put(name, printable(setting, value)));
     }
     return values;
   }
 
-  private static Optional<String> value(final Binder binder, final String name) {
+  private static Optional<String> value(final Binder binder, final String name, final Kind kind) {
     try {
-      final var text = binder.bind(name, TEXT);
-      if (text.isBound()) {
-        return Optional.of(text.get());
+      if (kind == Kind.LIST) {
+        final var entries = binder.bind(name, TEXTS);
+        return entries.isBound() ? Optional.of(String.join(",", entries.get())) : Optional.empty();
       }
-      final var entries = binder.bind(name, TEXTS);
-      return entries.isBound() ? Optional.of(String.join(",", entries.get())) : Optional.empty();
+      final var text = binder.bind(name, TEXT);
+      return text.isBound() ? Optional.of(text.get()) : Optional.empty();
     } catch (final RuntimeException e) {
       return Optional.of(MASKED);
     }
   }
 
   private static String printable(final Setting setting, final String value) {
-    if (setting.isAddress()) {
+    if (setting.kind() == Kind.ADDRESS) {
       return addressWithoutCredentials(value);
     }
     return plain(value);
@@ -270,5 +275,12 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   }
 
   /** A setting whose value is printed, named relative to its prefix. */
-  record Setting(String name, boolean isAddress) {}
+  record Setting(String name, Kind kind) {}
+
+  /** How a setting is bound and printed, as the type it has in the application. */
+  enum Kind {
+    TEXT,
+    ADDRESS,
+    LIST
+  }
 }

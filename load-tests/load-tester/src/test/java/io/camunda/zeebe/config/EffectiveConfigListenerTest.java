@@ -313,7 +313,7 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
-  void shouldDescribeTheExtraBpmnModelsOfACommaSeparatedValueAsItIsConfigured() {
+  void shouldDescribeTheExtraBpmnModelsOfACommaSeparatedValueAsTheStarterSplitsThem() {
     // given
     final var environment =
         new MockEnvironment()
@@ -325,7 +325,7 @@ class EffectiveConfigListenerTest {
 
     // then
     assertThat(description)
-        .isEqualTo("load-tester.starter.extra-bpmn-models=bpmn/first.bpmn, bpmn/second.bpmn");
+        .isEqualTo("load-tester.starter.extra-bpmn-models=bpmn/first.bpmn,bpmn/second.bpmn");
   }
 
   @Test
