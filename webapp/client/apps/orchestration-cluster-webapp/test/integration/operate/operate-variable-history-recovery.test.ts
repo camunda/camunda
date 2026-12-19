@@ -151,7 +151,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				});
 			},
 			openHistory: async ({openVariables}, use) => {
-				await use(() => openVariables(`?enableVariableHistory=true&variableHistory=${variable.variableKey}`));
+				await use(() => openVariables(`?variableHistory=${variable.variableKey}`));
 			},
 		},
 	);
@@ -197,7 +197,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 						successResponse: HttpResponse.json(createQueryAuditLogsResponse({items: [globalLog, localLog]})),
 					}),
 				);
-				await operationsLogPage.goto('?enableVariableHistory=true&tenantId=all');
+				await operationsLogPage.goto('?tenantId=all');
 
 				const localLink = page.getByRole('link', {name: 'View history of subtotal'});
 				await expect(localLink).toHaveAttribute('href', /[?&]elementInstanceKey=%222251799813685392%22/);
@@ -244,7 +244,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 					value: '{"status":"approved","amount":450}',
 				};
 				network.use(historyPage([change, firstReviewUpdate]));
-				await openVariables(`?enableVariableHistory=true&variableHistory=${variable.variableKey}&elementId=task-1`);
+				await openVariables(`?variableHistory=${variable.variableKey}&elementId=task-1`);
 
 				await expect(page.getByRole('status', {name: 'Earlier changes not recorded'})).toBeInViewport({ratio: 1});
 				await expect(page.getByRole('button', {name: 'Show only changes at Review invoice'})).toBeInViewport({
@@ -381,9 +381,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 								}),
 								historyPage(changes.slice(-4)),
 							);
-							await openVariables(
-								`?enableVariableHistory=true&variableHistory=${variable.variableKey}&elementId=task-1`,
-							);
+							await openVariables(`?variableHistory=${variable.variableKey}&elementId=task-1`);
 							await expect(gapNotice).toBeInViewport({ratio: 1});
 							await expect(table).toHaveAccessibleDescription(gapHeading);
 							await expect(focusedControl).toBeVisible();
@@ -433,11 +431,6 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const heading = page.getByRole('heading', {name: 'History of order'});
 
 				await openVariables();
-				await search.fill('ord');
-				await expect(page.getByText('order', {exact: true})).toBeVisible();
-				await expect(history).toBeHidden();
-
-				await openVariables('?enableVariableHistory=true');
 				await search.fill('ord');
 				await documents.click();
 				await history.click();
@@ -503,7 +496,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const documents = page.getByRole(documentsRole, {name: 'Documents', exact: true});
 				const history = page.getByRole('button', {name: 'View history of order'});
 
-				await openVariables('?enableVariableHistory=true');
+				await openVariables();
 				await search.fill('ord');
 				await documents.click();
 				await history.click();
@@ -550,7 +543,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const outerElement = page.locator('.djs-shape[data-element-id="subProcess_endEvent"]');
 				const innerElement = page.locator('.djs-shape[data-element-id="Activity_04hk2q7"]');
 
-				await openVariables('?enableVariableHistory=true');
+				await openVariables();
 				await expect(outerElement).toBeVisible();
 				await expect(innerElement).not.toBeVisible();
 
@@ -791,9 +784,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 						);
 					}),
 				);
-				await openVariables(
-					`?enableVariableHistory=true&variableHistory=${filteredVariable.variableKey}&variableHistoryElementId=review-task`,
-				);
+				await openVariables(`?variableHistory=${filteredVariable.variableKey}&variableHistoryElementId=review-task`);
 
 				const table = page.getByRole('table', {name: 'Changes of order-filtered', exact: true});
 				await expect(page.getByRole('button', {name: 'Remove filter: review-task'})).toBeVisible();
@@ -1521,10 +1512,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 const carbonRemountTest = test.extend<{openHistory: () => Promise<void>}>({
 	openHistory: async ({operateProcessInstancePage}, use) => {
 		await use(async () => {
-			await operateProcessInstancePage.goto(
-				PROCESS_INSTANCE_ID,
-				`/variables?enableVariableHistory=true&variableHistory=${variable.variableKey}`,
-			);
+			await operateProcessInstancePage.goto(PROCESS_INSTANCE_ID, `/variables?variableHistory=${variable.variableKey}`);
 		});
 	},
 });

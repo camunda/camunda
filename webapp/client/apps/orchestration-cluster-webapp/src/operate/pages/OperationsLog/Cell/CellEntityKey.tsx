@@ -15,7 +15,6 @@ import {
 	mapToCellEntityKeyData,
 } from '#/operate/shared/OperationsLogDetailsModal/operationsLogUtils';
 import {getClientConfig} from '#/shared/config/getClientConfig';
-import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 
 type Props = {
 	item: AuditLog;
@@ -30,7 +29,7 @@ const DecisionInstanceLink = createLink<React.FC<React.ComponentProps<'a'>>>(Lin
 const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDefinitionName}) => {
 	const {t} = useTranslation();
 	const {link, linkLabel, label, name} = mapToCellEntityKeyData(t, item, processDefinitionName, decisionDefinitionName);
-	const variableHistoryLink = getVariableHistoryLink(t, item, ENABLE_VARIABLE_HISTORY);
+	const variableHistoryLink = getVariableHistoryLink(t, item);
 
 	return (
 		<div>

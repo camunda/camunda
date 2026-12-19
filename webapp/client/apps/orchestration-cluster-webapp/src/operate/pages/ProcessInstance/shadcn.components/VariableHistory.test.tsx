@@ -8,12 +8,8 @@
 
 import {expect} from 'vitest';
 import type {Locator} from 'vitest/browser';
-import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
 import {runVariableHistoryMarkerTestSuite} from '#/vitest-modules/variableHistoryMarkerTestSuite';
-
-storeSessionState('enabledFeatureFlags', ['variableHistory']);
-const {ProcessInstanceVariables} = await import('./ProcessInstanceVariables');
-clearSessionState('enabledFeatureFlags');
+import {ProcessInstanceVariables} from './ProcessInstanceVariables';
 
 async function shouldShowGapReason(reason: Locator) {
 	await expect.element(reason).toBeVisible();
