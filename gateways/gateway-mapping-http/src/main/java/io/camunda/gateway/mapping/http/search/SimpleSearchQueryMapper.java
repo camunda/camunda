@@ -19,10 +19,15 @@ import io.camunda.gateway.protocol.model.AdvancedIncidentStateFilter;
 import io.camunda.gateway.protocol.model.AdvancedIntegerFilter;
 import io.camunda.gateway.protocol.model.AdvancedProcessInstanceStateFilter;
 import io.camunda.gateway.protocol.model.AdvancedStringFilter;
+import io.camunda.gateway.protocol.model.AdvancedWaitStateElementTypeFilter;
+import io.camunda.gateway.protocol.model.AdvancedWaitStateTypeFilter;
 import io.camunda.gateway.protocol.model.BasicStringFilter;
 import io.camunda.gateway.protocol.model.BasicStringFilterProperty;
 import io.camunda.gateway.protocol.model.CursorBackwardPagination;
 import io.camunda.gateway.protocol.model.CursorForwardPagination;
+import io.camunda.gateway.protocol.model.ElementInstanceFilter;
+import io.camunda.gateway.protocol.model.ElementInstanceFilterFields;
+import io.camunda.gateway.protocol.model.ElementInstanceWaitStateFilter;
 import io.camunda.gateway.protocol.model.LimitPagination;
 import io.camunda.gateway.protocol.model.OffsetPagination;
 import io.camunda.gateway.protocol.model.ProcessDefinitionFilterFields;
@@ -107,6 +112,106 @@ public class SimpleSearchQueryMapper {
       return str.isBlank();
     }
     return false;
+  }
+
+  public static ElementInstanceFilter toElementInstanceFilter(
+      final io.camunda.gateway.protocol.model.simple.@Nullable ElementInstanceFilter filter) {
+    final var filterModel = ElementInstanceFilter.Builder.create().build();
+    if (filter != null) {
+      mapElementInstanceFilterFields(toElementInstanceFilterFields(filter), filterModel);
+      if (filter.get$Or() != null) {
+        for (final var fields : filter.get$Or()) {
+          final var mapped = ElementInstanceFilterFields.Builder.create().build();
+          mapElementInstanceFilterFields(fields, mapped);
+          filterModel.add$OrItem(mapped);
+        }
+      }
+    }
+    return filterModel;
+  }
+
+  private static io.camunda.gateway.protocol.model.simple.ElementInstanceFilterFields
+      toElementInstanceFilterFields(
+          final io.camunda.gateway.protocol.model.simple.ElementInstanceFilter source) {
+    final var fields = new io.camunda.gateway.protocol.model.simple.ElementInstanceFilterFields();
+    ofNullable(source.getType())
+        .map(
+            type ->
+                io.camunda.gateway.protocol.model.simple.ElementInstanceFilterFields.TypeEnum
+                    .fromValue(type.getValue()))
+        .ifPresent(fields::type);
+    return fields
+        .processDefinitionId(source.getProcessDefinitionId())
+        .state(source.getState())
+        .elementId(source.getElementId())
+        .elementName(source.getElementName())
+        .hasIncident(source.getHasIncident())
+        .tenantId(source.getTenantId())
+        .elementInstanceKey(source.getElementInstanceKey())
+        .processInstanceKey(source.getProcessInstanceKey())
+        .processDefinitionKey(source.getProcessDefinitionKey())
+        .incidentKey(source.getIncidentKey())
+        .startDate(source.getStartDate())
+        .endDate(source.getEndDate())
+        .elementInstanceScopeKey(source.getElementInstanceScopeKey());
+  }
+
+  private static void mapElementInstanceFilterFields(
+      final io.camunda.gateway.protocol.model.simple.ElementInstanceFilterFields source,
+      final ElementInstanceFilterFields target) {
+    ofNullable(source.getProcessDefinitionId()).ifPresent(target::processDefinitionId);
+    ofNullable(source.getState())
+        .map(state -> AdvancedElementInstanceStateFilter.Builder.create().$eq(state).build())
+        .ifPresent(target::state);
+    ofNullable(source.getType())
+        .map(type -> ElementInstanceFilterFields.TypeEnum.fromValue(type.getValue()))
+        .ifPresent(target::type);
+    ofNullable(source.getElementId())
+        .map(SimpleSearchQueryMapper::getStringFilter)
+        .ifPresent(target::elementId);
+    ofNullable(source.getElementName())
+        .map(SimpleSearchQueryMapper::getStringFilter)
+        .ifPresent(target::elementName);
+    ofNullable(source.getHasIncident()).ifPresent(target::hasIncident);
+    ofNullable(source.getTenantId()).ifPresent(target::tenantId);
+    ofNullable(source.getElementInstanceKey()).ifPresent(target::elementInstanceKey);
+    ofNullable(source.getProcessInstanceKey()).ifPresent(target::processInstanceKey);
+    ofNullable(source.getProcessDefinitionKey()).ifPresent(target::processDefinitionKey);
+    ofNullable(source.getIncidentKey()).ifPresent(target::incidentKey);
+    ofNullable(source.getStartDate())
+        .map(SimpleSearchQueryMapper::getDateTimeFilter)
+        .ifPresent(target::startDate);
+    ofNullable(source.getEndDate())
+        .map(SimpleSearchQueryMapper::getDateTimeFilter)
+        .ifPresent(target::endDate);
+    ofNullable(source.getElementInstanceScopeKey()).ifPresent(target::elementInstanceScopeKey);
+  }
+
+  public static ElementInstanceWaitStateFilter toElementInstanceWaitStateFilter(
+      final io.camunda.gateway.protocol.model.simple.@Nullable ElementInstanceWaitStateFilter
+          filter) {
+    final var filterModel = ElementInstanceWaitStateFilter.Builder.create().build();
+    if (filter != null) {
+      ofNullable(filter.getElementInstanceKey())
+          .map(SimpleSearchQueryMapper::getBasicStringFilter)
+          .ifPresent(filterModel::elementInstanceKey);
+      ofNullable(filter.getProcessInstanceKey())
+          .map(SimpleSearchQueryMapper::getBasicStringFilter)
+          .ifPresent(filterModel::processInstanceKey);
+      ofNullable(filter.getRootProcessInstanceKey())
+          .map(SimpleSearchQueryMapper::getBasicStringFilter)
+          .ifPresent(filterModel::rootProcessInstanceKey);
+      ofNullable(filter.getElementId())
+          .map(SimpleSearchQueryMapper::getStringFilter)
+          .ifPresent(filterModel::elementId);
+      ofNullable(filter.getElementType())
+          .map(type -> AdvancedWaitStateElementTypeFilter.Builder.create().$eq(type).build())
+          .ifPresent(filterModel::elementType);
+      ofNullable(filter.getWaitStateType())
+          .map(type -> AdvancedWaitStateTypeFilter.Builder.create().$eq(type).build())
+          .ifPresent(filterModel::waitStateType);
+    }
+    return filterModel;
   }
 
   public static io.camunda.gateway.protocol.model.IncidentFilter toIncidentFilter(

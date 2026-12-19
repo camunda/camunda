@@ -9,6 +9,7 @@ package io.camunda.gateway.mcp.tool;
 
 import io.camunda.gateway.mcp.OperationalToolsTest;
 import io.camunda.gateway.mcp.tool.cluster.ClusterTools;
+import io.camunda.gateway.mcp.tool.element.instance.ElementInstanceTools;
 import io.camunda.gateway.mcp.tool.incident.IncidentTools;
 import io.camunda.gateway.mcp.tool.process.definition.ProcessDefinitionTools;
 import io.camunda.gateway.mcp.tool.process.instance.ProcessInstanceTools;
@@ -61,6 +62,7 @@ import tools.jackson.databind.node.ObjectNode;
 @ContextConfiguration(
     classes = {
       ClusterTools.class,
+      ElementInstanceTools.class,
       IncidentTools.class,
       ProcessDefinitionTools.class,
       ProcessInstanceTools.class,

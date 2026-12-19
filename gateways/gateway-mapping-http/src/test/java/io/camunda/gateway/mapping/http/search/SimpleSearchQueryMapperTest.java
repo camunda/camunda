@@ -10,6 +10,8 @@ package io.camunda.gateway.mapping.http.search;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.gateway.protocol.model.AdvancedStringFilter;
+import io.camunda.gateway.protocol.model.simple.ElementInstanceFilter;
+import io.camunda.gateway.protocol.model.simple.ElementInstanceFilterFields;
 import io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilter;
 import io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilterFields;
 import io.camunda.gateway.protocol.model.simple.UserTaskFilter;
@@ -18,6 +20,30 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SimpleSearchQueryMapperTest {
+
+  @Test
+  void shouldMapElementInstanceOrGroupsIndependentlyOfTheOuterFilter() {
+    // given
+    final var simpleFilter =
+        new ElementInstanceFilter()
+            .tenantId("tenant-a")
+            .$or(
+                List.of(
+                    new ElementInstanceFilterFields()
+                        .type(ElementInstanceFilterFields.TypeEnum.USER_TASK),
+                    new ElementInstanceFilterFields().hasIncident(true)));
+
+    // when
+    final var filter = SimpleSearchQueryMapper.toElementInstanceFilter(simpleFilter);
+
+    // then
+    assertThat(filter.getTenantId()).isEqualTo("tenant-a");
+    assertThat(filter.get$Or()).hasSize(2);
+    assertThat(filter.get$Or().getFirst().getType().getValue()).isEqualTo("USER_TASK");
+    assertThat(filter.get$Or().getFirst().getHasIncident()).isNull();
+    assertThat(filter.get$Or().getLast().getHasIncident()).isTrue();
+    assertThat(filter.get$Or().getLast().getType()).isNull();
+  }
 
   @Test
   void shouldMapProcessDefinitionOrGroups() {

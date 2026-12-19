@@ -567,6 +567,18 @@ public final class SearchQueryRequestMapper {
   }
 
   public static Either<ProblemDetail, FlowNodeInstanceQuery> toElementInstanceQuery(
+      final io.camunda.gateway.protocol.model.simple.@Nullable ElementInstanceFilter filter,
+      final io.camunda.gateway.protocol.model.simple.@Nullable SearchQueryPageRequest page,
+      final @Nullable List<ElementInstanceSearchQuerySortRequest> sort) {
+    return toElementInstanceQuery(
+        ElementInstanceSearchQuery.Builder.create()
+            .filter(SimpleSearchQueryMapper.toElementInstanceFilter(filter))
+            .page(SimpleSearchQueryMapper.toPageRequest(page))
+            .sort(sort == null ? List.of() : sort)
+            .build());
+  }
+
+  public static Either<ProblemDetail, FlowNodeInstanceQuery> toElementInstanceQuery(
       final @Nullable ElementInstanceSearchQuery request) {
     if (request == null) {
       return Either.right(SearchQueryBuilders.flownodeInstanceSearchQuery().build());
@@ -1318,6 +1330,20 @@ public final class SearchQueryRequestMapper {
 
     return buildSearchQuery(
         filterResult, sortResult, pageResult, SearchQueryBuilders::deployedResourceSearchQuery);
+  }
+
+  public static Either<ProblemDetail, ElementInstanceWaitStateQuery>
+      toElementInstanceWaitStateQuery(
+          final io.camunda.gateway.protocol.model.simple.@Nullable ElementInstanceWaitStateFilter
+              filter,
+          final io.camunda.gateway.protocol.model.simple.@Nullable SearchQueryPageRequest page,
+          final @Nullable List<ElementInstanceWaitStateQuerySortRequest> sort) {
+    return toElementInstanceWaitStateQuery(
+        io.camunda.gateway.protocol.model.ElementInstanceWaitStateQuery.Builder.create()
+            .filter(SimpleSearchQueryMapper.toElementInstanceWaitStateFilter(filter))
+            .page(SimpleSearchQueryMapper.toPageRequest(page))
+            .sort(sort == null ? List.of() : sort)
+            .build());
   }
 
   public static Either<ProblemDetail, ElementInstanceWaitStateQuery>
