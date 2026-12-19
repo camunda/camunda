@@ -8,6 +8,7 @@
 package io.camunda.gateway.mapping.http;
 
 import static io.camunda.service.exception.ServiceException.Status.ALREADY_EXISTS;
+import static io.camunda.service.exception.ServiceException.Status.CANCELLED;
 import static io.camunda.service.exception.ServiceException.Status.INTERNAL;
 import static io.camunda.service.exception.ServiceException.Status.INVALID_ARGUMENT;
 import static io.camunda.service.exception.ServiceException.Status.UNAVAILABLE;
@@ -306,6 +307,20 @@ public class GatewayErrorMapperTest {
     assertThat(pd.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
     assertThat(pd.getDetail()).isEqualTo("Access denied");
     assertThat(pd.getTitle()).isEqualTo("FORBIDDEN");
+  }
+
+  @Test
+  void shouldMapCanceledRequestToCancelledProblem() {
+    // given
+    final Throwable canceled =
+        GatewayErrorMapper.REQUEST_CANCELED_EXCEPTION_PROVIDER.apply("Request canceled");
+
+    // when
+    final ProblemDetail pd = GatewayErrorMapper.mapErrorToProblem(canceled);
+
+    // then
+    assertThat(pd.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+    assertThat(pd.getTitle()).isEqualTo(CANCELLED.name());
   }
 
   // Sample custom ServiceException for testing

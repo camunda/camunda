@@ -32,6 +32,7 @@ import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpStreamResetException;
 import org.apache.hc.core5.http.Method;
 import org.apache.hc.core5.http.message.BasicHttpRequest;
+import org.apache.hc.core5.http.message.BasicHttpResponse;
 import org.junit.jupiter.api.Test;
 
 class HttpRetryStrategyTest {
@@ -90,5 +91,26 @@ class HttpRetryStrategyTest {
 
     // then
     assertThat(retry).isTrue();
+  }
+
+  /** A retried response never reaches the caller, so a status that ends a long poll must not be. */
+  @Test
+  void shouldSendRequestAgainOnlyForRetriableStatusCodes() {
+    // given
+    final BasicHttpResponse serviceUnavailable = new BasicHttpResponse(503);
+    final BasicHttpResponse internalServerError = new BasicHttpResponse(500);
+    final BasicHttpResponse badGateway = new BasicHttpResponse(502);
+
+    // when
+    final boolean retriesServiceUnavailable =
+        retryStrategy.retryRequest(serviceUnavailable, 1, null);
+    final boolean retriesInternalServerError =
+        retryStrategy.retryRequest(internalServerError, 1, null);
+    final boolean retriesBadGateway = retryStrategy.retryRequest(badGateway, 1, null);
+
+    // then
+    assertThat(retriesServiceUnavailable).isTrue();
+    assertThat(retriesInternalServerError).isFalse();
+    assertThat(retriesBadGateway).isFalse();
   }
 }

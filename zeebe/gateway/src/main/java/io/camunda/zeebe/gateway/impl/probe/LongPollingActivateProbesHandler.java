@@ -146,7 +146,7 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
     actor.run(
         () -> {
           LOG.info("Cluster purge detected, cancelling {} open probe polls", openPolls.size());
-          final var error = new RuntimeException(PURGE_ERROR_MSG);
+          final var error = requestCanceledExceptionProvider.apply(PURGE_ERROR_MSG);
           List.copyOf(openPolls).forEach(poll -> fail(poll, error));
         });
   }
