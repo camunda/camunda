@@ -43,10 +43,11 @@ class EffectiveConfigListenerTest {
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
-    assertThat(description)
-        .contains("load-tester.starter.threads=3")
-        .contains("camunda.client.rest-address=http://gateway:8080")
-        .contains("camunda.clients.query.primary=false");
+    assertThat(entriesOf(description))
+        .contains(
+            "load-tester.starter.threads=3",
+            "camunda.client.rest-address=http://gateway:8080",
+            "camunda.clients.query.primary=false");
   }
 
   @Test
@@ -68,15 +69,16 @@ class EffectiveConfigListenerTest {
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
-    assertThat(description)
-        .contains("camunda.client.worker.defaults.stream-inactivity-timeout=45s")
-        .contains("camunda.client.worker.defaults.max-retries=2")
-        .contains("camunda.client.worker.defaults.retry-backoff=300ms")
-        .contains("camunda.client.worker.defaults.with-lease=true")
-        .contains("camunda.client.worker.defaults.force-fetch-all-variables=true")
-        .contains("camunda.client.worker.defaults.tenant-filter=ASSIGNED")
-        .contains("camunda.client.worker.defaults.tenant-ids=tenant-a,tenant-b")
-        .contains("camunda.client.worker.defaults.fetch-variables=first,second");
+    assertThat(entriesOf(description))
+        .contains(
+            "camunda.client.worker.defaults.stream-inactivity-timeout=45s",
+            "camunda.client.worker.defaults.max-retries=2",
+            "camunda.client.worker.defaults.retry-backoff=300ms",
+            "camunda.client.worker.defaults.with-lease=true",
+            "camunda.client.worker.defaults.force-fetch-all-variables=true",
+            "camunda.client.worker.defaults.tenant-filter=ASSIGNED",
+            "camunda.client.worker.defaults.tenant-ids=tenant-a,tenant-b",
+            "camunda.client.worker.defaults.fetch-variables=first,second");
   }
 
   @Test
@@ -95,13 +97,14 @@ class EffectiveConfigListenerTest {
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
-    assertThat(description)
-        .contains("camunda.client.request-timeout-offset=2s")
-        .contains("camunda.client.message-time-to-live=30s")
-        .contains("camunda.client.max-message-size=8MB")
-        .contains("camunda.client.max-metadata-size=16KB")
-        .contains("camunda.client.override-authority=gateway.internal")
-        .contains("camunda.client.prefix-physical-tenant-path=false");
+    assertThat(entriesOf(description))
+        .contains(
+            "camunda.client.request-timeout-offset=2s",
+            "camunda.client.message-time-to-live=30s",
+            "camunda.client.max-message-size=8MB",
+            "camunda.client.max-metadata-size=16KB",
+            "camunda.client.override-authority=gateway.internal",
+            "camunda.client.prefix-physical-tenant-path=false");
   }
 
   @Test
@@ -836,8 +839,10 @@ class EffectiveConfigListenerTest {
       // then
       assertThat(logged)
           .singleElement()
-          .asString()
-          .contains("camunda.client.worker.defaults.poll-interval=7s");
+          .satisfies(
+              line ->
+                  assertThat(entriesOf(line))
+                      .contains("camunda.client.worker.defaults.poll-interval=7s"));
     }
   }
 
@@ -863,7 +868,7 @@ class EffectiveConfigListenerTest {
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
-    assertThat(description).contains("load-tester.starter.max-in-flight-requests=3000");
+    assertThat(entriesOf(description)).contains("load-tester.starter.max-in-flight-requests=3000");
   }
 
   @Test
@@ -881,9 +886,9 @@ class EffectiveConfigListenerTest {
     closed.setActiveProfiles("starter");
 
     // when / then
-    assertThat(EffectiveConfigListener.describe(open))
+    assertThat(entriesOf(EffectiveConfigListener.describe(open)))
         .contains("load-tester.starter.max-in-flight-requests=1000");
-    assertThat(EffectiveConfigListener.describe(closed))
+    assertThat(entriesOf(EffectiveConfigListener.describe(closed)))
         .contains("load-tester.starter.max-in-flight-requests=100");
   }
 
@@ -904,10 +909,11 @@ class EffectiveConfigListenerTest {
     open.setActiveProfiles("starter");
 
     // when / then
-    assertThat(EffectiveConfigListener.describe(closed))
-        .contains("load-tester.starter.max-in-flight-requests=10")
-        .contains("load-tester.starter.rate-duration=10s");
-    assertThat(EffectiveConfigListener.describe(open))
+    assertThat(entriesOf(EffectiveConfigListener.describe(closed)))
+        .contains(
+            "load-tester.starter.max-in-flight-requests=10",
+            "load-tester.starter.rate-duration=10s");
+    assertThat(entriesOf(EffectiveConfigListener.describe(open)))
         .contains("load-tester.starter.max-in-flight-requests=100");
   }
 
@@ -937,9 +943,12 @@ class EffectiveConfigListenerTest {
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
-    assertThat(description)
-        .contains("load-tester.starter.threads=3")
-        .doesNotContain("max-in-flight-requests");
+    assertThat(entriesOf(description)).contains("load-tester.starter.threads=3");
+    assertThat(description).doesNotContain("max-in-flight-requests");
+  }
+
+  private static List<String> entriesOf(final String description) {
+    return List.of(description.split(", "));
   }
 
   private static List<String> addressesContaining(

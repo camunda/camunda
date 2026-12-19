@@ -45,7 +45,7 @@ class EffectiveConfigListenerApplicationYamlOverridesTest {
     // then
     assertThat(deployed.getExtraBpmnModels())
         .containsExactly("bpmn/custom.bpmn", "bpmn/other.bpmn");
-    assertThat(description)
+    assertThat(description.split(", "))
         .contains("load-tester.starter.extra-bpmn-models=bpmn/custom.bpmn,bpmn/other.bpmn");
   }
 }
