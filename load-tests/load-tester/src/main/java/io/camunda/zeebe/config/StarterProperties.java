@@ -10,6 +10,7 @@ package io.camunda.zeebe.config;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 public class StarterProperties {
 
@@ -78,19 +79,27 @@ public class StarterProperties {
       // LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_ to load-tester.starter.extra-bpmn-models[0]
       // because the underscore in LOAD_TESTER is ambiguous (could be load.tester or load-tester).
       // Fall back to reading the indexed env vars directly.
-      final List<String> fromEnv = new ArrayList<>();
-      for (int i = 0; ; i++) {
-        final String val = System.getenv("LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_" + i + "_");
-        if (val == null || val.isBlank()) {
-          break;
-        }
-        fromEnv.add(val);
-      }
+      final List<String> fromEnv = extraBpmnModelsOfVariables(System::getenv);
       if (!fromEnv.isEmpty()) {
         extraBpmnModels = fromEnv;
       }
     }
     return extraBpmnModels;
+  }
+
+  /**
+   * Reads the indexed environment variables {@code LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_<i>_},
+   * from 0 up to the first one that is missing or blank.
+   */
+  static List<String> extraBpmnModelsOfVariables(final Function<String, String> getenv) {
+    final List<String> models = new ArrayList<>();
+    for (int i = 0; ; i++) {
+      final String val = getenv.apply("LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_" + i + "_");
+      if (val == null || val.isBlank()) {
+        return models;
+      }
+      models.add(val);
+    }
   }
 
   public void setExtraBpmnModels(final List<String> extraBpmnModels) {

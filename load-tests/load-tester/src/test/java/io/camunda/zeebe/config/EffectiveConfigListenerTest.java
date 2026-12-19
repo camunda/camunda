@@ -202,6 +202,75 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldDescribeTheExtraBpmnModelsOfIndexedEnvironmentVariables() {
+    // given
+    final var environment =
+        environmentWithVariables(
+            Map.of(
+                "LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_", "bpmn/realistic/first.bpmn",
+                "LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_1_", "bpmn/realistic/second.bpmn",
+                "LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_3_", "bpmn/realistic/after-a-gap.bpmn"));
+    environment.setProperty("load-tester.starter.extra-bpmn-models", "");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .isEqualTo(
+            "load-tester.starter.extra-bpmn-models="
+                + "bpmn/realistic/first.bpmn,bpmn/realistic/second.bpmn");
+  }
+
+  @Test
+  void shouldDescribeTheExtraBpmnModelsOfIndexedEnvironmentVariablesWithoutAnyProperty() {
+    // given
+    final var environment =
+        environmentWithVariables(
+            Map.of("LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_", "bpmn/realistic/first.bpmn"));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .isEqualTo("load-tester.starter.extra-bpmn-models=bpmn/realistic/first.bpmn");
+  }
+
+  @Test
+  void shouldPreferTheExtraBpmnModelsOfAPropertyToThoseOfEnvironmentVariables() {
+    // given
+    final var environment =
+        environmentWithVariables(
+            Map.of("LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_", "bpmn/from-a-variable.bpmn"));
+    environment.setProperty(
+        "load-tester.starter.extra-bpmn-models[0]", "bpmn/from-a-property.bpmn");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .isEqualTo("load-tester.starter.extra-bpmn-models=bpmn/from-a-property.bpmn");
+  }
+
+  @Test
+  void shouldMaskAnExtraBpmnModelOfAnEnvironmentVariableThatIsNotPlainText() {
+    // given
+    final var environment =
+        environmentWithVariables(
+            Map.of("LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_", "https://user:" + SECRET + "@x/a"));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .isEqualTo("load-tester.starter.extra-bpmn-models=****")
+        .doesNotContain(SECRET);
+  }
+
+  @Test
   void shouldDescribeTheSettingsOfEachNamedClient() {
     // given
     final var environment =
@@ -691,6 +760,15 @@ class EffectiveConfigListenerTest {
       addresses.add(scheme + "gateway" + suffix + "?x=a@" + password + separator);
     }
     return addresses;
+  }
+
+  private static MockEnvironment environmentWithVariables(final Map<String, Object> variables) {
+    return new MockEnvironment() {
+      @Override
+      public Map<String, Object> getSystemEnvironment() {
+        return variables;
+      }
+    };
   }
 
   private static ApplicationPreparedEvent unreadableEvent(final String message) {
