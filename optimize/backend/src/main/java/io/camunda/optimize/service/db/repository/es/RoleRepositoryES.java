@@ -250,6 +250,16 @@ public class RoleRepositoryES implements RoleRepository {
   }
 
   @Override
+  public void removeMemberFromAllRoles(final EntityType memberType, final String memberId) {
+    taskRepositoryES.tryDeleteByQueryRequest(
+        and(term(MEMBER_TYPE, memberType.name()), term(MEMBER_ID, memberId)),
+        "memberships of " + memberType + " " + memberId,
+        true,
+        true,
+        ROLE_INDEX_NAME);
+  }
+
+  @Override
   public Set<String> getRoleIdsOfMembers(
       final EntityType memberType, final Collection<String> memberIds) {
     if (memberIds.isEmpty()) {

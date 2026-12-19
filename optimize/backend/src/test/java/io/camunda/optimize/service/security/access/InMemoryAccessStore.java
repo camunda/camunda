@@ -128,6 +128,17 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public void removeMemberFromAllRoles(final EntityType memberType, final String memberId) {
+      members
+          .values()
+          .forEach(
+              roleMembers ->
+                  roleMembers.removeIf(
+                      member ->
+                          member.memberType() == memberType && member.memberId().equals(memberId)));
+    }
+
+    @Override
     public Set<String> getRoleIdsOfMembers(
         final EntityType memberType, final Collection<String> memberIds) {
       return members.entrySet().stream()
@@ -159,8 +170,31 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public Page<GroupDto> search(final int offset, final int limit) {
+      final List<GroupDto> sorted =
+          groups.values().stream().sorted(Comparator.comparing(GroupDto::groupId)).toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) sorted.size(),
+          "groupId",
+          SortOrder.ASC,
+          sorted.stream().skip(offset).limit(limit).toList());
+    }
+
+    @Override
     public void upsert(final GroupDto group) {
       groups.put(group.groupId(), group);
+    }
+
+    @Override
+    public boolean insertIfAbsent(final GroupDto group) {
+      if (groups.containsKey(group.groupId())) {
+        return false;
+      }
+      members.remove(group.groupId());
+      groups.put(group.groupId(), group);
+      return true;
     }
 
     @Override
@@ -175,22 +209,38 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public Page<GroupMemberDto> searchMembers(
+        final String groupId, final int offset, final int limit) {
+      final List<GroupMemberDto> sorted =
+          getMembers(groupId).stream()
+              .sorted(
+                  Comparator.comparing(GroupMemberDto::memberId)
+                      .thenComparing(GroupMemberDto::memberType))
+              .toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) sorted.size(),
+          "memberId",
+          SortOrder.ASC,
+          sorted.stream().skip(offset).limit(limit).toList());
+    }
+
+    @Override
     public List<GroupMemberDto> getMembersIfExists(final String groupId) {
       return groups.containsKey(groupId) ? getMembers(groupId) : List.of();
     }
 
     @Override
-    public void addMember(final String groupId, final GroupMemberDto member) {
+    public boolean addMember(final String groupId, final GroupMemberDto member) {
       final List<GroupMemberDto> groupMembers =
           members.computeIfAbsent(groupId, ignored -> new ArrayList<>());
-      if (!groupMembers.contains(member)) {
-        groupMembers.add(member);
-      }
+      return !groupMembers.contains(member) && groupMembers.add(member);
     }
 
     @Override
-    public void removeMember(final String groupId, final GroupMemberDto member) {
-      members.getOrDefault(groupId, new ArrayList<>()).remove(member);
+    public boolean removeMember(final String groupId, final GroupMemberDto member) {
+      return members.getOrDefault(groupId, new ArrayList<>()).remove(member);
     }
 
     @Override

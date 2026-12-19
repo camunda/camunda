@@ -196,6 +196,15 @@ public class RoleRepositoryOS implements RoleRepository {
   }
 
   @Override
+  public void removeMemberFromAllRoles(final EntityType memberType, final String memberId) {
+    osClient.deleteByQuery(
+        and(term(MEMBER_TYPE, memberType.name()), term(MEMBER_ID, memberId)),
+        true,
+        true,
+        ROLE_INDEX_NAME);
+  }
+
+  @Override
   public Set<String> getRoleIdsOfMembers(
       final EntityType memberType, final Collection<String> memberIds) {
     if (memberIds.isEmpty()) {

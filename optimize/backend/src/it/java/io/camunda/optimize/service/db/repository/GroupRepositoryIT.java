@@ -89,6 +89,37 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldInsertOnlyWhenNoGroupWithTheIdExists() {
+    // given
+    final GroupDto first = new GroupDto(uniqueId("group"), "Analysts", null);
+
+    // when
+    final boolean firstInserted = groupRepository.insertIfAbsent(first);
+    final boolean secondInserted =
+        groupRepository.insertIfAbsent(new GroupDto(first.groupId(), "Report analysts", null));
+
+    // then the second insert leaves the first untouched
+    assertThat(firstInserted).isTrue();
+    assertThat(secondInserted).isFalse();
+    assertThat(groupRepository.get(first.groupId())).contains(first);
+  }
+
+  @Test
+  void shouldNotLetAnInsertedGroupInheritMembersLeftBehindByADeletedGroup() {
+    // given a member left without its group, as an addMember racing a delete leaves it
+    final String groupId = uniqueId("group");
+    final String user = uniqueId("user");
+    groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, user));
+
+    // when the group id is reused
+    groupRepository.insertIfAbsent(new GroupDto(groupId, "Analysts", null));
+
+    // then
+    assertThat(groupRepository.getMembers(groupId)).isEmpty();
+    assertThat(groupRepository.getGroupIdsOfMembers(EntityType.USER, List.of(user))).isEmpty();
+  }
+
+  @Test
   void shouldReturnEmptyForUnknownGroup() {
     // when / then
     assertThat(groupRepository.get(uniqueId("group"))).isEmpty();
@@ -106,6 +137,45 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldReturnOnePageOfGroupsOrderedByGroupId() {
+    // given
+    final String prefix = uniqueId("group");
+    groupRepository.upsert(new GroupDto(prefix + "-c", "C", null));
+    groupRepository.upsert(new GroupDto(prefix + "-a", "A", null));
+    groupRepository.upsert(new GroupDto(prefix + "-b", "B", null));
+
+    // when
+    final var all = groupRepository.search(0, 1000);
+    final var first = groupRepository.search(0, 1);
+
+    // then
+    assertThat(all.getResults())
+        .extracting(GroupDto::groupId)
+        .filteredOn(id -> id.startsWith(prefix))
+        .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
+    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
+    assertThat(first.getResults()).hasSize(1);
+    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+  }
+
+  @Test
+  void shouldReturnOnePageOfMembersOrderedByMemberId() {
+    // given
+    final String groupId = uniqueId("group");
+    groupRepository.upsert(new GroupDto(groupId, "Analysts", null));
+    groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, "carol"));
+    groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, "alice"));
+    groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, "bob"));
+
+    // when
+    final var page = groupRepository.searchMembers(groupId, 1, 1);
+
+    // then
+    assertThat(page.getResults()).extracting(GroupMemberDto::memberId).containsExactly("bob");
+    assertThat(page.getTotal()).isEqualTo(3);
+  }
+
+  @Test
   void shouldAddMembersOnce() {
     // given
     final String groupId = uniqueId("group");
@@ -115,11 +185,13 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     groupRepository.upsert(new GroupDto(groupId, "Analysts", null));
 
     // when
-    groupRepository.addMember(groupId, user);
+    final boolean first = groupRepository.addMember(groupId, user);
     groupRepository.addMember(groupId, mappingRule);
-    groupRepository.addMember(groupId, user);
+    final boolean again = groupRepository.addMember(groupId, user);
 
     // then
+    assertThat(first).isTrue();
+    assertThat(again).isFalse();
     assertThat(groupRepository.getMembers(groupId)).containsExactlyInAnyOrder(user, mappingRule);
   }
 
@@ -134,10 +206,14 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     groupRepository.addMember(groupId, kept);
 
     // when
-    groupRepository.removeMember(groupId, removed);
-    groupRepository.removeMember(groupId, new GroupMemberDto(EntityType.USER, uniqueId("user")));
+    final boolean removedOne = groupRepository.removeMember(groupId, removed);
+    final boolean removedStranger =
+        groupRepository.removeMember(
+            groupId, new GroupMemberDto(EntityType.USER, uniqueId("user")));
 
     // then
+    assertThat(removedOne).isTrue();
+    assertThat(removedStranger).isFalse();
     assertThat(groupRepository.getMembers(groupId)).containsExactly(kept);
   }
 

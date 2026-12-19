@@ -72,6 +72,9 @@ public interface RoleRepository {
    */
   boolean removeMember(String roleId, RoleMemberDto member);
 
+  /** Removes the member from every role it belongs to, in one request. */
+  void removeMemberFromAllRoles(EntityType memberType, String memberId);
+
   /** Returns the ids of the roles that any of the given members belongs to. */
   Set<String> getRoleIdsOfMembers(EntityType memberType, Collection<String> memberIds);
 }

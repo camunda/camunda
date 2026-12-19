@@ -1,0 +1,121 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.service.security.access;
+
+import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
+import io.camunda.optimize.rest.exceptions.NotFoundException;
+import io.camunda.optimize.service.db.repository.GroupRepository;
+import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
+import io.camunda.security.api.model.authz.AuthorizationOwnerType;
+import io.camunda.security.api.model.authz.EntityType;
+import java.util.List;
+import java.util.Set;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.stereotype.Component;
+
+/**
+ * Manages the groups of Optimize's access store and their members. Deleting a group also deletes
+ * its members, the authorizations it owns and its role memberships.
+ */
+@Component
+@Conditional({CslAccessStoreCondition.class, OidcGroupsClaimCondition.Absent.class})
+public class GroupAdminService {
+
+  private static final Set<EntityType> MEMBER_TYPES =
+      Set.of(EntityType.USER, EntityType.CLIENT, EntityType.MAPPING_RULE);
+
+  private final GroupRepository groupRepository;
+  private final RoleRepository roleRepository;
+  private final AuthorizationAdminService authorizationAdminService;
+  private final AccessStoreValidation validation;
+
+  public GroupAdminService(
+      final GroupRepository groupRepository,
+      final RoleRepository roleRepository,
+      final AuthorizationAdminService authorizationAdminService,
+      final AccessStoreValidation validation) {
+    this.groupRepository = groupRepository;
+    this.validation = validation;
+    this.roleRepository = roleRepository;
+    this.authorizationAdminService = authorizationAdminService;
+  }
+
+  public Page<GroupDto> getGroups(final PaginationRequestDto pagination) {
+    return groupRepository.search(
+        AccessStoreValidation.offsetOf(pagination), AccessStoreValidation.limitOf(pagination));
+  }
+
+  public GroupDto getGroup(final String groupId) {
+    return groupRepository
+        .get(groupId)
+        .orElseThrow(() -> new NotFoundException("Group '" + groupId + "' does not exist"));
+  }
+
+  public GroupDto createGroup(final GroupDto group) {
+    AccessStoreValidation.requireNoViolations(
+        validation.validateGroup(group.groupId(), group.name()));
+    if (groupRepository.get(group.groupId()).isPresent()) {
+      throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
+    }
+    // a grant or role membership racing a delete of this id can outlive it; a new group must not
+    // inherit it
+    authorizationAdminService.deleteAllOf(AuthorizationOwnerType.GROUP, group.groupId());
+    roleRepository.removeMemberFromAllRoles(EntityType.GROUP, group.groupId());
+    if (!groupRepository.insertIfAbsent(group)) {
+      throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
+    }
+    return group;
+  }
+
+  /** Deletes the group, its members, the authorizations it owns and its role memberships. */
+  public void deleteGroup(final String groupId) {
+    getGroup(groupId);
+    authorizationAdminService.deleteAllOf(AuthorizationOwnerType.GROUP, groupId);
+    roleRepository.removeMemberFromAllRoles(EntityType.GROUP, groupId);
+    groupRepository.delete(groupId);
+  }
+
+  public Page<GroupMemberDto> getMembers(
+      final String groupId, final PaginationRequestDto pagination) {
+    getGroup(groupId);
+    return groupRepository.searchMembers(
+        groupId,
+        AccessStoreValidation.offsetOf(pagination),
+        AccessStoreValidation.limitOf(pagination));
+  }
+
+  public void addMember(final String groupId, final EntityType type, final String memberId) {
+    getGroup(groupId);
+    requireValidMember(type, memberId);
+    validation.requireMemberExists(type, memberId);
+    if (!groupRepository.addMember(groupId, new GroupMemberDto(type, memberId))) {
+      throw new OptimizeConflictException(
+          "'" + memberId + "' is already a member of group '" + groupId + "'");
+    }
+  }
+
+  public void removeMember(final String groupId, final EntityType type, final String memberId) {
+    getGroup(groupId);
+    requireValidMember(type, memberId);
+    if (!groupRepository.removeMember(groupId, new GroupMemberDto(type, memberId))) {
+      throw new NotFoundException("'" + memberId + "' is not a member of group '" + groupId + "'");
+    }
+  }
+
+  private void requireValidMember(final EntityType type, final String memberId) {
+    if (type == null || !MEMBER_TYPES.contains(type)) {
+      throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
+    }
+    AccessStoreValidation.requireNoViolations(validation.validateMembers(List.of(memberId), type));
+  }
+}

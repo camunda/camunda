@@ -186,6 +186,33 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldRemoveAMemberFromEveryRoleButOnlyThatMember() {
+    // given
+    final String firstRoleId = uniqueId("role");
+    final String secondRoleId = uniqueId("role");
+    final String clientRoleId = uniqueId("role");
+    final String group = uniqueId("group");
+    final RoleMemberDto other = new RoleMemberDto(EntityType.GROUP, uniqueId("group"));
+    // same id, other member type: must not be removed with the group
+    final RoleMemberDto client = new RoleMemberDto(EntityType.CLIENT, group);
+    roleRepository.upsert(new RoleDto(firstRoleId, "Analysts", null));
+    roleRepository.upsert(new RoleDto(secondRoleId, "Admins", null));
+    roleRepository.upsert(new RoleDto(clientRoleId, "Viewers", null));
+    roleRepository.addMember(firstRoleId, new RoleMemberDto(EntityType.GROUP, group));
+    roleRepository.addMember(firstRoleId, other);
+    roleRepository.addMember(secondRoleId, new RoleMemberDto(EntityType.GROUP, group));
+    roleRepository.addMember(clientRoleId, client);
+
+    // when
+    roleRepository.removeMemberFromAllRoles(EntityType.GROUP, group);
+
+    // then
+    assertThat(roleRepository.getMembers(firstRoleId)).containsExactly(other);
+    assertThat(roleRepository.getMembers(secondRoleId)).isEmpty();
+    assertThat(roleRepository.getMembers(clientRoleId)).containsExactly(client);
+  }
+
+  @Test
   void shouldKeepMembershipsApartWhoseIdsConcatenateAlike() {
     // given role "<p>" with user "x-user-y" and role "<p>-user-x" with user "y"
     final String roleId = uniqueId("role");
