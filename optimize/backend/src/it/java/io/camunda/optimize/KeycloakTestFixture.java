@@ -99,7 +99,7 @@ public final class KeycloakTestFixture {
   public static String userToken(final String username) {
     return token(
         "grant_type=password&client_id=%s&client_secret=%s&username=%s&password=%s"
-            .formatted(LOGIN_CLIENT, LOGIN_SECRET, username, PASSWORD));
+            .formatted(LOGIN_CLIENT, LOGIN_SECRET, encode(username), encode(PASSWORD)));
   }
 
   /** A bearer token of a service client. Its secret is its id. */
@@ -145,7 +145,7 @@ public final class KeycloakTestFixture {
                   .header("Content-Type", "application/x-www-form-urlencoded")
                   .POST(
                       HttpRequest.BodyPublishers.ofString(
-                          "username=" + encode(username) + "&password=" + PASSWORD)),
+                          "username=" + encode(username) + "&password=" + encode(PASSWORD))),
               BodyHandlers.ofString());
       assertThat(signIn.statusCode()).isEqualTo(302);
       // the browser returns to the callback of Optimize with the session of the login start
@@ -155,6 +155,9 @@ public final class KeycloakTestFixture {
               BodyHandlers.discarding());
       assertThat(callback.statusCode()).isEqualTo(302);
       return new Session(app, appBase);
+    } catch (final Exception | AssertionError e) {
+      app.close();
+      throw e;
     } finally {
       keycloak.close();
     }

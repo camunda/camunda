@@ -36,6 +36,12 @@ public class CslClientAccessIT extends AbstractCslAccessIT {
   }
 
   @Test
+  void shouldNotTreatAUserTokenAsAClient() throws Exception {
+    // when / then a user without grants is not let in, unlike a client in the warning period
+    assertThat(bearerResponse("alice", NORMAL_API).statusCode()).isNotEqualTo(OK);
+  }
+
+  @Test
   void shouldRefuseTheAdminApiToAClientWithoutTheAdminGrant() throws Exception {
     // when / then
     assertThat(clientStatus(CLIENT_WITHOUT_GRANT, ADMIN_API)).isEqualTo(FORBIDDEN);

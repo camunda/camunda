@@ -107,7 +107,7 @@ public class CslAccessMatrixIT extends AbstractCslAccessIT {
       assertThat(session.get(ADMIN_API).statusCode()).as("member").isEqualTo(OK);
 
       // when the user leaves the group, a new token and a new login hold nothing. The open session
-      // keeps the groups it got at login, so its access ends at the next login
+      // keeps its groups until CSL refreshes it, every authenticationRefreshInterval (PT30S)
       removeGroupMember(group, user);
       assertThat(bearerStatus(user, ADMIN_API))
           .as("new token after leaving")
@@ -191,6 +191,8 @@ public class CslAccessMatrixIT extends AbstractCslAccessIT {
     if (holder.admin()) {
       return UNAUTHORIZED;
     }
+    // known gap: a bearer user without optimize gets 401 where a session gets 403; the fix makes
+    // this FORBIDDEN
     return path == Path.BEARER && !holder.optimize() ? UNAUTHORIZED : FORBIDDEN;
   }
 
