@@ -39,10 +39,10 @@ import org.springframework.core.env.Profiles;
  * <p>Only the settings listed in {@link #CLIENT_SETTINGS} and {@link #LOAD_TESTER_SETTINGS} are
  * read. Each is resolved by name with Spring's binder, so every spelling of it (kebab case, camel
  * case, environment variable, placeholders) gives the value the application uses, and a setting
- * that is not listed, like every credential of the client, is never read. A setting that is not set
- * does not appear. The value of an address setting is printed as scheme, host and port, and any
- * other value only when it is plain text, so no value can put a credential or a line break in the
- * log.
+ * that is not listed, like every credential setting of the client, is never read. A setting that is
+ * not set does not appear. The value of an address setting is printed as scheme, host and port, and
+ * any other value only when it is plain text, so no value can put a line break in the log. A
+ * credential written into a listed setting is printed like any other value.
  *
  * <p>In the starter, {@code load-tester.starter.max-in-flight-requests} is added, as it is derived
  * from other settings and so never configured.
