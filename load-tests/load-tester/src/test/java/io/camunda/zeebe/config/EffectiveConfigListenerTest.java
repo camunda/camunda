@@ -708,6 +708,71 @@ class EffectiveConfigListenerTest {
     return addresses;
   }
 
+  @Test
+  void shouldDescribeTheDerivedMaxInFlightRequestsOfTheStarterIncludingTheDefaults() {
+    // given
+    final var environment = new MockEnvironment();
+    environment.setActiveProfiles("starter");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).contains("load-tester.starter.max-in-flight-requests=3000");
+  }
+
+  @Test
+  void shouldDescribeTheMaxInFlightRequestsOfTheConfiguredWorkloadModel() {
+    // given
+    final var open =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.rate", "100")
+            .withProperty("load-tester.starter.workload-model", "open");
+    final var closed =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.rate", "100")
+            .withProperty("load-tester.starter.workload-model", "closed");
+    open.setActiveProfiles("starter");
+    closed.setActiveProfiles("starter");
+
+    // when / then
+    assertThat(EffectiveConfigListener.describe(open))
+        .contains("load-tester.starter.max-in-flight-requests=1000");
+    assertThat(EffectiveConfigListener.describe(closed))
+        .contains("load-tester.starter.max-in-flight-requests=100");
+  }
+
+  @Test
+  void shouldNotDescribeTheMaxInFlightRequestsOutsideTheStarter() {
+    // given
+    final var environment = new MockEnvironment().withProperty("load-tester.starter.rate", "100");
+    environment.setActiveProfiles("worker");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).doesNotContain("max-in-flight-requests");
+  }
+
+  @Test
+  void shouldKeepTheDescriptionWhenTheStarterPropertiesCannotBeBound() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.rate", "fast")
+            .withProperty("load-tester.starter.threads", "3");
+    environment.setActiveProfiles("starter");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .contains("load-tester.starter.threads=3")
+        .doesNotContain("max-in-flight-requests");
+  }
+
   private static List<String> addressesContaining(
       final String password, final String scheme, final String separator) {
     final var addresses = new ArrayList<String>();
