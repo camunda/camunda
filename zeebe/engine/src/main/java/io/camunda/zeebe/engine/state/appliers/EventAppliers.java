@@ -198,7 +198,7 @@ public final class EventAppliers implements EventApplier {
     registerProcessDefinitionSuspensionAppliers(state);
     registerClusterBehaviorAppliers(state);
 
-    registerStorageOrdinalManagementAppliers();
+    registerStorageOrdinalManagementAppliers(state);
 
     return this;
   }
@@ -1272,9 +1272,13 @@ public final class EventAppliers implements EventApplier {
     register(HistoryDeletionIntent.DELETED, NOOP_EVENT_APPLIER);
   }
 
-  private void registerStorageOrdinalManagementAppliers() {
-    register(StorageOrdinalManagementIntent.ROLLED_OVER, NOOP_EVENT_APPLIER);
-    register(StorageOrdinalManagementIntent.CLOSED, NOOP_EVENT_APPLIER);
+  private void registerStorageOrdinalManagementAppliers(final MutableProcessingState state) {
+    register(
+        StorageOrdinalManagementIntent.ROLLED_OVER,
+        new StorageOrdinalManagementRolledOverV1Applier(state.getStorageOrdinalManagementState()));
+    register(
+        StorageOrdinalManagementIntent.CLOSED,
+        new StorageOrdinalManagementClosedV1Applier(state.getStorageOrdinalManagementState()));
   }
 
   private <I extends Intent> void register(final I intent, final TypedEventApplier<I, ?> applier) {
