@@ -83,8 +83,8 @@ response, and overall.
   the thread is held whether or not the call is bounded, so a bound alone would not fix it. A call
   only started on such a thread, completing elsewhere, holds nothing: 7.1 does not reach it, so it
   still needs a deadline under this rule.
-- **Sources:** AWS Builders' Library, *Timeouts, retries, and backoff with jitter*; *Release It!*,
-  Timeouts pattern and Integration Points anti-pattern.
+- **Sources:** AWS Builders' Library, [*Timeouts, retries, and backoff with jitter*][aws-timeouts];
+  [*Release It!*][release-it], Timeouts pattern and Integration Points anti-pattern.
 
 ### 4.2 Make timeouts fit together
 
@@ -102,8 +102,8 @@ producing an answer nobody is waiting for.
   retries again on top of it.
 - **Does not apply when:** the inner operation is cancelled when the outer deadline expires, and
   that cancellation reaches the server.
-- **Sources:** gRPC, *Deadlines* guide; AWS Builders' Library, *Timeouts, retries, and backoff
-  with jitter*.
+- **Sources:** gRPC, [*Deadlines*][grpc-deadlines] guide; AWS Builders' Library,
+  [*Timeouts, retries, and backoff with jitter*][aws-timeouts].
 
 ## 7. Threads, capacity and shared resources
 
@@ -119,7 +119,7 @@ single-thread executors) never sleep, wait on I/O or wait to acquire a resource.
 - **Does not apply when:** the thread is dedicated to that one task, and blocking it affects
   nothing else. When a call is both unbounded in time and on a shared thread, this rule wins over
   4.1 and the finding is reported here, once.
-- **Sources:** *Release It!*, Blocked Threads anti-pattern.
+- **Sources:** [*Release It!*][release-it], Blocked Threads anti-pattern.
 
 ### 7.2 Release capacity on every path
 
@@ -134,8 +134,8 @@ every way that work ends: success, failure, rejection, exception, timeout and ca
   taking work.
 - **Does not apply when:** the capacity is owned by a resource that is closed as a whole on
   failure, and closing it releases everything.
-- **Sources:** Java SE `Semaphore` documentation (release in `finally`); *Release It!*, Steady
-  State pattern.
+- **Sources:** Java SE [`Semaphore`][java-semaphore] documentation (release in `finally`);
+  [*Release It!*][release-it], Steady State pattern.
 
 ### 7.3 Keep one slow item or path from holding up others
 
@@ -147,41 +147,66 @@ when several paths share one limit, none of them can be starved.
 - **Failure scenario:** in scenario S2, the first slow item delays every item behind it. Items
   that were ready are delayed until they time out, or one path never gets capacity.
 - **Does not apply when:** the items must be processed in order, and that ordering is documented.
-- **Sources:** *Release It!*, Blocked Threads anti-pattern; Dean and Barroso, *The tail at scale*.
+- **Sources:** [*Release It!*][release-it], Blocked Threads anti-pattern; Dean and Barroso,
+  [*The tail at scale*][tail-at-scale].
 
 ## 11. Sources
 
 - AWS Builders' Library:
-  [Timeouts, retries, and backoff with jitter](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/),
-  [Avoiding insurmountable queue backlogs](https://aws.amazon.com/builders-library/avoiding-insurmountable-queue-backlogs/),
-  [Using load shedding to avoid overload](https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/),
-  [Avoiding fallback in distributed systems](https://aws.amazon.com/builders-library/avoiding-fallback-in-distributed-systems/),
-  [Making retries safe with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)
+  [Timeouts, retries, and backoff with jitter][aws-timeouts],
+  [Avoiding insurmountable queue backlogs][aws-queue-backlogs],
+  [Using load shedding to avoid overload][aws-load-shedding],
+  [Avoiding fallback in distributed systems][aws-fallback],
+  [Making retries safe with idempotent APIs][aws-idempotent-apis]
 - AWS Architecture Blog:
-  [Exponential backoff and jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/)
+  [Exponential backoff and jitter][aws-backoff-jitter]
 - Google SRE book:
-  [Handling overload](https://sre.google/sre-book/handling-overload/),
-  [Addressing cascading failures](https://sre.google/sre-book/addressing-cascading-failures/),
-  [Monitoring distributed systems](https://sre.google/sre-book/monitoring-distributed-systems/)
+  [Handling overload][sre-overload],
+  [Addressing cascading failures][sre-cascading],
+  [Monitoring distributed systems][sre-monitoring]
 - Michael Nygard,
-  [Release It!, second edition](https://pragprog.com/titles/mnee2/release-it-second-edition/):
+  [Release It!, second edition][release-it]:
   stability anti-patterns and patterns
 - Bronson et al.,
-  [Metastable failures in distributed systems](https://sigops.org/s/conferences/hotos/2021/papers/hotos21-s11-bronson.pdf)
+  [Metastable failures in distributed systems][metastable-bronson]
   (HotOS 2021)
 - Huang et al.,
-  [Metastable failures in the wild](https://www.usenix.org/conference/osdi22/presentation/huang-lexiang)
+  [Metastable failures in the wild][metastable-huang]
   (OSDI 2022)
-- Dean and Barroso, [The tail at scale](https://research.google/pubs/the-tail-at-scale/)
-- gRPC: [Connection backoff protocol](https://github.com/grpc/grpc/blob/master/doc/connection-backoff.md),
-  [Keepalive](https://grpc.io/docs/guides/keepalive/),
-  [Deadlines](https://grpc.io/docs/guides/deadlines/),
-  [A6 Client retries](https://github.com/grpc/proposal/blob/master/A6-client-retries.md),
-  [A9 Server-side connection management](https://github.com/grpc/proposal/blob/master/A9-server-side-conn-mgt.md)
-- Kubernetes: [Pod lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/),
-  [Service](https://kubernetes.io/docs/concepts/services-networking/service/)
+- Dean and Barroso, [The tail at scale][tail-at-scale]
+- gRPC: [Connection backoff protocol][grpc-backoff],
+  [Keepalive][grpc-keepalive],
+  [Deadlines][grpc-deadlines],
+  [A6 Client retries][grpc-a6],
+  [A9 Server-side connection management][grpc-a9]
+- Kubernetes: [Pod lifecycle][k8s-pod-lifecycle],
+  [Service][k8s-service]
 - Java SE:
-  [`Semaphore`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Semaphore.html),
-  [`Duration`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Duration.html)
-- Camunda: [Backpressure](zeebe/backpressure.md), [Reliability testing](testing/reliability-testing.md)
+  [`Semaphore`][java-semaphore],
+  [`Duration`][java-duration]
+- Camunda: [Backpressure][camunda-backpressure], [Reliability testing][camunda-reliability-testing]
 
+[aws-timeouts]: https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/
+[aws-queue-backlogs]: https://aws.amazon.com/builders-library/avoiding-insurmountable-queue-backlogs/
+[aws-load-shedding]: https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/
+[aws-fallback]: https://aws.amazon.com/builders-library/avoiding-fallback-in-distributed-systems/
+[aws-idempotent-apis]: https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/
+[aws-backoff-jitter]: https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/
+[sre-overload]: https://sre.google/sre-book/handling-overload/
+[sre-cascading]: https://sre.google/sre-book/addressing-cascading-failures/
+[sre-monitoring]: https://sre.google/sre-book/monitoring-distributed-systems/
+[release-it]: https://pragprog.com/titles/mnee2/release-it-second-edition/
+[metastable-bronson]: https://sigops.org/s/conferences/hotos/2021/papers/hotos21-s11-bronson.pdf
+[metastable-huang]: https://www.usenix.org/conference/osdi22/presentation/huang-lexiang
+[tail-at-scale]: https://research.google/pubs/the-tail-at-scale/
+[grpc-backoff]: https://github.com/grpc/grpc/blob/master/doc/connection-backoff.md
+[grpc-keepalive]: https://grpc.io/docs/guides/keepalive/
+[grpc-deadlines]: https://grpc.io/docs/guides/deadlines/
+[grpc-a6]: https://github.com/grpc/proposal/blob/master/A6-client-retries.md
+[grpc-a9]: https://github.com/grpc/proposal/blob/master/A9-server-side-conn-mgt.md
+[k8s-pod-lifecycle]: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/
+[k8s-service]: https://kubernetes.io/docs/concepts/services-networking/service/
+[java-semaphore]: https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Semaphore.html
+[java-duration]: https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Duration.html
+[camunda-backpressure]: zeebe/backpressure.md
+[camunda-reliability-testing]: testing/reliability-testing.md
