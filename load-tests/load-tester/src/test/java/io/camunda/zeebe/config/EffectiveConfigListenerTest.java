@@ -888,6 +888,30 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldDescribeTheMaxInFlightRequestsOfTheRatePerSecondOfTheRateDuration() {
+    // given
+    final var closed =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.rate", "100")
+            .withProperty("load-tester.starter.rate-duration", "10s")
+            .withProperty("load-tester.starter.workload-model", "closed");
+    final var open =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.rate", "100")
+            .withProperty("load-tester.starter.rate-duration", "10s")
+            .withProperty("load-tester.starter.workload-model", "open");
+    closed.setActiveProfiles("starter");
+    open.setActiveProfiles("starter");
+
+    // when / then
+    assertThat(EffectiveConfigListener.describe(closed))
+        .contains("load-tester.starter.max-in-flight-requests=10")
+        .contains("load-tester.starter.rate-duration=10s");
+    assertThat(EffectiveConfigListener.describe(open))
+        .contains("load-tester.starter.max-in-flight-requests=100");
+  }
+
+  @Test
   void shouldNotDescribeTheMaxInFlightRequestsOutsideTheStarter() {
     // given
     final var environment = new MockEnvironment().withProperty("load-tester.starter.rate", "100");
