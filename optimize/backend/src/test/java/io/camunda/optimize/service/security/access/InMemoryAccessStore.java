@@ -234,6 +234,19 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public Page<TenantDto> search(final int offset, final int limit) {
+      final List<TenantDto> sorted =
+          tenants.values().stream().sorted(Comparator.comparing(TenantDto::tenantId)).toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) sorted.size(),
+          "tenantId",
+          SortOrder.ASC,
+          sorted.stream().skip(offset).limit(limit).toList());
+    }
+
+    @Override
     public void upsert(final TenantDto tenant) {
       tenants.put(tenant.tenantId(), tenant);
     }
@@ -257,6 +270,24 @@ final class InMemoryAccessStore {
     @Override
     public List<TenantMemberDto> getMembers(final String tenantId) {
       return List.copyOf(members.getOrDefault(tenantId, List.of()));
+    }
+
+    @Override
+    public Page<TenantMemberDto> searchMembers(
+        final String tenantId, final int offset, final int limit) {
+      final List<TenantMemberDto> sorted =
+          getMembers(tenantId).stream()
+              .sorted(
+                  Comparator.comparing(TenantMemberDto::memberId)
+                      .thenComparing(TenantMemberDto::memberType))
+              .toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) sorted.size(),
+          "memberId",
+          SortOrder.ASC,
+          sorted.stream().skip(offset).limit(limit).toList());
     }
 
     @Override
