@@ -224,6 +224,15 @@ public class TenantRepositoryES implements TenantRepository {
   }
 
   @Override
+  public List<TenantDto> getByIds(final Collection<String> tenantIds) {
+    if (tenantIds.isEmpty()) {
+      return List.of();
+    }
+    final Query query = and(term(JOIN, JOIN_PARENT), stringTerms(TENANT_ID, tenantIds));
+    return searchAll(query, "tenants by id").stream().map(TenantDto::fromDocument).toList();
+  }
+
+  @Override
   public Set<String> getTenantIdsOfMembers(
       final EntityType memberType, final Collection<String> memberIds) {
     if (memberIds.isEmpty()) {

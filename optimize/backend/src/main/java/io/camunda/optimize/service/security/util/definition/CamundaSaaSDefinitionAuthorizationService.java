@@ -17,7 +17,7 @@ import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -40,10 +40,7 @@ public class CamundaSaaSDefinitionAuthorizationService
 
   @Override
   public List<TenantDto> resolveAuthorizedTenantsForProcess(
-      final String userId,
-      final SimpleDefinitionDto definitionDto,
-      final List<String> tenantIds,
-      final Set<String> engines) {
+      final Map<String, TenantDto> authorizedTenantsById, final List<String> tenantIds) {
     return Collections.singletonList(ZEEBE_DEFAULT_TENANT);
   }
 

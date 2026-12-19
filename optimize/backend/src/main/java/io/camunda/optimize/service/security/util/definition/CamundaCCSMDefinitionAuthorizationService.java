@@ -18,7 +18,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
@@ -49,14 +48,9 @@ public class CamundaCCSMDefinitionAuthorizationService
 
   @Override
   public List<TenantDto> resolveAuthorizedTenantsForProcess(
-      final String userId,
-      final SimpleDefinitionDto definitionDto,
-      final List<String> tenantIds,
-      final Set<String> engines) {
-    final Map<String, TenantDto> allUserAuthorizedTenants =
-        tenantAuthorizationService.getCurrentUserTenantAuthorizations();
+      final Map<String, TenantDto> authorizedTenantsById, final List<String> tenantIds) {
     return tenantIds.stream()
-        .map(allUserAuthorizedTenants::get)
+        .map(authorizedTenantsById::get)
         .filter(Objects::nonNull)
         .sorted(Comparator.comparing(TenantDto::getId, Comparator.naturalOrder()))
         .toList();
