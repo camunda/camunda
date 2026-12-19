@@ -8,8 +8,10 @@
 package io.camunda.zeebe.clusterbehavior;
 
 import io.camunda.zeebe.util.SemanticVersion;
+import io.camunda.zeebe.util.VersionUtil;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -91,6 +93,20 @@ public final class ClusterBehavior {
     return ofOrdinals(
         behaviorVersion,
         Arrays.stream(capabilities).mapToInt(CapabilityCatalog::getValue).toArray());
+  }
+
+  /**
+   * The set that this binary supports: every entry of its {@link CapabilityCatalog}, with the
+   * version of the binary as behavior version, or {@link #UNKNOWN_VERSION} if that version can't be
+   * parsed. Use it wherever the supported set of this binary is needed, so that all uses agree.
+   */
+  public static ClusterBehavior supportedByThisBinary() {
+    return supportedBy(VersionUtil.getSemanticVersion());
+  }
+
+  /** The set that a binary of the given version supports, see {@link #supportedByThisBinary()}. */
+  static ClusterBehavior supportedBy(final Optional<SemanticVersion> binaryVersion) {
+    return of(binaryVersion.orElse(UNKNOWN_VERSION), CapabilityCatalog.values());
   }
 
   /**
