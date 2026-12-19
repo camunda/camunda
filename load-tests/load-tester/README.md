@@ -32,13 +32,14 @@ application resolves. The line shows up at the default `LOG_LEVEL`.
 Only the settings listed in `EffectiveConfigListener` are read, one by one, with Spring Boot's own
 binder. A setting is therefore found however it is spelled (`rest-address`, `restAddress`,
 `CAMUNDA_CLIENT_REST_ADDRESS`), a placeholder is resolved, and a setting that is not listed is never
-read, so a credential cannot reach the log, whatever its name or value is. The listed settings are
-the starter, worker, Optimize and monitoring settings of `load-tester`, and per client
-(`camunda.client` and every `camunda.clients.<name>`) its addresses, mode, connection, request and
-message settings, the authentication method and every job worker default. Not listed are the
-credentials of a client (`auth` apart from its method, `mtls`, `cloud`, `ca-certificate-path`,
-`cluster-variables`) and of Optimize (client id, client secret and audience), the deployment
-settings of a client and the per-worker overrides (`worker.override`).
+read, so the credential settings are never in the log, whatever their name or value is, unless a
+credential is written into a listed setting (see below). The listed settings are the starter,
+worker, Optimize and monitoring settings of `load-tester`, and per client (`camunda.client` and
+every `camunda.clients.<name>`) its addresses, mode, connection, request and message settings, the
+authentication method and every job worker default. Not listed are the credentials of a client
+(`auth` apart from its method, `mtls`, `cloud`, `ca-certificate-path`, `cluster-variables`) and of
+Optimize (client id, client secret and audience), the deployment settings of a client and the
+per-worker overrides (`worker.override`).
 
 The extra BPMN models given as indexed environment variables (`LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_`,
 which Spring Boot cannot bind) are listed as `load-tester.starter.extra-bpmn-models`, read the way the
