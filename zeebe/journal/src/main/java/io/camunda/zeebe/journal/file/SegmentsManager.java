@@ -161,12 +161,15 @@ final class SegmentsManager implements AutoCloseable {
     final var lastWrittenAsqn = lastSegment != null ? lastSegment.lastAsqn() : INITIAL_ASQN;
     final var nextSegmentIndex =
         requireNonNull(currentSegment, "currentSegment is null").lastIndex() + 1;
-    currentSegment = takeNextSegment(nextSegmentIndex, lastWrittenAsqn);
-    prepareNextSegment();
+    final var segment = takeNextSegment(nextSegmentIndex, lastWrittenAsqn);
 
-    segments.put(nextSegmentIndex, currentSegment);
+    // Add the segment before it becomes the current one: a concurrent flush which finds the current
+    // segment must also find it in the segments, see #getTailSegments(long)
+    segments.put(nextSegmentIndex, segment);
+    currentSegment = segment;
+    prepareNextSegment();
     journalMetrics.incSegmentCount();
-    return currentSegment;
+    return segment;
   }
 
   /**
@@ -201,9 +204,11 @@ final class SegmentsManager implements AutoCloseable {
 
   @Nullable Segment getSegment(final long index) {
     // Check if the current segment contains the given index first in order to prevent an
-    // unnecessary map lookup.
-    if (currentSegment != null && index > currentSegment.index()) {
-      return currentSegment;
+    // unnecessary map lookup. Read it once, as it may change concurrently: checking one segment and
+    // returning the next would skip the records before its first index, e.g. when flushing.
+    final var current = currentSegment;
+    if (current != null && index > current.index()) {
+      return current;
     }
 
     // If the index is in another segment, get the entry with the next lowest first index.
@@ -495,6 +500,12 @@ final class SegmentsManager implements AutoCloseable {
         CompletableFuture.supplyAsync(() -> createUninitializedSegment(descriptor), bgIoExecutor);
   }
 
+  /**
+   * Returns the segments from the one containing the given index up to the last segment at the time
+   * of the call. Segments created afterwards are not included, even while the returned map is
+   * iterated. A flush relies on this: a segment created while flushing may hold records which were
+   * appended after the flush already flushed the previous segment.
+   */
   SortedMap<Long, Segment> getTailSegments(final long index) {
     // First look for a segment that contains the index
     final var segment = getSegment(index);
@@ -503,7 +514,8 @@ final class SegmentsManager implements AutoCloseable {
     }
     // Then use its first index to get the tail map. We can't get the tail map directly using the
     // given index, because it may be in the middle of a segment.
-    return Collections.unmodifiableSortedMap(segments.tailMap(segment.index(), true)); // inclusive
+    return Collections.unmodifiableSortedMap(
+        segments.subMap(segment.index(), true, segments.lastKey(), true)); // inclusive
   }
 
   private UninitializedSegment createUninitializedSegment(final SegmentDescriptor descriptor) {
