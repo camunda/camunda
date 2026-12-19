@@ -63,6 +63,9 @@ lookupTeamMedic["@camunda/qa-engineering"]=$qaMedic
 # @test-automation-medic
 testAutomationMedic="<!subteam^S09UF0EV0HG|test-automation-medic>"
 lookupTeamMedic["@camunda/test-automation-team"]=$testAutomationMedic
+# Test Automation Team merged into QA Engineering as @camunda/qa-automation-platform.
+# The old key stays until every CODEOWNERS entry across the org has moved over.
+lookupTeamMedic["@camunda/qa-automation-platform"]=$testAutomationMedic
 
 # @monorepo-ci-medic
 monorepoCIMedic="<!subteam^S07D6C6B18T|monorepo-ci-medic>"
