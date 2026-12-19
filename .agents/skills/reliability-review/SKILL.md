@@ -107,7 +107,7 @@ in angle brackets; the text in them says what goes there.
 ````markdown
 🔧 **Reliability** — [4.1 Bound every remote call in time](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#41-bound-every-remote-call-in-time)
 
-**Scenario:** [S3 Network partition](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#3-failure-scenarios)
+**Scenario:** [S3 Network partition](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#s3-network-partition)
 
 **What happens:** <the chain from the trigger to the failure, each step with its location>
 
@@ -130,8 +130,8 @@ in angle brackets; the text in them says what goes there.
   under review, so the restriction above leaves it alone; on a checkout that predates the
   guideline it finds nothing and the caller has to supply the SHA. The anchor is the heading
   lower-cased, punctuation dropped, spaces as hyphens, so `4.1 Bound every remote call in time`
-  becomes `#41-bound-every-remote-call-in-time`. The scenario link always uses
-  `#3-failure-scenarios`.
+  becomes `#41-bound-every-remote-call-in-time`. The scenario link works the same way:
+  `S3 Network partition` becomes `#s3-network-partition`.
 - **Length:** keep findings short: two to five lines for "What happens".
 - **Severity and likelihood:** estimates read from the code, not measurements; "Confirm with" is
   what measures them.

@@ -40,23 +40,37 @@ skill.
 Use these scenarios, and only these, when walking through a change. They keep reviews comparable
 and make clear what was checked.
 
-Each scenario has a label (S for scenario) that the rules and the review findings use to refer to
-it: "in scenario S3" means "in a network partition".
+Each scenario has a label (S for scenario) and a title. The rules refer to a scenario by both, as in
+"scenario S3 (Network partition)", and link to its definition here.
 
-- **S1 Rolling restart:** gateways or brokers stop and are replaced one at a time. Their
-  connections close, requests in flight fail, and addresses may change.
-- **S2 Slow dependency:** a broker, gateway or secondary storage responds, but much later than
-  usual. Nothing fails outright.
-- **S3 Network partition:** packets to an address are dropped, so connects and requests hang
-  instead of failing fast.
-- **S4 Overload:** the cluster rejects requests (backpressure, resource exhausted) because it
-  cannot keep up.
-- **S5 Recovery after an outage:** a dependency comes back after minutes of downtime, and every
-  client and queued item resumes at once.
-- **S6 Many clients or connections:** the number of workers, clients or connections grows well
-  beyond what tests use.
-- **S7 Long uptime:** the process runs for days or weeks, through many reconnects and restarts of
-  its dependencies.
+### S1 Rolling restart
+
+Gateways or brokers stop and are replaced one at a time. Their connections close, requests in flight
+fail, and addresses may change.
+
+### S2 Slow dependency
+
+A broker, gateway or secondary storage responds, but much later than usual. Nothing fails outright.
+
+### S3 Network partition
+
+Packets to an address are dropped, so connects and requests hang instead of failing fast.
+
+### S4 Overload
+
+The cluster rejects requests (backpressure, resource exhausted) because it cannot keep up.
+
+### S5 Recovery after an outage
+
+A dependency comes back after minutes of downtime, and every client and queued item resumes at once.
+
+### S6 Many clients or connections
+
+The number of workers, clients or connections grows well beyond what tests use.
+
+### S7 Long uptime
+
+The process runs for days or weeks, through many reconnects and restarts of its dependencies.
 
 The rules that follow are the pitfalls to check for while walking a change through these
 scenarios. They are grouped by topic, and each rule's failure scenario names the scenario it
@@ -72,8 +86,9 @@ response, and overall.
 - **Look for:** HTTP, gRPC or database clients built without a connect or request timeout;
   timeouts set to zero, infinite or "disabled" by default; blocking calls on futures or responses
   without a timeout; new remote calls without a deadline.
-- **Failure scenario:** in scenario S3, a call without a limit can wait for minutes. Whatever
-  waits on it (a thread, a connection, a lock) is stuck for that long.
+- **Failure scenario:** in scenario [S3 (Network partition)](#s3-network-partition), a call without
+  a limit can wait for minutes. Whatever waits on it (a thread, a connection, a lock) is stuck for
+  that long.
 - **Does not apply when:** the call is deliberately long-lived, such as a stream or a long poll,
   and the client can itself see that it is still alive (keepalive, heartbeat). Section 8 covers
   those. A server-side limit alone does not count: the client never observes it, so if the
@@ -97,9 +112,9 @@ producing an answer nobody is waiting for.
   a call that has its own deadline; a client request timeout shorter than the server's processing
   limit, or much longer than it; per-attempt timeouts that do not shrink with the remaining
   deadline.
-- **Failure scenario:** in scenario S2, the outer deadline expires while inner retries are still
-  running. The caller gives up, but the work continues and keeps adding load, or the caller
-  retries again on top of it.
+- **Failure scenario:** in scenario [S2 (Slow dependency)](#s2-slow-dependency), the outer deadline
+  expires while inner retries are still running. The caller gives up, but the work continues and
+  keeps adding load, or the caller retries again on top of it.
 - **Does not apply when:** the inner operation is cancelled when the outer deadline expires, and
   that cancellation reaches the server.
 - **Sources:** gRPC, [*Deadlines*][grpc-deadlines] guide; AWS Builders' Library,
@@ -114,8 +129,8 @@ single-thread executors) never sleep, wait on I/O or wait to acquire a resource.
 
 - **Look for:** `Thread.sleep`, blocking `get()` or `join()`, synchronous remote calls or blocking
   queue operations inside callbacks, scheduled tasks or code that runs on a shared executor.
-- **Failure scenario:** in scenario S2, one slow task blocks the shared thread, and every other
-  task on it stops too, including unrelated ones.
+- **Failure scenario:** in scenario [S2 (Slow dependency)](#s2-slow-dependency), one slow task
+  blocks the shared thread, and every other task on it stops too, including unrelated ones.
 - **Does not apply when:** the thread is dedicated to that one task, and blocking it affects
   nothing else. When a call is both unbounded in time and on a shared thread, this rule wins over
   4.1 and the finding is reported here, once.
@@ -129,9 +144,9 @@ every way that work ends: success, failure, rejection, exception, timeout and ca
 - **Look for:** an acquire without a matching release in `finally`; counters increased in one
   place and decreased only on the success path; catch blocks that swallow an exception without
   undoing what was taken.
-- **Failure scenario:** under scenarios S1 or S4, the error paths run far more often than in
-  tests. Each one leaks a bit of capacity, until the component believes it is full and stops
-  taking work.
+- **Failure scenario:** under scenarios [S1 (Rolling restart)](#s1-rolling-restart) or
+  [S4 (Overload)](#s4-overload), the error paths run far more often than in tests. Each one leaks a
+  bit of capacity, until the component believes it is full and stops taking work.
 - **Does not apply when:** the capacity is owned by a resource that is closed as a whole on
   failure, and closing it releases everything.
 - **Sources:** Java SE [`Semaphore`][java-semaphore] documentation (release in `finally`);
@@ -144,8 +159,9 @@ when several paths share one limit, none of them can be starved.
 
 - **Look for:** independent items or sources processed in sequence, where one of them can block;
   a shared limit with no guarantee that every user of it eventually gets a share.
-- **Failure scenario:** in scenario S2, the first slow item delays every item behind it. Items
-  that were ready are delayed until they time out, or one path never gets capacity.
+- **Failure scenario:** in scenario [S2 (Slow dependency)](#s2-slow-dependency), the first slow item
+  delays every item behind it. Items that were ready are delayed until they time out, or one path
+  never gets capacity.
 - **Does not apply when:** the items must be processed in order, and that ordering is documented.
 - **Sources:** [*Release It!*][release-it], Blocked Threads anti-pattern; Dean and Barroso,
   [*The tail at scale*][tail-at-scale].
