@@ -224,6 +224,56 @@ class HistoryCleanupServiceTest {
   }
 
   @Test
+  void shouldNotDateAuditLogsWhenSchedulingBatchOperationForHistoryCleanup() {
+    // given
+    // The exporter flush must not update batch operation audit log entries: the history cleanup
+    // updates them, and two writers could lock them in opposite order and deadlock (#72027).
+
+    // when
+    historyCleanupService.scheduleBatchOperationForHistoryCleanup(
+        "123", BatchOperationType.CANCEL_PROCESS_INSTANCE, CLEANUP_DATE);
+
+    // then
+    verify(batchOperationWriter).scheduleForHistoryCleanup("123", CLEANUP_DATE.plusDays(2));
+    Mockito.verifyNoInteractions(auditLogWriter);
+  }
+
+  @Test
+  void shouldSetUnsetBatchOperationAuditLogCleanupDatesBeforeDeletingBatchOperations() {
+    // given
+    // Exporters date only the batch operation. The cleanup copies the date to its audit log
+    // entries before the batch operation is deleted, because the copy reads it from the batch
+    // operation.
+    final var inOrder = Mockito.inOrder(auditLogWriter, batchOperationWriter);
+
+    // when
+    historyCleanupService.cleanupHistory(PARTITION_ID, CLEANUP_DATE);
+
+    // then
+    inOrder
+        .verify(auditLogWriter)
+        .scheduleUnsetBatchOperationAuditLogsHistoryCleanupTime(
+            PARTITION_ID, CHILD_ENTITY_BATCH_SIZE);
+    inOrder.verify(batchOperationWriter).cleanupHistory(CLEANUP_DATE, CHILD_ENTITY_BATCH_SIZE);
+  }
+
+  @Test
+  void shouldDateBatchOperationAuditLogsOlderThanLongestBatchOperationRetention() {
+    // given
+    // Partition 1 can insert audit log entries after their batch operation expired and was
+    // deleted, so there is no date to copy. An entry older than the longest batch operation
+    // retention (6 days here) can no longer belong to a batch operation that exists.
+
+    // when
+    historyCleanupService.cleanupHistory(PARTITION_ID, CLEANUP_DATE);
+
+    // then
+    verify(auditLogWriter)
+        .scheduleOrphanedBatchOperationAuditLogsHistoryCleanupTime(
+            PARTITION_ID, CLEANUP_DATE.minusDays(6), CLEANUP_DATE, CHILD_ENTITY_BATCH_SIZE);
+  }
+
+  @Test
   void shouldCleanUpEveryProcessInstanceDependantWriter() throws Exception {
     // given
     final var expiredProcessInstanceKeys = List.of(1L, 2L, 3L);

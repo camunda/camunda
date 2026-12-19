@@ -643,21 +643,43 @@
     WHERE BATCH_OPERATION_KEY = #{batchOperationKey}
   </update>
 
+  <update id="updateUnsetHistoryCleanupDate">
+    UPDATE ${prefix}BATCH_OPERATION
+    SET HISTORY_CLEANUP_DATE = #{historyCleanupDate, jdbcType=TIMESTAMP}
+    WHERE BATCH_OPERATION_KEY = #{batchOperationKey}
+      AND HISTORY_CLEANUP_DATE IS NULL
+  </update>
+
   <delete id="cleanupHistory">
     <bind name="tableName" value="'BATCH_OPERATION'"/>
     <include refid="historyCleanup"/>
   </delete>
 
+  <!--
+    A batch operation is deleted only once none of its audit log entries is left without a cleanup
+    date. Partition 1 sets those dates in its own history cleanup, which may run after the cleanup
+    of another partition, or in several runs when the batch limit is reached. Deleting the batch
+    operation first would leave those entries undated for good.
+  -->
+  <sql id="batchOperationHasUndatedAuditLogs">
+    NOT EXISTS (SELECT 1 FROM ${prefix}AUDIT_LOG a
+                WHERE a.ENTITY_KEY = ${prefix}${tableName}.BATCH_OPERATION_KEY
+                AND a.ENTITY_TYPE = 'BATCH'
+                AND a.HISTORY_CLEANUP_DATE IS NULL)
+  </sql>
+
   <sql id="historyCleanup">
     DELETE
     FROM ${prefix}${tableName}
     WHERE HISTORY_CLEANUP_DATE &lt; #{cleanupDate}
+      AND <include refid="io.camunda.db.rdbms.sql.BatchOperationMapper.batchOperationHasUndatedAuditLogs"/>
       LIMIT #{limit}
   </sql>
   <sql id="historyCleanup" databaseId="mssql">
     DELETE TOP (#{limit})
     FROM ${prefix}${tableName}
     WHERE HISTORY_CLEANUP_DATE &lt; #{cleanupDate, jdbcType=TIMESTAMP}
+      AND <include refid="io.camunda.db.rdbms.sql.BatchOperationMapper.batchOperationHasUndatedAuditLogs"/>
   </sql>
   <sql id="historyCleanup" databaseId="oracle">
     DELETE
@@ -665,6 +687,7 @@
     WHERE rowid IN (SELECT rowid
                     FROM ${prefix}${tableName}
                     WHERE HISTORY_CLEANUP_DATE &lt; #{cleanupDate}
+                      AND <include refid="io.camunda.db.rdbms.sql.BatchOperationMapper.batchOperationHasUndatedAuditLogs"/>
                       AND ROWNUM &lt;= #{limit})
   </sql>
   <sql id="historyCleanup" databaseId="postgresql">
@@ -673,6 +696,7 @@
     WHERE ctid IN (SELECT ctid
                    FROM ${prefix}${tableName}
                    WHERE HISTORY_CLEANUP_DATE &lt; #{cleanupDate}
+                     AND <include refid="io.camunda.db.rdbms.sql.BatchOperationMapper.batchOperationHasUndatedAuditLogs"/>
       LIMIT #{limit})
   </sql>
 

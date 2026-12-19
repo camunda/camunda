@@ -107,6 +107,33 @@ public class AuditLogWriter extends ProcessInstanceDependant implements RdbmsWri
                 .build()));
   }
 
+  /**
+   * Sets the cleanup date of batch operation entries of this partition that have none, but whose
+   * batch operation has one. Only partition 1 writes these entries, and exporters date only the
+   * batch operation, so that this is the only statement that updates the entries: a single writer
+   * cannot lock them in an order that conflicts with another (#72027).
+   */
+  public int scheduleUnsetBatchOperationAuditLogsHistoryCleanupTime(
+      final int partitionId, final int limit) {
+    return mapper.updateUnsetBatchOperationAuditLogHistoryCleanupDates(
+        partitionId, AuditLogEntityType.BATCH.name(), limit);
+  }
+
+  /**
+   * Sets the cleanup date of batch operation entries of this partition whose batch operation no
+   * longer exists, if they are older than {@code createdBefore}. Partition 1 can insert them after
+   * the batch operation expired and was deleted, when its exporter is far behind, and then {@link
+   * #scheduleUnsetBatchOperationAuditLogsHistoryCleanupTime} has no date to copy.
+   */
+  public int scheduleOrphanedBatchOperationAuditLogsHistoryCleanupTime(
+      final int partitionId,
+      final OffsetDateTime createdBefore,
+      final OffsetDateTime historyCleanupDate,
+      final int limit) {
+    return mapper.updateOrphanedBatchOperationAuditLogHistoryCleanupDates(
+        partitionId, AuditLogEntityType.BATCH.name(), createdBefore, historyCleanupDate, limit);
+  }
+
   public int scheduleKeyRelatedAuditLogsHistoryCleanupTime(
       final List<Long> keys,
       final HistoryDeletionTypeDbModel historyDeletionType,

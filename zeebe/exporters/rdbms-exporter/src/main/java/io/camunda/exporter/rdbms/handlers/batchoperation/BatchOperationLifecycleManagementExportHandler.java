@@ -17,6 +17,7 @@ import io.camunda.exporter.rdbms.RdbmsExportHandler;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.zeebe.exporter.common.cache.ExporterEntityCache;
 import io.camunda.zeebe.exporter.common.cache.batchoperation.CachedBatchOperationEntity;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
@@ -63,11 +64,14 @@ public class BatchOperationLifecycleManagementExportHandler
     final var value = record.getValue();
     final var batchOperationKey = String.valueOf(value.getBatchOperationKey());
     final var endDate = DateUtil.toOffsetDateTime(record.getTimestamp());
+    final boolean leadPartition =
+        Protocol.decodePartitionId(value.getBatchOperationKey()) == record.getPartitionId();
     switch (record.getIntent()) {
       case CANCELED -> {
         final var cachedEntity = batchOperationCache.get(batchOperationKey);
         batchOperationWriter.cancel(batchOperationKey, endDate);
-        scheduleBatchOperationForHistoryCleanup(cachedEntity, batchOperationKey, endDate);
+        scheduleBatchOperationForHistoryCleanup(
+            leadPartition, cachedEntity, batchOperationKey, endDate);
       }
       case SUSPENDED -> batchOperationWriter.suspend(batchOperationKey);
       case RESUMED -> batchOperationWriter.resume(batchOperationKey);
@@ -82,7 +86,8 @@ public class BatchOperationLifecycleManagementExportHandler
               mapErrors(batchOperationKey, value.getErrors()),
               BatchOperationState.PARTIALLY_COMPLETED);
         }
-        scheduleBatchOperationForHistoryCleanup(cachedEntity, batchOperationKey, endDate);
+        scheduleBatchOperationForHistoryCleanup(
+            leadPartition, cachedEntity, batchOperationKey, endDate);
       }
       case FAILED -> {
         final var cachedEntity = batchOperationCache.get(batchOperationKey);
@@ -92,7 +97,8 @@ public class BatchOperationLifecycleManagementExportHandler
             mapErrors(batchOperationKey, value.getErrors()),
             BatchOperationState.FAILED);
 
-        scheduleBatchOperationForHistoryCleanup(cachedEntity, batchOperationKey, endDate);
+        scheduleBatchOperationForHistoryCleanup(
+            leadPartition, cachedEntity, batchOperationKey, endDate);
       }
       default -> // should never happen
           LOGGER.warn(
@@ -106,15 +112,28 @@ public class BatchOperationLifecycleManagementExportHandler
    * and fail. Callers look it up before queueing any write: the exporter retries a failed record,
    * so writes queued before the failure would be queued twice, and batch operation errors have no
    * unique key that would reject the duplicates.
+   *
+   * <p>Only the batch operation is dated here; the history cleanup of partition 1 copies the date
+   * to the audit log entries, as their only writer (see #72027). The lead partition sets the date,
+   * because it keeps the batch operation's state until it ends and so always sees the end. Another
+   * partition sets it only if it is missing: when it is far behind, exporting the creation
+   * recreates a batch operation the lead already deleted, and nothing else would date it.
    */
   private void scheduleBatchOperationForHistoryCleanup(
+      final boolean leadPartition,
       final Optional<CachedBatchOperationEntity> cachedEntity,
       final String batchOperationKey,
       final OffsetDateTime endDate) {
     cachedEntity.ifPresent(
-        entity ->
+        entity -> {
+          if (leadPartition) {
             historyCleanupService.scheduleBatchOperationForHistoryCleanup(
-                batchOperationKey, entity.type(), endDate));
+                batchOperationKey, entity.type(), endDate);
+          } else {
+            historyCleanupService.scheduleBatchOperationForHistoryCleanupIfUnset(
+                batchOperationKey, entity.type(), endDate);
+          }
+        });
   }
 
   private BatchOperationErrorsDto mapErrors(

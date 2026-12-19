@@ -11,7 +11,6 @@ import io.camunda.db.rdbms.read.service.ProcessInstanceDbReader;
 import io.camunda.db.rdbms.write.RdbmsWriterConfig;
 import io.camunda.db.rdbms.write.RdbmsWriterMetrics;
 import io.camunda.db.rdbms.write.RdbmsWriters;
-import io.camunda.search.entities.AuditLogEntity.AuditLogEntityType;
 import io.camunda.search.entities.BatchOperationType;
 import io.camunda.zeebe.util.VisibleForTesting;
 import java.time.Duration;
@@ -20,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntSupplier;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -129,6 +129,12 @@ public class HistoryCleanupService {
     processInstanceWriter.scheduleForHistoryCleanup(processInstanceKey, historyCleanupDate);
   }
 
+  /**
+   * Sets the cleanup date of a batch operation, but not of its audit log entries: the history
+   * cleanup of the partition that wrote them copies the date to them. If exporters updated the
+   * entries too, two transactions could lock the entries of several batch operations in opposite
+   * order and deadlock (#72027).
+   */
   public void scheduleBatchOperationForHistoryCleanup(
       final String batchOperationKey,
       final BatchOperationType batchOperationType,
@@ -142,8 +148,32 @@ public class HistoryCleanupService {
         batchOperationKey,
         historyCleanupDate);
     batchOperationWriter.scheduleForHistoryCleanup(batchOperationKey, historyCleanupDate);
-    auditLogWriter.scheduleEntityRelatedAuditLogsHistoryCleanupTime(
-        batchOperationKey, AuditLogEntityType.BATCH, historyCleanupDate);
+  }
+
+  /**
+   * Like {@link #scheduleBatchOperationForHistoryCleanup}, but keeps a date the batch operation
+   * already has. A partition that is not the lead uses it when it exports a cancel: if it is far
+   * behind, it can recreate a batch operation the lead already deleted, and then no other partition
+   * would date it.
+   */
+  public void scheduleBatchOperationForHistoryCleanupIfUnset(
+      final String batchOperationKey,
+      final BatchOperationType batchOperationType,
+      final OffsetDateTime endDate) {
+    batchOperationWriter.scheduleForHistoryCleanupIfUnset(
+        batchOperationKey, endDate.plus(resolveBatchOperationTTL(batchOperationType)));
+  }
+
+  /** An audit log entry older than this can no longer belong to a batch operation that exists. */
+  private Duration maxBatchOperationHistoryTTL() {
+    return Stream.of(
+            defaultBatchOperationHistoryTTL,
+            batchOperationCancelProcessInstanceHistoryTTL,
+            batchOperationMigrateProcessInstanceHistoryTTL,
+            batchOperationModifyProcessInstanceHistoryTTL,
+            batchOperationResolveIncidentHistoryTTL)
+        .max(Duration::compareTo)
+        .orElseThrow();
   }
 
   @VisibleForTesting
@@ -213,6 +243,26 @@ public class HistoryCleanupService {
             deletedRPIs,
             totalChildEntitiesDeleted,
             partitionId);
+      }
+
+      // The only writer of the cleanup dates of batch operation audit log entries. Runs before the
+      // batch operations are deleted, while their cleanup dates can still be copied
+      final int reconciledBatchOperationAuditLogs =
+          auditLogWriter.scheduleUnsetBatchOperationAuditLogsHistoryCleanupTime(
+              partitionId, cleanupBatchSize);
+      final int orphanedBatchOperationAuditLogs =
+          auditLogWriter.scheduleOrphanedBatchOperationAuditLogsHistoryCleanupTime(
+              partitionId,
+              cleanupDate.minus(maxBatchOperationHistoryTTL()),
+              cleanupDate,
+              cleanupBatchSize);
+      if (reconciledBatchOperationAuditLogs > 0 || orphanedBatchOperationAuditLogs > 0) {
+        LOG.debug(
+            "Set the cleanup date of {} batch operation audit log entries on partition {}, {} of"
+                + " them of batch operations that were already deleted",
+            reconciledBatchOperationAuditLogs + orphanedBatchOperationAuditLogs,
+            partitionId,
+            orphanedBatchOperationAuditLogs);
       }
 
       // Keep existing logic for batch operations (no change needed)

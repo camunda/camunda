@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,6 +22,7 @@ import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.search.entities.BatchOperationType;
 import io.camunda.zeebe.exporter.common.cache.ExporterEntityCache;
 import io.camunda.zeebe.exporter.common.cache.batchoperation.CachedBatchOperationEntity;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
@@ -31,6 +33,7 @@ import io.camunda.zeebe.protocol.record.value.scaling.ImmutableBatchOperationErr
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -81,17 +84,109 @@ class BatchOperationLifecycleManagementExportHandlerTest {
             eq(batchOperationKey), eq(BatchOperationType.CANCEL_PROCESS_INSTANCE), any());
   }
 
+  @Test
+  void shouldScheduleHistoryCleanupWhenCanceledOnLeadPartition() {
+    // given
+    final var record = createRecord(BatchOperationIntent.CANCELED, 2, 2);
+    final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
+    when(batchOperationCache.get(batchOperationKey))
+        .thenReturn(
+            Optional.of(
+                new CachedBatchOperationEntity(
+                    batchOperationKey, BatchOperationType.CANCEL_PROCESS_INSTANCE)));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(historyCleanupService, times(1))
+        .scheduleBatchOperationForHistoryCleanup(
+            eq(batchOperationKey), eq(BatchOperationType.CANCEL_PROCESS_INSTANCE), any());
+  }
+
+  @Test
+  void shouldOnlyDateUndatedBatchOperationWhenCanceledOnNonLeadPartition() {
+    // given
+    // Partition 1 receives the same cancel of a batch operation led by partition 2. The lead
+    // partition dates the batch operation. Partition 1 dates it only if it has no date: when
+    // partition 1 is far behind, it recreated the batch operation after the lead deleted it.
+    final var record = createRecord(BatchOperationIntent.CANCELED, 2, 1);
+    final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
+    when(batchOperationCache.get(batchOperationKey))
+        .thenReturn(
+            Optional.of(
+                new CachedBatchOperationEntity(
+                    batchOperationKey, BatchOperationType.CANCEL_PROCESS_INSTANCE)));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(batchOperationWriter, times(1)).cancel(eq(batchOperationKey), any());
+    verify(historyCleanupService, never())
+        .scheduleBatchOperationForHistoryCleanup(any(), any(), any());
+    verify(historyCleanupService, times(1))
+        .scheduleBatchOperationForHistoryCleanupIfUnset(
+            eq(batchOperationKey), eq(BatchOperationType.CANCEL_PROCESS_INSTANCE), any());
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = BatchOperationIntent.class,
+      names = {"COMPLETED", "FAILED"})
+  void shouldScheduleHistoryCleanupWhenFinishedOnLeadPartitionOtherThanOne(
+      final BatchOperationIntent intent) {
+    // given
+    // Only the lead partition emits COMPLETED and FAILED, so a batch operation led by partition 2
+    // must still be cleaned up by partition 2.
+    final var record = createRecord(intent, 2, 2);
+    final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
+    when(batchOperationCache.get(batchOperationKey))
+        .thenReturn(
+            Optional.of(
+                new CachedBatchOperationEntity(
+                    batchOperationKey, BatchOperationType.CANCEL_PROCESS_INSTANCE)));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(historyCleanupService, times(1))
+        .scheduleBatchOperationForHistoryCleanup(
+            eq(batchOperationKey), eq(BatchOperationType.CANCEL_PROCESS_INSTANCE), any());
+  }
+
+  private Record<BatchOperationLifecycleManagementRecordValue> createRecord(
+      final BatchOperationIntent intent, final int leadPartitionId, final int partitionId) {
+    return factory.generateRecord(
+        ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT,
+        b ->
+            b.withIntent(intent)
+                .withPartitionId(partitionId)
+                .withValue(
+                    ImmutableBatchOperationLifecycleManagementRecordValue.builder()
+                        .from(
+                            factory.generateObject(
+                                BatchOperationLifecycleManagementRecordValue.class))
+                        .withBatchOperationKey(Protocol.encodePartitionId(leadPartitionId, 42L))
+                        .withErrors(List.of())
+                        .build()));
+  }
+
   private Record<BatchOperationLifecycleManagementRecordValue> createRecordWithError(
       final BatchOperationIntent intent) {
     return factory.generateRecord(
         ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT,
         b ->
             b.withIntent(intent)
+                .withPartitionId(Protocol.DEPLOYMENT_PARTITION)
                 .withValue(
                     ImmutableBatchOperationLifecycleManagementRecordValue.builder()
                         .from(
                             factory.generateObject(
                                 BatchOperationLifecycleManagementRecordValue.class))
+                        .withBatchOperationKey(
+                            Protocol.encodePartitionId(Protocol.DEPLOYMENT_PARTITION, 42L))
                         .withErrors(
                             List.of(
                                 ImmutableBatchOperationErrorValue.builder()
