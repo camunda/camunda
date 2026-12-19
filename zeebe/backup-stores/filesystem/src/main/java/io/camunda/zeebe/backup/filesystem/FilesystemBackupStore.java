@@ -24,9 +24,11 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
+import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import io.camunda.zeebe.backup.common.InProgressCompletion;
 import io.camunda.zeebe.backup.common.Manifest;
 import io.camunda.zeebe.backup.common.Manifest.StatusCode;
@@ -52,6 +54,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
@@ -89,13 +92,21 @@ public final class FilesystemBackupStore implements BackupStore {
   private final Set<Path> durableDirectories = ConcurrentHashMap.newKeySet();
   private final Path streamingDir;
   private final ReentrantLock objectStoreLock = new ReentrantLock();
-  private volatile @Nullable FilesystemObjectStore objectStore;
+  private final Semaphore transferPermits;
+  private volatile @Nullable ObjectStores objectStore;
 
   FilesystemBackupStore(final FilesystemBackupConfig config) {
     this(config, Executors.newVirtualThreadPerTaskExecutor());
   }
 
   FilesystemBackupStore(final FilesystemBackupConfig config, final ExecutorService executor) {
+    this(config, executor, new Semaphore(config.maxConcurrentTransfers(), true));
+  }
+
+  private FilesystemBackupStore(
+      final FilesystemBackupConfig config,
+      final ExecutorService executor,
+      final Semaphore transferPermits) {
     validateConfig(config);
     this.config = config;
     this.executor = executor;
@@ -117,16 +128,31 @@ public final class FilesystemBackupStore implements BackupStore {
           e);
     }
 
-    fileSetManager = new FileSetManager(contentsDir);
+    this.transferPermits = transferPermits;
+    fileSetManager = new FileSetManager(contentsDir, transferPermits);
     manifestManager = new ManifestManager(manifestsDir);
+  }
+
+  @Override
+  public int maxConcurrentObjectStoreRequests() {
+    return config.maxConcurrentTransfers();
+  }
+
+  @Override
+  public ObjectStore objectStore() {
+    return stores().limited();
+  }
+
+  @Override
+  public ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
+    return new ConcurrencyLimitingObjectStore(innerLayer.wrap(stores().raw()), transferPermits);
   }
 
   /**
    * Creates the object store on first use, so backup stores that never use streaming backups do not
    * create its directories or scan for stale staging files.
    */
-  @Override
-  public ObjectStore objectStore() {
+  private ObjectStores stores() {
     final var existing = objectStore;
     if (existing != null) {
       return existing;
@@ -135,7 +161,8 @@ public final class FilesystemBackupStore implements BackupStore {
     try {
       var created = objectStore;
       if (created == null) {
-        created = createObjectStore();
+        final var raw = createObjectStore();
+        created = new ObjectStores(raw, new ConcurrencyLimitingObjectStore(raw, transferPermits));
         objectStore = created;
       }
       return created;
@@ -461,6 +488,10 @@ public final class FilesystemBackupStore implements BackupStore {
   }
 
   public static void validateConfig(final FilesystemBackupConfig config) {
+    if (config.maxConcurrentTransfers() <= 0) {
+      throw new IllegalArgumentException(
+          "maxConcurrentTransfers must be positive, got " + config.maxConcurrentTransfers());
+    }
     if (config.basePath() == null || config.basePath().isBlank()) {
       throw new IllegalArgumentException(
           "Expected a basePath to be provided, but got [%s]".formatted(config.basePath()));
@@ -490,4 +521,13 @@ public final class FilesystemBackupStore implements BackupStore {
   public static BackupStore of(final FilesystemBackupConfig storeConfig) {
     return new FilesystemBackupStore(storeConfig);
   }
+
+  /** Shares the tenant's transfer budget with stores still draining during a mode change. */
+  public static BackupStore of(
+      final FilesystemBackupConfig storeConfig, final Semaphore transferPermits) {
+    return new FilesystemBackupStore(
+        storeConfig, Executors.newVirtualThreadPerTaskExecutor(), transferPermits);
+  }
+
+  private record ObjectStores(ObjectStore raw, ObjectStore limited) {}
 }

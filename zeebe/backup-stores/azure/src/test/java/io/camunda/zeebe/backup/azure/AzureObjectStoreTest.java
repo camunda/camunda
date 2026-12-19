@@ -232,6 +232,8 @@ final class AzureObjectStoreTest {
       // ConcurrencyLimitingObjectStore
       assertThat(wrappedDelegate.get()).isInstanceOf(AzureObjectStore.class);
       assertThat(layered).isInstanceOf(ConcurrencyLimitingObjectStore.class);
+      assertThat(backupStore.maxConcurrentObjectStoreRequests())
+          .isEqualTo(AzureBackupStore.MAX_CONCURRENT_FILE_OPERATIONS);
       verify(container).getBlobClient("streaming/c/t/1/h/0001.seg");
     } finally {
       backupStore.closeAsync().join();

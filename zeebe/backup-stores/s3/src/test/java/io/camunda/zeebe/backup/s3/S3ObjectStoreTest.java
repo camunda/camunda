@@ -472,7 +472,11 @@ final class S3ObjectStoreTest {
   void shouldScopeBackupStoreObjectStoreUnderStreamingAndPlaceInnerLayerInsideLimiter() {
     // given
     final var config =
-        new S3BackupConfig.Builder().withBucketName(BUCKET).withBasePath("tenant-a").build();
+        new S3BackupConfig.Builder()
+            .withBucketName(BUCKET)
+            .withMaxConcurrentConnections(7)
+            .withBasePath("tenant-a")
+            .build();
     final var backupStore = new S3BackupStore(config, client);
     when(client.putObject(any(Consumer.class), any(AsyncRequestBody.class)))
         .thenReturn(CompletableFuture.completedFuture(PutObjectResponse.builder().build()));
@@ -491,6 +495,7 @@ final class S3ObjectStoreTest {
       // then - inner layer wraps the raw S3ObjectStore directly, inside the concurrency limiter
       assertThat(wrappedDelegate.get()).isInstanceOf(S3ObjectStore.class);
       assertThat(layered).isInstanceOf(ConcurrencyLimitingObjectStore.class);
+      assertThat(backupStore.maxConcurrentObjectStoreRequests()).isEqualTo(3);
       assertThat(backupStore.objectStore()).isInstanceOf(ConcurrencyLimitingObjectStore.class);
       final var request = ArgumentCaptor.forClass(Consumer.class);
       verify(client).putObject(request.capture(), any(AsyncRequestBody.class));

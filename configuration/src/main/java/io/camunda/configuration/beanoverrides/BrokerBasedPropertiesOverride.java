@@ -1041,6 +1041,7 @@ public class BrokerBasedPropertiesOverride {
     final FilesystemBackupStoreConfig filesystemBackupStoreConfig =
         override.getData().getBackup().getFilesystem();
     filesystemBackupStoreConfig.setBasePath(filesystem.getBasePath());
+    filesystemBackupStoreConfig.setMaxConcurrentTransfers(filesystem.getMaxConcurrentTransfers());
 
     override.getData().getBackup().setFilesystem(filesystemBackupStoreConfig);
   }

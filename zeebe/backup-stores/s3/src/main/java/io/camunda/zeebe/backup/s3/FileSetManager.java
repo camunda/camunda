@@ -91,7 +91,11 @@ final class FileSetManager {
    * starting.
    */
   static Semaphore uploadPermits(final S3BackupConfig config) {
-    return new Semaphore(Math.max(1, config.maxConcurrentConnections() / 2), true);
+    return new Semaphore(maxConcurrentTransfers(config), true);
+  }
+
+  static int maxConcurrentTransfers(final S3BackupConfig config) {
+    return Math.max(1, config.maxConcurrentConnections() / 2);
   }
 
   /** Returns the key of the object that holds the named file of a file set under the prefix. */

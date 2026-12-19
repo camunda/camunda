@@ -502,6 +502,8 @@ camunda: # Type: io.camunda.configuration.Camunda
         filesystem: # Type: io.camunda.configuration.data.primarystorage.backup.Filesystem  
           # Set the base path to store all related backup files in.
           base-path: null # Type: String, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_FILESYSTEM_BASEPATH
+          # Maximum simultaneous file transfers shared by all partitions of this tenant on a broker.
+          max-concurrent-transfers: 8 # Type: Integer, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_FILESYSTEM_MAXCONCURRENTTRANSFERS
         
         gcs: # Type: io.camunda.configuration.data.primarystorage.backup.Gcs  
           # Configures which authentication method is used for connecting to GCS. Can be either 'auto' or

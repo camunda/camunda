@@ -13,11 +13,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.micrometer.core.instrument.Meter;
-import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import java.util.List;
@@ -25,8 +25,7 @@ import org.junit.jupiter.api.Test;
 
 final class LayeredObjectStoreTest {
 
-  private static final Tags LOG_UPLOADS = Tags.of("component", "log-uploads");
-  private static final Tags BACKUPS = Tags.of("component", "backups");
+  private static final PartitionId PARTITION = new PartitionId("tenant", 1);
 
   private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private final BackupStore backupStore = mock(BackupStore.class);
@@ -40,9 +39,10 @@ final class LayeredObjectStoreTest {
 
     // when - two components of one partition open their own view of the shared store
     final var logUploads =
-        LayeredObjectStore.open(backupStore, registry, OpenTelemetry.noop(), LOG_UPLOADS);
+        LayeredObjectStore.open(
+            backupStore, registry, OpenTelemetry.noop(), PARTITION, "log-uploads");
     final var backups =
-        LayeredObjectStore.open(backupStore, registry, OpenTelemetry.noop(), BACKUPS);
+        LayeredObjectStore.open(backupStore, registry, OpenTelemetry.noop(), PARTITION, "backups");
     logUploads.store().delete("segment");
     backups.store().delete("manifest");
 

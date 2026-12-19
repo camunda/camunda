@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
+import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.TracingObjectStore;
@@ -30,14 +31,16 @@ record LayeredObjectStore(ObjectStore store, MeteredObjectStore metrics) {
       final BackupStore backupStore,
       final MeterRegistry meterRegistry,
       final OpenTelemetry openTelemetry,
-      final Tags tags) {
+      final PartitionId partition,
+      final String component) {
     final var metered = new AtomicReference<MeteredObjectStore>();
     final ObjectStore store =
         backupStore.objectStore(
             raw -> {
-              final var meteredStore = new MeteredObjectStore(raw, meterRegistry, tags);
+              final var meteredStore =
+                  new MeteredObjectStore(raw, meterRegistry, Tags.of("component", component));
               metered.set(meteredStore);
-              return new TracingObjectStore(meteredStore, openTelemetry);
+              return new TracingObjectStore(meteredStore, openTelemetry, partition, component);
             });
     return new LayeredObjectStore(
         store,
