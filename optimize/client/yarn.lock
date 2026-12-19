@@ -8492,11 +8492,6 @@ fast-diff@^1.1.2:
   resolved "https://registry.yarnpkg.com/fast-diff/-/fast-diff-1.3.0.tgz#ece407fa550a64d638536cd727e129c61616e0f0"
   integrity sha512-VxPP4NqbUjj6MaAOafWeUn2cXWLcCtljklUtZf0Ind4XQ+QPtmA0b18zZy0jIQx+ExRVCR/ZQpBmik5lXshNsw==
 
-fast-equals@^4.0.3:
-  version "4.0.3"
-  resolved "https://registry.yarnpkg.com/fast-equals/-/fast-equals-4.0.3.tgz#72884cc805ec3c6679b99875f6b7654f39f0e8c7"
-  integrity sha512-G3BSX9cfKttjr+2o1O22tYMLq0DPluZnYtq1rXumE1SpL/F/SLIfHx08WYQoWSIpeMYf8sRbJ8++71+v6Pnxfg==
-
 fast-glob@^3.2.9:
   version "3.3.3"
   resolved "https://registry.yarnpkg.com/fast-glob/-/fast-glob-3.3.3.tgz#d06d585ce8dba90a16b0505c543c3ccfb3aeb818"
@@ -13560,7 +13555,7 @@ prompts@^2.0.1, prompts@^2.4.2:
     kleur "^3.0.3"
     sisteransi "^1.0.5"
 
-prop-types@15, prop-types@15.x, prop-types@^15.6.2, prop-types@^15.7.0, prop-types@^15.7.2, prop-types@^15.8.1:
+prop-types@15, prop-types@^15.6.2, prop-types@^15.7.0, prop-types@^15.7.2, prop-types@^15.8.1:
   version "15.8.1"
   resolved "https://registry.yarnpkg.com/prop-types/-/prop-types-15.8.1.tgz#67d87bf1a694f48435cf332c24af10214a3140b5"
   integrity sha512-oj87CgZICdulUohogVAR7AjlC0327U4el4L6eAvOqCeudMDVU0NThNaV+b9Df4dXgSP1gXMTnPdhfe/2qDH5cg==
@@ -13826,13 +13821,10 @@ react-dom@^19.0.0:
   dependencies:
     scheduler "^0.28.0"
 
-react-draggable@^4.4.6, react-draggable@^4.5.0:
-  version "4.7.1"
-  resolved "https://registry.yarnpkg.com/react-draggable/-/react-draggable-4.7.1.tgz#e502c3cfe0cc97d691e12aaa377a975fce097d71"
-  integrity sha512-wa3tzfFnYt3yaZLuyU58fl1TNunfWfBekDgWhZA1+gb2jnp42wZ0ymuopR6M5kqDYmm4hKmzGlcKWjZf3Zb6RQ==
-  dependencies:
-    clsx "^2.1.1"
-    prop-types "^15.8.1"
+react-draggable@^5.0.0:
+  version "5.0.0"
+  resolved "https://registry.yarnpkg.com/react-draggable/-/react-draggable-5.0.0.tgz#2b52a769b41b61df442d427ef37b0206870969b0"
+  integrity sha512-lP1enxAHwAPZZw7Lu/WhuPJKTbSTZAMW/CsR1o6d1d82OMyHodTTjdQQ8eYZFk5B1a0Gm4BlFXkTc21/gZZuXg==
 
 react-error-boundary@6.1.6:
   version "6.1.6"
@@ -13861,17 +13853,13 @@ react-full-screen@^1.1.1:
   dependencies:
     fscreen "^1.0.2"
 
-react-grid-layout@^1.5.2:
-  version "1.5.4"
-  resolved "https://registry.yarnpkg.com/react-grid-layout/-/react-grid-layout-1.5.4.tgz#1a87880be13e6ba4cb0c455e044acdb247d5d87f"
-  integrity sha512-AyScMfqhgRfie9ECXddQeaYmTuNlomDj9SIryF/+vtiwXS6IsxX3cI6CCWbSRXqbAePHW397nPxvnekO5gViPg==
+react-grid-layout@^3.0.0:
+  version "3.1.0"
+  resolved "https://registry.yarnpkg.com/react-grid-layout/-/react-grid-layout-3.1.0.tgz#3f8004277f9f7dd57c8530510fab9ad7ae69a53a"
+  integrity sha512-J7qsuKAMguQbn/L/tTVnyxcaNm4SW7FNS6npYMi0nvf62K+OqXXKkLIFmjvqzpKkU6mzynuCloXRt1YB1Qknug==
   dependencies:
-    clsx "^2.1.1"
-    fast-equals "^4.0.3"
-    prop-types "^15.8.1"
-    react-draggable "^4.4.6"
-    react-resizable "^3.0.5"
-    resize-observer-polyfill "^1.5.1"
+    react-draggable "^5.0.0"
+    react-resizable "^5.0.0"
 
 "react-is-18@npm:react-is@^18.3.1":
   version "18.3.1"
@@ -13939,13 +13927,12 @@ react-remove-scroll@^2.7.2:
     use-callback-ref "^1.3.3"
     use-sidecar "^1.1.3"
 
-react-resizable@^3.0.5:
-  version "3.2.0"
-  resolved "https://registry.yarnpkg.com/react-resizable/-/react-resizable-3.2.0.tgz#09a6f77fcc4d59ca810098f58e46f39376cacef5"
-  integrity sha512-3NKQ0SLZV7rs3LQHeXlOzDSRQfFrkX6TVet77/Qk03zqiZyee37b7N8/gwDJAA8UUjRz7PdWCCy49hcso45SMQ==
+react-resizable@^5.0.0:
+  version "5.0.0"
+  resolved "https://registry.yarnpkg.com/react-resizable/-/react-resizable-5.0.0.tgz#5a66e3bbbc7163fbfe78466a7b72043a7067d433"
+  integrity sha512-+QOIQX4p9ieQN4RrulwIjaCx3ApE5eWjsrxcbZwL1788tyom4cQUhEkcnVG7Lkd7cYU2A1TIO8SFseasL/BTcQ==
   dependencies:
-    prop-types "15.x"
-    react-draggable "^4.5.0"
+    react-draggable "^5.0.0"
 
 react-router-dom@5.3.4:
   version "5.3.4"
