@@ -68,6 +68,9 @@ public interface GroupRepository {
    */
   boolean removeMember(String groupId, GroupMemberDto member);
 
+  /** Removes the member from every group it belongs to, in one request. */
+  void removeMemberFromAllGroups(EntityType memberType, String memberId);
+
   /** Returns the ids of the groups that any of the given members belongs to. */
   Set<String> getGroupIdsOfMembers(EntityType memberType, Collection<String> memberIds);
 }

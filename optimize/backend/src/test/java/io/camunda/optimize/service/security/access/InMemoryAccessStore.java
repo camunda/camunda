@@ -244,6 +244,17 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public void removeMemberFromAllGroups(final EntityType memberType, final String memberId) {
+      members
+          .values()
+          .forEach(
+              list ->
+                  list.removeIf(
+                      member ->
+                          member.memberType() == memberType && member.memberId().equals(memberId)));
+    }
+
+    @Override
     public Set<String> getGroupIdsOfMembers(
         final EntityType memberType, final Collection<String> memberIds) {
       return members.entrySet().stream()
@@ -269,8 +280,30 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public Optional<MappingRuleDto> getByClaim(final String claimName, final String claimValue) {
+      return mappingRules.values().stream()
+          .filter(r -> r.claimName().equals(claimName) && r.claimValue().equals(claimValue))
+          .findFirst();
+    }
+
+    @Override
     public List<MappingRuleDto> getAll() {
       return List.copyOf(mappingRules.values());
+    }
+
+    @Override
+    public Page<MappingRuleDto> search(final int offset, final int limit) {
+      final List<MappingRuleDto> sorted =
+          mappingRules.values().stream()
+              .sorted(Comparator.comparing(MappingRuleDto::mappingRuleId))
+              .toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) sorted.size(),
+          "mappingRuleId",
+          SortOrder.ASC,
+          sorted.stream().skip(offset).limit(limit).toList());
     }
 
     @Override

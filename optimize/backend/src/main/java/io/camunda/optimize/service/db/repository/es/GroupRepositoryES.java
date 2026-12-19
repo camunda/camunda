@@ -252,6 +252,16 @@ public class GroupRepositoryES implements GroupRepository {
   }
 
   @Override
+  public void removeMemberFromAllGroups(final EntityType memberType, final String memberId) {
+    taskRepositoryES.tryDeleteByQueryRequest(
+        and(term(MEMBER_TYPE, memberType.name()), term(MEMBER_ID, memberId)),
+        "memberships of " + memberType + " " + memberId,
+        true,
+        true,
+        GROUP_INDEX_NAME);
+  }
+
+  @Override
   public Set<String> getGroupIdsOfMembers(
       final EntityType memberType, final Collection<String> memberIds) {
     if (memberIds.isEmpty()) {

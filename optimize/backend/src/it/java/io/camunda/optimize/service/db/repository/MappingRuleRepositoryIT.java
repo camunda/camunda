@@ -41,6 +41,28 @@ public class MappingRuleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldReturnOnePageOfMappingRulesOrderedByMappingRuleId() {
+    // given
+    final String prefix = uniqueId();
+    mappingRuleRepository.upsert(new MappingRuleDto(prefix + "-c", "groups", prefix + "c", "C"));
+    mappingRuleRepository.upsert(new MappingRuleDto(prefix + "-a", "groups", prefix + "a", "A"));
+    mappingRuleRepository.upsert(new MappingRuleDto(prefix + "-b", "groups", prefix + "b", "B"));
+
+    // when
+    final var all = mappingRuleRepository.search(0, 1000);
+    final var first = mappingRuleRepository.search(0, 1);
+
+    // then
+    assertThat(all.getResults())
+        .extracting(MappingRuleDto::mappingRuleId)
+        .filteredOn(id -> id.startsWith(prefix))
+        .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
+    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
+    assertThat(first.getResults()).hasSize(1);
+    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+  }
+
+  @Test
   void shouldInsertOnlyWhenNoMappingRuleWithTheIdExists() {
     // given
     final String mappingRuleId = uniqueId();
@@ -73,6 +95,19 @@ public class MappingRuleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // then
     assertThat(mappingRuleRepository.get(deleted.mappingRuleId())).isEmpty();
     assertThat(mappingRuleRepository.getAll()).containsExactly(kept);
+  }
+
+  @Test
+  void shouldFindTheMappingRuleMatchingBothClaimNameAndValue() {
+    // given
+    final String claimValue = uniqueId();
+    final MappingRuleDto matching = new MappingRuleDto(uniqueId(), "groups", claimValue, "A");
+    mappingRuleRepository.upsert(matching);
+    mappingRuleRepository.upsert(new MappingRuleDto(uniqueId(), "roles", claimValue, "B"));
+
+    // when / then
+    assertThat(mappingRuleRepository.getByClaim("groups", claimValue)).contains(matching);
+    assertThat(mappingRuleRepository.getByClaim("groups", uniqueId())).isEmpty();
   }
 
   private static String uniqueId() {
