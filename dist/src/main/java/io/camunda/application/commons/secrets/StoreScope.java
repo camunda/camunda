@@ -12,11 +12,14 @@ import io.camunda.configuration.Secrets.AzureKeyVaultStore;
 import io.camunda.configuration.Secrets.EnvStore;
 import io.camunda.configuration.Secrets.FileStore;
 import io.camunda.configuration.Secrets.GcpSecretManagerStore;
+import io.camunda.configuration.Secrets.HashiCorpVaultStore;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.UnknownHostException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,6 +50,7 @@ record StoreScope(
     @Nullable Path directory) {
 
   private static final int HTTPS_PORT = 443;
+  private static final int HTTP_PORT = 80;
   private static final int MAX_DIRECTORIES_WALKED = 1_000;
   private static final Pattern PROJECT_NUMBER = Pattern.compile("[0-9]+");
   private static final Pattern SECRET_ARN =
@@ -119,6 +123,30 @@ record StoreScope(
         vaultUrl == null ? null : vault(vaultUrl),
         Objects.requireNonNullElse(store.getPathPrefix(), "").toLowerCase(Locale.ROOT),
         container == null ? null : container.toLowerCase(Locale.ROOT));
+  }
+
+  /**
+   * The backend is the server; the prefix is the path Vault is asked for, so that two stores that
+   * spell one path differently are compared: namespace, mount, {@code data/} for KV version 2, then
+   * the path prefix. Vault reads a namespace as part of the request path and routes a path to the
+   * longest mount it starts with, so namespace {@code team} with mount {@code kv} reads what mount
+   * {@code team/kv} reads, a version 1 store with mount {@code kv} and prefix {@code a/} reads what
+   * one with mount {@code kv/a} reads, and one with prefix {@code data/} reads a version 2 store's
+   * entries. Listing a version 2 store asks for {@code metadata/}, which holds no secret value.
+   * Paths are case-sensitive, so they are compared as written.
+   *
+   * <p>Limits, as a check without network calls can't see them: a hostname and its IP address, and
+   * another name, port, proxy route or replica serving the same data, count as different locations.
+   */
+  static StoreScope of(final HashiCorpVaultStore store) {
+    final var address = store.getAddress();
+    final var namespace = store.getNamespace();
+    final var mount = namespace == null ? store.getMount() : namespace + "/" + store.getMount();
+    final var engine = store.getKvVersion() == 2 ? "data/" : "";
+    return new StoreScope(
+        address == null ? null : server(address),
+        mount + "/" + engine + Objects.requireNonNullElse(store.getPathPrefix(), ""),
+        store.getContainerPath());
   }
 
   /** Whether the two stores, of the same type, can read a secret in common. */
@@ -262,6 +290,43 @@ record StoreScope(
     return uri.getHost().toLowerCase(Locale.ROOT)
         + ":"
         + (uri.getPort() == -1 ? HTTPS_PORT : uri.getPort());
+  }
+
+  /**
+   * The server's host, port and path, so that addresses differing only in the scheme, the case of
+   * the host, a trailing dot on it, the spelling of an IPv6 address, an explicit default port or a
+   * trailing slash match. The scheme is left out, as only the port tells two listeners apart. The
+   * path is kept, as a reverse proxy can route paths of one host to different Vaults. An address
+   * that doesn't parse is kept as written, and building its store rejects it.
+   */
+  private static String server(final String address) {
+    final URI uri;
+    try {
+      uri = new URI(address);
+    } catch (final URISyntaxException invalid) {
+      return address;
+    }
+    if (uri.getHost() == null || uri.getScheme() == null) {
+      return address;
+    }
+    final var scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+    final int port =
+        uri.getPort() != -1 ? uri.getPort() : "http".equals(scheme) ? HTTP_PORT : HTTPS_PORT;
+    final var path = Objects.requireNonNullElse(uri.getRawPath(), "").replaceAll("/+$", "");
+    return host(uri.getHost()) + ":" + port + path;
+  }
+
+  private static String host(final String host) {
+    if (host.startsWith("[")) {
+      try {
+        // an IPv6 literal is parsed without a lookup
+        return "[" + InetAddress.getByName(host).getHostAddress() + "]";
+      } catch (final UnknownHostException invalid) {
+        return host;
+      }
+    }
+    final var lower = host.toLowerCase(Locale.ROOT);
+    return lower.endsWith(".") ? lower.substring(0, lower.length() - 1) : lower;
   }
 
   /** Walks the directories below a directory, without following symlinks, looking for one. */

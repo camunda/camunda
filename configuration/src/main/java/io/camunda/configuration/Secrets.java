@@ -47,11 +47,30 @@ import org.springframework.boot.context.properties.NestedConfigurationProperty;
  *   <li>{@code camunda.secrets.stores.azure.<id>.max-retries}
  *   <li>{@code camunda.secrets.stores.azure.<id>.call-timeout}
  *   <li>{@code camunda.secrets.stores.azure.<id>.attempt-timeout}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.address}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.allow-insecure}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.namespace}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.kv-version}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.mount}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.path-prefix}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.container-path}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.field}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.auth-method}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.auth-mount}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.role}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.secret-id-file}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.secret-id-env}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.jwt-path}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.token-file}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.token-env}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.ca-bundle-path}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.call-timeout}
  *   <li>{@code camunda.secrets.internal-config.file.path}
  *   <li>{@code camunda.secrets.internal-config.aws.*}
  *   <li>{@code camunda.secrets.internal-config.gcp.*}
  *   <li>{@code camunda.secrets.internal-config.env.prefix}
  *   <li>{@code camunda.secrets.internal-config.azure.*}
+ *   <li>{@code camunda.secrets.internal-config.hashicorp-vault.*}
  * </ul>
  *
  * <p>Exactly one store per physical tenant is supported, and its {@code <id>} must be {@code
@@ -76,11 +95,12 @@ public class Secrets {
   private static final int MIN_DEFAULT_MAX_CONCURRENCY = 8;
 
   /**
-   * Default upper bound on one call to a cloud secret store, retries included, and on a single
-   * attempt within it. Shared by the AWS, GCP and Azure stores so all are bounded the same way;
-   * mirrored by {@code AwsSecretsManagerStoreConfig#DEFAULT_CALL_TIMEOUT}, {@code
-   * GcpSecretManagerStoreConfig#DEFAULT_CALL_TIMEOUT} and {@code
-   * AzureKeyVaultStoreConfig#DEFAULT_CALL_TIMEOUT} in the store modules, which this module cannot
+   * Default upper bound on one call to a remote secret store, retries included, and on a single
+   * attempt within it. Shared by the AWS, GCP, Azure and HashiCorp Vault stores so all are bounded
+   * the same way; mirrored by {@code AwsSecretsManagerStoreConfig#DEFAULT_CALL_TIMEOUT}, {@code
+   * GcpSecretManagerStoreConfig#DEFAULT_CALL_TIMEOUT}, {@code
+   * AzureKeyVaultStoreConfig#DEFAULT_CALL_TIMEOUT} and {@code
+   * HashiCorpVaultStoreConfig#DEFAULT_CALL_TIMEOUT} in the store modules, which this module cannot
    * depend on. Keep them in sync.
    */
   private static final Duration DEFAULT_CALL_TIMEOUT = Duration.ofSeconds(5);
@@ -249,6 +269,19 @@ public class Secrets {
      */
     private Map<String, AzureKeyVaultStore> azure = new LinkedHashMap<>();
 
+    /**
+     * HashiCorp Vault (or OpenBao) stores reading a KV secrets engine, keyed by store id; the only
+     * supported id is {@code default}. Only one store per physical tenant is supported, across all
+     * store types. Credentials are never set here, only the file or environment variable they are
+     * read from. Empty by default, so no HashiCorp Vault store is configured. Two physical tenants
+     * may point at the same Vault location: that is not refused, so keep tenants apart with Vault
+     * policies. A job store that can read the configuration secrets store's entries is refused,
+     * comparing the path Vault is asked for (namespace, mount, the {@code data/} of KV version 2,
+     * and path prefix); a hostname and its IP address, and another name, port, proxy route or
+     * replica serving the same data, are not recognized as the same location.
+     */
+    private Map<String, HashiCorpVaultStore> hashicorpVault = new LinkedHashMap<>();
+
     public Map<String, FileStore> getFile() {
       return file;
     }
@@ -291,6 +324,18 @@ public class Secrets {
     public void setAzure(final Map<String, AzureKeyVaultStore> azure) {
       this.azure = azure;
     }
+
+    /**
+     * Not validated here: the store checks its settings when it is built, and the caller names the
+     * property.
+     */
+    public Map<String, HashiCorpVaultStore> getHashicorpVault() {
+      return hashicorpVault;
+    }
+
+    public void setHashicorpVault(final Map<String, HashiCorpVaultStore> hashicorpVault) {
+      this.hashicorpVault = hashicorpVault;
+    }
   }
 
   /**
@@ -305,6 +350,7 @@ public class Secrets {
     private @Nullable GcpSecretManagerStore gcp;
     private @Nullable EnvStore env;
     private @Nullable AzureKeyVaultStore azure;
+    private @Nullable HashiCorpVaultStore hashicorpVault;
 
     public @Nullable FileStore getFile() {
       return file;
@@ -349,8 +395,22 @@ public class Secrets {
       this.azure = azure;
     }
 
+    /** Not validated here, see {@link Stores#getHashicorpVault()}. */
+    public @Nullable HashiCorpVaultStore getHashicorpVault() {
+      return hashicorpVault;
+    }
+
+    public void setHashicorpVault(final @Nullable HashiCorpVaultStore hashicorpVault) {
+      this.hashicorpVault = hashicorpVault;
+    }
+
     public boolean isConfigured() {
-      return file != null || aws != null || gcp != null || env != null || azure != null;
+      return file != null
+          || aws != null
+          || gcp != null
+          || env != null
+          || azure != null
+          || hashicorpVault != null;
     }
   }
 
@@ -1199,6 +1259,328 @@ public class Secrets {
         }
       }
       return -1;
+    }
+  }
+
+  /**
+   * Configuration for a HashiCorp Vault (or OpenBao) store reading a KV secrets engine. No
+   * credential is accepted here by design: only the file or environment variable it is read from.
+   * Startup is refused, naming the setting, when a setting can never work or is not safe.
+   */
+  public static class HashiCorpVaultStore {
+
+    /** Mirrored by {@code HashiCorpVaultStoreConfig#DEFAULT_KV_VERSION} in the store module. */
+    private static final int DEFAULT_KV_VERSION = 2;
+
+    /** Mirrored by {@code HashiCorpVaultStoreConfig#DEFAULT_MOUNT} in the store module. */
+    private static final String DEFAULT_MOUNT = "secret";
+
+    /** Mirrored by {@code HashiCorpVaultStoreConfig#DEFAULT_FIELD} in the store module. */
+    private static final String DEFAULT_FIELD = "value";
+
+    /**
+     * Base URL of the HashiCorp Vault or OpenBao server, such as {@code
+     * https://vault.example.com:8200}. Required, with no default. Must be an absolute {@code https}
+     * URL, or {@code http} with {@link #allowInsecure}, without user info, a query or a fragment. A
+     * path is allowed, for a server behind a reverse proxy, without empty, {@code .} or {@code ..}
+     * segments or percent-encoded characters.
+     */
+    private @Nullable String address;
+
+    /**
+     * Allow a plain {@code http} address, for local development only: tokens and secrets then cross
+     * the network unencrypted, and startup logs a warning. Defaults to {@code false}.
+     */
+    private boolean allowInsecure;
+
+    /**
+     * HashiCorp Vault Enterprise or OpenBao namespace, such as {@code team-a}, sent with every
+     * call, signing in included. Must not be blank, start or end with {@code /}, or contain empty,
+     * {@code .} or {@code ..} segments, when set. Not set by default.
+     */
+    private @Nullable String namespace;
+
+    /**
+     * Version of the KV secrets engine at {@link #mount}: {@code 1} or {@code 2}. Defaults to 2.
+     */
+    private int kvVersion = DEFAULT_KV_VERSION;
+
+    /**
+     * Mount path of the KV secrets engine, such as {@code secret} or {@code kv/team-a}. Must not
+     * start or end with {@code /}, or contain empty, {@code .} or {@code ..} segments, {@code ?} or
+     * {@code #}. Defaults to {@code secret}.
+     */
+    private String mount = DEFAULT_MOUNT;
+
+    /**
+     * Path inside the mount under which every entry lives, such as {@code camunda/}. The same rules
+     * as {@link #mount}, except that it may end with {@code /}. Not set by default, so entries live
+     * at the root of the mount. Two physical tenants may use the same location; each then needs its
+     * own Vault role and policy to keep their secrets apart, and must override both {@link #role}
+     * and its credential source, or it signs in with the identity it inherits.
+     */
+    private @Nullable String pathPrefix;
+
+    /**
+     * Opt-in: when set, every reference is a field of this one entry, under {@link #pathPrefix},
+     * instead of its own entry. The same rules as {@link #mount}. Not set by default.
+     */
+    private @Nullable String containerPath;
+
+    /**
+     * Field read from each entry when every reference is its own entry. Must not be blank. Defaults
+     * to {@code value}.
+     */
+    private String field = DEFAULT_FIELD;
+
+    /**
+     * How the store signs in: {@code kubernetes} (with the pod's service account token), {@code
+     * approle}, or {@code token} (for development and testing). Required, with no default. A
+     * credential source of another method ({@code secret-id-*} or {@code token-*}), including one a
+     * physical tenant inherits, is refused at startup. A physical tenant cannot unset a value it
+     * inherits, so tenants can only use another method than the root's when the root sets no
+     * credential source (for example with {@code kubernetes}); otherwise, set the method and its
+     * credential source per tenant instead of at the root. A tenant that switches method also
+     * inherits the root's {@code auth-mount}, so it must override {@code auth-mount} too.
+     */
+    private @Nullable AuthMethod authMethod;
+
+    /**
+     * Mount path of the auth method. The same rules as {@link #mount}. Not set by default, so the
+     * method's conventional path is used: {@code kubernetes}, {@code approle} or {@code token}. A
+     * physical tenant inherits the root's value even when it sets another {@code auth-method}, so a
+     * tenant that switches method must set its own {@code auth-mount} when the root sets one.
+     */
+    private @Nullable String authMount;
+
+    /**
+     * Kubernetes: the Vault role to sign in as. AppRole: the {@code role_id}. Required for both.
+     */
+    private @Nullable String role;
+
+    /**
+     * AppRole: the file holding the {@code secret_id}. Exactly one of this and {@link #secretIdEnv}
+     * is required.
+     */
+    private @Nullable String secretIdFile;
+
+    /**
+     * AppRole: the environment variable holding the {@code secret_id}. Exactly one of this and
+     * {@link #secretIdFile} is required.
+     */
+    private @Nullable String secretIdEnv;
+
+    /**
+     * Kubernetes: the file holding the service account token. Not set by default, so the token
+     * Kubernetes mounts into the pod is used.
+     */
+    private @Nullable String jwtPath;
+
+    /**
+     * Token sign-in: the file holding the token. Exactly one of this and {@link #tokenEnv} is
+     * required.
+     */
+    private @Nullable String tokenFile;
+
+    /**
+     * Token sign-in: the environment variable holding the token. Exactly one of this and {@link
+     * #tokenFile} is required.
+     */
+    private @Nullable String tokenEnv;
+
+    /**
+     * A PEM file with the CA certificates to trust for {@link #address}, instead of the JVM's. Not
+     * set by default, so the JVM's are used.
+     */
+    private @Nullable String caBundlePath;
+
+    /**
+     * Upper bound on connecting to Vault and on waiting for each answer's headers; reading an
+     * answer's body is not bounded. The background secret resolution calls the store from an
+     * IO-bound actor thread shared with every partition's exporter, so a long call there stalls
+     * exporting broker-wide (camunda/camunda#62869). Must be positive. Defaults to 5 seconds.
+     */
+    private Duration callTimeout = DEFAULT_CALL_TIMEOUT;
+
+    public @Nullable String getAddress() {
+      return address;
+    }
+
+    /** Surrounding whitespace, as quoting in YAML or an env var can leave, is stripped. */
+    public void setAddress(final @Nullable String address) {
+      this.address = strip(address);
+    }
+
+    public boolean isAllowInsecure() {
+      return allowInsecure;
+    }
+
+    public void setAllowInsecure(final boolean allowInsecure) {
+      this.allowInsecure = allowInsecure;
+    }
+
+    public @Nullable String getNamespace() {
+      return namespace;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setNamespace(final @Nullable String namespace) {
+      this.namespace = strip(namespace);
+    }
+
+    public int getKvVersion() {
+      return kvVersion;
+    }
+
+    /**
+     * @param kvVersion the configured value, or {@code null}, bound to the default the same way an
+     *     unset property is, so an explicitly empty value does not fail binding
+     */
+    public void setKvVersion(final @Nullable Integer kvVersion) {
+      this.kvVersion = kvVersion == null ? DEFAULT_KV_VERSION : kvVersion;
+    }
+
+    public String getMount() {
+      return mount;
+    }
+
+    /** Stripped as for {@link #setAddress}; {@code null} resets the default. */
+    public void setMount(final @Nullable String mount) {
+      this.mount = mount == null ? DEFAULT_MOUNT : mount.strip();
+    }
+
+    public @Nullable String getPathPrefix() {
+      return pathPrefix;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setPathPrefix(final @Nullable String pathPrefix) {
+      this.pathPrefix = strip(pathPrefix);
+    }
+
+    public @Nullable String getContainerPath() {
+      return containerPath;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setContainerPath(final @Nullable String containerPath) {
+      this.containerPath = strip(containerPath);
+    }
+
+    public String getField() {
+      return field;
+    }
+
+    /** Stripped as for {@link #setAddress}; {@code null} resets the default. */
+    public void setField(final @Nullable String field) {
+      this.field = field == null ? DEFAULT_FIELD : field.strip();
+    }
+
+    public @Nullable AuthMethod getAuthMethod() {
+      return authMethod;
+    }
+
+    public void setAuthMethod(final @Nullable AuthMethod authMethod) {
+      this.authMethod = authMethod;
+    }
+
+    public @Nullable String getAuthMount() {
+      return authMount;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setAuthMount(final @Nullable String authMount) {
+      this.authMount = strip(authMount);
+    }
+
+    public @Nullable String getRole() {
+      return role;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setRole(final @Nullable String role) {
+      this.role = strip(role);
+    }
+
+    public @Nullable String getSecretIdFile() {
+      return secretIdFile;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setSecretIdFile(final @Nullable String secretIdFile) {
+      this.secretIdFile = strip(secretIdFile);
+    }
+
+    public @Nullable String getSecretIdEnv() {
+      return secretIdEnv;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setSecretIdEnv(final @Nullable String secretIdEnv) {
+      this.secretIdEnv = strip(secretIdEnv);
+    }
+
+    public @Nullable String getJwtPath() {
+      return jwtPath;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setJwtPath(final @Nullable String jwtPath) {
+      this.jwtPath = strip(jwtPath);
+    }
+
+    public @Nullable String getTokenFile() {
+      return tokenFile;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setTokenFile(final @Nullable String tokenFile) {
+      this.tokenFile = strip(tokenFile);
+    }
+
+    public @Nullable String getTokenEnv() {
+      return tokenEnv;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setTokenEnv(final @Nullable String tokenEnv) {
+      this.tokenEnv = strip(tokenEnv);
+    }
+
+    public @Nullable String getCaBundlePath() {
+      return caBundlePath;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setCaBundlePath(final @Nullable String caBundlePath) {
+      this.caBundlePath = strip(caBundlePath);
+    }
+
+    public Duration getCallTimeout() {
+      return callTimeout;
+    }
+
+    /**
+     * @param callTimeout the configured value, or {@code null}, bound to the default the same way
+     *     an unset property is, so an explicitly empty value does not leave the store unbounded
+     */
+    public void setCallTimeout(final @Nullable Duration callTimeout) {
+      this.callTimeout = callTimeout == null ? DEFAULT_CALL_TIMEOUT : callTimeout;
+    }
+
+    private static @Nullable String strip(final @Nullable String value) {
+      return value == null ? null : value.strip();
+    }
+
+    /**
+     * How a HashiCorp Vault store signs in; mirrored by {@code
+     * HashiCorpVaultStoreConfig.AuthMethod} in the store module, which this module cannot depend
+     * on.
+     */
+    public enum AuthMethod {
+      KUBERNETES,
+      APPROLE,
+      TOKEN
     }
   }
 }

@@ -43,6 +43,9 @@ final class SecretReferencePropertiesTest {
           Secrets.AwsSecretsManagerStore.class, Set.of("containerSecretId"),
           Secrets.AzureKeyVaultStore.class, Set.of("containerSecretId"),
           Secrets.GcpSecretManagerStore.class, Set.of("containerSecretId"),
+          // where a credential is read from, never the credential itself
+          Secrets.HashiCorpVaultStore.class,
+              Set.of("secretIdFile", "secretIdEnv", "tokenFile", "tokenEnv"),
           KeystoreConfiguration.class, Set.of("keyAlias"),
           OidcConfiguration.class, Set.of("idTokenAlgorithm", "tokenUri"),
           OutboundOidcConfiguration.class, Set.of("tokenUri"));

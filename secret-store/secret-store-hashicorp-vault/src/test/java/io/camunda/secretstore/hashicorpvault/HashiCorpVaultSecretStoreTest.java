@@ -12,7 +12,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.secretstore.SecretErrorCode;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
-import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig.AuthMethod;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -21,8 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class HashiCorpVaultSecretStoreTest {
-
-  private static final String ADDRESS = "https://vault.example.com:8200";
 
   @TempDir private Path tempDir;
 
@@ -77,7 +74,7 @@ final class HashiCorpVaultSecretStoreTest {
     assertThatThrownBy(() -> HashiCorpVaultSecretStore.fromConfig(config(null, empty.toString())))
         // then
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("caBundlePath");
+        .hasMessageContaining("ca-bundle-path");
   }
 
   @Test
@@ -85,8 +82,7 @@ final class HashiCorpVaultSecretStoreTest {
     // given
     try (final var vault = StubVault.http();
         final var clients =
-            new HashiCorpVaultClients(
-                HashiCorpVaultStoreConfig.of(vault.address("http"), AuthMethod.TOKEN));
+            new HashiCorpVaultClients(TestConfig.at(vault.address("http")).build());
         final var store = new HashiCorpVaultSecretStore(new OneByOneSecretResolver(), clients)) {
       final var client = clients.create("store-token");
 
@@ -102,25 +98,9 @@ final class HashiCorpVaultSecretStoreTest {
 
   private static HashiCorpVaultStoreConfig config(
       final @Nullable String containerPath, final @Nullable String caBundlePath) {
-    final var defaults = HashiCorpVaultStoreConfig.of(ADDRESS, AuthMethod.KUBERNETES);
-    return new HashiCorpVaultStoreConfig(
-        defaults.address(),
-        defaults.allowInsecure(),
-        defaults.namespace(),
-        defaults.kvVersion(),
-        defaults.mount(),
-        defaults.pathPrefix(),
-        containerPath,
-        defaults.field(),
-        defaults.authMethod(),
-        defaults.authMount(),
-        "camunda",
-        defaults.secretIdFile(),
-        defaults.secretIdEnv(),
-        defaults.jwtPath(),
-        defaults.tokenFile(),
-        defaults.tokenEnv(),
-        caBundlePath,
-        defaults.callTimeout());
+    final var config = TestConfig.valid().kubernetes("camunda");
+    config.containerPath = containerPath;
+    config.caBundlePath = caBundlePath;
+    return config.build();
   }
 }

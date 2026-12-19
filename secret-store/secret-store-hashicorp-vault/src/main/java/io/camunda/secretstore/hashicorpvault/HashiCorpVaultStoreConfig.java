@@ -8,14 +8,13 @@
 package io.camunda.secretstore.hashicorpvault;
 
 import java.time.Duration;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Configuration for a {@link HashiCorpVaultSecretStore}.
  *
  * <p>No credential is accepted here by design: only where one is read from (a file or an
- * environment variable name). Binding and validating these settings is camunda/camunda#71198.
+ * environment variable name).
  *
  * @param address the base URL of the HashiCorp Vault (or OpenBao) server, for example {@code
  *     https://vault.example.com:8200}
@@ -85,45 +84,29 @@ public record HashiCorpVaultStoreConfig(
    */
   public static final Duration DEFAULT_CALL_TIMEOUT = Duration.ofSeconds(5);
 
-  public HashiCorpVaultStoreConfig {
-    Objects.requireNonNull(address, "address");
-    Objects.requireNonNull(mount, "mount");
-    Objects.requireNonNull(field, "field");
-    Objects.requireNonNull(authMethod, "authMethod");
-    Objects.requireNonNull(authMount, "authMount");
-    Objects.requireNonNull(jwtPath, "jwtPath");
-    // the client derives its timeouts from it, and a zero or negative timeout would disable them
-    if (callTimeout == null || !callTimeout.isPositive()) {
-      throw new IllegalArgumentException("callTimeout must be positive, but was " + callTimeout);
-    }
-  }
-
   /**
-   * Creates a config for the given server and sign-in method with every other setting at its
-   * default: https only, no namespace, KV version 2 mounted at {@code secret}, one entry per
-   * reference with its value in field {@code value}, the method's conventional auth mount, the
-   * pod's service account token for Kubernetes, the JVM's CAs, and a 5 second call timeout.
+   * Checks every setting, so that every path into the store is checked once.
+   *
+   * @throws IllegalArgumentException if a setting can never work or is not safe, naming the setting
+   *     by its property name, such as {@code kv-version}; see {@link HashiCorpVaultSettingsRules}
    */
-  public static HashiCorpVaultStoreConfig of(final String address, final AuthMethod authMethod) {
-    return new HashiCorpVaultStoreConfig(
-        address,
-        false,
-        null,
-        DEFAULT_KV_VERSION,
-        DEFAULT_MOUNT,
-        null,
-        null,
-        DEFAULT_FIELD,
-        authMethod,
-        authMethod.defaultMount(),
-        null,
-        null,
-        null,
-        DEFAULT_JWT_PATH,
-        null,
-        null,
-        null,
-        DEFAULT_CALL_TIMEOUT);
+  public HashiCorpVaultStoreConfig {
+    HashiCorpVaultSettingsRules.address(address, allowInsecure);
+    HashiCorpVaultSettingsRules.namespace(namespace);
+    HashiCorpVaultSettingsRules.kvVersion(kvVersion);
+    HashiCorpVaultSettingsRules.path("mount", mount, false);
+    if (pathPrefix != null) {
+      HashiCorpVaultSettingsRules.path("path-prefix", pathPrefix, true);
+    }
+    if (containerPath != null) {
+      HashiCorpVaultSettingsRules.path("container-path", containerPath, false);
+    }
+    HashiCorpVaultSettingsRules.notBlank("field", field);
+    HashiCorpVaultSettingsRules.path("auth-mount", authMount, false);
+    HashiCorpVaultSettingsRules.signIn(
+        authMethod, role, secretIdFile, secretIdEnv, jwtPath, tokenFile, tokenEnv);
+    HashiCorpVaultSettingsRules.optionalNotBlank("ca-bundle-path", caBundlePath);
+    HashiCorpVaultSettingsRules.callTimeout(callTimeout);
   }
 
   /** How the store signs in to HashiCorp Vault. */
