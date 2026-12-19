@@ -27,7 +27,7 @@ Zeebe provides a few configuration options that influence backpressure.
    By default, this is set to `true`. Can be overridden with the environment
    variable `ZEEBE_BROKER_BACKPRESSURE_USEWINDOWED`.
 3. **algorithm** - Specifies the algorithm that is used to calculate the limit of requests Zeebe can
-   handle. By default, is set to `vegas`.
+   handle. By default, this is set to `aimd`.
    Can be overridden with the environment variable `ZEEBE_BROKER_BACKPRESSURE_ALGORITHM`
    Must be one of the following:
 
@@ -71,6 +71,12 @@ The limit refers to the maximum amount of in-flight requests allowed. When the n
 requests passes this limit backpressure is applied. This limit gets calculated by the configured
 algorithm. When a response listener is triggered it will give a "sample" to the limit algorithm.
 Using these samples the algorithm can calculate a sensible limit.
+
+After backing off, windowed AIMD can recover more than one slot at a time. If the peak in-flight
+count equals the current limit, the mean response time is below half the configured request
+timeout and no sampled requests were reported dropped, AIMD doubles the limit up to its
+configured initial value. Requests rejected at admission are not sampled drops. At or above
+the initial limit, or with windowing disabled, growth remains additive.
 
 For more information about the different algorithms refer to the
 [Camunda Platform 8 Docs](https://docs.camunda.io/docs/self-managed/zeebe-deployment/operations/backpressure/#backpressure-algorithms)

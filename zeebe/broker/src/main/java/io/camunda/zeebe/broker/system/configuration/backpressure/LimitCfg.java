@@ -160,8 +160,9 @@ public final class LimitCfg implements ConfigurationEntry {
         .build();
   }
 
-  private static StabilizingAIMDLimit getAIMD(final AIMDCfg aimdCfg) {
+  private StabilizingAIMDLimit getAIMD(final AIMDCfg aimdCfg) {
     return StabilizingAIMDLimit.newBuilder()
+        .windowedSamples(useWindowed)
         .initialLimit(aimdCfg.getInitialLimit())
         .minLimit(aimdCfg.getMinLimit())
         .maxLimit(aimdCfg.getMaxLimit())
