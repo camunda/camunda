@@ -135,17 +135,20 @@ in angle brackets; the text in them says what goes there.
 - **Length:** keep findings short: two to five lines for "What happens".
 - **Severity and likelihood:** estimates read from the code, not measurements; "Confirm with" is
   what measures them.
+
   *Severity* is the worst outcome the chain in "What happens" reaches:
   - Low: one request fails or is slow and the next one works.
   - Medium: a component loses capacity or stops serving until it recovers by itself, or adds load to
     a struggling cluster.
   - High: a component stops for good until restarted, work is lost or runs twice, or the failure
     spreads to other components.
-  *Likelihood* is what has to happen before the chain starts.
+
+  *Likelihood* is what has to happen before the chain starts:
   - High: the normal path, or any single failed request, is enough.
   - Medium: it needs one of the scenarios in section 3.
   - Low: it needs a scenario plus another condition the code does not make common, such as a
     non-default setting.
+
   For a question, rate both as if the step marked Unsure holds. Never drop or downgrade a finding
   because either is low: they help the reader decide what to look at first, not what is reported.
 - **In a PR:** post each finding as an inline comment on its trigger line, so the location of the
