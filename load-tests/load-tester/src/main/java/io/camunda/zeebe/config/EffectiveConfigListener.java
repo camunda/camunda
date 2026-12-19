@@ -67,6 +67,12 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
           text("use-client-side-load-balancing"),
           text("execution-threads"),
           text("request-timeout"),
+          text("request-timeout-offset"),
+          text("message-time-to-live"),
+          text("max-message-size"),
+          text("max-metadata-size"),
+          text("override-authority"),
+          text("prefix-physical-tenant-path"),
           text("keep-alive"),
           text("connect-timeout"),
           text("tenant-id"),
@@ -81,7 +87,15 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
           text("worker.defaults.poll-interval"),
           text("worker.defaults.auto-complete"),
           text("worker.defaults.stream-enabled"),
-          text("worker.defaults.stream-timeout"));
+          text("worker.defaults.stream-timeout"),
+          text("worker.defaults.stream-inactivity-timeout"),
+          text("worker.defaults.max-retries"),
+          text("worker.defaults.retry-backoff"),
+          text("worker.defaults.with-lease"),
+          text("worker.defaults.force-fetch-all-variables"),
+          text("worker.defaults.tenant-filter"),
+          list("worker.defaults.tenant-ids"),
+          list("worker.defaults.fetch-variables"));
 
   /** Settings of the load tester, relative to {@code load-tester}. */
   static final List<Setting> LOAD_TESTER_SETTINGS =

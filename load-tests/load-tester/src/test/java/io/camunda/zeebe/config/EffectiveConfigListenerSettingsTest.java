@@ -38,7 +38,25 @@ class EffectiveConfigListenerSettingsTest {
       Set.of("camunda.client.primary");
 
   private static final Set<String> CLIENT_SETTINGS_OF_NEWER_RELEASES_ONLY =
-      Set.of("camunda.client.use-client-side-load-balancing", "camunda.client.physical-tenant-id");
+      Set.of(
+          "camunda.client.use-client-side-load-balancing",
+          "camunda.client.physical-tenant-id",
+          "camunda.client.prefix-physical-tenant-path",
+          "camunda.client.worker.defaults.stream-inactivity-timeout",
+          "camunda.client.worker.defaults.with-lease",
+          "camunda.client.worker.defaults.tenant-filter",
+          "camunda.client.worker.defaults.retry-backoff");
+
+  private static final List<String> NOT_PRINTED_CLIENT_SETTINGS =
+      List.of(
+          "camunda.client.auth.",
+          "camunda.client.mtls.",
+          "camunda.client.cloud.",
+          "camunda.client.ca-certificate-path",
+          "camunda.client.deployment.",
+          "camunda.client.cluster-variables.",
+          "camunda.client.use-bare-object-mapper",
+          "camunda.client.worker.override");
 
   @Test
   void shouldPrintOrHideEverySettingOfTheLoadTester() {
@@ -76,6 +94,23 @@ class EffectiveConfigListenerSettingsTest {
     // then
     assertThat(listed).isSubsetOf(existing);
     assertThat(hidden).isSubsetOf(existing);
+  }
+
+  @Test
+  void shouldPrintOrHideEverySettingOfTheClient() {
+    // given
+    final var existing = settingsOf("camunda.client", CamundaClientProperties.class);
+    final var listed = names("camunda.client", EffectiveConfigListener.CLIENT_SETTINGS);
+
+    // when
+    final var unclassified = new TreeSet<>(existing);
+    unclassified.removeAll(listed);
+    unclassified.removeIf(name -> NOT_PRINTED_CLIENT_SETTINGS.stream().anyMatch(name::startsWith));
+
+    // then
+    assertThat(unclassified)
+        .as("settings that EffectiveConfigListener neither prints nor hides")
+        .isEmpty();
   }
 
   @Test
