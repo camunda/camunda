@@ -22,6 +22,7 @@ import io.camunda.security.validation.AuthorizationValidator;
 import io.camunda.security.validation.GroupValidator;
 import io.camunda.security.validation.IdentifierValidator;
 import io.camunda.security.validation.RoleValidator;
+import io.camunda.security.validation.TenantValidator;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -44,6 +45,7 @@ public class AccessStoreValidation {
 
   private final RoleValidator roleValidator;
   private final GroupValidator groupValidator;
+  private final TenantValidator tenantValidator;
   private final AuthorizationValidator authorizationValidator;
   private final CamundaSecurityLibraryProperties securityProperties;
   private final RoleRepository roleRepository;
@@ -65,6 +67,7 @@ public class AccessStoreValidation {
             securityProperties.getCompiledGroupIdValidationPattern());
     roleValidator = new RoleValidator(identifierValidator);
     groupValidator = new GroupValidator(identifierValidator);
+    tenantValidator = new TenantValidator(identifierValidator);
     authorizationValidator = new AuthorizationValidator(identifierValidator);
   }
 
@@ -74,6 +77,10 @@ public class AccessStoreValidation {
 
   public List<String> validateGroup(final String groupId, final String name) {
     return groupValidator.validate(groupId, name);
+  }
+
+  public List<String> validateTenant(final String tenantId, final String name) {
+    return tenantValidator.validateCreate(tenantId, name);
   }
 
   public List<String> validateMembers(

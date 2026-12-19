@@ -17,11 +17,14 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.TenantDto;
+import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryAuthorizations;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryGroups;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryMappingRules;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryRoles;
+import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryTenants;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
@@ -30,6 +33,7 @@ import io.camunda.security.api.model.config.initialization.ConfiguredAuthorizati
 import io.camunda.security.api.model.config.initialization.ConfiguredGroup;
 import io.camunda.security.api.model.config.initialization.ConfiguredMappingRule;
 import io.camunda.security.api.model.config.initialization.ConfiguredRole;
+import io.camunda.security.api.model.config.initialization.ConfiguredTenant;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -45,6 +49,7 @@ class CslAccessStoreInitializerTest {
 
   private final InMemoryRoles roles = new InMemoryRoles();
   private final InMemoryGroups groups = new InMemoryGroups();
+  private final InMemoryTenants tenants = new InMemoryTenants();
   private final InMemoryMappingRules mappingRules = new InMemoryMappingRules();
   private final InMemoryAuthorizations authorizations = new InMemoryAuthorizations();
   private CamundaSecurityLibraryProperties properties;
@@ -56,6 +61,7 @@ class CslAccessStoreInitializerTest {
     properties.getInitialization().setMappingRules(new ArrayList<>());
     properties.getInitialization().setRoles(new ArrayList<>());
     properties.getInitialization().setGroups(new ArrayList<>());
+    properties.getInitialization().setTenants(new ArrayList<>());
     properties.getInitialization().setAuthorizations(new ArrayList<>());
     properties.getInitialization().setDefaultRoles(new LinkedHashMap<>());
   }
@@ -172,6 +178,7 @@ class CslAccessStoreInitializerTest {
             properties,
             new InMemoryRoles(),
             new InMemoryGroups(),
+            new InMemoryTenants(),
             new InMemoryMappingRules(),
             otherInstanceAuthorizations,
             new AccessStoreValidation(properties, roles, groups, mappingRules))
@@ -375,6 +382,93 @@ class CslAccessStoreInitializerTest {
     // the group joins the roles it lists, as the relation lives on the role side
     assertThat(roles.getMembers("analysts"))
         .containsExactly(new RoleMemberDto(EntityType.GROUP, "finance"));
+  }
+
+  @Test
+  void shouldInitializeConfiguredTenantsWithTheirMembers() {
+    // given
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getTenants()
+        .add(
+            new ConfiguredTenant(
+                "finance",
+                "Finance",
+                null,
+                List.of("alice"),
+                List.of("reporting"),
+                List.of("analysts"),
+                List.of("finance-team"),
+                List.of("finance-claim")));
+
+    // when
+    start();
+
+    // then
+    assertThat(tenants.get("finance")).contains(new TenantDto("finance", "Finance", null));
+    assertThat(tenants.getMembers("finance"))
+        .containsExactlyInAnyOrder(
+            new TenantMemberDto(EntityType.USER, "alice"),
+            new TenantMemberDto(EntityType.CLIENT, "reporting"),
+            new TenantMemberDto(EntityType.ROLE, "analysts"),
+            new TenantMemberDto(EntityType.GROUP, "finance-team"),
+            new TenantMemberDto(EntityType.MAPPING_RULE, "finance-claim"));
+  }
+
+  @Test
+  void shouldKeepATenantAndItsMembersAnAdminChanged() {
+    // given a tenant that an admin renamed and emptied of one configured member
+    adminMembers("users", List.of("demo"));
+    tenants.insertIfAbsent(new TenantDto("finance", "Renamed", null));
+    tenants.addMember("finance", new TenantMemberDto(EntityType.USER, "bob"));
+    properties
+        .getInitialization()
+        .getTenants()
+        .add(
+            new ConfiguredTenant(
+                "finance",
+                "Finance",
+                null,
+                List.of("alice"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of()));
+
+    // when
+    start();
+
+    // then the rename stays and the configured member comes back
+    assertThat(tenants.get("finance")).contains(new TenantDto("finance", "Renamed", null));
+    assertThat(tenants.getMembers("finance"))
+        .containsExactlyInAnyOrder(
+            new TenantMemberDto(EntityType.USER, "bob"),
+            new TenantMemberDto(EntityType.USER, "alice"));
+  }
+
+  @Test
+  void shouldRejectATenantIdTheOrchestrationClusterRejectsBeforeWritingAnything() {
+    // given
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getTenants()
+        .add(
+            new ConfiguredTenant(
+                "finance analysts",
+                "Analysts",
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of()));
+
+    // when / then
+    assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
+    assertThat(tenants.getAll()).isEmpty();
+    assertThat(roles.getAll()).isEmpty();
   }
 
   @Test
@@ -687,6 +781,7 @@ class CslAccessStoreInitializerTest {
             properties,
             roles,
             groups,
+            tenants,
             mappingRules,
             authorizations,
             new AccessStoreValidation(properties, roles, groups, mappingRules))
