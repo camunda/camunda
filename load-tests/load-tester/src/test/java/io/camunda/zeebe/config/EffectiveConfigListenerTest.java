@@ -50,6 +50,61 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldDescribeEveryJobWorkerDefault() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.worker.defaults.stream-inactivity-timeout", "45s")
+            .withProperty("camunda.client.worker.defaults.max-retries", "2")
+            .withProperty("camunda.client.worker.defaults.retry-backoff", "300ms")
+            .withProperty("camunda.client.worker.defaults.with-lease", "true")
+            .withProperty("camunda.client.worker.defaults.force-fetch-all-variables", "true")
+            .withProperty("camunda.client.worker.defaults.tenant-filter", "ASSIGNED")
+            .withProperty("camunda.client.worker.defaults.tenant-ids[0]", "tenant-a")
+            .withProperty("camunda.client.worker.defaults.tenant-ids[1]", "tenant-b")
+            .withProperty("camunda.client.worker.defaults.fetch-variables", "first,second");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .contains("camunda.client.worker.defaults.stream-inactivity-timeout=45s")
+        .contains("camunda.client.worker.defaults.max-retries=2")
+        .contains("camunda.client.worker.defaults.retry-backoff=300ms")
+        .contains("camunda.client.worker.defaults.with-lease=true")
+        .contains("camunda.client.worker.defaults.force-fetch-all-variables=true")
+        .contains("camunda.client.worker.defaults.tenant-filter=ASSIGNED")
+        .contains("camunda.client.worker.defaults.tenant-ids=tenant-a,tenant-b")
+        .contains("camunda.client.worker.defaults.fetch-variables=first,second");
+  }
+
+  @Test
+  void shouldDescribeTheMessageAndRequestLimitsOfTheClient() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.request-timeout-offset", "2s")
+            .withProperty("camunda.client.message-time-to-live", "30s")
+            .withProperty("camunda.client.max-message-size", "8MB")
+            .withProperty("camunda.client.max-metadata-size", "16KB")
+            .withProperty("camunda.client.override-authority", "gateway.internal")
+            .withProperty("camunda.client.prefix-physical-tenant-path", "false");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .contains("camunda.client.request-timeout-offset=2s")
+        .contains("camunda.client.message-time-to-live=30s")
+        .contains("camunda.client.max-message-size=8MB")
+        .contains("camunda.client.max-metadata-size=16KB")
+        .contains("camunda.client.override-authority=gateway.internal")
+        .contains("camunda.client.prefix-physical-tenant-path=false");
+  }
+
+  @Test
   void shouldRemoveUserInfoFromAddresses() {
     // given
     final var environment =
@@ -121,7 +176,6 @@ class EffectiveConfigListenerTest {
             "camunda.client.cluster-variables[0]",
             "camunda.client.zeebe.gateway-url",
             "camunda.client.ca-certificate-path",
-            "camunda.client.override-authority",
             "camunda.client.worker.override.task.name",
             "camunda.client.a-credential-of-a-future-release",
             "camunda.clients.query.auth.password",

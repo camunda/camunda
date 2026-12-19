@@ -34,18 +34,18 @@ binder. A setting is therefore found however it is spelled (`rest-address`, `res
 `CAMUNDA_CLIENT_REST_ADDRESS`), a placeholder is resolved, and a setting that is not listed is never
 read, so a credential cannot reach the log, whatever its name or value is. The listed settings are
 the starter, worker, Optimize and monitoring settings of `load-tester`, and per client
-(`camunda.client` and every `camunda.clients.<name>`) its addresses, mode, connection and request
-settings, the authentication method and the job worker defaults. The credential settings of a
-client (`auth` apart from its method, `mtls`, `cluster-variables`, the Optimize client id and
-secret) are not listed.
+(`camunda.client` and every `camunda.clients.<name>`) its addresses, mode, connection, request and
+message settings, the authentication method and every job worker default. Not listed are the
+credentials of a client (`auth` apart from its method, `mtls`, `cloud`, `ca-certificate-path`,
+`cluster-variables`) and of Optimize (client id, client secret and audience), the deployment
+settings of a client and the per-worker overrides (`worker.override`).
 
 The extra BPMN models given as indexed environment variables (`LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_`,
 which Spring Boot cannot bind) are listed as `load-tester.starter.extra-bpmn-models`, read the way the
 starter reads them.
 
-A new setting of the load tester has to be added to the list or hidden in
-`EffectiveConfigListenerSettingsTest`, which fails otherwise. A setting of the client library has to
-be added to the list to show up in the log.
+A new setting of the load tester or of the client has to be added to the list or marked as not
+printed in `EffectiveConfigListenerSettingsTest`, which fails otherwise.
 
 Settings that are not set anywhere do not appear, which is why the HTTP connection pool size of the
 Camunda client is set in `application.yaml`. The job poll interval is not: setting it there would
