@@ -127,6 +127,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static final String STARTER_PREFIX = "load-tester.starter";
   private static final String STARTER_PROFILE = "starter";
   private static final String EXTRA_BPMN_MODELS = STARTER_PREFIX + ".extra-bpmn-models";
+  private static final Bindable<String> TEXT = Bindable.of(String.class);
   private static final Bindable<List<String>> TEXTS = Bindable.listOf(String.class);
   private static final Pattern CLIENT_NAME = Pattern.compile("[a-z0-9-]+");
   private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._/,-]*");
@@ -207,8 +208,12 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   private static Optional<String> value(final Binder binder, final String name) {
     try {
-      final var bound = binder.bind(name, TEXTS);
-      return bound.isBound() ? Optional.of(String.join(",", bound.get())) : Optional.empty();
+      final var text = binder.bind(name, TEXT);
+      if (text.isBound()) {
+        return Optional.of(text.get());
+      }
+      final var entries = binder.bind(name, TEXTS);
+      return entries.isBound() ? Optional.of(String.join(",", entries.get())) : Optional.empty();
     } catch (final RuntimeException e) {
       return Optional.of(MASKED);
     }

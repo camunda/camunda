@@ -271,6 +271,64 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldPrintAValueWithCommasAndSpacesAsItIsConfigured() {
+    // given
+    final var environment =
+        new MockEnvironment().withProperty("load-tester.disabled-queries", "first, second ,,third");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEqualTo("load-tester.disabled-queries=first, second ,,third");
+  }
+
+  @Test
+  void shouldDescribeValuesThatDifferOnlyInTheirSpacesDifferently() {
+    // given
+    final var spaced =
+        new MockEnvironment().withProperty("load-tester.disabled-queries", "first, second");
+    final var tight =
+        new MockEnvironment().withProperty("load-tester.disabled-queries", "first,second");
+
+    // when / then
+    assertThat(EffectiveConfigListener.describe(spaced))
+        .isNotEqualTo(EffectiveConfigListener.describe(tight));
+  }
+
+  @Test
+  void shouldDescribeTheExtraBpmnModelsOfIndexedProperties() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.extra-bpmn-models[0]", "bpmn/first.bpmn")
+            .withProperty("load-tester.starter.extra-bpmn-models[1]", "bpmn/second.bpmn");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .isEqualTo("load-tester.starter.extra-bpmn-models=bpmn/first.bpmn,bpmn/second.bpmn");
+  }
+
+  @Test
+  void shouldDescribeTheExtraBpmnModelsOfACommaSeparatedValueAsItIsConfigured() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty(
+                "load-tester.starter.extra-bpmn-models", "bpmn/first.bpmn, bpmn/second.bpmn");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description)
+        .isEqualTo("load-tester.starter.extra-bpmn-models=bpmn/first.bpmn, bpmn/second.bpmn");
+  }
+
+  @Test
   void shouldDescribeTheSettingsOfEachNamedClient() {
     // given
     final var environment =
