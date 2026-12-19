@@ -1,0 +1,32 @@
+{
+  "scopePaths": ["optimize/", "optimize-distro/"],
+  "productionPatterns": ["^optimize/(?!client/).*src/main/java/.+\\.java$"],
+  "testPatterns": ["^optimize/(?!client/).*src/(test|it)/java/.+\\.java$"],
+  "featureDir": "optimize/features",
+  "protectedPaths": ["optimize/scripts/harness/", ".claude/settings.json"],
+  "ticket": {
+    "repo": "camunda/camunda",
+    "requiredSections": ["Description", "Motivation", "Acceptance criteria"],
+    "unresolvedMarkers": ["\\bTBD\\b", "\\bTBC\\b", "\\bTODO\\b", "\\?\\?\\?", "^\\s*(?:[-*]\\s*)?Open:", "not decided", "undecided", "to be decided", "to be confirmed", "to be defined", "still open"],
+    "vagueStepWords": ["should", "appropriate", "appropriately", "properly", "correctly", "as expected", "as needed", "if needed", "etc", "e\\.g\\.", "and/or", "various", "reasonable", "might", "maybe", "possibly", "usually"]
+  },
+  "test": {
+    "java": "21",
+    "unit": ["./mvnw", "-B", "test", "-pl", "{module}", "-Dtest={classes}", "-Dskip.fe.build", "-DskipChecks", "-Dsurefire.failIfNoSpecifiedTests=false"],
+    "integration": ["./mvnw", "-B", "verify", "-pl", "{module}", "-Pccsm-it", "-Dskip.docker", "-Dskip.fe.build", "-DskipChecks", "-Dskip.unit.tests", "-Dit.test.includedGroups=ccsm-test", "-Ddatabase.type=elasticsearch", "-Dit.test={classes}", "-Dfailsafe.failIfNoSpecifiedTests=false"],
+    "timeoutSeconds": 1800
+  },
+  "review": {
+    "maxFixRounds": 2,
+    "maxStopBlocks": 3,
+    "timeoutSeconds": 1200,
+    "command": ["claude", "-p", "--output-format", "json"]
+  },
+  "mutation": {
+    "base": "origin/main",
+    "blocking": true,
+    "acceptedFile": "optimize/scripts/harness/mutation-accepted.json",
+    "command": ["./mvnw", "-B", "-pl", "{module}", "test-compile", "org.pitest:pitest-maven:mutationCoverage", "-DskipTests=false", "-Dskip.fe.build", "-DskipChecks", "-Dpit.targetClasses={classes}", "-Dpit.targetTests={tests}"],
+    "timeoutSeconds": 3600
+  }
+}

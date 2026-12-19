@@ -12,6 +12,12 @@
   <name>Optimize Backend</name>
 
   <dependencies>
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit</artifactId>
+      <scope>test</scope>
+    </dependency>
+
     <!-- Logging dependencies -->
 
     <!-- this is necessary. Dependency:analyze error suppressed -->
