@@ -955,14 +955,17 @@ public class PassiveRole extends InactiveRole {
 
         final boolean failedToAppend = tryToAppend(future, entry, index, lastEntry);
         if (failedToAppend) {
-          try {
-            flush(lastLogIndex - 1, request.prevLogIndex());
-          } catch (final Exception e) {
-            log.warn(
-                "Failed to flush when append failed: lastFlushedIndex={}, prevEntryIndex={}",
-                lastLogIndex - 1,
-                request.prevLogIndex());
-          }
+          final long appendedIndex = lastLogIndex - 1;
+          flush(appendedIndex, request.prevLogIndex())
+              .exceptionally(
+                  error -> {
+                    log.warn(
+                        "Failed to flush when append failed: appendedIndex={}, prevEntryIndex={}",
+                        appendedIndex,
+                        request.prevLogIndex(),
+                        error);
+                    return null;
+                  });
           return;
         }
 
@@ -999,33 +1002,75 @@ public class PassiveRole extends InactiveRole {
         role() == RaftServer.Role.PASSIVE ? raft.getLog().getLastIndex() : lastLogIndex;
     raft.setFirstCommitIndex(request.commitIndex(), agreedPersistedIndex);
 
-    try {
-      //     Make sure all entries are flushed before ack to ensure we have persisted what we
-      //     acknowledge
-      flush(lastLogIndex, request.prevLogIndex());
-    } catch (final Exception e) {
-      log.warn(
-          "Failed to flush appended entries to the log, cannot guarantee durability; leader will retry the append operation",
-          e);
-      // Flush failed, return error to the leader so we can retry.
-      failAppend(request.prevLogIndex(), future);
+    final long appendedIndex = lastLogIndex;
+    final var flushed = flush(appendedIndex, request.prevLogIndex());
+    if (flushed.isDone()) {
+      try {
+        flushed.join();
+      } catch (final RuntimeException error) {
+        log.warn("Failed to flush appended entries, leader will retry", error);
+        failAppend(request.prevLogIndex(), future);
+        return;
+      }
+      commitAndAcknowledge(appendedIndex, commitIndex, future);
       return;
     }
 
-    // Update the context commit and global indices.
-    final long previousCommitIndex = raft.setCommitIndex(commitIndex);
-    if (previousCommitIndex < commitIndex) {
-      log.trace("Committed entries up to index {}", commitIndex);
-    }
-
-    // Return a successful append response.
-    succeedAppend(lastLogIndex, future);
+    raft.trackPendingAppend(future);
+    flushed.whenComplete(
+        (ignored, error) ->
+            raft.getThreadContext()
+                .execute(
+                    () -> {
+                      if (future.isDone() || !checkTerm(request, future)) {
+                        return;
+                      }
+                      if (error != null) {
+                        log.warn("Failed to flush appended entries, leader will retry", error);
+                        failAppend(request.prevLogIndex(), future);
+                        return;
+                      }
+                      // A reset (including a failed snapshot install) can move the log start and
+                      // hence its flushed index past records that no longer exist.
+                      final var log = raft.getLog();
+                      if (appendedIndex < log.getFirstIndex()
+                          || appendedIndex > log.getLastFlushedIndex()) {
+                        failAppend(log.getLastIndex(), future);
+                        return;
+                      }
+                      commitAndAcknowledge(appendedIndex, commitIndex, future);
+                    }));
   }
 
-  private void flush(final long lastFlushedIndex, final long previousEntryIndex)
-      throws FlushException {
-    if (lastFlushedIndex > previousEntryIndex) {
-      raft.getLog().flush();
+  private void commitAndAcknowledge(
+      final long lastLogIndex,
+      final long commitIndex,
+      final CompletableFuture<AppendResponse> future) {
+    try {
+      final long previousCommitIndex = raft.setCommitIndex(commitIndex);
+      if (previousCommitIndex < commitIndex) {
+        log.trace("Committed entries up to index {}", commitIndex);
+      }
+      succeedAppend(lastLogIndex, future);
+    } catch (final Throwable failure) {
+      // Finish the response before the Raft thread handles the failure and deactivates the node.
+      future.completeExceptionally(failure);
+      throw failure;
+    }
+  }
+
+  private CompletableFuture<Void> flush(final long lastLogIndex, final long previousEntryIndex) {
+    // A success response acknowledges all records up to the last log index, not only those this
+    // request appended, so all of them must be durable. Records appended by an earlier request may
+    // not be, e.g. if flushing them failed, or if their flush is still in progress.
+    if (lastLogIndex <= previousEntryIndex && lastLogIndex <= raft.getLog().getLastFlushedIndex()) {
+      return CompletableFuture.completedFuture(null);
+    }
+
+    try {
+      return raft.getLog().flush(lastLogIndex);
+    } catch (final Exception e) {
+      return CompletableFuture.failedFuture(e);
     }
   }
 
