@@ -25,14 +25,12 @@ import io.camunda.migration.es9.es.TestFences;
 import io.camunda.migration.es9.migrate.MigrateExecutor.CleanupResult;
 import io.camunda.migration.es9.model.Group;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /** Runs the cleanup of {@code migrate} against Elasticsearch 8.19 with ES 7-created indices. */
 final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
@@ -68,8 +66,8 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
           FULL_PROCESS_INSTANCE, "{\"a\":1}");
 
   @BeforeAll
-  static void createPre8IndicesOnEs7ThenStartEs8(@TempDir final Path repository) throws Exception {
-    start(new Fixtures(FIXTURES, STREAMS, "*"), repository);
+  static void createPre8IndicesOnEs7ThenStartEs8() throws Exception {
+    start(new Fixtures(FIXTURES, STREAMS, "*"));
   }
 
   @AfterEach
