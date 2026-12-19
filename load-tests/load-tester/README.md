@@ -61,7 +61,9 @@ A value is printed only when it is plain text (letters, digits, spaces and `._/,
 otherwise `****`, so it cannot hold a line break. The value of an address is printed as scheme, host
 and port, with its path shown as `/****` unless it is empty or `/`. It is `****` when it has no
 scheme or host, a port above 65535, or an `@` that is not its single user info separator, and so is
-a value that cannot be resolved.
+a value that cannot be resolved. The entries of a list setting (the extra BPMN models, the tenant ids
+and the variables to fetch) are printed separated by commas, so a list with an entry that holds a
+comma is `****` as a whole: its entries could not be told apart in the line.
 
 The value of a listed setting is printed as the application resolves it. A credential written into a
 listed setting, or a placeholder in it that points at one (`${camunda.client.auth.client-secret}`
