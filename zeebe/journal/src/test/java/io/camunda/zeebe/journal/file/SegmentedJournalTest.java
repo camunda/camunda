@@ -1653,6 +1653,44 @@ class SegmentedJournalTest {
   }
 
   @Test
+  void shouldNotAdvanceTheFlushedIndexWhenCloseOvertakesAFlush() throws FlushException {
+    // given - the close-time force fails. A force on an already closed segment returns normally.
+    journalFactory = new TestJournalFactory(2);
+    final var segments = spy(journalFactory.segmentsManager(directory));
+    journal = spy(journalFactory.journal(segments));
+    journal.append(journalFactory.entry());
+    journal.flush();
+    journal.append(journalFactory.entry());
+    final var segment = spy(journal.getLastSegment());
+    final var tail = new TreeMap<Long, Segment>();
+    tail.put(1L, segment);
+    doReturn(tail).when(segments).getTailSegments(anyLong());
+    Mockito.doThrow(new FlushException(new IOException("close-time force failed")))
+        .doNothing()
+        .when(segment)
+        .flush();
+
+    // when - close after the initial open check, before the flush takes the read lock
+    doAnswer(
+            invocation -> {
+              final var empty = invocation.callRealMethod();
+              assertThat(journal.rwlock().isReadLocked()).isFalse();
+              journal.close();
+              return empty;
+            })
+        .doCallRealMethod()
+        .when(journal)
+        .isEmpty();
+    journal.flush();
+
+    // then - do not retry the force on unmapped memory or publish the unforced entry
+    assertThat(journal.isOpen()).isFalse();
+    assertThat(journal.getLastFlushedIndex()).isOne();
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isOne();
+    Mockito.verify(segment).flush();
+  }
+
+  @Test
   void shouldCloseSegmentsWhileHoldingWriteLock() {
     // given
     journalFactory = new TestJournalFactory("test", 2);

@@ -179,8 +179,11 @@ public final class SegmentedJournal implements Journal {
       // reset, all operations which do not run often, and not on the hot path.
       final var stamp = rwlock.readLock();
       try {
-        // also stores the last flushed index, which must happen under the lock as well
-        writer.flush();
+        // Close can unmap the segments between the fast path above and acquiring the lock.
+        // Never force a closed segment: it can ignore the failure and falsely advance the index.
+        if (isOpen()) {
+          writer.flush();
+        }
       } finally {
         rwlock.unlockRead(stamp);
       }

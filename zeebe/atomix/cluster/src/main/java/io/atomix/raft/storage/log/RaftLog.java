@@ -134,6 +134,11 @@ public final class RaftLog implements Closeable {
     return flusher.isDirect();
   }
 
+  /** Whether a durable flush can progress while the Raft thread continues replicating. */
+  public boolean flushesAsynchronously() {
+    return flusher instanceof CoalescedFlusher;
+  }
+
   public long getFirstIndex() {
     return journal.getFirstIndex();
   }
@@ -205,6 +210,7 @@ public final class RaftLog implements Closeable {
                This situation probably requires manual intervention to resume operations""",
               index, commitIndex));
     }
+    flusher.onLogTruncation(index - 1);
     try {
       journal.reset(index);
     } finally {
@@ -224,11 +230,17 @@ public final class RaftLog implements Closeable {
                This situation probably requires manual intervention to resume operations""",
               index, commitIndex));
     }
+    flusher.onLogTruncation(index);
     journal.deleteAfter(index);
     lastAppendedEntry = null;
 
-    // we have to flush here to ensure the truncated log is represented properly
-    flushSync(index);
+    // Truncation changes the segment even when the retained index is already durable.
+    // Don't let the coalesced flusher skip persisting that change.
+    if (flushesAsynchronously()) {
+      forceFlush();
+    } else {
+      flushSync(index);
+    }
   }
 
   /**
@@ -267,6 +279,8 @@ public final class RaftLog implements Closeable {
 
   @Override
   public void close() {
+    // Journal close waits for in-flight forces under its write lock. Stopping the worker first
+    // could interrupt a metadata write and close the shared file channel before the final flush.
     CloseHelper.closeAll(
         error -> LOGGER.warn("Unexpected error while closing the Raft log", error),
         journal,
