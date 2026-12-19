@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.2",
-    "@vercel/ncc": "0.45.0",
+    "@vercel/ncc": "0.45.1",
     "tsx": "4.23.16",
     "typescript": "5.9.3"
   }
