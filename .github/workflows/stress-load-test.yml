@@ -38,7 +38,7 @@ on:
         default: ""
         required: false
       load-test-setup-helm-values:
-        description: 'Additional Helm values for the load-test-setup chart, passed through to camunda-load-test.yml'
+        description: 'Additional Helm values for the load-test-setup chart, appended to load-test-load of the setup job'
         type: string
         default: ""
         required: false
@@ -79,7 +79,7 @@ on:
         default: ""
         required: false
       load-test-setup-helm-values:
-        description: 'Additional Helm values for the load-test-setup chart'
+        description: 'Additional Helm values for the load-test-setup chart, appended to load-test-load of the setup job'
         default: ""
         required: false
       build-frontend:
@@ -108,6 +108,10 @@ env:
   SOAK_SECONDS: 2700 # 15-min warmup + the 30-min metrics window, same as the PR load test
 
 jobs:
+  # Every setup job passes the Elasticsearch disk and load-test-setup-helm-values through load-test-load,
+  # which common.mk appends to the load-test-setup chart install (the last --set wins, so the input can
+  # override the disk). The 8.8 and 8.9 workflows have no load-test-setup-helm-values input. A stress test
+  # runs about an hour, so it does not need the chart's large default disk.
   setup:
     name: Setup
     if: inputs.stable-branch == ''
@@ -121,8 +125,7 @@ jobs:
       scenario: stress
       build-frontend: ${{ inputs.build-frontend }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      load-test-load: ${{ inputs.load-test-load }}
-      load-test-setup-helm-values: ${{ inputs.load-test-setup-helm-values }}
+      load-test-load: ${{ inputs.load-test-load }} ${{ inputs.secondary-storage-type == 'elasticsearch' && '--set elasticsearch.storage.requests=64Gi' || '' }} ${{ inputs.load-test-setup-helm-values }}
 
   # A `uses:` path cannot be dynamic, so each stable branch has its own setup job, and one runs per call.
   # enable-optimize is off without secondary storage, as newLoadTest.sh then skips Optimize's values file.
@@ -140,7 +143,7 @@ jobs:
       build-frontend: ${{ inputs.build-frontend }}
       enable-optimize: ${{ inputs.secondary-storage-type != 'none' }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      load-test-load: ${{ inputs.load-test-load }}
+      load-test-load: ${{ inputs.load-test-load }} ${{ inputs.secondary-storage-type == 'elasticsearch' && '--set elasticsearch.storage.requests=64Gi' || '' }} ${{ inputs.load-test-setup-helm-values }}
 
   setup-89:
     name: Setup (stable/8.9)
@@ -156,7 +159,7 @@ jobs:
       build-frontend: ${{ inputs.build-frontend }}
       enable-optimize: ${{ inputs.secondary-storage-type != 'none' }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      load-test-load: ${{ inputs.load-test-load }}
+      load-test-load: ${{ inputs.load-test-load }} ${{ inputs.secondary-storage-type == 'elasticsearch' && '--set elasticsearch.storage.requests=64Gi' || '' }} ${{ inputs.load-test-setup-helm-values }}
 
   setup-810:
     name: Setup (stable/8.10)
@@ -172,8 +175,7 @@ jobs:
       build-frontend: ${{ inputs.build-frontend }}
       enable-optimize: ${{ inputs.secondary-storage-type != 'none' }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
-      load-test-load: ${{ inputs.load-test-load }}
-      load-test-setup-helm-values: ${{ inputs.load-test-setup-helm-values }}
+      load-test-load: ${{ inputs.load-test-load }} ${{ inputs.secondary-storage-type == 'elasticsearch' && '--set elasticsearch.storage.requests=64Gi' || '' }} ${{ inputs.load-test-setup-helm-values }}
 
   # Joins the setup jobs and waits for the pods, so the soak starts when the load test is running.
   # The jobs below use an explicit `!cancelled()`: the implicit success() would skip them because
