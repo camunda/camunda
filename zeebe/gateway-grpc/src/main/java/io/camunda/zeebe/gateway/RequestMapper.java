@@ -437,7 +437,7 @@ public final class RequestMapper extends RequestUtil {
     return new BrokerActivateJobsRequest(grpcRequest.getType())
         .setTimeout(grpcRequest.getTimeout())
         .setWorker(grpcRequest.getWorker())
-        .setMaxJobsToActivate(grpcRequest.getMaxJobsToActivate())
+        .setMaxJobsToActivate(ensureMaxJobsToActivateValid(grpcRequest.getMaxJobsToActivate()))
         .setVariables(grpcRequest.getFetchVariableList())
         .setTenantIds(tenantIds)
         .setTenantFilter(tenantFilter)
@@ -639,6 +639,17 @@ public final class RequestMapper extends RequestUtil {
         .setWithLease(request.getWithLease());
 
     return jobActivationProperties;
+  }
+
+  // the broker rejects this too, but the gateway never gets that far: a request for fewer than one
+  // job has nothing left to ask any partition for, so it is completed as "no jobs activated"
+  private static int ensureMaxJobsToActivateValid(final int maxJobsToActivate) {
+    if (maxJobsToActivate < 1) {
+      throw new IllegalArgumentException(
+          "Expected to activate job batch with max jobs to activate to be greater than zero, but it was '%d'"
+              .formatted(maxJobsToActivate));
+    }
+    return maxJobsToActivate;
   }
 
   private static String ensureVersionTagValid(final String versionTag) {

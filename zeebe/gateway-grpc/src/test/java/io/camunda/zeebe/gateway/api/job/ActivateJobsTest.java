@@ -197,6 +197,40 @@ public final class ActivateJobsTest {
     }
 
     @Test
+    public void shouldRejectNonPositiveMaxJobsToActivate() {
+      // given
+      final ActivateJobsStub stub = new ActivateJobsStub();
+      stub.registerWith(brokerClient);
+
+      final String jobType = "testJob";
+      stub.addAvailableJobs(jobType, 6);
+
+      for (final int maxJobsToActivate : new int[] {0, -1, -100}) {
+        final ActivateJobsRequest request =
+            ActivateJobsRequest.newBuilder()
+                .setType(jobType)
+                .setWorker("testWorker")
+                .setTimeout(Duration.ofMinutes(1).toMillis())
+                .setMaxJobsToActivate(maxJobsToActivate)
+                // long polling off, so that an accepted request fails this test right away
+                // instead of waiting on the long polling timer
+                .setRequestTimeout(-1)
+                .build();
+
+        // when/then
+        assertThatThrownBy(() -> client.activateJobs(request).hasNext())
+            .describedAs("maxJobsToActivate '%d'", maxJobsToActivate)
+            .isInstanceOf(StatusRuntimeException.class)
+            .extracting(t -> ((StatusRuntimeException) t).getStatus().getCode())
+            .isEqualTo(Status.INVALID_ARGUMENT.getCode());
+      }
+
+      assertThat(brokerClient.getBrokerRequests())
+          .describedAs("rejected requests are not sent to the broker")
+          .isEmpty();
+    }
+
+    @Test
     public void shouldDefaultToProvidedTenantFilterAndDefaultTenantWhenMultiTenancyDisabled() {
       // given
       final ActivateJobsStub stub = new ActivateJobsStub();
