@@ -59,7 +59,12 @@ public final class ElasticsearchReaderUtil {
               OptimizeSearchRequestBuilderES.of(
                   s -> {
                     final var request =
-                        s.optimizeIndex(esClient, indexName).query(query).from(offset).size(limit);
+                        s.optimizeIndex(esClient, indexName)
+                            .query(query)
+                            .from(offset)
+                            .size(limit)
+                            // an exact total, not one capped at 10,000
+                            .trackTotalHits(t -> t.enabled(true));
                     sortFields.forEach(
                         field ->
                             request.sort(o -> o.field(f -> f.field(field).order(SortOrder.Asc))));
