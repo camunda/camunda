@@ -53,9 +53,10 @@ Settings that are not set anywhere do not appear, which is why the HTTP connecti
 Camunda client is set in `application.yaml`. The job poll interval is not: setting it there would
 disable its deprecated aliases, which the client library maps to it only when it is not set. It
 therefore appears when it is set under its name or under one of its aliases, and not otherwise. The
-maximum number of in-flight requests of the starter is derived from
-`load-tester.starter.workload-model` and `load-tester.starter.rate`, so the starter adds it as
-`load-tester.starter.max-in-flight-requests`.
+maximum number of in-flight requests of the starter is derived, so the starter adds it as
+`load-tester.starter.max-in-flight-requests`: it is the rate per second for the closed workload
+model and ten times that for the open one, and the rate per second is `load-tester.starter.rate`
+over `load-tester.starter.rate-duration`.
 
 A value is printed only when it is plain text (letters, digits, spaces and `._/,-`), and is
 otherwise `****`, so it cannot hold a line break. The value of an address is printed as scheme, host
