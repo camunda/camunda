@@ -26,6 +26,7 @@ import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.impl.DefaultRaftServer;
 import io.atomix.raft.partition.impl.RaftPartitionServer;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
@@ -39,7 +40,9 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,7 +60,7 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   private final Set<RaftRoleChangeListener> deferredRoleChangeListeners =
       new CopyOnWriteArraySet<>();
   private final PartitionMetadata partitionMetadata;
-  private RaftPartitionServer server;
+  private volatile RaftPartitionServer server;
 
   public RaftPartition(
       final PartitionMetadata partitionMetadata,
@@ -114,8 +117,8 @@ public final class RaftPartition implements Partition, HealthMonitorable {
       final ReceivableSnapshotStore snapshotStore,
       final Map<MemberId, RaftMember.Type> members) {
     if (members.containsKey(managementService.getMembershipService().getLocalMember().id())) {
-      initServer(managementService, snapshotStore);
-      return server.bootstrap(members).thenApply(v -> this);
+      return startNewServer(
+          managementService, snapshotStore, startedServer -> startedServer.bootstrap(members));
     }
     return CompletableFuture.completedFuture(this);
   }
@@ -128,8 +131,78 @@ public final class RaftPartition implements Partition, HealthMonitorable {
       final RaftMember.Type type,
       final PartitionManagementService managementService,
       final ReceivableSnapshotStore snapshotStore) {
+    return startNewServer(
+        managementService, snapshotStore, startedServer -> startedServer.join(type));
+  }
+
+  /**
+   * Starts the partition without a configuration, see {@link
+   * io.atomix.raft.RaftServer#startWithoutConfiguration()}.
+   */
+  public CompletableFuture<RaftPartition> startWithoutConfiguration(
+      final PartitionManagementService managementService,
+      final ReceivableSnapshotStore snapshotStore) {
+    return startNewServer(
+        managementService, snapshotStore, RaftPartitionServer::startWithoutConfiguration);
+  }
+
+  /**
+   * Replaces the server of the partition with a new one and starts it. It fails at once while a
+   * server of the partition's directory is not shut down: creating the new server would already
+   * open the files that the running server writes. If the start fails, the new server is stopped
+   * and the previous server, if there is one, stays the server of the partition.
+   */
+  private CompletableFuture<RaftPartition> startNewServer(
+      final PartitionManagementService managementService,
+      final ReceivableSnapshotStore snapshotStore,
+      final Function<RaftPartitionServer, CompletableFuture<RaftPartitionServer>> start) {
+    if (DefaultRaftServer.isDirectoryInUse(dataDirectory)) {
+      return CompletableFuture.failedFuture(
+          new IllegalStateException("A server is still running on " + dataDirectory));
+    }
+    return replaceServer(managementService, snapshotStore, start);
+  }
+
+  private synchronized CompletableFuture<RaftPartition> replaceServer(
+      final PartitionManagementService managementService,
+      final ReceivableSnapshotStore snapshotStore,
+      final Function<RaftPartitionServer, CompletableFuture<RaftPartitionServer>> start) {
+    final var previous = server;
     initServer(managementService, snapshotStore);
-    return server.join(type).thenApply(v -> this);
+    final var startedServer = server;
+    CompletableFuture<RaftPartitionServer> startup;
+    try {
+      startup = start.apply(startedServer);
+    } catch (final RuntimeException e) {
+      startup = CompletableFuture.failedFuture(e);
+    }
+    return startup
+        .handle((started, error) -> error)
+        .thenCompose(
+            error -> {
+              if (error == null) {
+                return CompletableFuture.completedFuture(this);
+              }
+              // the failed server holds the directory and its handlers until it is stopped
+              return startedServer
+                  .stop()
+                  .<RaftPartition>handle(
+                      (stopped, stopError) -> {
+                        synchronized (RaftPartition.this) {
+                          // without a previous server, the stopped one stays: the partition is
+                          // still asked for its health and its role after a failed start
+                          if (server == startedServer && previous != null) {
+                            server = previous;
+                          }
+                        }
+                        if (stopError != null) {
+                          error.addSuppressed(stopError);
+                        }
+                        throw error instanceof final CompletionException e
+                            ? e
+                            : new CompletionException(error);
+                      });
+            });
   }
 
   public CompletableFuture<RaftPartition> leave() {
@@ -221,7 +294,7 @@ public final class RaftPartition implements Partition, HealthMonitorable {
             });
   }
 
-  private CompletableFuture<Void> closeServer() {
+  private synchronized CompletableFuture<Void> closeServer() {
     if (server != null) {
       return server.stop();
     }

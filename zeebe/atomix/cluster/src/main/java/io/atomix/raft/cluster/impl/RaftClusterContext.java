@@ -32,6 +32,7 @@ import io.atomix.raft.utils.JointConsensusVoteQuorum;
 import io.atomix.raft.utils.SimpleVoteQuorum;
 import io.atomix.raft.utils.VoteQuorum;
 import io.camunda.zeebe.util.VisibleForTesting;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -56,6 +57,7 @@ import org.slf4j.LoggerFactory;
 public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private static final Logger LOGGER = LoggerFactory.getLogger(RaftClusterContext.class);
 
+  private static final SecureRandom INCARNATIONS = new SecureRandom();
   private final RaftContext raft;
   private final DefaultRaftMember localMember;
   private final Map<MemberId, RaftMemberContext> remoteMemberContexts = new HashMap<>();
@@ -71,6 +73,8 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private volatile Long localIncarnation;
   // Until the server starts, it takes no part in Raft: see RaftContext#acceptRequest.
   private volatile boolean started;
+  // True from the start without a configuration until a configuration has the member.
+  private volatile boolean startedWithoutConfiguration;
 
   public RaftClusterContext(final MemberId localMemberId, final RaftContext raft) {
     final Instant time = Instant.now();
@@ -140,6 +144,59 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
             });
 
     return bootstrapFuture;
+  }
+
+  /**
+   * Starts this server without a configuration, see {@code RaftServer#startWithoutConfiguration}.
+   *
+   * <p>Only a stored configuration can say that the server was admitted: it is stored once
+   * committed, and this server accepts only a configuration with its own incarnation. A
+   * configuration entry of the log can be one that the leader replicated from before this life,
+   * with an earlier incarnation of the member as a voter.
+   */
+  public CompletableFuture<Void> startWithoutConfiguration() {
+    final var started = new CompletableFuture<Void>();
+    raft.getThreadContext()
+        .execute(
+            () -> {
+              try {
+                start(newIncarnation());
+                reloadStoredConfiguration();
+                if (hasLocalMember(configuration)) {
+                  reloadConfigurationFromLog();
+                } else {
+                  localMember.update(Type.INACTIVE, Instant.now());
+                  startedWithoutConfiguration = true;
+                }
+                raft.transition(localMember.getType());
+                completeStart();
+                started.complete(null);
+              } catch (final Exception e) {
+                started.completeExceptionally(e);
+              }
+            });
+    return started;
+  }
+
+  /** Never 0, the incarnation of the members that a cluster starts with. */
+  private static long newIncarnation() {
+    long incarnation;
+    do {
+      incarnation = INCARNATIONS.nextLong();
+    } while (incarnation == 0);
+    return incarnation;
+  }
+
+  /**
+   * Returns true if this server started without a configuration and has none with the member yet.
+   * Must be called on the Raft thread.
+   */
+  public boolean isAwaitingConfiguration() {
+    return startedWithoutConfiguration && !hasLocalMember(configuration);
+  }
+
+  private boolean hasLocalMember(final Configuration configuration) {
+    return configuration != null && configuration.hasMember(localMember.memberId());
   }
 
   @Override

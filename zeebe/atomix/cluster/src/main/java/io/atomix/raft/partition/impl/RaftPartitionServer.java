@@ -155,6 +155,12 @@ public class RaftPartitionServer implements HealthMonitorable {
         .thenApply(v -> this);
   }
 
+  /** See {@link RaftServer#startWithoutConfiguration()}. */
+  public CompletableFuture<RaftPartitionServer> startWithoutConfiguration() {
+    LOGGER.info("Server starting partition {} without a configuration", partition.id());
+    return server.startWithoutConfiguration().thenApply(v -> this);
+  }
+
   public CompletableFuture<RaftPartitionServer> leave() {
     return server.leave().thenApply(v -> this);
   }
