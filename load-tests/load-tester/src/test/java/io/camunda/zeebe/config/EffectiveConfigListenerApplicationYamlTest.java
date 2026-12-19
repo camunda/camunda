@@ -49,9 +49,13 @@ class EffectiveConfigListenerApplicationYamlTest {
         .contains("camunda.client.execution-threads=0")
         .contains("camunda.client.max-http-connections=100")
         .contains("camunda.client.worker.defaults.max-jobs-active=30")
-        .contains("camunda.client.auth=****")
-        .doesNotContain("camunda.client.auth.")
-        .doesNotContain(SECRET);
+        .contains("camunda.client.auth.method=none")
+        .contains("camunda.clients.main.primary=true")
+        .contains("camunda.clients.query.primary=false")
+        .doesNotContain("client-secret")
+        .doesNotContain("password")
+        .doesNotContain(SECRET)
+        .doesNotContain("demo");
   }
 
   @Test

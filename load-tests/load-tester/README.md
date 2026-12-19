@@ -26,36 +26,35 @@ variables (e.g. `CAMUNDA_CLIENT_GRPC_ADDRESS`, `LOAD_TESTER_STARTER_RATE`) or Sp
 ## Effective configuration in the log
 
 At startup, before any bean is created and so before the application waits for the cluster, one
-line `Effective config: ...` lists every property under `camunda.client`, `camunda.clients` and
-`load-tester` with the value the application resolves, so runs can be compared. The line shows up
-at the default `LOG_LEVEL`.
+line `Effective config: ...` lists the settings that matter for comparing runs, with the value the
+application resolves. The line shows up at the default `LOG_LEVEL`.
 
-Properties that are not set anywhere do not appear, which is why the HTTP connection pool size of
-the Camunda client is set in `application.yaml`. The job poll interval is not: setting it there
-would disable its deprecated aliases, so it only appears when it is set. The maximum number of
+Only the settings listed in `EffectiveConfigListener` are read, one by one, with Spring Boot's own
+binder. A setting is therefore found however it is spelled (`rest-address`, `restAddress`,
+`CAMUNDA_CLIENT_REST_ADDRESS`), a placeholder is resolved, and a setting that is not listed is never
+read, so a credential cannot reach the log, whatever its name or value is. The listed settings are
+the starter, worker, Optimize and monitoring settings of `load-tester`, and per client
+(`camunda.client` and every `camunda.clients.<name>`) its addresses, mode, connection and request
+settings, the authentication method and the job worker defaults. The credential settings of a
+client (`auth` apart from its method, `mtls`, `cluster-variables`, the Optimize client id and
+secret) are not listed.
+
+A new setting of the load tester has to be added to the list or hidden in
+`EffectiveConfigListenerSettingsTest`, which fails otherwise. A setting of the client library has to
+be added to the list to show up in the log.
+
+Settings that are not set anywhere do not appear, which is why the HTTP connection pool size of the
+Camunda client is set in `application.yaml`. The job poll interval is not: setting it there would
+disable its deprecated aliases, so it only appears when it is set as
+`camunda.client.worker.defaults.poll-interval`, not as one of the aliases. The maximum number of
 in-flight requests of the starter is derived from `load-tester.starter.workload-model` and
-`load-tester.starter.rate`, so the starter adds it as `load-tester.starter.max-in-flight-requests`
-at the end of the line. Two properties whose names differ only in where
-the dots are, like `camunda.clients.ab.c` and `camunda.clients.a.bc`, are listed once.
+`load-tester.starter.rate`, so the starter adds it as `load-tester.starter.max-in-flight-requests`.
 
-Every value under the `auth`, `mtls` and `cluster-variables` settings of a client is masked, so a
-new credential setting there is masked too. So are the values of other properties whose name
-contains `password`, `secret`, `token`, `passphrase`, `credential`, `private-key` or `api-key`. A
-name is also checked with only its letters, digits and dots, as Spring Boot ignores every other
-character in a part of a name when it binds a property, so `client-se-cret` and `client-se+cret` are
-masked like `client-secret`. The name of an environment variable is also checked with its
-underscores read as dots, so `CAMUNDA_CLIENT_M+TLS_KEY` is masked like `camunda.client.mtls.key`, and
-brackets are read as dots too, so `camunda.client.mtls[key]` and `camunda.client.auth[0]` are masked.
-A masked property is listed only up to the part of its name that makes it a credential, as a name
-below it can be data, like the name of a cluster variable, so all of `auth` is one entry
-`camunda.client.auth=****`. Any other value is printed as it is only when it is plain text. An
-address is a value that contains `://` or starts with a scheme like `https:` or with `//`, and every
-value of a property whose name ends in `address`, `url`, `uri` or `endpoint`, so a relative value
-like `/api/token/abc` is masked as it has no host. An address is printed
-without user info, query and fragment, and with its path shown as `/****` unless it is empty or
-`/`, as a path can carry a credential. It is masked when it has no host or a port above 65535, and so is an address with an `@` that is not its single user info separator. A value that is
-neither plain text nor an address that can be parsed is masked. A control character in a property
-name, like a line break, is printed as `?`.
+A value is printed only when it is plain text (letters, digits, spaces and `._/,-`), and is
+otherwise `****`, so it cannot hold a line break. The value of an address is printed as scheme, host
+and port, with its path shown as `/****` unless it is empty or `/`. It is `****` when it has no
+scheme or host, a port above 65535, or an `@` that is not its single user info separator, and so is
+a value that cannot be resolved.
 
 ## Camunda clients
 
