@@ -13,6 +13,7 @@ import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.zeebe.exporter.common.tasks.BackgroundTask;
 import io.camunda.zeebe.util.FunctionUtil;
 import io.micrometer.core.instrument.Timer;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -128,7 +129,7 @@ public abstract class ArchiverJob<B extends ArchiveBatch> implements BackgroundT
   protected CompletableFuture<Integer> archive(
       final IndexTemplateDescriptor templateDescriptor,
       final B batch,
-      final Map<String, String> filters) {
+      final Map<String, List<String>> filters) {
     final var sourceIdxName = templateDescriptor.getFullQualifiedName();
     final var filter = createFilterForBatch(templateDescriptor, batch).inclusions(filters);
     final var finishDate = batch.finishDate();

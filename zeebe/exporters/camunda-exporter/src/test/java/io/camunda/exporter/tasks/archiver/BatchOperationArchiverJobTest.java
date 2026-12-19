@@ -81,7 +81,7 @@ final class BatchOperationArchiverJobTest extends ArchiverJobRecordingMetricsAbs
                 auditLogTemplate.getFullQualifiedName(),
                 auditLogTemplate.getFullQualifiedName() + "2024-01-01",
                 Map.of(AuditLogTemplate.BATCH_OPERATION_KEY, List.of("1", "2", "3")),
-                Map.of(AuditLogTemplate.ENTITY_TYPE, "BATCH"),
+                Map.of(AuditLogTemplate.ENTITY_TYPE, List.of("BATCH")),
                 executor),
             new DocumentMove(
                 batchOperationTemplate.getFullQualifiedName(),
@@ -109,7 +109,7 @@ final class BatchOperationArchiverJobTest extends ArchiverJobRecordingMetricsAbs
                 auditLogTemplate.getFullQualifiedName(),
                 auditLogTemplate.getFullQualifiedName() + "2024-01-01",
                 Map.of(AuditLogTemplate.BATCH_OPERATION_KEY, List.of()),
-                Map.of(AuditLogTemplate.ENTITY_TYPE, "BATCH"),
+                Map.of(AuditLogTemplate.ENTITY_TYPE, List.of("BATCH")),
                 executor),
             new DocumentMove(
                 batchOperationTemplate.getFullQualifiedName(),
@@ -138,7 +138,7 @@ final class BatchOperationArchiverJobTest extends ArchiverJobRecordingMetricsAbs
                 auditLogTemplate.getFullQualifiedName(),
                 auditLogTemplate.getFullQualifiedName() + "2024-01-01",
                 Map.of(AuditLogTemplate.BATCH_OPERATION_KEY, List.of("1", "2")),
-                Map.of(AuditLogTemplate.ENTITY_TYPE, "BATCH"),
+                Map.of(AuditLogTemplate.ENTITY_TYPE, List.of("BATCH")),
                 executor),
             new DocumentMove(
                 batchOperationTemplate.getFullQualifiedName(),

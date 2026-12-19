@@ -66,7 +66,7 @@ public class NoopArchiverRepository implements ArchiverRepository {
   public CompletableFuture<Void> moveDocumentsById(
       final String sourceIndexName,
       final String destinationIndexName,
-      final FilterByKeysQuery filter,
+      final FilterByKeysQuery<String> filter,
       final Executor executor) {
     return CompletableFuture.completedFuture(null);
   }

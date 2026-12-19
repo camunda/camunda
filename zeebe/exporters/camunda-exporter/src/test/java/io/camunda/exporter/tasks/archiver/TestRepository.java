@@ -65,7 +65,7 @@ final class TestRepository extends NoopArchiverRepository {
   public CompletableFuture<Void> moveDocumentsById(
       final String sourceIndexName,
       final String destinationIndexName,
-      final FilterByKeysQuery filter,
+      final FilterByKeysQuery<String> filter,
       final Executor executor) {
     moves.add(
         new DocumentMove(
@@ -83,16 +83,16 @@ final class TestRepository extends NoopArchiverRepository {
       String sourceIndexName,
       String destinationIndexName,
       Map<String, List<String>> keysByField,
-      Map<String, String> inclusionFilters,
-      Map<String, String> exclusionFilters,
+      Map<String, List<String>> inclusionFilters,
+      Map<String, List<String>> exclusionFilters,
       Map<String, List<String>> excludedKeysByField,
       Executor executor) {
     public DocumentMove(
         final String sourceIndexName,
         final String destinationIndexName,
         final Map<String, List<String>> keysByField,
-        final Map<String, String> inclusionFilters,
-        final Map<String, String> exclusionFilters,
+        final Map<String, List<String>> inclusionFilters,
+        final Map<String, List<String>> exclusionFilters,
         final Executor executor) {
       this(
           sourceIndexName,
@@ -116,7 +116,7 @@ final class TestRepository extends NoopArchiverRepository {
         final String sourceIndexName,
         final String destinationIndexName,
         final Map<String, List<String>> keysByField,
-        final Map<String, String> inclusionFilters,
+        final Map<String, List<String>> inclusionFilters,
         final Executor executor) {
       this(
           sourceIndexName, destinationIndexName, keysByField, inclusionFilters, Map.of(), executor);

@@ -26,12 +26,13 @@ import java.util.function.Function;
 import org.slf4j.Logger;
 
 public class ProcessInstanceDeleterJob implements BackgroundTask {
-  private static final Map<String, String> PROCESS_INSTANCE_FILTER =
-      Map.of(ListViewTemplate.JOIN_RELATION, ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION);
-  private static final Map<String, String> VARIABLES_FILTER =
-      Map.of(ListViewTemplate.JOIN_RELATION, ListViewTemplate.VARIABLES_JOIN_RELATION);
-  private static final Map<String, String> ACTIVITIES_FILTER =
-      Map.of(ListViewTemplate.JOIN_RELATION, ListViewTemplate.ACTIVITIES_JOIN_RELATION);
+  private static final Map<String, List<String>> PROCESS_INSTANCE_FILTER =
+      Map.of(
+          ListViewTemplate.JOIN_RELATION, List.of(ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION));
+  private static final Map<String, List<String>> VARIABLES_FILTER =
+      Map.of(ListViewTemplate.JOIN_RELATION, List.of(ListViewTemplate.VARIABLES_JOIN_RELATION));
+  private static final Map<String, List<String>> ACTIVITIES_FILTER =
+      Map.of(ListViewTemplate.JOIN_RELATION, List.of(ListViewTemplate.ACTIVITIES_JOIN_RELATION));
 
   private final TargetIndexLocator targetIndexLocator;
   private final DeletionRepository deletionRepository;
@@ -150,8 +151,8 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
   record TemplateDeletes(
       IndexTemplateDescriptor template,
       Function<ProcessInstanceDeletionBatch, Optional<FilterByKeysQuery<String>>> createFilter,
-      Map<String, String> inclusions,
-      Map<String, String> exclusions) {
+      Map<String, List<String>> inclusions,
+      Map<String, List<String>> exclusions) {
 
     public TemplateDeletes(final IndexTemplateDescriptor template) {
       this(template, Map.of(), Map.of());
@@ -166,8 +167,8 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
 
     public TemplateDeletes(
         final IndexTemplateDescriptor template,
-        final Map<String, String> inclusions,
-        final Map<String, String> exclusions) {
+        final Map<String, List<String>> inclusions,
+        final Map<String, List<String>> exclusions) {
       this(
           template,
           batch -> Optional.of(batch.createFilterForBatch(template)),

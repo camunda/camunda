@@ -59,7 +59,8 @@ class FilterByKeysQueryTest {
     final var newFilter = filter.inclusion("joinRelation", "processInstance");
 
     // then
-    assertThat(newFilter.inclusionFilters()).isEqualTo(Map.of("joinRelation", "processInstance"));
+    assertThat(newFilter.inclusionFilters())
+        .isEqualTo(Map.of("joinRelation", List.of("processInstance")));
   }
 
   @Test
@@ -71,7 +72,8 @@ class FilterByKeysQueryTest {
     final var newFilter = filter.exclusion("joinRelation", "processInstance");
 
     // then
-    assertThat(newFilter.exclusionFilters()).isEqualTo(Map.of("joinRelation", "processInstance"));
+    assertThat(newFilter.exclusionFilters())
+        .isEqualTo(Map.of("joinRelation", List.of("processInstance")));
   }
 
   @Test

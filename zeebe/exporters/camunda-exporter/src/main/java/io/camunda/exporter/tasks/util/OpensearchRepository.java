@@ -105,15 +105,15 @@ public class OpensearchRepository implements AutoCloseable {
           "Expected filter to have at least one key to match, but got %s".formatted(filterByKeys));
     }
     final Map<String, List<T>> keysByField = filterByKeys.keysByField();
-    final Map<String, String> inclusionFilters = filterByKeys.inclusionFilters();
-    final Map<String, String> exclusionFilters = filterByKeys.exclusionFilters();
+    final Map<String, List<String>> inclusionFilters = filterByKeys.inclusionFilters();
+    final Map<String, List<String>> exclusionFilters = filterByKeys.exclusionFilters();
     final var boolBuilder = QueryBuilders.bool();
 
     // Match any keys
     if (!keysByField.isEmpty()) {
       final var keysBoolBuilder = QueryBuilders.bool();
       for (final var entry : keysByField.entrySet()) {
-        keysBoolBuilder.should(buildIdTermsQuery(entry.getKey(), entry.getValue()).toQuery());
+        keysBoolBuilder.should(buildTermsQuery(entry.getKey(), entry.getValue()).toQuery());
       }
       keysBoolBuilder.minimumShouldMatch("1");
       boolBuilder.filter(keysBoolBuilder.build().toQuery());
@@ -121,19 +121,17 @@ public class OpensearchRepository implements AutoCloseable {
 
     // Match all additional inclusion filters
     for (final var filter : inclusionFilters.entrySet()) {
-      boolBuilder.filter(
-          f -> f.term(t -> t.field(filter.getKey()).value(FieldValue.of(filter.getValue()))));
+      boolBuilder.filter(buildTermsQuery(filter.getKey(), filter.getValue()).toQuery());
     }
 
     // Exclude all docs matching exclusion filters
     for (final var filter : exclusionFilters.entrySet()) {
-      boolBuilder.mustNot(
-          f -> f.term(t -> t.field(filter.getKey()).value(FieldValue.of(filter.getValue()))));
+      boolBuilder.mustNot(buildTermsQuery(filter.getKey(), filter.getValue()).toQuery());
     }
 
     // Exclude all docs matching any of the excluded keys
     for (final var entry : filterByKeys.excludedKeysByField().entrySet()) {
-      boolBuilder.mustNot(buildIdTermsQuery(entry.getKey(), entry.getValue()).toQuery());
+      boolBuilder.mustNot(buildTermsQuery(entry.getKey(), entry.getValue()).toQuery());
     }
 
     return boolBuilder.build().toQuery();
@@ -207,12 +205,10 @@ public class OpensearchRepository implements AutoCloseable {
     return builder.build().toQuery();
   }
 
-  private static <T> TermsQuery buildIdTermsQuery(
-      final String idFieldName, final List<T> idValues) {
+  private static <T> TermsQuery buildTermsQuery(final String fieldName, final List<T> values) {
     return QueryBuilders.terms()
-        .field(idFieldName)
-        .terms(
-            terms -> terms.value(idValues.stream().map(OpensearchRepository::fieldValue).toList()))
+        .field(fieldName)
+        .terms(terms -> terms.value(values.stream().map(OpensearchRepository::fieldValue).toList()))
         .build();
   }
 
