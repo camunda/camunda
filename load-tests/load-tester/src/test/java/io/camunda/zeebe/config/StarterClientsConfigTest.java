@@ -9,6 +9,7 @@ package io.camunda.zeebe.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.client.impl.CamundaClientBuilderImpl;
 import io.camunda.client.spring.properties.MultiCamundaClientProperties;
 import io.camunda.client.spring.properties.MultiCamundaClientPropertiesResolver;
 import org.junit.jupiter.api.Test;
@@ -51,7 +52,9 @@ class StarterClientsConfigTest {
               assertThat(client.getPreferRestOverGrpc()).isTrue();
               assertThat(client.isUseClientSideLoadBalancing()).isTrue();
               assertThat(client.getExecutionThreads()).isZero();
-              assertThat(client.getMaxHttpConnections()).isEqualTo(100);
+              assertThat(client.getMaxHttpConnections())
+                  .as("application.yaml pins the default of the client library")
+                  .isEqualTo(CamundaClientBuilderImpl.DEFAULT_MAX_HTTP_CONNECTIONS);
             });
   }
 }
