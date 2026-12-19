@@ -35,7 +35,7 @@ class OptimizeGroupApiDisabledFilterTest {
 
     // then
     assertThat(response.getStatus()).isEqualTo(403);
-    assertThat(response.getErrorMessage()).isEqualTo(OptimizeGroupApiDisabledFilter.MESSAGE);
+    assertThat(response.getContentAsString()).isEqualTo(OptimizeGroupApiDisabledFilter.MESSAGE);
     verifyNoInteractions(chain);
   }
 
