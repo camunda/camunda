@@ -8,12 +8,16 @@
 package io.camunda.zeebe.engine.processing.identity;
 
 import io.camunda.zeebe.engine.processing.ExcludeAuthorizationCheck;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
+import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
+import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedResponseWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.IdentitySetupRecord;
 import io.camunda.zeebe.protocol.impl.record.value.tenant.TenantRecord;
+import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.AuthorizationIntent;
 import io.camunda.zeebe.protocol.record.intent.GroupIntent;
 import io.camunda.zeebe.protocol.record.intent.IdentitySetupIntent;
@@ -38,15 +42,31 @@ public final class IdentitySetupInitializeProcessor
   private final KeyGenerator keyGenerator;
   private final TypedCommandWriter commandWriter;
   private final StateWriter stateWriter;
+  private final TypedRejectionWriter rejectionWriter;
+  private final TypedResponseWriter responseWriter;
+  private final PolicyUpdateBehavior policyUpdateBehavior;
 
-  public IdentitySetupInitializeProcessor(final Writers writers, final KeyGenerator keyGenerator) {
+  public IdentitySetupInitializeProcessor(
+      final Writers writers,
+      final KeyGenerator keyGenerator,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     this.keyGenerator = keyGenerator;
     commandWriter = writers.command();
     stateWriter = writers.state();
+    rejectionWriter = writers.rejection();
+    responseWriter = writers.response();
+    this.policyUpdateBehavior = policyUpdateBehavior;
   }
 
   @Override
   public void processRecord(final TypedRecord<IdentitySetupRecord> command) {
+    if (policyUpdateBehavior.isForbiddenByHub(command)) {
+      final var reason = PolicyUpdateBehavior.forbiddenByHubReason(command);
+      rejectionWriter.appendRejection(command, RejectionType.FORBIDDEN, reason);
+      responseWriter.writeRejectedResponseOnCommand(command, RejectionType.FORBIDDEN, reason);
+      return;
+    }
+
     final var initializationKey = keyGenerator.nextKey();
     final var setupRecord = command.getValue();
 

@@ -37,6 +37,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  *   <li>System default entities
  *   <li>User defined configuration at <code>camunda.security.initialization</code>
  * </ul>
+ *
+ * <p>Nothing is initialized while Hub manages the physical tenant: Hub is the only source of its
+ * identity data.
  */
 public final class IdentitySetupInitializer implements StreamProcessorLifecycleAware {
 
@@ -45,6 +48,7 @@ public final class IdentitySetupInitializer implements StreamProcessorLifecycleA
   private static final Logger LOG = Loggers.PROCESS_PROCESSOR_LOGGER;
   private final EngineSecurityConfig securityConfig;
   private final boolean enableIdentitySetup;
+  private final boolean hubManaged;
   private final AuthorizationConfigurer authorizationConfigurer;
   private final TenantConfigurer tenantConfigurer;
   private final GroupConfigurer groupConfigurer;
@@ -54,12 +58,14 @@ public final class IdentitySetupInitializer implements StreamProcessorLifecycleA
   public IdentitySetupInitializer(
       final EngineSecurityConfig securityConfig,
       final boolean enableIdentitySetup,
+      final boolean hubManaged,
       final AuthorizationConfigurer authorizationConfigurer,
       final TenantConfigurer tenantConfigurer,
       final GroupConfigurer groupConfigurer,
       final RoleConfigurer roleConfigurer) {
     this.securityConfig = securityConfig;
     this.enableIdentitySetup = enableIdentitySetup;
+    this.hubManaged = hubManaged;
     this.authorizationConfigurer = authorizationConfigurer;
     this.tenantConfigurer = tenantConfigurer;
     this.groupConfigurer = groupConfigurer;
@@ -81,6 +87,11 @@ public final class IdentitySetupInitializer implements StreamProcessorLifecycleA
       LOG.debug(
           "Skipping identity setup on partition {} as it is not the deployment partition",
           context.getPartitionId());
+      return;
+    }
+
+    if (hubManaged) {
+      LOG.debug("Skipping identity setup as Hub manages the identity data of the physical tenant");
       return;
     }
 

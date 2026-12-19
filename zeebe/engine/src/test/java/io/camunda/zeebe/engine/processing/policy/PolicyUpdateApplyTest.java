@@ -57,7 +57,10 @@ import org.junit.Test;
 
 public final class PolicyUpdateApplyTest {
 
-  @ClassRule public static final EngineRule ENGINE = EngineRule.singlePartition();
+  @ClassRule
+  public static final EngineRule ENGINE =
+      EngineRule.singlePartition()
+          .withEngineConfig(config -> config.setHubManaged(true).setHubTarget("hub-target"));
 
   private static final AtomicLong SEQ_NO = new AtomicLong();
 

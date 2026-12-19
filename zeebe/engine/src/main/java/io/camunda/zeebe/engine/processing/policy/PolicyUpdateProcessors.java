@@ -26,10 +26,10 @@ public final class PolicyUpdateProcessors {
       final ProcessingState processingState,
       final KeyGenerator keyGenerator,
       final Writers writers,
-      final CommandDistributionBehavior distributionBehavior) {
+      final CommandDistributionBehavior distributionBehavior,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     final var policyUpdateState = processingState.getPolicyUpdateState();
     final var commandMapper = new PolicyUpdateCommandMapper(processingState);
-    final var policyUpdateBehavior = new PolicyUpdateBehavior(policyUpdateState, writers.state());
     typedRecordProcessors
         .onCommand(
             ValueType.POLICY_UPDATE,
