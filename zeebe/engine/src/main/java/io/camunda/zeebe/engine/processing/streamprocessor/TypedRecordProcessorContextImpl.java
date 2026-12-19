@@ -15,6 +15,7 @@ import io.camunda.zeebe.engine.metrics.SuspensionMetrics;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.ProcessingDbState;
 import io.camunda.zeebe.engine.state.ScheduledTaskDbState;
+import io.camunda.zeebe.engine.state.immutable.ClusterBehaviorState;
 import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.engine.state.message.TransientPendingMessageStartProcessInstanceAskState;
 import io.camunda.zeebe.engine.state.message.TransientPendingSubscriptionState;
@@ -25,6 +26,7 @@ import io.camunda.zeebe.stream.api.StreamClock.ControllableStreamClock;
 import io.camunda.zeebe.stream.api.scheduling.ProcessingScheduleService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public class TypedRecordProcessorContextImpl implements TypedRecordProcessorContext {
@@ -50,6 +52,19 @@ public class TypedRecordProcessorContextImpl implements TypedRecordProcessorCont
       final Writers writers,
       final EngineConfiguration config,
       final EngineSecurityConfig securityConfig) {
+    this(context, writers, config, securityConfig, EngineCapabilityGateImpl::new);
+  }
+
+  /**
+   * @param capabilityGateFactory creates the gate from the cluster behavior state of the partition;
+   *     the other constructor uses the gate of production, a test can supply its own
+   */
+  public TypedRecordProcessorContextImpl(
+      final RecordProcessorContext context,
+      final Writers writers,
+      final EngineConfiguration config,
+      final EngineSecurityConfig securityConfig,
+      final Function<ClusterBehaviorState, EngineCapabilityGate> capabilityGateFactory) {
     partitionId = context.getPartitionId();
     scheduleService = context.getScheduleService();
     zeebeDb = context.getZeebeDb();
@@ -71,7 +86,7 @@ public class TypedRecordProcessorContextImpl implements TypedRecordProcessorCont
             config,
             clock,
             new ExpressionLanguageMetricsImpl(meterRegistry));
-    capabilityGate = new EngineCapabilityGateImpl(processingState.getClusterBehaviorState());
+    capabilityGate = capabilityGateFactory.apply(processingState.getClusterBehaviorState());
     this.writers = writers;
     partitionCommandSender = context.getPartitionCommandSender();
     this.config = config;

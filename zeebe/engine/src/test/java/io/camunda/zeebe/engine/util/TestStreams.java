@@ -21,6 +21,7 @@ import io.camunda.zeebe.db.ZeebeDbFactory;
 import io.camunda.zeebe.engine.Engine;
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.Loggers;
+import io.camunda.zeebe.engine.processing.streamprocessor.EngineCapabilityGate;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessorFactory;
 import io.camunda.zeebe.engine.state.processing.DbBannedInstanceState;
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
@@ -97,6 +98,7 @@ public final class TestStreams {
   private final Map<String, ProcessorContext> streamContextMap = new HashMap<>();
   private boolean snapshotWasTaken = false;
   private StreamProcessorMode streamProcessorMode = StreamProcessorMode.PROCESSING;
+  private EngineCapabilityGate capabilityGate;
   private int maxCommandsInBatch = StreamProcessorContext.DEFAULT_MAX_COMMANDS_IN_BATCH;
   private ListLogStorage listLogStorage;
 
@@ -119,6 +121,11 @@ public final class TestStreams {
     when(mockCommandResponseWriter.rejectionReason(any())).thenReturn(mockCommandResponseWriter);
     when(mockCommandResponseWriter.valueType(any())).thenReturn(mockCommandResponseWriter);
     when(mockCommandResponseWriter.valueWriter(any())).thenReturn(mockCommandResponseWriter);
+  }
+
+  /** Replaces the gate of the engine; without it the engine uses the gate of production. */
+  public void withCapabilityGate(final EngineCapabilityGate capabilityGate) {
+    this.capabilityGate = capabilityGate;
   }
 
   public void withStreamProcessorMode(final StreamProcessorMode streamProcessorMode) {
@@ -328,7 +335,14 @@ public final class TestStreams {
             .commandResponseWriter(mockCommandResponseWriter)
             .listener(new StreamProcessorListenerRelay(streamProcessorListeners))
             .recordProcessors(
-                List.of(new Engine(wrappedFactory, new EngineConfiguration(), securityConfig)))
+                List.of(
+                    capabilityGate == null
+                        ? new Engine(wrappedFactory, new EngineConfiguration(), securityConfig)
+                        : new Engine(
+                            wrappedFactory,
+                            new EngineConfiguration(),
+                            securityConfig,
+                            state -> capabilityGate)))
             .streamProcessorMode(streamProcessorMode)
             .maxCommandsInBatch(maxCommandsInBatch)
             .partitionCommandSender(isReplay ? null : mock(InterPartitionCommandSender.class))
