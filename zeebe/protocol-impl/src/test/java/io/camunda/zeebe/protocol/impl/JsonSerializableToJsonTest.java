@@ -3067,7 +3067,8 @@ final class JsonSerializableToJsonTest {
                   .setStartTime(123L)
                   .setDistributionKey(456L)
                   .setCompletionDeferred(true)
-                  .setReferenceKey("789");
+                  .setReferenceKey("789")
+                  .setOperationReference(1011L);
             },
         """
                 {
@@ -3860,7 +3861,8 @@ final class JsonSerializableToJsonTest {
                   .setRequestStreamId(requestStreamId)
                   .setProcessDefinitionKey(5L)
                   .setBusinessId("biz-42")
-                  .setStorageOrdinal(storageOrdinal);
+                  .setStorageOrdinal(storageOrdinal)
+                  .setOperationReference(7L);
             },
         """
                 {
