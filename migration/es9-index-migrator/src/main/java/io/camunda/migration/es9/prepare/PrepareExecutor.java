@@ -16,6 +16,7 @@ import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.command.TerminationMessage;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ClusterInspector.MarkerScan;
+import io.camunda.migration.es9.es.ClusterInspector.TmpMarked;
 import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.StateStore;
 import io.camunda.migration.es9.model.Group;
@@ -65,7 +66,8 @@ public final class PrepareExecutor {
     final var classified = classifyPre8Indices();
     final var markers = inspector.markers();
     final var groups = groupsWithWork(classified, markers);
-    final var blockers = findBlockers(classified, inspectCopies(markers), groups.isEmpty());
+    final var blockers =
+        findBlockers(classified, markers, inspectCopies(markers), groups.isEmpty());
     if (!blockers.isEmpty()) {
       blockers.forEach(b -> LOG.error("blocker: {}", b));
       return new ModeResult.NeedsHumanUnclean(
@@ -124,9 +126,19 @@ public final class PrepareExecutor {
   }
 
   private List<String> findBlockers(
-      final List<Classification> classified, final List<TmpCopy> copies, final boolean noWork)
+      final List<Classification> classified,
+      final MarkerScan markers,
+      final List<TmpCopy> copies,
+      final boolean noWork)
       throws IOException {
     final var blockers = new ArrayList<>(streamBlockers(classified));
+    blockers.addAll(
+        PreflightChecks.markerlessCopyBlockers(
+            markers.copies().stream().filter(c -> c.marker() == null).map(TmpMarked::name).toList(),
+            classified.stream()
+                .filter(c -> c.action() == Action.COPY)
+                .map(c -> c.index().name())
+                .collect(Collectors.toSet())));
     blockers.addAll(PreflightChecks.tmpBlockers(copies));
     blockers.addAll(unusableCopyBlockers(copies));
     final var budget = inspector.shardBudget();
@@ -137,14 +149,25 @@ public final class PrepareExecutor {
     return blockers;
   }
 
-  /** Finishing an interrupted swap clones the copy, which a closed or red copy cannot be. */
+  /**
+   * A copy whose swap started is cloned next, so it must be neither closed nor red. Any other copy
+   * still gets work done on it first (reindex, count, settings), which a closed copy rejects, while
+   * a red one may recover during the wait for green.
+   */
   private List<String> unusableCopyBlockers(final List<TmpCopy> copies) throws IOException {
     final var blockers = new ArrayList<String>();
     for (final var copy : copies) {
-      if (needsClone(copy) && inspector.isClosedOrUnreadable(copy.tmpName())) {
+      final var name = copy.tmpName();
+      if (needsClone(copy)) {
+        if (inspector.isClosedOrUnreadable(name)) {
+          blockers.add(
+              ReasonCode.UNRECOVERABLE_SWAP.with(
+                  name + " is closed or unreadable, so it cannot be cloned"));
+        }
+      } else if (inspector.isClosed(name)) {
         blockers.add(
             ReasonCode.UNRECOVERABLE_SWAP.with(
-                copy.tmpName() + " is closed or unreadable, so it cannot be cloned"));
+                name + " is closed, so its copy cannot be continued"));
       }
     }
     return blockers;
@@ -158,7 +181,7 @@ public final class PrepareExecutor {
   private static boolean needsClone(final TmpCopy copy) {
     final var source = copy.source();
     return copy.marker().swapStarted()
-        && (!source.exists() || source.pre8() || (!source.carriesMarker() && !source.nonEmpty()));
+        && (!source.exists() || source.pre8() || (!source.cloneOfTheCopy() && !source.nonEmpty()));
   }
 
   private Set<Group> groupsWithWork(final List<Classification> classified, final MarkerScan markers)
@@ -166,7 +189,7 @@ public final class PrepareExecutor {
     final var groups = new TreeSet<Group>();
     classified.stream().map(Classification::group).filter(Objects::nonNull).forEach(groups::add);
     markers.copies().stream()
-        .map(t -> classifier.groupOf(t.name().substring(PreflightChecks.TMP_PREFIX.length())))
+        .map(t -> classifier.groupOf(TmpCopy.sourceName(t.name())))
         .filter(Objects::nonNull)
         .forEach(groups::add);
     markers.markedIndices().stream()

@@ -229,7 +229,7 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
 
   private static CleanupResult cleanup(final Group group) throws IOException {
     final var executor = executor();
-    return executor.cleanup(group, executor.classify());
+    return executor.cleanup(group, executor.classify(), executor.interrupted(group));
   }
 
   private static Fence fence() throws IOException {

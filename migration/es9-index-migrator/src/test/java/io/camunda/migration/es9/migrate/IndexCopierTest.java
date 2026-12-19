@@ -12,8 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import co.elastic.clients.elasticsearch.indices.IndexState;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.camunda.migration.es9.migrate.IndexCopier.Original;
-import io.camunda.migration.es9.model.TmpCopy;
+import io.camunda.migration.es9.migrate.IndexCopier.IndexDescription;
 import java.io.IOException;
 import java.io.StringReader;
 import org.junit.jupiter.api.Test;
@@ -53,13 +52,23 @@ final class IndexCopierTest {
   void shouldFailVerificationWhenTheCountsDifferOrTheSourceChanged(
       final long sourceCount, final long tmpCount, final boolean changed, final boolean expected) {
     // when / then
-    assertThat(IndexCopier.failsVerification(sourceCount, tmpCount, changed)).isEqualTo(expected);
+    assertThat(IndexCopier.differsFromSource(sourceCount, tmpCount, changed)).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"5, 3, false, true", "5, 5, false, false", "5, 6, false, false", "5, 3, true, false"})
+  void shouldReindexTheRestOnlyIntoACopyThatLacksDocumentsOfAnUnchangedSource(
+      final long sourceCount, final long tmpCount, final boolean changed, final boolean expected) {
+    // when / then
+    assertThat(IndexCopier.needsReindexOfTheRest(sourceCount, tmpCount, changed))
+        .isEqualTo(expected);
   }
 
   @Test
   void shouldCreateTheTempCopyWithoutReplicasAndWithoutWhatTheSourceOwns() throws IOException {
     // given
-    final var original = new Original("zeebe-record-job_8.2.0_2023-01-01", state(SOURCE_STATE));
+    final var original =
+        new IndexDescription("zeebe-record-job_8.2.0_2023-01-01", state(SOURCE_STATE));
 
     // when
     final var settings = JSON.readTree(original.settingsForTmp());
@@ -76,7 +85,7 @@ final class IndexCopierTest {
   @Test
   void shouldKeepTheReplicasOfTheSource() {
     // when
-    final var original = new Original("source", state(SOURCE_STATE));
+    final var original = new IndexDescription("source", state(SOURCE_STATE));
 
     // then
     assertThat(original.replicas()).isEqualTo(2);
@@ -85,19 +94,16 @@ final class IndexCopierTest {
   @Test
   void shouldRecordWhatTheMarkerMustHoldToGiveTheSourceBack() throws IOException {
     // given
-    final var original = new Original("source", state(SOURCE_STATE));
+    final var original = new IndexDescription("source", state(SOURCE_STATE));
 
     // when
-    final var recorded = JSON.valueToTree(original.recorded(42));
+    final var cloneSpec = original.cloneSpec(42);
 
     // then
-    assertThat(recorded.get(TmpCopy.Marker.DOC_COUNT).asLong()).isEqualTo(42);
-    assertThat(
-            recorded.get(TmpCopy.Marker.BLOCKS).get("index.blocks.read_only_allow_delete").asText())
-        .isEqualTo("true");
-    assertThat(recorded.get(TmpCopy.Marker.LIFECYCLE).get("index.lifecycle.name").asText())
-        .isEqualTo("policy");
-    final var alias = recorded.get(TmpCopy.Marker.ALIASES).get("alias-1");
+    assertThat(cloneSpec.docCount()).isEqualTo(42);
+    assertThat(cloneSpec.blocks()).containsEntry("index.blocks.read_only_allow_delete", "true");
+    assertThat(cloneSpec.lifecycle()).containsEntry("index.lifecycle.name", "policy");
+    final var alias = JSON.valueToTree(cloneSpec.aliases().get("alias-1"));
     assertThat(alias.get("is_hidden").asBoolean()).isTrue();
     assertThat(alias.get("routing").asText()).isEqualTo("r1");
   }

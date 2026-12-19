@@ -13,15 +13,16 @@ import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 
 /** The conditions under which {@code prepare} exits 20 because a migration could not succeed. */
 @NullMarked
 public final class PreflightChecks {
 
-  public static final String TMP_PREFIX = "es9-migration-tmp-";
   public static final int MAX_INDEX_NAME_BYTES = 255;
 
   private PreflightChecks() {}
@@ -76,31 +77,41 @@ public final class PreflightChecks {
   public static List<String> tmpBlockers(final List<TmpCopy> copies) {
     final var blockers = new ArrayList<String>();
     for (final var copy : copies) {
-      final var source = copy.source();
       final var name = copy.marker().sourceName();
-      if (!copy.marker().swapStarted() && !source.exists()) {
-        blockers.add(
-            ReasonCode.UNRECOVERABLE_SWAP.with(
-                name + " is missing next to its copy " + copy.tmpName()));
-      } else if (copy.marker().swapStarted() && source.exists()) {
-        if (source.pre8() && source.changedSinceBaselines()) {
-          blockers.add(
-              ReasonCode.SWAP_CONFLICT.with(name + " changed since its copy " + copy.tmpName()));
-        } else if (!source.pre8() && !source.carriesMarker() && source.nonEmpty()) {
-          blockers.add(
-              ReasonCode.FRESH_NONEMPTY_INDEX.with(
-                  name + " is a new non-empty index next to its copy " + copy.tmpName()));
-        }
+      final var reason = Resume.of(copy.marker(), true, copy.source()).holdReason();
+      if (reason == null) {
+        continue;
       }
+      blockers.add(reason.with(Resume.holdDetail(reason, name, copy.tmpName())));
     }
     return blockers;
+  }
+
+  /**
+   * A temporary copy without a readable marker is deleted only when its source is a pre-8 index
+   * that is copied again. Otherwise, it may hold the only copy of the data. This needs a human to
+   * decide.
+   *
+   * @param markerlessCopies the names of the temporary copies without a readable marker
+   * @param sourcesToCopy the names of the pre-8 indices that are copied
+   */
+  public static List<String> markerlessCopyBlockers(
+      final Collection<String> markerlessCopies, final Set<String> sourcesToCopy) {
+    return markerlessCopies.stream()
+        .filter(tmpName -> !sourcesToCopy.contains(TmpCopy.sourceName(tmpName)))
+        .map(
+            tmpName ->
+                ReasonCode.UNKNOWN_INDEX.with(
+                    tmpName
+                        + " has no readable marker and its source is not a pre-8 index to copy"))
+        .toList();
   }
 
   /** Only a copied index gets a temporary copy, and its name must still be a valid index name. */
   private static Optional<String> temporaryNameBlocker(final Classification classified) {
     final var name = classified.index().name();
     final var tooLong =
-        (TMP_PREFIX + name).getBytes(StandardCharsets.UTF_8).length > MAX_INDEX_NAME_BYTES;
+        TmpCopy.tmpName(name).getBytes(StandardCharsets.UTF_8).length > MAX_INDEX_NAME_BYTES;
     return classified.action() == Action.COPY && tooLong
         ? Optional.of(
             ReasonCode.TEMPORARY_NAME_TOO_LONG.with(
