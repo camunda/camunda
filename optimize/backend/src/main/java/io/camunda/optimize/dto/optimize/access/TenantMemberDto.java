@@ -18,6 +18,11 @@ import java.util.Map;
 
 public record TenantMemberDto(EntityType memberType, String memberId) {
 
+  /**
+   * The Orchestration Cluster's id scheme, so one member is stored once per tenant, except that the
+   * tenant and member ids are escaped: unescaped, tenant {@code a} with user {@code b-user-c} and
+   * tenant {@code a-user-b} with user {@code c} would share an id and overwrite each other.
+   */
   public String documentId(final String tenantId) {
     return JOIN_CHILD
         + "-"

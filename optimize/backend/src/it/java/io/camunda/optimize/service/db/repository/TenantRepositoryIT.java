@@ -28,6 +28,28 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldInsertANewTenantIfAbsent() {
+    // given
+    final TenantDto tenant = new TenantDto(uniqueId("tenant"), "Analysts", null);
+
+    // when / then
+    assertThat(tenantRepository.insertIfAbsent(tenant)).isTrue();
+    assertThat(tenantRepository.get(tenant.tenantId())).contains(tenant);
+  }
+
+  @Test
+  void shouldLeaveAnExistingTenantUntouchedOnInsertIfAbsent() {
+    // given
+    final String tenantId = uniqueId("tenant");
+    final TenantDto existing = new TenantDto(tenantId, "Analysts", "Can open Optimize");
+    tenantRepository.upsert(existing);
+
+    // when / then
+    assertThat(tenantRepository.insertIfAbsent(new TenantDto(tenantId, "Other", null))).isFalse();
+    assertThat(tenantRepository.get(tenantId)).contains(existing);
+  }
+
+  @Test
   void shouldReplaceTenantOnUpsert() {
     // given
     final String tenantId = uniqueId("tenant");
