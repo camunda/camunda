@@ -1,0 +1,50 @@
+{
+  "compensableActivityId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "compensableActivityInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "compensableActivityScopeKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "compensationHandlerId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "compensationHandlerInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "throwEventId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "throwEventInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  }
+}

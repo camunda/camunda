@@ -1,0 +1,42 @@
+{
+  "activateInstructions" : {
+    "type" : "list<object<ProcessInstanceModificationActivateInstruction>>",
+    "hasDefault" : true
+  },
+  "activatedElementInstanceKeys" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  },
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "moveInstructions" : {
+    "type" : "list<object<ProcessInstanceModificationMoveInstruction>>",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "terminateInstructions" : {
+    "type" : "list<object<ProcessInstanceModificationTerminateInstruction>>",
+    "hasDefault" : true
+  }
+}

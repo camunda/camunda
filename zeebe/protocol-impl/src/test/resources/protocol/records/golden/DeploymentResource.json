@@ -1,0 +1,10 @@
+{
+  "resource" : {
+    "type" : "binary",
+    "hasDefault" : false
+  },
+  "resourceName" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

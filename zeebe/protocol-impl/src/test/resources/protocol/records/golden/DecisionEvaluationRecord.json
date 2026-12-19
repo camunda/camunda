@@ -1,0 +1,82 @@
+{
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "businessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "decisionId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "decisionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "decisionName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "decisionOutput" : {
+    "type" : "binary",
+    "hasDefault" : true
+  },
+  "decisionRequirementsId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "decisionRequirementsKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "decisionVersion" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "evaluatedDecisions" : {
+    "type" : "list<object<EvaluatedDecisionRecord>>",
+    "hasDefault" : true
+  },
+  "evaluationFailureMessage" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "failedDecisionId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  }
+}

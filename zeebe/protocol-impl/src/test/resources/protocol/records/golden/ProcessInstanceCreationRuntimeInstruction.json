@@ -1,0 +1,14 @@
+{
+  "afterElementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "bpmnProcessIds" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "type" : {
+    "type" : "enum<RuntimeInstructionType>",
+    "hasDefault" : false
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "memberId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "memberType" : {
+    "type" : "enum<EntityType>",
+    "hasDefault" : true
+  },
+  "targetId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "targetType" : {
+    "type" : "enum<PolicyUpdateEntityType>",
+    "hasDefault" : true
+  }
+}

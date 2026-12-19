@@ -1,0 +1,42 @@
+{
+  "agentDefinitionsMetadata" : {
+    "type" : "list<object<AgentDefinitionRecord>>",
+    "hasDefault" : true
+  },
+  "decisionRequirementsMetadata" : {
+    "type" : "list<object<DecisionRequirementsMetadataRecord>>",
+    "hasDefault" : true
+  },
+  "decisionsMetadata" : {
+    "type" : "list<object<DecisionRecord>>",
+    "hasDefault" : true
+  },
+  "deploymentKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "formMetadata" : {
+    "type" : "list<object<FormMetadataRecord>>",
+    "hasDefault" : true
+  },
+  "processesMetadata" : {
+    "type" : "list<object<ProcessMetadata>>",
+    "hasDefault" : true
+  },
+  "reconstructionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "resourceMetadata" : {
+    "type" : "list<object<ResourceMetadataRecord>>",
+    "hasDefault" : true
+  },
+  "resources" : {
+    "type" : "list<object<DeploymentResource>>",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

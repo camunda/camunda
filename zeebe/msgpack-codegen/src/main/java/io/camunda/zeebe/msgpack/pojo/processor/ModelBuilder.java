@@ -277,7 +277,6 @@ final class ModelBuilder {
     final var inPlace = isType(mirror, UNSAFE_BUFFER);
     final var presence = presenceOf(field, kind, inPlace);
     requireValidFinality(field, kind.container || presence == Presence.HOLDER, inPlace);
-    final var keyLiteral = processingEnv.getElementUtils().getConstantExpression(key);
     final var sanitized = field.getAnnotation(Sanitized.class) != null;
     if (element != null && !element.unboxed()) {
       switch (element.kind()) {
@@ -292,7 +291,7 @@ final class ModelBuilder {
             ? pojoKind((TypeElement) ((DeclaredType) mirror).asElement())
             : PojoKind.NONE;
     return new Property(
-        keyLiteral, kind, fieldName, javaType, inPlace, presence, sanitized, pojo, element);
+        key, kind, fieldName, javaType, inPlace, presence, sanitized, pojo, element);
   }
 
   /** Unpaired surrogates are replaced by {@code ?} in UTF-8, so distinct keys could collide. */

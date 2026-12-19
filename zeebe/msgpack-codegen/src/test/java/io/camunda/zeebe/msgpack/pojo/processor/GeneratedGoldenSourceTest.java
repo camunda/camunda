@@ -80,6 +80,102 @@ final class GeneratedGoldenSourceTest {
     assertThat(compiled.generatedSource("SampleOps")).isEqualTo(golden("SampleOps.generated"));
   }
 
+  @Test
+  void shouldDescribeOnlyStoredKeysInSortedOrder() {
+    // given the sample with ignored fields, unknown properties and two kinds of nested values
+    // when
+    final var schema = compiled.generatedSource("Sample.json");
+
+    // then
+    assertThat(schema)
+        .isEqualTo(
+            """
+        {
+          "count": {"type": "int", "hasDefault": true},
+          "counts": {"type": "list<int>", "hasDefault": true},
+          "doc": {"type": "document", "hasDefault": true},
+          "fixed": {"type": "string", "hasDefault": true},
+          "flag": {"type": "boolean", "hasDefault": true},
+          "ids": {"type": "list<string>", "hasDefault": true},
+          "inner": {"type": "object<Inner>", "hasDefault": true},
+          "items": {"type": "list<object<Inner>>", "hasDefault": true},
+          "key": {"type": "long", "hasDefault": true},
+          "keys": {"type": "list<long>", "hasDefault": true},
+          "kind": {"type": "enum<Kind>", "hasDefault": true},
+          "legacy": {"type": "object<Legacy>", "hasDefault": true},
+          "legacyItems": {"type": "list<object<Legacy>>", "hasDefault": true},
+          "name": {"type": "string", "hasDefault": true},
+          "payload": {"type": "binary", "hasDefault": true},
+          "raw": {"type": "raw", "hasDefault": true},
+          "versions": {"type": "list<long>", "hasDefault": true}
+        }
+        """);
+  }
+
+  @Test
+  void shouldUseWireKeysAndDistinguishRequiredFieldsFromDefaults() {
+    // given
+    final var sample =
+        pojo(
+            "Sample",
+            """
+        @Nullable Kind kind;
+        @Binary final RequiredBuffer payload = new RequiredBuffer();
+        final RequiredLong key = new RequiredLong();
+        @Nullable Boolean flag;
+        @Key("a\\"b\\\\c\\001\\r\\né") @Nullable String renamed;
+        String name = "";
+        final List<List<Inner>> children = new ArrayList<>();
+        """);
+
+    // when
+    final var result = compile(KIND, INNER, sample);
+
+    // then
+    assertThat(result.errors()).isEmpty();
+    assertThat(result.generatedSource("Sample.json"))
+        .isEqualTo(
+            """
+        {
+          "a\\"b\\\\c\\u0001\\r\\né": {"type": "string", "hasDefault": false},
+          "children": {"type": "list<list<object<Inner>>>", "hasDefault": true},
+          "flag": {"type": "boolean", "hasDefault": false},
+          "key": {"type": "long", "hasDefault": false},
+          "kind": {"type": "enum<Kind>", "hasDefault": false},
+          "name": {"type": "string", "hasDefault": true},
+          "payload": {"type": "binary", "hasDefault": false}
+        }
+        """);
+  }
+
+  @Test
+  void shouldKeepLegacyScalarListTypesWhenMigratingRecords() {
+    // given
+    final var sample =
+        pojo(
+            "Sample",
+            """
+        final List<io.camunda.zeebe.msgpack.value.LongValue> jobKeys = new ArrayList<>();
+        final List<io.camunda.zeebe.msgpack.value.StringValue> variables = new ArrayList<>();
+        final List<io.camunda.zeebe.msgpack.value.BinaryValue> inputCollection = new ArrayList<>();
+        """);
+
+    // when
+    final var result = compile(sample);
+
+    // then
+    assertThat(result.errors()).isEmpty();
+    assertThat(result.generatedSource("Sample.json"))
+        .isEqualTo(
+            """
+        {
+          "inputCollection": {"type": "list<binary>", "hasDefault": true},
+          "jobKeys": {"type": "list<long>", "hasDefault": true},
+          "variables": {"type": "list<string>", "hasDefault": true}
+        }
+        """);
+  }
+
   private static String golden(final String name) throws IOException {
     try (final InputStream in =
         GeneratedGoldenSourceTest.class.getResourceAsStream("golden/" + name)) {

@@ -1,0 +1,102 @@
+{
+  "agentHistoryKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "agentInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "changedAttributes" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "content" : {
+    "type" : "list<object<AgentHistoryMessageContent>>",
+    "hasDefault" : true
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "historyItemId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "isDuplicate" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "jobKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "jobLeaseToken" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "limits" : {
+    "type" : "object<AgentInstanceLimits>",
+    "hasDefault" : true
+  },
+  "loopIteration" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "metrics" : {
+    "type" : "object<AgentHistoryMetrics>",
+    "hasDefault" : true
+  },
+  "model" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "producedAt" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "provider" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "role" : {
+    "type" : "enum<AgentHistoryRole>",
+    "hasDefault" : true
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "systemPrompt" : {
+    "type" : "list<object<AgentHistoryMessageContent>>",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "toolCalls" : {
+    "type" : "list<object<AgentHistoryEmbeddedToolCall>>",
+    "hasDefault" : true
+  },
+  "tools" : {
+    "type" : "list<object<AgentInstanceTool>>",
+    "hasDefault" : true
+  }
+}

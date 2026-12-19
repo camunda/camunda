@@ -1,0 +1,22 @@
+{
+  "email" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "password" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "userKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "username" : {
+    "type" : "string",
+    "hasDefault" : false
+  }
+}

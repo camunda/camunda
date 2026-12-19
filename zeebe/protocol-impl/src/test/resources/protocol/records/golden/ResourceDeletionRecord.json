@@ -1,0 +1,34 @@
+{
+  "batchOperationKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "batchOperationType" : {
+    "type" : "enum<BatchOperationType>",
+    "hasDefault" : true
+  },
+  "deleteHistory" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "resourceId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "resourceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "resourceType" : {
+    "type" : "enum<ResourceType>",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

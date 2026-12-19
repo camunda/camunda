@@ -1,0 +1,42 @@
+{
+  "decisionEvaluationInstanceKey" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "decisionId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "decisionKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "decisionName" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "decisionOutput" : {
+    "type" : "binary",
+    "hasDefault" : false
+  },
+  "decisionType" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "decisionVersion" : {
+    "type" : "int",
+    "hasDefault" : false
+  },
+  "evaluatedInputs" : {
+    "type" : "list<object<EvaluatedInputRecord>>",
+    "hasDefault" : true
+  },
+  "matchedRules" : {
+    "type" : "list<object<MatchedRuleRecord>>",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

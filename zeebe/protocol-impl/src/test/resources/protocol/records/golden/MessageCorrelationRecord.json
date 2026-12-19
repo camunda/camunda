@@ -1,0 +1,46 @@
+{
+  "businessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "correlationKey" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "messageKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "requestId" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "requestStreamId" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  }
+}

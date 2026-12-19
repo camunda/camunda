@@ -1,0 +1,42 @@
+{
+  "afterNonGlobal" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "configKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "eventTypes" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "globalListenerKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "id" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "listenerType" : {
+    "type" : "enum<GlobalListenerType>",
+    "hasDefault" : true
+  },
+  "priority" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "retries" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "source" : {
+    "type" : "enum<GlobalListenerSource>",
+    "hasDefault" : true
+  },
+  "type" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "holders" : {
+    "type" : "list<object<MessageStartLockReleaseHolder>>",
+    "hasDefault" : true
+  },
+  "requestKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

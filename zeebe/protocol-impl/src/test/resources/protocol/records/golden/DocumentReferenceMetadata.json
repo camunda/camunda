@@ -1,0 +1,30 @@
+{
+  "contentType" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "customProperties" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "expiresAt" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "fileName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "processDefinitionId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "size" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "assignee" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "candidateGroupsList" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "candidateUsersList" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "dueDate" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "followUpDate" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "priority" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}
