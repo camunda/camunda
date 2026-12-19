@@ -119,9 +119,22 @@ var defaultScenarios = []scenario{
 	{Name: "opensearch-stable", Storage: "opensearch", Optimize: true, Stable: true},
 	{Name: "rdbms-stable", Storage: "postgresql", Optimize: false, Stable: true},
 	{Name: "stress", Storage: "elasticsearch", Optimize: true, Stable: false, Workload: "stress"},
-	// The stress rate depends on the storage (650 PI/s for Elasticsearch and none, 550 otherwise), see common.mk.
+	// The stress rate depends on the storage and protocol, see capacity.json.
 	{Name: "stress-none", Storage: "none", Optimize: false, Stable: false, Workload: "stress"},
 	{Name: "stress-rdbms", Storage: "postgresql", Optimize: false, Stable: false, Workload: "stress"},
+	// The rate per storage and protocol is selected in common.mk from capacity.json. These keep only the
+	// starter, which shows the rate and the protocol, for the combinations the scenarios above do not
+	// cover: gRPC where it differs from REST, and a storage without a measurement.
+	{Name: "stress-rdbms-grpc", Storage: "postgresql", Optimize: false, Stable: false, Workload: "stress",
+		MakeVars: []string{"prefer_rest=false"}, PathFilter: []string{"charts/load-tester/templates/starter.yaml"}, OnlyVersions: []string{"main"}},
+	{Name: "stress-opensearch", Storage: "opensearch", Optimize: false, Stable: false, Workload: "stress",
+		PathFilter: []string{"charts/load-tester/templates/starter.yaml"}, OnlyVersions: []string{"main"}},
+	{Name: "stress-opensearch-grpc", Storage: "opensearch", Optimize: false, Stable: false, Workload: "stress",
+		MakeVars: []string{"prefer_rest=false"}, PathFilter: []string{"charts/load-tester/templates/starter.yaml"}, OnlyVersions: []string{"main"}},
+	{Name: "stress-mysql", Storage: "mysql", Optimize: false, Stable: false, Workload: "stress",
+		PathFilter: []string{"charts/load-tester/templates/starter.yaml"}, OnlyVersions: []string{"main"}},
+	{Name: "stress-mysql-grpc", Storage: "mysql", Optimize: false, Stable: false, Workload: "stress",
+		MakeVars: []string{"prefer_rest=false"}, PathFilter: []string{"charts/load-tester/templates/starter.yaml"}, OnlyVersions: []string{"main"}},
 	// The stress workload scenarios above render only the load-test-setup chart. This one renders
 	// the platform chart with scenario=stress and keeps only the broker ConfigMap, so the stress
 	// overrides that land in the broker configuration (consistency checks off, 1m archiver
@@ -284,7 +297,7 @@ func TestGoldenFiles(t *testing.T) {
 			}
 
 			if s.Workload != "" {
-				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", s.Workload, s.PathFilter)
+				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", s.Workload, s.PathFilter, s.MakeVars...)
 				return
 			}
 
