@@ -115,6 +115,8 @@ class EffectiveConfigListenerTest {
             "camunda.client.m-tls.key",
             "camunda.client.m+tls.key",
             "camunda.client[auth].client-secret",
+            "camunda.client[auth]" + SECRET + ".value",
+            "camunda.client.worker.override.endpoint-handler.max-jobs-active",
             "camunda.client.cluster-variables.name",
             "camunda.client.cluster-variables[0]",
             "camunda.client.zeebe.gateway-url",
