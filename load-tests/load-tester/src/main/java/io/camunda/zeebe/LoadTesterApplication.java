@@ -18,8 +18,12 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 public class LoadTesterApplication {
 
   public static void main(final String[] args) {
+    application().run(args);
+  }
+
+  static SpringApplication application() {
     final var application = new SpringApplication(LoadTesterApplication.class);
     application.addListeners(new EffectiveConfigListener());
-    application.run(args);
+    return application;
   }
 }
