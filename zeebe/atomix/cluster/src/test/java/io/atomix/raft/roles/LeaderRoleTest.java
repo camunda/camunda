@@ -33,6 +33,7 @@ import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.cluster.impl.RaftClusterContext;
 import io.atomix.raft.impl.LogCompactor;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.metrics.RaftReplicationMetrics;
@@ -60,6 +61,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -87,6 +89,8 @@ public class LeaderRoleTest {
     context = Mockito.mock(RaftContext.class, RETURNS_DEEP_STUBS);
     logCompactor = mock(LogCompactor.class);
 
+    // Avoid lazy deep stubbing of getCluster() on the Raft thread during concurrent appends.
+    when(context.getCluster()).thenReturn(mock(RaftClusterContext.class));
     when(context.getName()).thenReturn("leader");
     when(context.getElectionTimeout()).thenReturn(Duration.ofMillis(100));
     when(context.getHeartbeatInterval()).thenReturn(Duration.ofMillis(100));
@@ -295,6 +299,26 @@ public class LeaderRoleTest {
     verify(context, timeout(1000)).transition(Role.FOLLOWER);
 
     assertThat(caughtError.get()).isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void shouldStepDownIfLocalPersistenceStallsEvenWithReachableVoters() {
+    // given
+    when(log.flushesAsynchronously()).thenReturn(true);
+    final var flush = new CompletableFuture<Void>();
+    when(log.flush(2L)).thenReturn(flush);
+    when(context.getMaxQuorumResponseTimeout()).thenReturn(Duration.ofSeconds(5));
+    when(context.getCluster().getReplicationTargets()).thenReturn(Set.of());
+    final var appender = new LeaderAppender(leaderRole);
+    final var pending = appender.appendEntries(2);
+
+    // when - the heartbeat check runs after the quorum timeout, with the disk still blocked
+    appender.stepDownIfStalled(System.currentTimeMillis() + 5001);
+
+    // then
+    verify(context).stepDownUntilFlushed(flush);
+    appender.close();
+    assertThat(pending).isCompletedExceptionally();
   }
 
   @Test

@@ -724,7 +724,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     raft.checkThread();
     if (isRunning()) {
       appender.appendEntries();
-      appender.stepDownIfQuorumUnreachable();
+      appender.stepDownIfStalled(System.currentTimeMillis());
     }
   }
 
@@ -815,12 +815,17 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     return super.onConfigure(request);
   }
 
+  private boolean isActiveMember(final MemberId member) {
+    return raft.getCluster().isMember(member)
+        && raft.getCluster().getMember(member).getType() == RaftMember.Type.ACTIVE;
+  }
+
   @Override
   public CompletableFuture<TransferResponse> onTransfer(final TransferRequest request) {
     logRequest(request);
 
-    if (!raft.getCluster().isMember(request.member())
-        || raft.getCluster().getMember(request.member()).getType() != RaftMember.Type.ACTIVE) {
+    final var target = request.member();
+    if (!isActiveMember(target)) {
       return CompletableFuture.completedFuture(
           logResponse(
               TransferResponse.builder()
@@ -829,14 +834,18 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                   .build()));
     }
 
+    final long incarnation = raft.getCluster().getMember(target).incarnation();
     final CompletableFuture<TransferResponse> future = new CompletableFuture<>();
+    // Stepping down closes the appender. Finish the committed batch first, then recheck the target.
     appender
         .appendEntries(raft.getLog().getLastIndex())
-        .whenComplete(
+        .whenCompleteAsync(
             (result, error) -> {
-              if (isRunning()) {
+              if (isRunning()
+                  && isActiveMember(target)
+                  && raft.getCluster().getMember(target).incarnation() == incarnation) {
                 if (error == null) {
-                  log.info("Transferring leadership to {}", request.member());
+                  log.info("Transferring leadership to {}", target);
                   raft.transition(RaftServer.Role.FOLLOWER);
                   future.complete(
                       logResponse(
@@ -873,7 +882,8 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                             .withError(RaftError.Type.ILLEGAL_MEMBER_STATE)
                             .build()));
               }
-            });
+            },
+            raft.getThreadContext());
     return future;
   }
 
@@ -1043,6 +1053,14 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       return;
     }
 
+    // During joint consensus the old configuration can still make this leader appear
+    // active. Don't accept writes behind a configuration that will end its leadership.
+    if ((configuring() || jointConsensus())
+        && !raft.getCluster().isLocalVoterInNewConfiguration()) {
+      appendListener.onWriteError(new NoLeader("Leader is leaving the voter set"));
+      return;
+    }
+
     final ValidationResult result = raft.getEntryValidator().validateEntry(lastZbEntry, entry);
     if (result.failed()) {
       appendListener.onWriteError(new IllegalStateException(result.errorMessage()));
@@ -1088,28 +1106,21 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
           raft.getThreadContext());
     }
 
-    appendEntriesFuture.whenCompleteAsync(
+    // Appender futures complete on the Raft thread. Deliver the terminal outcome here:
+    // shutdown discards tasks queued from close(), including outstanding client errors.
+    appendEntriesFuture.whenComplete(
         (commitIndex, commitError) -> {
-
-          // have the state machine apply the index which should do nothing but ensures it keeps
-          // up to date with the latest entries, so it can handle configuration and initial
-          // entries properly on fail over
           if (commitError == null) {
-            if (isRunning()) {
-              appendListener.onCommit(commitIndex, committedPosition);
-            }
+            appendListener.onCommit(commitIndex, committedPosition);
           } else {
-            long index = -1L;
-            if (commitError instanceof final AppendFailureException appendFailureException) {
-              index = appendFailureException.getIndex();
-            }
+            final long index =
+                commitError instanceof final AppendFailureException failure
+                    ? failure.getIndex()
+                    : -1L;
             appendListener.onCommitError(index, commitError);
-            // replicating the entry will be retried on the next append request
-            // commitIndex is always null here, because the future completed with an error
             log.warn("Failed to replicate entry: {}", entryIndex, commitError);
           }
-        },
-        raft.getThreadContext());
+        });
   }
 
   public synchronized void onInitialEntriesCommitted(final Runnable runnable) {

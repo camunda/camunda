@@ -55,6 +55,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -70,6 +71,10 @@ final class LeaderAppender {
   private final int maxBatchSizePerAppend;
   private final RaftContext raft;
   private boolean open = true;
+  private final boolean overlapFlush;
+  private long flushStartTime;
+  private CompletableFuture<Void> localFlush;
+  private long localMatchIndex;
 
   private final LeaderAppenderMetrics metrics;
   private final long leaderTime;
@@ -85,6 +90,7 @@ final class LeaderAppender {
   LeaderAppender(final LeaderRole leader) {
     raft = checkNotNull(leader.raft, "context cannot be null");
     metrics = new LeaderAppenderMetrics(raft.getName(), raft.getMeterRegistry());
+    overlapFlush = raft.getLog().flushesAsynchronously();
     maxBatchSizePerAppend = raft.getMaxAppendBatchSize();
     leaderTime = System.currentTimeMillis();
     leaderIndex =
@@ -217,27 +223,23 @@ final class LeaderAppender {
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
     request.stampIncarnation(raft.getLocalIncarnation());
     final long incarnation = member.getMember().incarnation();
-    raft.getProtocol()
-        .append(member.getMember().memberId(), request)
-        .whenCompleteAsync(
-            (response, sendError) -> {
-              final var error =
-                  raft.responseError(member.getMember().memberId(), response, sendError);
-              if (isCurrent(member, incarnation)) {
-                // Complete the append to the member.
-                final long appendLatency = System.currentTimeMillis() - timestamp;
-                metrics.appendComplete(appendLatency, member.getMember().memberId().id());
-                member.completeAppend();
-
-                if (error == null) {
-                  LOGGER.trace("Received {} from {}", response, member.getMember().memberId());
-                  handleAppendResponse(member, sizedRequest, response, appendWatermark, timestamp);
-                } else {
-                  handleAppendResponseFailure(member, request, error);
-                }
-              }
-            },
-            raft.getThreadContext());
+    final var memberId = member.getMember().memberId();
+    whenCompleteOnRaftThread(
+        raft.getProtocol().append(memberId, request),
+        (response, sendError) -> {
+          if (!isCurrent(member, incarnation)) {
+            return;
+          }
+          metrics.appendComplete(System.currentTimeMillis() - timestamp, memberId.id());
+          member.completeAppend();
+          final var error = raft.responseError(memberId, response, sendError);
+          if (error == null) {
+            LOGGER.trace("Received {} from {}", response, memberId);
+            handleAppendResponse(member, sizedRequest, response, appendWatermark, timestamp);
+          } else {
+            handleAppendResponseFailure(member, request, error);
+          }
+        });
 
     if (!request.entries().isEmpty() && hasMoreEntries(member)) {
       appendEntries(member);
@@ -627,11 +629,13 @@ final class LeaderAppender {
       return CompletableFuture.completedFuture(index);
     }
 
-    // If there are no other stateful servers in the cluster, immediately commit the index OR
-    // If there are no other active members in the cluster, update the commit index and complete the
-    // commit.
-    // The updated commit index will be sent to passive/reserve members on heartbeats.
-    if (raft.getCluster().isSingleMemberCluster()) {
+    if (!open) {
+      return CompletableFuture.failedFuture(
+          new NoLeader("Cannot replicate entries on closed leader"));
+    }
+
+    final boolean singleVoter = raft.getCluster().isSingleMemberCluster();
+    if (singleVoter && !overlapFlush) {
       try {
         raft.setCommitIndex(index);
         completeCommits(index);
@@ -641,20 +645,58 @@ final class LeaderAppender {
       }
     }
 
-    if (!open) {
-      return CompletableFuture.failedFuture(
-          new NoLeader("Cannot replicate entries on closed leader"));
+    final var existing = appendFutures.get(index);
+    if (existing != null) {
+      return existing;
+    }
+    final var result = new CompletableFuture<Long>();
+    appendFutures.put(index, result);
+    if (overlapFlush && flushStartTime == 0 && index > localMatchIndex) {
+      flushLocal(index);
     }
 
-    // Only send entry-specific AppendRequests to active members of the cluster.
-    return appendFutures.computeIfAbsent(
-        index,
-        i -> {
-          for (final RaftMemberContext member : raft.getCluster().getReplicationTargets()) {
-            appendEntries(member);
-          }
-          return new CompletableFuture<>();
-        });
+    if (!singleVoter) {
+      for (final RaftMemberContext member : raft.getCluster().getReplicationTargets()) {
+        appendEntries(member);
+      }
+    }
+    return result;
+  }
+
+  // Keep one local flush in flight. Entries appended meanwhile share the next force unless
+  // the current one already covered them. Never wait for disk on the Raft thread.
+  private void flushLocal(final long index) {
+    flushStartTime = System.currentTimeMillis();
+    localFlush = raft.getLog().flush(index);
+    whenCompleteOnRaftThread(localFlush, (ignored, error) -> onLocalFlush(index, error));
+  }
+
+  // Either disk or replication can trigger a commit. whenCompleteAsync would hide a commit
+  // exception in its unused result instead of notifying the Raft thread's failure handler.
+  private <T> void whenCompleteOnRaftThread(
+      final CompletableFuture<T> future, final BiConsumer<T, Throwable> action) {
+    future.whenComplete(
+        (result, error) -> raft.getThreadContext().execute(() -> action.accept(result, error)));
+  }
+
+  private void onLocalFlush(final long index, final Throwable error) {
+    if (!open) {
+      return;
+    }
+    if (error != null) {
+      LOGGER.warn("Failed to flush leader log at index {}, stepping down", index, error);
+      raft.transition(RaftServer.Role.FOLLOWER);
+      return;
+    }
+
+    flushStartTime = 0;
+    localMatchIndex = raft.getLog().getLastFlushedIndex();
+    if (!appendFutures.isEmpty() && appendFutures.lastKey() > localMatchIndex) {
+      flushLocal(appendFutures.lastKey());
+    }
+    // Local durability and replication can finish in either order. Recompute the
+    // quorum in the current configuration, including during joint consensus.
+    commitEntries();
   }
 
   /**
@@ -816,16 +858,24 @@ final class LeaderAppender {
     recordHeartbeat(member, timestamp);
   }
 
-  /**
-   * Steps down a leader whose voters can never form a quorum, as a joint configuration replaced the
-   * incarnation of too many of them. Their answers do not fail, so failAttempt never sees it.
-   */
-  void stepDownIfQuorumUnreachable() {
-    if (!open || !raft.getCluster().hasUnreachableQuorum()) {
+  /** Check for stalls that successful heartbeats would otherwise hide from failAttempt. */
+  void stepDownIfStalled(final long now) {
+    if (!open) {
       return;
     }
-    final long quorumResponseTime =
-        System.currentTimeMillis() - Math.max(computeResponseTime(), leaderTime);
+    if (flushStartTime != 0
+        && now - flushStartTime > maxQuorumResponseTimeout
+        && !raft.getCluster().isSingleMemberCluster()) {
+      LOGGER.warn("Leader log flush pending for {} ms, stepping down", now - flushStartTime);
+      raft.stepDownUntilFlushed(localFlush);
+      return;
+    }
+
+    // A joint configuration can replace the incarnation of too many voters to form a quorum.
+    if (!raft.getCluster().hasUnreachableQuorum()) {
+      return;
+    }
+    final long quorumResponseTime = now - Math.max(computeResponseTime(), leaderTime);
     if (quorumResponseTime > maxQuorumResponseTimeout) {
       LOGGER.warn(
           "No quorum can answer for {} > {}, stepping down",
@@ -858,7 +908,12 @@ final class LeaderAppender {
 
       observeReplicationLag(member);
 
-      commitEntries();
+      try {
+        commitEntries();
+      } catch (final CommitFailedException ignored) {
+        // A synchronous force failed. RaftContext already stepped down and failed the writes.
+        return;
+      }
 
       // If there are more entries to send then attempt to send another commit.
       if (hasMoreEntries(member)) {
@@ -1181,11 +1236,14 @@ final class LeaderAppender {
   private void commitEntries() {
     raft.checkThread();
 
-    final long commitIndex =
+    final long replicatedIndex =
         raft.getCluster()
             .getQuorumFor(RaftMemberContext::getMatchIndex)
             // If there are no remote members, commit up to the last log index.
             .orElseGet(() -> raft.getLog().getLastIndex());
+
+    final long commitIndex =
+        overlapFlush ? Math.min(replicatedIndex, localMatchIndex) : replicatedIndex;
 
     // If the commit index has increased then update the commit index. Note that in order to ensure
     // the leader completeness property holds, we verify that the commit index is greater than or
