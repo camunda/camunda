@@ -46,4 +46,27 @@ class AgenticPhase2ConfigurationTest {
     // when / then
     assertThat(phase2.isEnabled()).isTrue();
   }
+
+  @Test
+  void shouldBindTheEnrichmentIntervalFromTheShippedConfiguration() {
+    // given the configuration Optimize ships
+    final ConfigurationService configurationService =
+        ConfigurationServiceBuilder.createDefaultConfiguration();
+
+    // when
+    final AgenticPhase2Configuration phase2 = configurationService.getAgenticPhase2Configuration();
+
+    // then
+    assertThat(phase2.getEnrichmentIntervalInSeconds()).isEqualTo(10);
+  }
+
+  @Test
+  void shouldUseTheDefaultEnrichmentIntervalWhenItIsAbsent() {
+    // given the interval was never set
+    final AgenticPhase2Configuration phase2 = new AgenticPhase2Configuration();
+
+    // when / then
+    assertThat(phase2.getEnrichmentIntervalInSeconds())
+        .isEqualTo(AgenticPhase2Configuration.DEFAULT_ENRICHMENT_INTERVAL_IN_SECONDS);
+  }
 }
