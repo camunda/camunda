@@ -21,6 +21,7 @@ import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.value.MutableStorageOrdinal;
 import io.camunda.zeebe.protocol.record.value.CaseStageRecordValue;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
@@ -31,7 +32,8 @@ import java.util.stream.StreamSupport;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
-public final class CaseStageRecord extends UnifiedRecordValue implements CaseStageRecordValue {
+public final class CaseStageRecord extends UnifiedRecordValue
+    implements CaseStageRecordValue, MutableStorageOrdinal {
 
   private final LongProperty caseKeyProp = new LongProperty("caseKey", -1L);
   private final StringProperty elementIdProp = new StringProperty("elementId");
@@ -186,6 +188,7 @@ public final class CaseStageRecord extends UnifiedRecordValue implements CaseSta
     return storageOrdinalProp.getValue();
   }
 
+  @Override
   public CaseStageRecord setStorageOrdinal(final int storageOrdinal) {
     storageOrdinalProp.setValue(storageOrdinal);
     return this;
