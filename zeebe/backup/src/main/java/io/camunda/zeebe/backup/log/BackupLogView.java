@@ -13,6 +13,7 @@ import io.camunda.zeebe.backup.log.SegmentListing.Selection;
 import io.camunda.zeebe.backup.log.SegmentProber.Listed;
 import io.camunda.zeebe.backup.log.SegmentProber.PendingProbe;
 import io.camunda.zeebe.backup.log.SegmentProber.Probe;
+import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryView;
 import io.camunda.zeebe.backup.segment.BackupSegmentException;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
@@ -492,9 +493,10 @@ public final class BackupLogView {
    * snapshot's index, so a log of many days is not walked down to index 1, and whether the records
    * of each object holding any continue at the position right after the last record of the object
    * holding records before it, however many objects without records lie in between. Only the
-   * earliest object found is kept, so memory does not grow with the number of objects walked.
-   * Returns false if no valid object holds {@code toIndex}, or the walk reaches {@code fromIndex},
-   * a gap, or a skipped record position first.
+   * earliest object found is kept on a gap-free walk. At a possible gap the listing retains up to
+   * {@value SegmentListing#MAX_CACHED_PROBES} later keys with footers or errors per window, then
+   * re-lists any overflow as needed. Returns false if no valid object holds {@code toIndex}, or the
+   * walk reaches {@code fromIndex}, a gap, or a skipped record position first.
    *
    * @throws BackupLogException if the store keeps failing, or an invalid object was ignored where
    *     the walk reaches a gap, as it may have held the missing entries
@@ -559,8 +561,7 @@ public final class BackupLogView {
     long next = startIndex;
     // the last record position of the run of objects walked since the last gap, if it holds any
     long runLastPosition = -1;
-    var listing = newListing(logId, historyId, next, maxIndex);
-    try {
+    try (final var listing = newListing(logId, historyId, next, maxIndex)) {
       while (next <= maxIndex) {
         switch (listing.select(next)) {
           case final Selection.Found found -> {
@@ -595,14 +596,10 @@ public final class BackupLogView {
             // the gap precedes the anchor, so the anchor can only be held by a run after it
             runLastPosition = -1;
             next = nextAvailable.firstIndex();
-            listing.close();
-            listing = newListing(logId, historyId, next, maxIndex);
           }
         }
       }
       return positionPast(runLastPosition, anchorPosition);
-    } finally {
-      listing.close();
     }
   }
 
@@ -698,8 +695,8 @@ public final class BackupLogView {
       final boolean requireConsecutivePositions) {
     long from = start;
     @Nullable BackupLogException ignoredInvalid = null;
-    while (true) {
-      try (final var listing = newListing(logId, historyId, from, end)) {
+    try (final var listing = newListing(logId, historyId, start, end)) {
+      while (true) {
         @Nullable BackupSegmentFooter runStart = null;
         @Nullable BackupSegmentFooter latestTarget = null;
         Selection.@Nullable Missing missing = null;
@@ -802,8 +799,7 @@ public final class BackupLogView {
           }
           case final Probe.Valid recordless -> {}
           case final Probe.Invalid invalid -> {
-            if (newest == null
-                || invalid.listed().key().lastIndex() > newest.listed().key().lastIndex()) {
+            if (newest == null || invalid.lastIndex() > newest.footer().indices().last()) {
               unsuperseded = invalid;
             }
           }
@@ -818,9 +814,7 @@ public final class BackupLogView {
       throw unsuperseded.error();
     }
     // without records from startAfter on, a segment ending before it may supersede an invalid one
-    return newest == null
-        ? Optional.empty()
-        : Optional.of(new UploadedSegment(newest.listed().object().key(), newest.footer()));
+    return newest == null ? Optional.empty() : Optional.of(newest.uploaded());
   }
 
   /**
@@ -860,7 +854,7 @@ public final class BackupLogView {
       if (Thread.currentThread().isInterrupted()) {
         throw e;
       }
-      return new Probe.Invalid(pending.listed(), e);
+      return new Probe.Invalid(pending.listed().key().lastIndex(), e);
     }
   }
 
@@ -1045,7 +1039,7 @@ public final class BackupLogView {
 
     /** Passes on {@code object}'s entries, reading it again after a transient failure. */
     private void streamObject(final Probe.Valid object, final long lastIndex) {
-      final String key = object.listed().object().key();
+      final String key = object.key();
       final var backoff = RetryingObjectReader.newBackoff();
       for (int attempt = 1; ; attempt++) {
         final @Nullable Exception failure = readObject(object, lastIndex);
@@ -1066,7 +1060,7 @@ public final class BackupLogView {
      * failure that stopped reading, or {@code null} once read.
      */
     private @Nullable Exception readObject(final Probe.Valid object, final long lastIndex) {
-      final String key = object.listed().object().key();
+      final String key = object.key();
       final BackupSegmentFooter footer = object.footer();
       final long passThrough = Math.min(footer.indices().last(), lastIndex);
       final var verifier = new BackupSegmentVerifier(footer);
@@ -1076,7 +1070,7 @@ public final class BackupLogView {
               .orElseThrow(
                   () -> new BackupLogException("Segment %s was deleted while read".formatted(key)));
       try (body;
-          final var entries = object.segment().openEntries(body)) {
+          final var entries = BackupSegment.openEntries(body, footer)) {
         for (BackupSegmentEntryView entry; (entry = entries.next()) != null; ) {
           verifier.verify(entry);
           if (!targetReached && entry.index() >= nextIndex && entry.index() <= passThrough) {
@@ -1153,8 +1147,7 @@ public final class BackupLogView {
                     nextAvailable == null
                         ? "no later segment exists"
                         : "the next segment %s starts at index %d"
-                            .formatted(
-                                nextAvailable.listed().object().key(), nextAvailable.firstIndex()));
+                            .formatted(nextAvailable.key(), nextAvailable.firstIndex()));
       }
       return withIgnoredInvalid(message, missing.firstInvalid());
     }
