@@ -8,7 +8,6 @@
 package io.camunda.zeebe.scheduler;
 
 import io.camunda.zeebe.scheduler.ActorScheduler.ActorSchedulerBuilder;
-import io.camunda.zeebe.scheduler.ActorTask.ActorLifecyclePhase;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import java.util.concurrent.CompletableFuture;
 
@@ -19,10 +18,12 @@ import java.util.concurrent.CompletableFuture;
 public final class ActorExecutor {
   private final ActorThreadGroup cpuBoundThreads;
   private final ActorThreadGroup ioBoundThreads;
+  private final ActorMetrics metrics;
 
   public ActorExecutor(final ActorSchedulerBuilder builder) {
     ioBoundThreads = builder.getIoBoundActorThreads();
     cpuBoundThreads = builder.getCpuBoundActorThreads();
+    metrics = builder.getActorMetrics();
   }
 
   /**
@@ -39,9 +40,6 @@ public final class ActorExecutor {
   }
 
   private ActorFuture<Void> submitTask(final ActorTask task, final ActorThreadGroup threadGroup) {
-    if (task.getLifecyclePhase() != ActorLifecyclePhase.CLOSED) {
-      throw new IllegalStateException("ActorTask was already submitted!");
-    }
     if (threadGroup.numOfThreads == 0) {
       throw new IllegalStateException(
           ("Expected to submit actor '%s' to thread group '%s' of scheduler '%s', but the group"
@@ -49,6 +47,7 @@ public final class ActorExecutor {
               .formatted(task.getName(), threadGroup.groupName, threadGroup.getSchedulerName()));
     }
     final ActorFuture<Void> startingFuture = task.onTaskScheduled(threadGroup);
+    task.setActorMetrics(metrics.scoped(task.getName(), task.actor.getPhysicalTenant()));
 
     threadGroup.submit(task);
     return startingFuture;

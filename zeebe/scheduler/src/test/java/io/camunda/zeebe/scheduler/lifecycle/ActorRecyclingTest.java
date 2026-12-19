@@ -12,13 +12,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
-import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerRule;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicLong;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
-import org.junit.Ignore;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -27,7 +23,7 @@ public final class ActorRecyclingTest {
   public final ControlledActorSchedulerRule schedulerRule = new ControlledActorSchedulerRule();
 
   @Test
-  public void shouldPerformFullLifecycleAfterRecycle() {
+  public void shouldNotPerformFullLifecycleAfterRecycle() {
     // given
     final LifecycleRecordingActor actor = new LifecycleRecordingActor();
     schedulerRule.submitActor(actor);
@@ -36,25 +32,27 @@ public final class ActorRecyclingTest {
     actor.phases.clear();
 
     // when
-    schedulerRule.submitActor(actor);
-    actor.closeAsync();
-    schedulerRule.workUntilDone();
+    final ThrowingCallable throwsOnExecute = () -> schedulerRule.submitActor(actor);
 
     // then
-    assertThat(actor.phases).isEqualTo(LifecycleRecordingActor.FULL_LIFECYCLE);
+    assertThatThrownBy(throwsOnExecute)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("ActorTask cannot be scheduled again!");
+    assertThat(actor.phases).isEmpty();
   }
 
   @Test
-  public void shouldReturnNonCompletedFutureAfterRecycle() {
+  public void shouldRejectReschedulingClosedTask() {
     // given
     final LifecycleRecordingActor actor = new LifecycleRecordingActor();
     schedulerRule.submitActor(actor);
     actor.closeAsync();
     schedulerRule.workUntilDone();
 
-    // when
-    final ActorFuture<Void> actorStartedFuture = schedulerRule.submitActor(actor);
-    assertThat(actorStartedFuture).isNotDone();
+    // when + then
+    assertThatThrownBy(() -> schedulerRule.submitActor(actor))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("ActorTask cannot be scheduled again!");
   }
 
   @Test
@@ -73,37 +71,9 @@ public final class ActorRecyclingTest {
     final ThrowingCallable throwsOnExecute = () -> schedulerRule.submitActor(actor);
 
     // then expect
-    assertThatThrownBy(throwsOnExecute).isInstanceOf(IllegalStateException.class);
-  }
-
-  @Test
-  public void shouldAllowMultipleActorSubmitAfterClosed() throws Exception {
-    // given
-    final AtomicLong startedCount = new AtomicLong(0);
-    final CountDownLatch latch = new CountDownLatch(1);
-    final LifecycleRecordingActor actor =
-        new LifecycleRecordingActor() {
-          @Override
-          public void onActorStarted() {
-            startedCount.incrementAndGet();
-          }
-
-          @Override
-          public void onActorClosed() {
-            latch.countDown();
-          }
-        };
-    schedulerRule.submitActor(actor);
-    actor.closeAsync();
-
-    // when
-    schedulerRule.workUntilDone();
-    latch.await();
-    schedulerRule.submitActor(actor);
-    schedulerRule.workUntilDone();
-
-    // then
-    assertThat(startedCount).hasValue(2);
+    assertThatThrownBy(throwsOnExecute)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("ActorTask cannot be scheduled again!");
   }
 
   @Test
@@ -121,7 +91,7 @@ public final class ActorRecyclingTest {
     schedulerRule.submitActor(actor);
 
     // when closed
-    final ActorFuture<Void> closeFuture = actor.closeAsync();
+    actor.closeAsync();
     schedulerRule.workUntilDone();
     actor.control().run(action); // submit during close requested phase
 
@@ -129,18 +99,9 @@ public final class ActorRecyclingTest {
     schedulerRule.workUntilDone();
 
     // then
-    schedulerRule.submitActor(actor);
-    schedulerRule.workUntilDone();
-    // expect
+    assertThatThrownBy(() -> schedulerRule.submitActor(actor))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("ActorTask cannot be scheduled again!");
     verifyNoMoreInteractions(action);
-  }
-
-  @Test
-  @Ignore("TODO")
-  public void shouldNotRecycleIfNotClosed() {
-    // given
-    final LifecycleRecordingActor actor = new LifecycleRecordingActor();
-    schedulerRule.submitActor(actor);
-    schedulerRule.submitActor(actor);
   }
 }

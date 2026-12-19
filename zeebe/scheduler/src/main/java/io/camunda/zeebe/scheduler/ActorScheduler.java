@@ -21,13 +21,11 @@ import org.agrona.concurrent.IdleStrategy;
 public final class ActorScheduler implements AutoCloseable, ActorSchedulingService {
   private final AtomicReference<SchedulerState> state = new AtomicReference<>();
   private final ActorExecutor actorTaskExecutor;
-  private final ActorMetrics metrics;
   private final CpuBudgetGate cpuBudgetGate;
 
   public ActorScheduler(final ActorSchedulerBuilder builder) {
     state.set(SchedulerState.NEW);
     actorTaskExecutor = builder.getActorExecutor();
-    metrics = builder.getActorMetrics();
     cpuBudgetGate = builder.getCpuBudgetGate();
   }
 
@@ -67,7 +65,6 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
     checkRunningState();
 
     final ActorTask task = actor.actor.task;
-    task.setActorMetrics(metrics.scoped(actor.getName(), actor.getPhysicalTenant()));
 
     return switch (schedulingHints) {
       case CPU_BOUND -> actorTaskExecutor.submitCpuBound(task);
