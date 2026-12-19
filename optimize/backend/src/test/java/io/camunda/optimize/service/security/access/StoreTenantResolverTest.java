@@ -69,6 +69,19 @@ class StoreTenantResolverTest {
   }
 
   @Test
+  void shouldFollowTheTenantsOfTheCurrentAuthenticationWhenCslRebuildsIt() {
+    // given an authentication with a tenant, then one rebuilt after the membership was removed
+    when(providers.getIfAvailable()).thenReturn(provider);
+    when(provider.getCamundaAuthentication())
+        .thenReturn(CamundaAuthentication.of(b -> b.user("alice").tenants(List.of("analysts"))))
+        .thenReturn(CamundaAuthentication.of(b -> b.user("alice").tenants(List.of())));
+
+    // when / then
+    assertThat(resolver.currentUserTenantIds()).containsExactly("analysts");
+    assertThat(resolver.currentUserTenantIds()).isEmpty();
+  }
+
+  @Test
   void shouldHaveNoTenantsForAnAnonymousRequest() {
     // given
     when(providers.getIfAvailable()).thenReturn(provider);

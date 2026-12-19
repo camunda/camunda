@@ -20,9 +20,13 @@ import org.springframework.stereotype.Component;
 
 /**
  * Tenants of the authenticated principal when Optimize's own store decides access: the ids come
- * from CSL, which resolves them through {@link StoreMembershipAdapter}, and the names from the
- * tenant store. Nothing is cached, so a change to a tenant or a membership shows on the next
- * request CSL resolves it for.
+ * from the authentication CSL holds, which it resolves through {@link StoreMembershipAdapter}, and
+ * the names from the tenant store.
+ *
+ * <p>The ids are not read live. A bearer token is resolved on each request, but a login session
+ * keeps its authentication until CSL rebuilds it, every {@code authenticationRefreshInterval}.
+ * Until then, a removed membership or a deleted tenant still passes the checks on an explicit
+ * tenant id, while listings already skip a tenant the store no longer has.
  */
 @Component
 @Conditional(CslAccessStoreCondition.class)

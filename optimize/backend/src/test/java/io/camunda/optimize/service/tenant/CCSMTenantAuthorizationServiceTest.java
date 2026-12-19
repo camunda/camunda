@@ -90,6 +90,26 @@ public class CCSMTenantAuthorizationServiceTest {
   }
 
   @Test
+  public void shouldGiveOnlyTheDefaultTenantWhenTheStoreDecidesAccessAndMultiTenancyIsOff() {
+    // given
+    final var storeTenants = Mockito.mock(StoreTenantResolver.class);
+    when(storeTenantResolver.getIfAvailable()).thenReturn(storeTenants);
+    when(configurationService.isMultiTenancyEnabled()).thenReturn(false);
+    underTest =
+        new CamundaCCSMTenantAuthorizationService(
+            ccsmTokenService, configurationService, storeTenantResolver);
+
+    // when
+    final List<TenantDto> tenants = underTest.getCurrentUserAuthorizedTenants();
+
+    // then
+    assertThat(tenants).containsExactly(ZEEBE_DEFAULT_TENANT);
+    assertTenantAuthorization(ZEEBE_DEFAULT_TENANT_ID);
+    assertNoTenantAuthorization("tenantA");
+    Mockito.verifyNoInteractions(storeTenants);
+  }
+
+  @Test
   public void usersAuthorizedToDefaultTenantWhenMultiTenancyDisabled() {
     // given
     when(configurationService.isMultiTenancyEnabled()).thenReturn(false);
