@@ -101,20 +101,17 @@
       </if>
       <if test="filter.elementIdOperations != null and !filter.elementIdOperations.isEmpty()">
         <foreach collection="filter.elementIdOperations" item="operation">
-          AND ELEMENT_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ELEMENT_ID"/></include>
         </foreach>
       </if>
       <if test="filter.elementTypeOperations != null and !filter.elementTypeOperations.isEmpty()">
         <foreach collection="filter.elementTypeOperations" item="operation">
-          AND ELEMENT_TYPE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ELEMENT_TYPE"/></include>
         </foreach>
       </if>
       <if test="filter.waitStateTypeOperations != null and !filter.waitStateTypeOperations.isEmpty()">
         <foreach collection="filter.waitStateTypeOperations" item="operation">
-          AND WAIT_STATE_TYPE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="WAIT_STATE_TYPE"/></include>
         </foreach>
       </if>
     </where>

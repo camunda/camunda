@@ -14,6 +14,7 @@ import io.camunda.search.clients.query.SearchMatchNoneQuery;
 import io.camunda.search.clients.query.SearchQuery;
 import io.camunda.search.clients.query.SearchTermQuery;
 import io.camunda.search.clients.query.SearchTermsQuery;
+import io.camunda.search.clients.query.SearchWildcardQuery;
 import io.camunda.search.clients.types.TypedValue;
 import io.camunda.search.filter.FilterBuilders;
 import io.camunda.search.filter.Operation;
@@ -327,6 +328,28 @@ public class VariableQueryTransformerTest extends AbstractTransformerTest {
                       .map(v -> v.isString() ? v.stringValue() : String.valueOf(v.longValue()))
                       .toList();
               assertThat(valueStrings).containsExactlyInAnyOrder("356", "356.0", "400", "400.0");
+            });
+  }
+
+  @Test
+  public void shouldQueryByStringValueLikeIgnoreCase() {
+    // given
+    final var filter =
+        FilterBuilders.variable((f) -> f.valueOperations(Operation.likeIgnoreCase("*Done*")));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    final var queryVariant = searchRequest.queryOption();
+    assertThat(queryVariant)
+        .isInstanceOfSatisfying(
+            SearchWildcardQuery.class,
+            wildcardQuery -> {
+              assertThat(wildcardQuery.field()).isEqualTo("value");
+              assertThat(wildcardQuery.value()).isEqualTo("*Done*");
+              // value is a keyword field, so the query itself has to ignore case
+              assertThat(wildcardQuery.caseInsensitive()).isTrue();
             });
   }
 

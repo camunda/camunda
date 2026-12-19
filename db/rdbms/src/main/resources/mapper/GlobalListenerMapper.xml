@@ -149,14 +149,12 @@
       <!-- basic filters -->
       <if test="filter.listenerIdOperations != null and !filter.listenerIdOperations.isEmpty()">
         <foreach collection="filter.listenerIdOperations" item="operation">
-          AND gl.LISTENER_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="gl.LISTENER_ID"/></include>
         </foreach>
       </if>
       <if test="filter.typeOperations != null and !filter.typeOperations.isEmpty()">
         <foreach collection="filter.typeOperations" item="operation">
-          AND gl.TYPE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="gl.TYPE"/></include>
         </foreach>
       </if>
       <if test="filter.retriesOperations != null and !filter.retriesOperations.isEmpty()">
@@ -176,14 +174,12 @@
       </if>
       <if test="filter.sourceOperations != null and !filter.sourceOperations.isEmpty()">
         <foreach collection="filter.sourceOperations" item="operation">
-          AND gl.SOURCE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="gl.SOURCE"/></include>
         </foreach>
       </if>
       <if test="filter.listenerTypeOperations != null and !filter.listenerTypeOperations.isEmpty()">
         <foreach collection="filter.listenerTypeOperations" item="operation">
-          AND gl.LISTENER_TYPE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="gl.LISTENER_TYPE"/></include>
         </foreach>
       </if>
 
@@ -192,8 +188,7 @@
         test="filter.eventTypeOperations != null and !filter.eventTypeOperations.isEmpty()">
         AND EXISTS (Select * from ${prefix}GLOBAL_LISTENER_EVENT_TYPE et where et.GLOBAL_LISTENER_ID = gl.ID
         <foreach collection="filter.eventTypeOperations" item="operation">
-          AND et.EVENT_TYPE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="et.EVENT_TYPE"/></include>
         </foreach>
         )
       </if>

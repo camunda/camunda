@@ -115,8 +115,7 @@
     </if>
     <if test="filter.jobTypeOperations != null and !filter.jobTypeOperations.isEmpty()">
       <foreach collection="filter.jobTypeOperations" item="operation">
-        AND JOB_TYPE
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="JOB_TYPE"/></include>
       </foreach>
     </if>
   </sql>
@@ -294,14 +293,12 @@
     </if>
     <if test="filter.errorCodeOperations != null and !filter.errorCodeOperations.isEmpty()">
       <foreach collection="filter.errorCodeOperations" item="operation">
-        AND ERROR_CODE
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ERROR_CODE"/></include>
       </foreach>
     </if>
     <if test="filter.errorMessageOperations != null and !filter.errorMessageOperations.isEmpty()">
       <foreach collection="filter.errorMessageOperations" item="operation">
-        AND ERROR_MESSAGE
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ERROR_MESSAGE"/></include>
       </foreach>
     </if>
   </sql>

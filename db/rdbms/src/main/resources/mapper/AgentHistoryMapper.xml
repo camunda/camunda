@@ -239,8 +239,7 @@
     </if>
     <if test="filter.roleOperations != null and !filter.roleOperations.isEmpty()">
       <foreach collection="filter.roleOperations" item="operation">
-        AND ah.ROLE
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ah.ROLE"/></include>
       </foreach>
     </if>
     <if test="filter.elementInstanceKeyOperations != null and !filter.elementInstanceKeyOperations.isEmpty()">
@@ -263,8 +262,7 @@
     </if>
     <if test="filter.commitStatusOperations != null and !filter.commitStatusOperations.isEmpty()">
       <foreach collection="filter.commitStatusOperations" item="operation">
-        AND ah.COMMIT_STATUS
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ah.COMMIT_STATUS"/></include>
       </foreach>
     </if>
     <if test="filter.producedAtOperations != null and !filter.producedAtOperations.isEmpty()">

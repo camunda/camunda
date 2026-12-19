@@ -71,20 +71,17 @@
   <sql id="searchFilter">
     <if test="filter.usernameOperations != null and !filter.usernameOperations.isEmpty()">
       <foreach collection="filter.usernameOperations" item="operation">
-        AND t.USERNAME
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="t.USERNAME"/></include>
       </foreach>
     </if>
     <if test="filter.nameOperations != null and !filter.nameOperations.isEmpty()">
       <foreach collection="filter.nameOperations" item="operation">
-        AND t.NAME
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="t.NAME"/></include>
       </foreach>
     </if>
     <if test="filter.emailOperations != null and !filter.emailOperations.isEmpty()">
       <foreach collection="filter.emailOperations" item="operation">
-        AND t.EMAIL
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="t.EMAIL"/></include>
       </foreach>
     </if>
     <if test="filter.tenantId != null">AND username IN (SELECT ENTITY_ID FROM
