@@ -24,7 +24,9 @@ import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftThreadContextFactory;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftCluster;
+import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
 import io.atomix.raft.roles.LeaderRole;
@@ -145,6 +147,16 @@ public class DefaultRaftServer implements RaftServer {
   @Override
   public CompletableFuture<RaftServer> forceConfigure(final Map<MemberId, Type> membersToRetain) {
     return new ReconfigurationHelper(context).forceConfigure(membersToRetain).thenApply(v -> this);
+  }
+
+  @Override
+  public CompletableFuture<RaftServer> forceConfigure(
+      final Collection<RaftMember> members,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion) {
+    return new ReconfigurationHelper(context)
+        .forceConfigure(members, fenced, membershipVersion)
+        .thenApply(v -> this);
   }
 
   @Override

@@ -1,0 +1,736 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.atomix.raft;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.FencedMember;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.protocol.ForceConfigureRequest;
+import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.ReconfigureRequest;
+import io.atomix.raft.protocol.ReconfigureResponse;
+import io.atomix.raft.protocol.TestRaftProtocolFactory;
+import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.protocol.VersionedAppendRequest;
+import io.atomix.raft.protocol.VoteRequest;
+import io.atomix.raft.roles.LeaderRole;
+import io.atomix.raft.snapshot.TestSnapshotStore;
+import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.system.Configuration;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The forced change of the system partition: it completes when the voters of the new configuration
+ * answer, a passive member can make it, the fence entries are added to the own ones, and a retry
+ * with the same target is accepted. The data partitions still wait for every member.
+ */
+final class RaftForcedChangeTest {
+  private static final MemberId ID1 = MemberId.from("1");
+  private static final MemberId ID2 = MemberId.from("2");
+  private static final MemberId ID3 = MemberId.from("3");
+  private static final MemberId ID4 = MemberId.from("4");
+
+  private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
+  private final List<RaftServer> servers = new LinkedList<>();
+  private final Map<MemberId, TestRaftServerProtocol> protocols = new HashMap<>();
+  @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
+  @TempDir private Path tmp;
+
+  @AfterEach
+  void cleanup() {
+    for (final var server : servers) {
+      server.shutdown().join();
+    }
+  }
+
+  @Test
+  void shouldCompleteTheForcedChangeWhileAPassiveMemberIsDown() {
+    // given three voters and a passive member, which is down
+    final var cluster = startClusterWithPassive(true);
+    final var passive = cluster.passive;
+    stop(passive);
+    final var members = membersOf(cluster, Type.ACTIVE);
+
+    // when a voter forces the same members with a fence entry
+    final var caller = cluster.voters.getFirst();
+    final var fence = new FencedMember(MemberId.from("9"), 0L);
+    // no election, which would leave the forced configuration before it is asserted
+    cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
+    final var done = caller.forceConfigure(members, List.of(fence), 5L);
+
+    // then it completes, and every voter that is up has the forced configuration
+    assertThat(done).succeedsWithin(Duration.ofSeconds(30));
+    cluster.voters.forEach(
+        voter -> {
+          final var configuration = configurationOf(voter);
+          assertThat(configuration.force()).isTrue();
+          assertThat(configuration.fenced()).contains(fence);
+          assertThat(configuration.membershipVersion()).isEqualTo(5L);
+        });
+  }
+
+  @Test
+  void shouldCompleteTheForcedChangeWhenTheRemovedVoterAndAPassiveMemberAreDown() {
+    // given three voters and a passive member, of which a voter and the passive member are down
+    final var cluster = startClusterWithPassive(true);
+    final var removed = cluster.voters.getLast();
+    stop(removed);
+    stop(cluster.passive);
+
+    // when a voter forces a configuration with the two voters that are up and the passive member
+    final var kept = cluster.voters.subList(0, 2);
+    final var members =
+        List.of(
+            member(idOf(kept.get(0)), Type.ACTIVE, 0L),
+            member(idOf(kept.get(1)), Type.ACTIVE, 0L),
+            member(idOf(cluster.passive), Type.PASSIVE, 0L));
+    final var done =
+        kept.get(0).forceConfigure(members, List.of(new FencedMember(idOf(removed), 0L)), 3L);
+
+    // then it completes and a leader of the two voters is elected
+    assertThat(done).succeedsWithin(Duration.ofSeconds(30));
+    final var leader = awaitLeader(kept);
+    assertThat(configurationOf(leader).fenced())
+        .containsExactly(new FencedMember(idOf(removed), 0L));
+  }
+
+  @Test
+  void shouldCompleteTheForcedChangeOfASingleVoterWhoseOnlyOtherMemberIsDown() {
+    // given three voters and a passive member, of which the passive member and two voters are down
+    final var cluster = startClusterWithPassive(true);
+    final var caller = cluster.voters.getFirst();
+    stop(cluster.voters.get(1));
+    stop(cluster.voters.get(2));
+    stop(cluster.passive);
+
+    // when the remaining voter forces a configuration of itself and the passive member
+    final var members =
+        List.of(
+            member(idOf(caller), Type.ACTIVE, 0L), member(idOf(cluster.passive), Type.PASSIVE, 0L));
+    // no election, which would leave the forced configuration before it is asserted
+    caller.disallowCampaigning().join();
+    final var done = caller.forceConfigure(members, List.of(), 3L);
+
+    // then there is no voter to wait for, and it completes
+    assertThat(done).succeedsWithin(Duration.ofSeconds(30));
+    assertThat(configurationOf(caller).force()).isTrue();
+  }
+
+  @Test
+  void shouldCompleteAForcedChangeThatAPassiveMemberMakes() {
+    // given three voters, a passive member, and a voter that is down
+    final var cluster = startClusterWithPassive(true);
+    final var removed = cluster.voters.getLast();
+    stop(removed);
+    final var kept = cluster.voters.subList(0, 2);
+
+    // when the passive member forces a configuration without the voter that is down
+    final var members =
+        List.of(
+            member(idOf(kept.get(0)), Type.ACTIVE, 0L),
+            member(idOf(kept.get(1)), Type.ACTIVE, 0L),
+            member(idOf(cluster.passive), Type.PASSIVE, 0L));
+    final var done =
+        cluster.passive.forceConfigure(members, List.of(new FencedMember(idOf(removed), 0L)), 3L);
+
+    // then the voters have it, and they elect a leader
+    assertThat(done).succeedsWithin(Duration.ofSeconds(30));
+    // the leader that they elect leaves the forced configuration, its members and fences stay
+    kept.forEach(
+        voter -> {
+          assertThat(configurationOf(voter).membershipVersion()).isEqualTo(3L);
+          assertThat(configurationOf(voter).fenced())
+              .containsExactly(new FencedMember(idOf(removed), 0L));
+        });
+    awaitLeader(kept);
+  }
+
+  @Test
+  void shouldForceAsTheReplacementOfAFencedPassiveMember() {
+    // given the passive caller is a new incarnation and the voters have fenced its predecessor
+    final var cluster = startClusterWithPassive(true);
+    final var caller = cluster.passive;
+    onRaftThread(
+        caller,
+        () -> {
+          caller.getContext().getCluster().setLocalIncarnation(7L);
+          return null;
+        });
+    final var target = new ArrayList<>(membersOf(cluster, Type.ACTIVE));
+    target.set(target.size() - 1, member(idOf(caller), Type.PASSIVE, 7L));
+    final var response = reconfigure(cluster.voters.getFirst(), target, List.of(), 2L);
+    final var previous = new FencedMember(idOf(caller), 0L);
+    assertThat(response.fenced()).contains(previous);
+    Awaitility.await()
+        .until(
+            () ->
+                cluster.voters.stream()
+                    .allMatch(voter -> configurationOf(voter).fenced().contains(previous)));
+
+    // when this incarnation sends the forced change
+    final var forced = caller.forceConfigure(target, List.of(previous), 3L);
+
+    // then every voter accepts the caller and the old incarnation remains fenced
+    assertThat(forced).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(caller.getContext().isFenced()).isFalse();
+    cluster.voters.forEach(voter -> assertThat(configurationOf(voter).fenced()).contains(previous));
+  }
+
+  @Test
+  void shouldRejectAnInvalidForcedQuorumBeforeChangingTheLeader() {
+    // given a leader whose own acknowledgement would be the only one required
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var before = configurationOf(leader);
+    final var id = idOf(leader);
+
+    // when the target has no voter, a different incarnation, or a fenced voter
+    final var noVoter = leader.forceConfigure(List.of(member(id, Type.PASSIVE, 0)), List.of(), 1);
+    final var wrongLife = leader.forceConfigure(List.of(member(id, Type.ACTIVE, 7)), List.of(), 1);
+    final var fenced =
+        leader.forceConfigure(
+            List.of(member(id, Type.ACTIVE, 0)), List.of(new FencedMember(id, 0)), 1);
+
+    // then none is installed or acknowledged
+    for (final var result : List.of(noVoter, wrongLife, fenced)) {
+      assertThat(result)
+          .failsWithin(Duration.ofSeconds(5))
+          .withThrowableThat()
+          .withRootCauseInstanceOf(IllegalStateException.class);
+    }
+    assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    assertThat(configurationOf(leader)).isSameAs(before);
+  }
+
+  @Test
+  void shouldRejectHeartbeatsAndVotesFromOutsideTheForcedVoterIncarnations() {
+    // given a leader that missed the force and is now passive in the survivors' view
+    final var all = startCluster(true, ID1, ID2, ID3);
+    final var oldLeader = awaitLeader(all);
+    final var voters = all.stream().filter(server -> server != oldLeader).toList();
+    final var caller = voters.getFirst();
+    final var other = voters.getLast();
+    voters.forEach(voter -> voter.disallowCampaigning().join());
+    protocols.get(idOf(caller)).disconnect(idOf(oldLeader));
+    final var members =
+        List.of(
+            member(idOf(oldLeader), Type.PASSIVE, 0),
+            member(idOf(caller), Type.ACTIVE, 0),
+            member(idOf(other), Type.ACTIVE, 0));
+    caller.forceConfigure(members, List.of(), 2).orTimeout(5, TimeUnit.SECONDS).join();
+    final var term = caller.getTerm();
+
+    // when the missing leader sends a heartbeat and a different incarnation campaigns
+    final var heartbeat =
+        VersionedAppendRequest.builder()
+            .withVersion(2)
+            .withTerm(term + 10)
+            .withLeader(idOf(oldLeader))
+            .withPrevLogIndex(0)
+            .withPrevLogTerm(0)
+            .withEntries(List.of())
+            .withCommitIndex(0)
+            .build();
+    final var candidate =
+        VoteRequest.builder()
+            .withCandidate(idOf(other))
+            .withTerm(term + 11)
+            .withLastLogIndex(100)
+            .withLastLogTerm(term + 10)
+            .build();
+    candidate.stampIncarnation(7L);
+    final var append = protocols.get(idOf(oldLeader)).append(idOf(caller), heartbeat).join();
+    final var vote = protocols.get(idOf(other)).vote(idOf(caller), candidate).join();
+
+    // then neither may change the term or keep the survivors following the old leader
+    assertThat(append.error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(vote.error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(caller.getTerm()).isEqualTo(term);
+    assertThat(configurationOf(caller).force()).isTrue();
+  }
+
+  @Test
+  void shouldAddTheFenceEntriesToTheOwnOnesAndNeverRemoveOne() {
+    // given a fence entry that the voters have from a change
+    final var cluster = startClusterWithPassive(true);
+    final var leader = awaitLeader(cluster.all());
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var known = new FencedMember(MemberId.from("8"), 0L);
+    assertThat(reconfigure(leader, members, List.of(known), 1L).status()).isEqualTo(Status.OK);
+
+    // when a forced change brings another one, and a retry of it brings none
+    final var added = new FencedMember(MemberId.from("9"), 0L);
+    final var caller = cluster.voters.getFirst();
+    assertThat(caller.forceConfigure(members, List.of(added), 2L))
+        .succeedsWithin(Duration.ofSeconds(30));
+    assertThat(caller.forceConfigure(members, List.of(), 2L))
+        .succeedsWithin(Duration.ofSeconds(30));
+
+    // then every voter has both entries
+    cluster.voters.forEach(
+        voter ->
+            assertThat(configurationOf(voter).fenced()).containsExactlyInAnyOrder(known, added));
+  }
+
+  @Test
+  void shouldAddTheFenceEntriesOfAForcedRequestToTheOnesOfTheReceiver() {
+    // given a voter that has a fence entry that the sender of the request does not know
+    final var cluster = startClusterWithPassive(true);
+    final var leader = awaitLeader(cluster.all());
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var known = new FencedMember(MemberId.from("8"), 0L);
+    assertThat(reconfigure(leader, members, List.of(known), 1L).status()).isEqualTo(Status.OK);
+    final var receiver = cluster.voters.getLast();
+    Awaitility.await("the receiver has the fence entry")
+        .atMost(Duration.ofSeconds(20))
+        .untilAsserted(() -> assertThat(configurationOf(receiver).fenced()).contains(known));
+
+    // when a forced request carries another fence entry only
+    final var added = new FencedMember(MemberId.from("9"), 0L);
+    final var current = configurationOf(receiver);
+    final var response =
+        protocolFactory
+            .newServerProtocol(MemberId.from("test-client"))
+            .forceConfigure(
+                idOf(receiver),
+                ForceConfigureRequest.builder()
+                    .withTerm(current.term())
+                    .withIndex(current.index())
+                    .withTime(Instant.now().toEpochMilli())
+                    .withNewMembers(new HashSet<>(members))
+                    .withFenced(new ArrayList<>(List.of(added)))
+                    .withMembershipVersion(2L)
+                    .from(idOf(leader))
+                    .build())
+            .orTimeout(30, TimeUnit.SECONDS)
+            .join();
+
+    // then the receiver has both entries
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(configurationOf(receiver).fenced()).containsExactlyInAnyOrder(known, added);
+  }
+
+  @Test
+  void shouldKeepTheFenceEntriesOfAForcedChangeAfterTheNextNormalConfiguration() {
+    // given a forced change with a fence entry
+    final var cluster = startClusterWithPassive(true);
+    final var fence = new FencedMember(MemberId.from("9"), 0L);
+    final var members = membersOf(cluster, Type.ACTIVE);
+    assertThat(cluster.voters.getFirst().forceConfigure(members, List.of(fence), 2L))
+        .succeedsWithin(Duration.ofSeconds(30));
+    final var leader = awaitLeader(cluster.all());
+
+    // when the next normal configuration keeps the fence entry
+    final var kept = reconfigure(leader, members, List.of(fence), 3L);
+
+    // then it is accepted and has the entry, and one that drops it is refused
+    assertThat(kept.status()).isEqualTo(Status.OK);
+    assertThat(configurationOf(leader).fenced()).containsExactly(fence);
+    assertThat(configurationOf(leader).force()).isFalse();
+    assertThat(reconfigure(leader, members, List.of(), 4L).status()).isEqualTo(Status.ERROR);
+    assertThat(configurationOf(leader).fenced()).containsExactly(fence);
+  }
+
+  @Test
+  void shouldRejectADelayedForceAfterANewerNormalChange() {
+    // given the leader has left a forced configuration and installed a newer membership version
+    final var cluster = startClusterWithPassive(true);
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var caller = cluster.passive;
+    caller.forceConfigure(members, List.of(), 2).orTimeout(10, TimeUnit.SECONDS).join();
+    final var leader = awaitLeader(cluster.voters);
+    assertThat(reconfigure(leader, members, List.of(), 3).status()).isEqualTo(Status.OK);
+    final var before = configurationOf(leader);
+    final var term = leader.getTerm();
+
+    // when an old force arrives late, even with a higher term
+    final var stale =
+        ForceConfigureRequest.builder()
+            .from(idOf(caller))
+            .withTerm(term + 1)
+            .withIndex(before.index() - 1)
+            .withTime(System.currentTimeMillis())
+            .withMembershipVersion(2)
+            .withNewMembers(new HashSet<>(members))
+            .build();
+    final var answer = protocols.get(idOf(caller)).forceConfigure(idOf(leader), stale).join();
+
+    // then the old request neither steps the leader down nor replaces the configuration
+    assertThat(answer.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    assertThat(leader.getTerm()).isEqualTo(term);
+    assertThat(configurationOf(leader)).isSameAs(before);
+  }
+
+  @Test
+  void shouldAcceptARetryOfTheForcedChangeWithTheSameTarget() {
+    // given a forced change that completed
+    final var cluster = startClusterWithPassive(true);
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var fence = new FencedMember(MemberId.from("9"), 0L);
+    final var caller = cluster.voters.getFirst();
+    // no election, which would leave the forced configuration before it is asserted
+    cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
+    assertThat(caller.forceConfigure(members, List.of(fence), 2L))
+        .succeedsWithin(Duration.ofSeconds(30));
+    final var index = configurationOf(caller).index();
+
+    // when it is sent again
+    final var retry = caller.forceConfigure(members, List.of(fence), 2L);
+
+    // then it is accepted, and the configuration is the same
+    assertThat(retry).succeedsWithin(Duration.ofSeconds(30));
+    assertThat(configurationOf(caller).index()).isEqualTo(index);
+    assertThat(configurationOf(caller).fenced()).containsExactly(fence);
+  }
+
+  @Test
+  void shouldRefuseARetryWithAnotherTarget() {
+    // given a forced change that completed
+    final var cluster = startClusterWithPassive(true);
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var caller = cluster.voters.getFirst();
+    // no election, which would leave the forced configuration and let the retry start a new one
+    cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
+    assertThat(caller.forceConfigure(members, List.of(), 2L))
+        .succeedsWithin(Duration.ofSeconds(30));
+
+    // when a retry has another incarnation for a member
+    final var other =
+        List.of(
+            member(idOf(cluster.voters.get(0)), Type.ACTIVE, 0L),
+            member(idOf(cluster.voters.get(1)), Type.ACTIVE, 0L),
+            member(idOf(cluster.voters.get(2)), Type.ACTIVE, 1L),
+            member(idOf(cluster.passive), Type.PASSIVE, 0L));
+
+    // then the forced change fails
+    assertThat(caller.forceConfigure(other, List.of(), 2L)).failsWithin(Duration.ofSeconds(30));
+  }
+
+  @Test
+  void shouldRefuseARetryWithTheSameMembersButAnotherFenceOrVersion() {
+    // given a forced change that completed
+    final var cluster = startClusterWithPassive(true);
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var caller = cluster.voters.getFirst();
+    // no election, which would leave the forced configuration and let the retry start a new one
+    cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
+    assertThat(caller.forceConfigure(members, List.of(), 2L))
+        .succeedsWithin(Duration.ofSeconds(30));
+
+    // when a retry has the same members, but a new fence entry and a new membership version
+    final var fence = new FencedMember(MemberId.from("9"), 0L);
+
+    // then it fails instead of reporting a target as installed that is not
+    assertThat(caller.forceConfigure(members, List.of(fence), 3L))
+        .failsWithin(Duration.ofSeconds(30));
+    assertThat(configurationOf(caller).fenced()).isEmpty();
+    assertThat(configurationOf(caller).membershipVersion()).isEqualTo(2L);
+  }
+
+  @Test
+  void shouldStillWaitForEveryMemberInADataPartition() {
+    // given a data partition with a passive member that is down
+    final var cluster = startClusterWithPassive(false);
+    stop(cluster.passive);
+
+    // when a voter forces the same members
+    final var members = new HashMap<MemberId, Type>();
+    cluster.voters.forEach(voter -> members.put(idOf(voter), Type.ACTIVE));
+    members.put(idOf(cluster.passive), Type.PASSIVE);
+    final var done = cluster.voters.getFirst().forceConfigure(members);
+
+    // then the forced change fails, as it did before
+    assertThat(done).failsWithin(Duration.ofSeconds(30));
+  }
+
+  @Test
+  void shouldNotLetAVoterThatTheForceDemotedAndThatMissedItUndoTheForcedChange() {
+    // given three voters, of which the leader cannot reach the last one
+    final var all = startCluster(true, ID1, ID2, ID3);
+    final var caller = awaitLeader(all);
+    final var others = all.stream().filter(server -> server != caller).toList();
+    final var kept = others.getFirst();
+    final var demoted = others.getLast();
+    protocols.get(idOf(caller)).disconnect(idOf(demoted));
+
+    // when the leader forces a configuration in which the last voter is passive
+    final var members =
+        List.of(
+            member(idOf(caller), Type.ACTIVE, 0L),
+            member(idOf(kept), Type.ACTIVE, 0L),
+            member(idOf(demoted), Type.PASSIVE, 0L));
+    assertThat(caller.forceConfigure(members, List.of(), 2L))
+        .succeedsWithin(Duration.ofSeconds(30));
+    // the two voters do not reach each other, so the election is not a race of timeouts
+    protocols.get(idOf(caller)).disconnect(idOf(kept));
+    protocols.get(idOf(kept)).disconnect(idOf(caller));
+
+    // then the demoted voter, which still has the old configuration, does not become the leader
+    // and the voters keep it passive
+    Awaitility.await("the demoted voter campaigns")
+        .during(Duration.ofSeconds(5))
+        .atMost(Duration.ofSeconds(8))
+        .untilAsserted(
+            () -> {
+              List.of(caller, kept)
+                  .forEach(
+                      voter ->
+                          assertThat(configurationOf(voter).allMembers())
+                              .filteredOn(member -> member.memberId().equals(idOf(demoted)))
+                              .extracting(RaftMember::getType)
+                              .containsExactly(Type.PASSIVE));
+              assertThat(demoted.getRole()).isNotEqualTo(Role.LEADER);
+            });
+  }
+
+  @Test
+  void shouldRejectAForcedRequestOfAFencedSender() {
+    // given voters that have a committed fence entry for member 9 with incarnation 0
+    final var cluster = startClusterWithPassive(true);
+    final var leader = awaitLeader(cluster.all());
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var fencedId = MemberId.from("9");
+    assertThat(reconfigure(leader, members, List.of(new FencedMember(fencedId, 0L)), 1L).status())
+        .isEqualTo(Status.OK);
+    final var receiver = cluster.voters.getLast();
+    Awaitility.await("the receiver has the fence entry")
+        .atMost(Duration.ofSeconds(20))
+        .untilAsserted(() -> assertThat(configurationOf(receiver).fenced()).isNotEmpty());
+    final var termBefore = receiver.getTerm();
+
+    // when the fenced member sends a forced request, with a higher term, that makes it a voter
+    final var current = configurationOf(receiver);
+    final var target = new HashSet<RaftMember>(members);
+    target.add(member(fencedId, Type.ACTIVE, 0L));
+    final var response =
+        protocolFactory
+            .newServerProtocol(fencedId)
+            .forceConfigure(
+                idOf(receiver),
+                ForceConfigureRequest.builder()
+                    .withTerm(termBefore + 10)
+                    .withIndex(current.index())
+                    .withTime(Instant.now().toEpochMilli())
+                    .withNewMembers(target)
+                    .withFenced(new ArrayList<>())
+                    .withMembershipVersion(2L)
+                    .from(fencedId)
+                    .build())
+            .orTimeout(30, TimeUnit.SECONDS)
+            .join();
+
+    // then it is rejected, and neither the configuration nor the term of the receiver changes
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(configurationOf(receiver).force()).isFalse();
+    assertThat(receiver.getTerm()).isEqualTo(termBefore);
+  }
+
+  /** Three voters and a passive member, with the voters ordered by id. */
+  private Cluster startClusterWithPassive(final boolean systemPartition) {
+    final var all = startCluster(systemPartition, ID1, ID2, ID3, ID4);
+    final var leader = awaitLeader(all);
+    final var others =
+        all.stream()
+            .filter(server -> server != leader)
+            .sorted(java.util.Comparator.comparing(server -> idOf(server).id()))
+            .toList();
+    // the last of the others becomes the passive member
+    final var passive = others.getLast();
+    final var voters = new LinkedList<RaftServer>();
+    voters.add(leader);
+    voters.addAll(others.subList(0, others.size() - 1));
+    final var cluster = new Cluster(voters, passive);
+    final var members =
+        cluster.all().stream()
+            .map(server -> member(idOf(server), server == passive ? Type.PASSIVE : Type.ACTIVE, 0L))
+            .toList();
+    assertThat(reconfigure(leader, members, List.of(), 1L).status()).isEqualTo(Status.OK);
+    Awaitility.await("every member has the passive member")
+        .atMost(Duration.ofSeconds(20))
+        .untilAsserted(
+            () ->
+                cluster
+                    .all()
+                    .forEach(
+                        server ->
+                            assertThat(configurationOf(server).newMembers())
+                                .extracting(RaftMember::memberId, RaftMember::getType)
+                                .contains(
+                                    org.assertj.core.groups.Tuple.tuple(
+                                        idOf(passive), Type.PASSIVE))));
+    return cluster;
+  }
+
+  private List<RaftMember> membersOf(final Cluster cluster, final Type voterType) {
+    final var members = new LinkedList<RaftMember>();
+    cluster.voters.forEach(voter -> members.add(member(idOf(voter), voterType, 0L)));
+    members.add(member(idOf(cluster.passive), Type.PASSIVE, 0L));
+    return members;
+  }
+
+  private static RaftMember member(final MemberId id, final Type type, final long incarnation) {
+    return new DefaultRaftMember(id, type, Instant.now(), incarnation);
+  }
+
+  private static MemberId idOf(final RaftServer server) {
+    return server.cluster().getLocalMember().memberId();
+  }
+
+  private List<RaftServer> startCluster(final boolean systemPartition, final MemberId... ids) {
+    final var created = new LinkedList<RaftServer>();
+    for (final var id : ids) {
+      final var others =
+          java.util.Arrays.stream(ids).filter(other -> !other.equals(id)).toArray(MemberId[]::new);
+      created.add(createServer(id, systemPartition, others));
+    }
+    CompletableFuture.allOf(
+            created.stream().map(server -> server.bootstrap(ids)).toArray(CompletableFuture[]::new))
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    return created;
+  }
+
+  private RaftServer awaitLeader(final List<RaftServer> candidates) {
+    final var leader = RaftTestLeader.await(candidates);
+    appendEntry(leader).orTimeout(10, TimeUnit.SECONDS).join();
+    return leader;
+  }
+
+  private ReconfigureResponse reconfigure(
+      final RaftServer leader,
+      final List<RaftMember> members,
+      final List<FencedMember> fenced,
+      final long membershipVersion) {
+    return sendReconfigure(leader, members, fenced, membershipVersion)
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+  }
+
+  private CompletableFuture<ReconfigureResponse> sendReconfigure(
+      final RaftServer leader,
+      final List<RaftMember> members,
+      final List<FencedMember> fenced,
+      final long membershipVersion) {
+    final var configuration = configurationOf(leader);
+    return protocolFactory
+        .newServerProtocol(MemberId.from("test-client-" + System.nanoTime()))
+        .reconfigure(
+            idOf(leader),
+            ReconfigureRequest.builder()
+                .withIndex(configuration.index())
+                .withTerm(
+                    onRaftThread(
+                        leader, () -> leader.getContext().getCluster().getConfigurationTerm()))
+                .withMembers(members)
+                .withFenced(fenced)
+                .withMembershipVersion(membershipVersion)
+                .from(idOf(leader).id())
+                .build());
+  }
+
+  private static Configuration configurationOf(final RaftServer server) {
+    return onRaftThread(server, () -> server.getContext().getCluster().getConfiguration());
+  }
+
+  private void stop(final RaftServer server) {
+    server.shutdown().join();
+    servers.remove(server);
+  }
+
+  private RaftServer createServer(
+      final MemberId id, final boolean systemPartition, final MemberId... others) {
+    final var storage =
+        RaftStorage.builder(meterRegistry)
+            .withDirectory(tmp.resolve(id.id()).toFile())
+            .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
+            .withMaxSegmentSize(1024 * 10)
+            .build();
+    final var partitionConfig =
+        new RaftPartitionConfig()
+            .setElectionTimeout(Duration.ofMillis(500))
+            .setHeartbeatInterval(Duration.ofMillis(100));
+    // a leader that waits for an old voter does not step down while the test looks
+    partitionConfig.setMaxQuorumResponseTimeout(Duration.ofMinutes(10));
+    partitionConfig.setSystemPartition(systemPartition);
+    final var protocol = protocolFactory.newServerProtocol(id);
+    protocols.put(id, protocol);
+    final var server =
+        RaftServer.builder(id)
+            .withMembershipService(StaticClusterMembershipService.of(id, others))
+            .withProtocol(protocol)
+            .withStorage(storage)
+            .withPartitionConfig(partitionConfig)
+            .withMeterRegistry(meterRegistry)
+            .build();
+    servers.add(server);
+    return server;
+  }
+
+  private static CompletableFuture<Long> appendEntry(final RaftServer leader) {
+    final var result = new AppendResult();
+    onRaftThread(
+        leader,
+        () -> {
+          ((LeaderRole) leader.getContext().getRaftRole())
+              .appendEntry(-1, -1, ByteBuffer.wrap(new byte[0]), result);
+          return null;
+        });
+    return result.commit();
+  }
+
+  private static <T> T onRaftThread(final RaftServer server, final Supplier<T> supplier) {
+    final var result = new CompletableFuture<T>();
+    server
+        .getContext()
+        .getThreadContext()
+        .execute(
+            () -> {
+              try {
+                result.complete(supplier.get());
+              } catch (final Exception e) {
+                result.completeExceptionally(e);
+              }
+            });
+    return result.orTimeout(5, TimeUnit.SECONDS).join();
+  }
+
+  private record Cluster(List<RaftServer> voters, RaftServer passive) {
+    List<RaftServer> all() {
+      final var all = new LinkedList<>(voters);
+      all.add(passive);
+      return all;
+    }
+  }
+}
