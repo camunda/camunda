@@ -9,11 +9,13 @@ package io.camunda.zeebe.config;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -21,9 +23,12 @@ import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationPreparedEvent;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.ApplicationListener;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.EnumerablePropertySource;
+import org.springframework.core.env.Profiles;
 
 /**
  * Logs the effective load tester and client configuration as one line at startup, so that it can be
@@ -34,7 +39,9 @@ import org.springframework.core.env.EnumerablePropertySource;
  * property is. Values of the {@code auth}, {@code mtls} and {@code cluster-variables} settings and
  * of properties named like a secret are masked. Any other value is printed as it is only when it
  * consists of plain text. An address is printed without user info, query and fragment, and a value
- * that is neither is masked, so a credential cannot reach the log through the syntax of a value.
+ * that is neither is masked, so a credential cannot reach the log through the syntax of a value. In
+ * the starter, {@code load-tester.starter.max-in-flight-requests} is added, as it is derived from
+ * other properties and so never configured.
  *
  * <p>It runs when the application is prepared, before any bean is created: the starter and the
  * worker wait for the cluster while their beans are created, so a later event would never be
@@ -59,6 +66,8 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static final Pattern PATH = Pattern.compile("[\\p{L}\\p{N} ._:/,+*%~-]*");
   private static final Pattern ADDRESS_LIKE =
       Pattern.compile("^\\s*(//|[A-Za-z][A-Za-z0-9+.-]*:)|://");
+  private static final String STARTER_PROFILE = "starter";
+  private static final String STARTER_PREFIX = "load-tester.starter";
   private static final int MAX_PORT = 65_535;
   private static final String MASKED = "****";
 
@@ -80,10 +89,28 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   }
 
   static String describe(final ConfigurableEnvironment environment) {
-    return configuredKeys(environment).stream()
-        .map(key -> entry(environment, key))
-        .distinct()
-        .collect(Collectors.joining(", "));
+    final var entries =
+        configuredKeys(environment).stream()
+            .map(key -> entry(environment, key))
+            .distinct()
+            .collect(Collectors.toCollection(ArrayList<String>::new));
+    if (environment.acceptsProfiles(Profiles.of(STARTER_PROFILE))) {
+      maxInFlightRequests(environment).ifPresent(entries::add);
+    }
+    return String.join(", ", entries);
+  }
+
+  private static Optional<String> maxInFlightRequests(final ConfigurableEnvironment environment) {
+    try {
+      final var starter =
+          Binder.get(environment)
+              .bind(STARTER_PREFIX, StarterProperties.class)
+              .orElseGet(StarterProperties::new);
+      return Optional.of(
+          STARTER_PREFIX + ".max-in-flight-requests=" + starter.getMaxInFlightRequests());
+    } catch (final BindException ignored) {
+      return Optional.empty();
+    }
   }
 
   private static Collection<String> configuredKeys(final ConfigurableEnvironment environment) {

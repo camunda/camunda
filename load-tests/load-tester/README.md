@@ -34,7 +34,8 @@ Properties that are not set anywhere do not appear, which is why the HTTP connec
 the Camunda client is set in `application.yaml`. The job poll interval is not: setting it there
 would disable its deprecated aliases, so it only appears when it is set. The maximum number of
 in-flight requests of the starter is derived from `load-tester.starter.workload-model` and
-`load-tester.starter.rate`, which are both listed. Two properties whose names differ only in where
+`load-tester.starter.rate`, so the starter adds it as `load-tester.starter.max-in-flight-requests`
+at the end of the line. Two properties whose names differ only in where
 the dots are, like `camunda.clients.ab.c` and `camunda.clients.a.bc`, are listed once.
 
 Every value under the `auth`, `mtls` and `cluster-variables` settings of a client is masked, so a

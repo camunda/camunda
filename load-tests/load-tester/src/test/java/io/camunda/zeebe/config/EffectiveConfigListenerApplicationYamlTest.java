@@ -42,6 +42,7 @@ class EffectiveConfigListenerApplicationYamlTest {
     // then
     assertThat(description)
         .contains("load-tester.starter.threads=2")
+        .contains("load-tester.starter.max-in-flight-requests=3000")
         .contains("load-tester.monitor-data-availability-interval=250ms")
         .contains("camunda.client.rest-address=http://localhost:8080")
         .contains("camunda.client.grpc-address=http://localhost:26500")
