@@ -38,10 +38,11 @@ import org.springframework.core.env.Profiles;
  * load-tester}, with the value the application resolves, so nothing has to be added here when a
  * property is. Values of the {@code auth}, {@code mtls} and {@code cluster-variables} settings and
  * of properties named like a secret are masked. Any other value is printed as it is only when it
- * consists of plain text. An address is printed without user info, path, query and fragment, and a
- * value that is neither is masked, so a credential cannot reach the log through the syntax of a
- * value. In the starter, {@code load-tester.starter.max-in-flight-requests} is added, as it is
- * derived from other properties and so never configured.
+ * consists of plain text. An address, which is any value of a setting named like one, is printed
+ * without user info, path, query and fragment, and a value that is neither is masked, so a
+ * credential cannot reach the log through the syntax of a value. In the starter, {@code
+ * load-tester.starter.max-in-flight-requests} is added, as it is derived from other properties and
+ * so never configured.
  *
  * <p>It runs when the application is prepared, before any bean is created: the starter and the
  * worker wait for the cluster while their beans are created, so a later event would never be
@@ -59,8 +60,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static final Pattern SECRET =
       Pattern.compile(
           "password|passphrase|secret|token|credential|private[-_.]?key|api[-_.]?key"
-              + "|(^|[._-])(auth|mtls)([._-]|$)|cluster[-_.]?variables",
+              + "|(^|[._\\[\\]-])(auth|mtls)([._\\[\\]-]|$)|cluster[-_.]?variables",
           Pattern.CASE_INSENSITIVE);
+  private static final Pattern ADDRESS_SETTING =
+      Pattern.compile("(address|url|uri|endpoint)s?([._\\[\\]-]|$)", Pattern.CASE_INSENSITIVE);
   private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._:/,+*-]*");
   private static final Pattern UNSAFE_IN_NAMES = Pattern.compile("[\\p{C}\\p{Zl}\\p{Zp}]");
   private static final Pattern ADDRESS_LIKE =
@@ -135,13 +138,22 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   }
 
   private static boolean isSecret(final String key) {
-    return SECRET.matcher(key).find()
-        || SECRET.matcher(withoutIgnoredCharacters(key)).find()
-        || SECRET.matcher(withoutIgnoredCharacters(key.replace('_', '.'))).find();
+    return nameMatches(SECRET, key);
+  }
+
+  private static boolean isAddressSetting(final String key) {
+    return nameMatches(ADDRESS_SETTING, key);
+  }
+
+  private static boolean nameMatches(final Pattern pattern, final String key) {
+    return pattern.matcher(key).find()
+        || pattern.matcher(withoutIgnoredCharacters(key)).find()
+        || pattern.matcher(withoutIgnoredCharacters(key.replace('_', '.'))).find();
   }
 
   private static String withoutIgnoredCharacters(final String name) {
-    return IGNORED_IN_NAMES.matcher(name).replaceAll("");
+    final var elements = name.replace('[', '.').replace(']', '.');
+    return IGNORED_IN_NAMES.matcher(elements).replaceAll("");
   }
 
   private static String entry(final ConfigurableEnvironment environment, final String key) {
@@ -166,7 +178,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   private static String printable(final ConfigurableEnvironment environment, final String key) {
     final var value = String.valueOf(environment.getProperty(key));
-    final var isAddress = ADDRESS_LIKE.matcher(value).find() || !PLAIN.matcher(value).matches();
+    final var isAddress =
+        isAddressSetting(key)
+            || ADDRESS_LIKE.matcher(value).find()
+            || !PLAIN.matcher(value).matches();
     return isAddress ? addressWithoutCredentials(value) : value;
   }
 

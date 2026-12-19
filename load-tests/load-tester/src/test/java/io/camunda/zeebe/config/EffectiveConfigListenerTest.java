@@ -486,6 +486,99 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldMaskCredentialsWhoseNameHasBrackets() {
+    // given
+    final var spellings =
+        List.of(
+            "camunda.client.mtls[key]",
+            "camunda.client.mtls[0].key",
+            "camunda.client.auth[0]",
+            "camunda.client.AUTH[0]",
+            "camunda.client[auth].client-id",
+            "camunda.client.m-tls[key]",
+            "camunda.client.m+tls[0].key",
+            "camunda.client.au~th[0]",
+            "camunda.clients.query.auth[0]",
+            "camunda.client.cluster-variables[0]");
+
+    // when
+    final var unmasked =
+        spellings.stream()
+            .filter(
+                name -> {
+                  final var environment = new MockEnvironment().withProperty(name, SECRET);
+                  return EffectiveConfigListener.describe(environment).contains(SECRET);
+                })
+            .toList();
+
+    // then
+    assertThat(unmasked).isEmpty();
+  }
+
+  @Test
+  void shouldMaskTheValueOfAnAddressSettingWhateverItsSyntax() {
+    // given
+    final var spellings =
+        List.of(
+            "camunda.client.rest-address",
+            "camunda.client.grpc-address",
+            "camunda.clients.query.rest-address",
+            "camunda.client.zeebe.gateway-url",
+            "camunda.client.rest-add+ress",
+            "load-tester.optimize.base-url",
+            "load-tester.optimize.keycloak-url");
+    final var values =
+        List.of("/api/access-token/" + SECRET, "api/" + SECRET, SECRET, "gateway:8080/" + SECRET);
+
+    // when
+    final var unmasked =
+        spellings.stream()
+            .flatMap(name -> values.stream().map(value -> Map.entry(name, value)))
+            .filter(
+                setting -> {
+                  final var environment =
+                      new MockEnvironment().withProperty(setting.getKey(), setting.getValue());
+                  return EffectiveConfigListener.describe(environment).contains(SECRET);
+                })
+            .toList();
+
+    // then
+    assertThat(unmasked).isEmpty();
+  }
+
+  @Test
+  void shouldMaskTheValueOfAnAddressSettingGivenByAnEnvironmentVariable() {
+    // given
+    final var environment = new MockEnvironment();
+    environment
+        .getPropertySources()
+        .addFirst(
+            new SystemEnvironmentPropertySource(
+                "systemEnvironment",
+                Map.of("CAMUNDA_CLIENT_REST_ADDRESS", "/api/access-token/" + SECRET)));
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).doesNotContain(SECRET).contains("=****");
+  }
+
+  @Test
+  void shouldStillPrintTheRelativePathOfASettingThatIsNotAnAddress() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.payload-path", "bpmn/big_payload.json");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).isEqualTo("load-tester.starter.payload-path=bpmn/big_payload.json");
+  }
+
+  @Test
   void shouldNotPrintTheNamesBelowACredentialSetting() {
     // given
     final var environment =
