@@ -19,11 +19,13 @@ import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto;
 import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto.AgentDefinitionValueDto;
 import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto.AgentLimitsValueDto;
 import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto.AgentMetricsValueDto;
+import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto.AgentToolValueDto;
 import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceRecordDto;
 import io.camunda.optimize.service.db.writer.JobRegistryWriter;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AgentInstanceIntent;
+import io.camunda.zeebe.protocol.record.value.AgentInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.AgentInstanceStatus;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -32,6 +34,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -120,6 +123,84 @@ class ZeebeAgentRunImportIT extends AbstractBrokerlessZeebeCCSMIT {
               // the COMPLETED record did not change the usage
               assertThat(run.getLastActivityDate()).isAtSameInstantAs(date(updatedPosition));
             });
+  }
+
+  @Test
+  void shouldKeepTheToolsWhenALaterPageDoesNotCarryThem() {
+    // given
+    final long runKey = keyCounter.getAndIncrement();
+    seed(
+        runKey,
+        AgentInstanceIntent.UPDATED,
+        AgentInstanceStatus.THINKING,
+        100,
+        10,
+        1,
+        value -> {
+          final AgentToolValueDto tool = new AgentToolValueDto();
+          tool.setElementId("searchOrders");
+          tool.setName("search_orders");
+          value.setTools(List.of(tool));
+          value.setChangedAttributes(List.of(AgentInstanceRecordValue.ATTR_TOOLS));
+        });
+    importAllZeebeEntitiesFromScratch();
+    // Zeebe sends an empty tool list on an update that did not change the tools.
+    seed(
+        runKey,
+        AgentInstanceIntent.UPDATED,
+        AgentInstanceStatus.THINKING,
+        300,
+        100,
+        2,
+        value -> value.setChangedAttributes(List.of("metrics")));
+
+    // when
+    importAllZeebeEntitiesFromLastIndex();
+
+    // then
+    assertThat(getAllAgentRuns())
+        .singleElement()
+        .satisfies(
+            run -> {
+              assertThat(run.getTotalTokens()).isEqualTo(400L);
+              assertThat(run.getToolFlowNodeIds()).containsExactly("searchOrders");
+            });
+  }
+
+  @Test
+  void shouldSetTheToolsWhenAPageAfterTheFirstCarriesThem() {
+    // given a first page without a record that carries the tools
+    final long runKey = keyCounter.getAndIncrement();
+    seed(
+        runKey,
+        AgentInstanceIntent.UPDATED,
+        AgentInstanceStatus.THINKING,
+        100,
+        10,
+        1,
+        value -> value.setChangedAttributes(List.of("metrics")));
+    importAllZeebeEntitiesFromScratch();
+    seed(
+        runKey,
+        AgentInstanceIntent.COMPLETED,
+        AgentInstanceStatus.COMPLETED,
+        100,
+        10,
+        1,
+        value -> {
+          final AgentToolValueDto tool = new AgentToolValueDto();
+          tool.setElementId("searchOrders");
+          tool.setName("search_orders");
+          value.setTools(List.of(tool));
+        });
+
+    // when
+    importAllZeebeEntitiesFromLastIndex();
+
+    // then
+    assertThat(getAllAgentRuns())
+        .singleElement()
+        .satisfies(run -> assertThat(run.getToolFlowNodeIds()).containsExactly("searchOrders"));
   }
 
   @Test
@@ -251,7 +332,33 @@ class ZeebeAgentRunImportIT extends AbstractBrokerlessZeebeCCSMIT {
       final long outputTokens,
       final int modelCalls) {
     return seed(
-        processDefinitionKey, runKey, intent, status, inputTokens, outputTokens, modelCalls);
+        processDefinitionKey,
+        runKey,
+        intent,
+        status,
+        inputTokens,
+        outputTokens,
+        modelCalls,
+        value -> {});
+  }
+
+  private long seed(
+      final long runKey,
+      final AgentInstanceIntent intent,
+      final AgentInstanceStatus status,
+      final long inputTokens,
+      final long outputTokens,
+      final int modelCalls,
+      final Consumer<ZeebeAgentInstanceDataDto> customizer) {
+    return seed(
+        processDefinitionKey,
+        runKey,
+        intent,
+        status,
+        inputTokens,
+        outputTokens,
+        modelCalls,
+        customizer);
   }
 
   private long seed(
@@ -262,6 +369,19 @@ class ZeebeAgentRunImportIT extends AbstractBrokerlessZeebeCCSMIT {
       final long inputTokens,
       final long outputTokens,
       final int modelCalls) {
+    return seed(
+        definitionKey, runKey, intent, status, inputTokens, outputTokens, modelCalls, value -> {});
+  }
+
+  private long seed(
+      final long definitionKey,
+      final long runKey,
+      final AgentInstanceIntent intent,
+      final AgentInstanceStatus status,
+      final long inputTokens,
+      final long outputTokens,
+      final int modelCalls,
+      final Consumer<ZeebeAgentInstanceDataDto> customizer) {
     final ZeebeAgentInstanceDataDto value = new ZeebeAgentInstanceDataDto();
     value.setAgentInstanceKey(runKey);
     value.setElementId("agent");
@@ -285,6 +405,7 @@ class ZeebeAgentRunImportIT extends AbstractBrokerlessZeebeCCSMIT {
     metrics.setOutputTokens(outputTokens);
     metrics.setModelCalls(modelCalls);
     value.setMetrics(metrics);
+    customizer.accept(value);
 
     final long position = positionCounter.getAndIncrement();
     final ZeebeAgentInstanceRecordDto record = new ZeebeAgentInstanceRecordDto();
