@@ -10,15 +10,19 @@ package io.camunda.zeebe.config;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationPreparedEvent;
@@ -36,13 +40,17 @@ import org.springframework.core.env.Profiles;
  * Logs the effective load tester and client configuration as one line at startup, so that it can be
  * compared across load test runs.
  *
- * <p>Only the settings listed in {@link #CLIENT_SETTINGS} and {@link #LOAD_TESTER_SETTINGS} are
- * read. Each is resolved by name with Spring's binder, so every spelling of it (kebab case, camel
- * case, environment variable, placeholders) gives the value the application uses, and a setting
- * that is not listed, like every credential setting of the client, is never read. A setting that is
- * not set does not appear. The value of an address setting is printed as scheme, host and port, and
- * any other value only when it is plain text, so no value can put a line break in the log. A
- * credential written into a listed setting is printed like any other value.
+ * <p>Every setting that is set under {@code load-tester}, {@code camunda.client} or {@code
+ * camunda.clients.<name>} is printed, so a new setting needs no change here. Each is resolved by
+ * name with Spring's binder, so every spelling of it (kebab case, camel case, environment variable,
+ * placeholders) gives the value the application uses, and is printed once. The settings in the
+ * sections listed in {@link #HIDDEN_SECTIONS} are never read, wherever the name has them: they hold
+ * credentials. Which section a name has is read from its elements, with every character that
+ * binding ignores removed, so it does not depend on how the name is spelled. The value of an
+ * address, which is a setting whose name ends in {@code address}, {@code url}, {@code uri} or
+ * {@code endpoint}, or a value that is not plain text, is printed as scheme, host and port, and any
+ * other value only when it is plain text, so no value can put a line break in the log. A credential
+ * written into a setting that is printed is printed like any other value.
  *
  * <p>In the starter, {@code load-tester.starter.max-in-flight-requests} is added, as it is derived
  * from other settings and so never configured.
@@ -54,96 +62,41 @@ import org.springframework.core.env.Profiles;
 @NullMarked
 public class EffectiveConfigListener implements ApplicationListener<ApplicationPreparedEvent> {
 
-  /** Settings of a client, relative to {@code camunda.client} or {@code camunda.clients.<name>}. */
-  static final List<Setting> CLIENT_SETTINGS =
-      List.of(
-          text("enabled"),
-          text("primary"),
-          text("mode"),
-          text("prefer-rest-over-grpc"),
-          address("rest-address"),
-          address("grpc-address"),
-          text("max-http-connections"),
-          text("use-client-side-load-balancing"),
-          text("execution-threads"),
-          text("request-timeout"),
-          text("request-timeout-offset"),
-          text("message-time-to-live"),
-          text("max-message-size"),
-          text("max-metadata-size"),
-          text("override-authority"),
-          text("prefix-physical-tenant-path"),
-          text("keep-alive"),
-          text("connect-timeout"),
-          text("tenant-id"),
-          text("physical-tenant-id"),
-          text("auth.method"),
-          text("worker.defaults.type"),
-          text("worker.defaults.name"),
-          text("worker.defaults.enabled"),
-          text("worker.defaults.timeout"),
-          text("worker.defaults.max-jobs-active"),
-          text("worker.defaults.request-timeout"),
-          text("worker.defaults.poll-interval"),
-          text("worker.defaults.auto-complete"),
-          text("worker.defaults.stream-enabled"),
-          text("worker.defaults.stream-timeout"),
-          text("worker.defaults.stream-inactivity-timeout"),
-          text("worker.defaults.max-retries"),
-          text("worker.defaults.retry-backoff"),
-          text("worker.defaults.with-lease"),
-          text("worker.defaults.force-fetch-all-variables"),
-          text("worker.defaults.tenant-filter"),
-          list("worker.defaults.tenant-ids"),
-          list("worker.defaults.fetch-variables"));
+  /**
+   * The sections of the settings that hold a credential, or that locate one, written without the
+   * characters that binding ignores. A name is hidden when a run of its elements is one of them, so
+   * {@code auth}, {@code cluster-variables}, and {@code CLUSTER_VARIABLES} in an environment
+   * variable, all are. The authentication method is the one setting of a section that is printed.
+   */
+  static final Set<String> HIDDEN_SECTIONS =
+      Set.of(
+          "auth",
+          "mtls",
+          "cloud",
+          "identity",
+          "clustervariables",
+          "cacertificatepath",
+          "deployment",
+          "clientid",
+          "clientsecret",
+          "audience",
+          "scope");
 
-  /** Settings of the load tester, relative to {@code load-tester}. */
-  static final List<Setting> LOAD_TESTER_SETTINGS =
-      List.of(
-          text("monitor-data-availability"),
-          text("monitor-data-availability-interval"),
-          text("monitor-data-availability-sampling-percentage"),
-          text("perform-read-benchmarks"),
-          text("disabled-queries"),
-          text("starter.process-id"),
-          text("starter.rate"),
-          text("starter.rate-duration"),
-          text("starter.threads"),
-          text("starter.bpmn-xml-path"),
-          list("starter.extra-bpmn-models"),
-          text("starter.business-key"),
-          text("starter.payload-path"),
-          text("starter.with-results"),
-          text("starter.with-results-timeout"),
-          text("starter.duration-limit"),
-          text("starter.start-via-message"),
-          text("starter.msg-name"),
-          text("starter.workload-model"),
-          text("worker.completion-delay"),
-          text("worker.payload-path"),
-          text("worker.send-message"),
-          text("worker.message-name"),
-          text("worker.correlation-key-variable-name"),
-          text("optimize.report-evaluation-enabled"),
-          address("optimize.base-url"),
-          address("optimize.keycloak-url"),
-          text("optimize.realm"),
-          text("optimize.process-definition-key"),
-          text("optimize.evaluation-interval"),
-          text("optimize.initial-delay"),
-          text("optimize.request-timeout"));
+  private static final List<String> PRINTED_IN_HIDDEN_SECTION = List.of("auth", "method");
 
   private static final Logger LOGGER = LoggerFactory.getLogger(EffectiveConfigListener.class);
 
-  private static final String CLIENT = "camunda.client";
-  private static final String CLIENTS = "camunda.clients";
-  private static final String LOAD_TESTER = "load-tester";
   private static final String STARTER_PREFIX = "load-tester.starter";
   private static final String STARTER_PROFILE = "starter";
   private static final String EXTRA_BPMN_MODELS = STARTER_PREFIX + ".extra-bpmn-models";
+  private static final List<String> ADDRESS_SUFFIXES = List.of("address", "url", "uri", "endpoint");
+  private static final String CLIENT = "camundaclient";
+  private static final String CLIENTS = "camundaclients";
+  private static final String LOAD_TESTER = "loadtester";
   private static final Bindable<String> TEXT = Bindable.of(String.class);
   private static final Bindable<List<String>> TEXTS = Bindable.listOf(String.class);
-  private static final Pattern CLIENT_NAME = Pattern.compile("[a-z0-9-]+");
+  private static final Pattern NOT_ALPHANUMERIC = Pattern.compile("[^a-z0-9]");
+  private static final Pattern NAME = Pattern.compile("[a-z0-9.-]+");
   private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._/,-]*");
   private static final int MAX_PORT = 65_535;
   private static final String MASKED = "****";
@@ -168,9 +121,11 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   static String describe(final ConfigurableEnvironment environment) {
     final var binder = Binder.get(environment);
     final var entries = new TreeMap<String, String>();
-    clientPrefixes(environment)
-        .forEach(prefix -> entries.putAll(valuesOf(binder, prefix, CLIENT_SETTINGS)));
-    entries.putAll(valuesOf(binder, LOAD_TESTER, LOAD_TESTER_SETTINGS));
+    settingsOf(environment)
+        .forEach(
+            (key, setting) ->
+                value(binder, setting)
+                    .ifPresent(v -> entries.put(setting.name(), printable(setting, v))));
     if (entries.getOrDefault(EXTRA_BPMN_MODELS, "").isEmpty()) {
       extraBpmnModelsOfVariables(environment)
           .ifPresent(models -> entries.put(EXTRA_BPMN_MODELS, models));
@@ -184,54 +139,133 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
         .collect(Collectors.joining(", "));
   }
 
-  private static Setting text(final String name) {
-    return new Setting(name, Kind.TEXT);
-  }
-
-  private static Setting address(final String name) {
-    return new Setting(name, Kind.ADDRESS);
-  }
-
-  private static Setting list(final String name) {
-    return new Setting(name, Kind.LIST);
-  }
-
-  private static List<String> clientPrefixes(final ConfigurableEnvironment environment) {
-    final var clients = ConfigurationPropertyName.of(CLIENTS);
-    final var names = new TreeSet<String>();
+  /**
+   * The settings that are set and are not hidden, by the name without its separators, as the same
+   * setting is set under several spellings: {@code rest-address}, {@code restAddress} and {@code
+   * REST_ADDRESS} are one.
+   */
+  private static Map<String, Setting> settingsOf(final ConfigurableEnvironment environment) {
+    final var settings = new HashMap<String, Setting>();
     for (final var source : ConfigurationPropertySources.get(environment)) {
       if (source instanceof final IterableConfigurationPropertySource iterable) {
         iterable.stream()
-            .filter(clients::isAncestorOf)
-            .map(name -> name.getElement(2, Form.ORIGINAL))
-            .filter(name -> CLIENT_NAME.matcher(name).matches())
-            .forEach(names::add);
+            .map(EffectiveConfigListener::printedSetting)
+            .flatMap(Optional::stream)
+            .forEach(
+                setting ->
+                    settings.merge(setting.key(), setting, EffectiveConfigListener::preferred));
       }
     }
-    final var prefixes = new ArrayList<String>();
-    prefixes.add(CLIENT);
-    names.forEach(name -> prefixes.add(CLIENTS + "." + name));
-    return prefixes;
+    return settings;
   }
 
-  private static Map<String, String> valuesOf(
-      final Binder binder, final String prefix, final List<Setting> settings) {
-    final var values = new TreeMap<String, String>();
-    for (final var setting : settings) {
-      final var name = prefix + "." + setting.name();
-      value(binder, name, setting.kind())
-          .ifPresent(value -> values.put(name, printable(setting, value)));
+  private static Optional<Setting> printedSetting(final ConfigurationPropertyName property) {
+    @Nullable ConfigurationPropertyName name = property;
+    final var list = property.isLastElementIndexed();
+    while (name != null && name.isLastElementIndexed()) {
+      name = name.getParent();
     }
-    return values;
+    if (name == null) {
+      return Optional.empty();
+    }
+    final var elements = elementsOf(name);
+    final var section = sectionOf(elements);
+    final var display = canonicalRoot(name.toString());
+    if (section.isEmpty() || isHidden(section) || !NAME.matcher(display).matches()) {
+      return Optional.empty();
+    }
+    final var last = elements.get(elements.size() - 1);
+    final var address = ADDRESS_SUFFIXES.stream().anyMatch(last::endsWith);
+    return Optional.of(new Setting(name, display, String.join("", elements), list, address));
   }
 
-  private static Optional<String> value(final Binder binder, final String name, final Kind kind) {
+  /** An environment variable gives {@code load.tester}, as it cannot tell a dash from a dot. */
+  private static String canonicalRoot(final String name) {
+    return name.startsWith("load.tester.") ? "load-tester." + name.substring(12) : name;
+  }
+
+  /** The name's elements without the characters that binding ignores. */
+  private static List<String> elementsOf(final ConfigurationPropertyName name) {
+    final var elements = new ArrayList<String>();
+    for (int i = 0; i < name.getNumberOfElements(); i++) {
+      final var element = name.getElement(i, Form.UNIFORM).toString().toLowerCase(Locale.ROOT);
+      elements.add(NOT_ALPHANUMERIC.matcher(element).replaceAll(""));
+    }
+    return elements;
+  }
+
+  /**
+   * The elements below {@code load-tester}, {@code camunda.client} or the name of a client of
+   * {@code camunda.clients}, or an empty list when the name is not below one of them. An
+   * environment variable gives an element for every underscore, so a root can be one or two
+   * elements long.
+   */
+  private static List<String> sectionOf(final List<String> elements) {
+    final var client = elementsBelow(elements, CLIENT);
+    if (!client.isEmpty()) {
+      return client;
+    }
+    final var named = elementsBelow(elements, CLIENTS);
+    if (named.size() > 1) {
+      return named.subList(1, named.size());
+    }
+    return elementsBelow(elements, LOAD_TESTER);
+  }
+
+  private static List<String> elementsBelow(final List<String> elements, final String root) {
+    final var prefix = new StringBuilder();
+    for (int i = 0; i < elements.size(); i++) {
+      prefix.append(elements.get(i));
+      if (prefix.toString().equals(root)) {
+        return elements.subList(i + 1, elements.size());
+      }
+      if (!root.startsWith(prefix.toString())) {
+        return List.of();
+      }
+    }
+    return List.of();
+  }
+
+  private static boolean isHidden(final List<String> section) {
+    if (section.equals(PRINTED_IN_HIDDEN_SECTION)) {
+      return false;
+    }
+    for (int from = 0; from < section.size(); from++) {
+      final var run = new StringBuilder();
+      for (int to = from; to < section.size(); to++) {
+        run.append(section.get(to));
+        if (HIDDEN_SECTIONS.contains(run.toString())) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Of two spellings of a setting, the one with the fewest elements, and then the dashed one. */
+  private static Setting preferred(final Setting first, final Setting second) {
+    final var chosen =
+        Comparator.comparingInt((Setting setting) -> setting.property().getNumberOfElements())
+                    .thenComparing(Setting::name)
+                    .compare(first, second)
+                <= 0
+            ? first
+            : second;
+    return new Setting(
+        chosen.property(),
+        chosen.name(),
+        chosen.key(),
+        first.list() || second.list(),
+        first.address() || second.address());
+  }
+
+  private static Optional<String> value(final Binder binder, final Setting setting) {
     try {
-      if (kind == Kind.LIST) {
-        final var entries = binder.bind(name, TEXTS);
+      if (setting.list()) {
+        final var entries = binder.bind(setting.property(), TEXTS);
         return entries.isBound() ? Optional.of(joined(entries.get())) : Optional.empty();
       }
-      final var text = binder.bind(name, TEXT);
+      final var text = binder.bind(setting.property(), TEXT);
       return text.isBound() ? Optional.of(text.get()) : Optional.empty();
     } catch (final RuntimeException e) {
       return Optional.of(MASKED);
@@ -245,10 +279,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   }
 
   private static String printable(final Setting setting, final String value) {
-    if (setting.kind() == Kind.ADDRESS) {
+    if (setting.address() || !PLAIN.matcher(value).matches()) {
       return addressWithoutCredentials(value);
     }
-    return plain(value);
+    return value;
   }
 
   private static String plain(final String value) {
@@ -294,13 +328,15 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     return MASKED;
   }
 
-  /** A setting whose value is printed, named relative to its prefix. */
-  record Setting(String name, Kind kind) {}
-
-  /** How a setting is bound and printed, as the type it has in the application. */
-  enum Kind {
-    TEXT,
-    ADDRESS,
-    LIST
-  }
+  /**
+   * A setting that is set, as the application binds it.
+   *
+   * @param property the name to bind, without the index of a list entry
+   * @param name the name as printed
+   * @param key the name without its separators, the same for every spelling of the setting
+   * @param list whether the setting is set as a list, one property for each entry
+   * @param address whether the setting is an address, by the end of its name
+   */
+  private record Setting(
+      ConfigurationPropertyName property, String name, String key, boolean list, boolean address) {}
 }
