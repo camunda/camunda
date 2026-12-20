@@ -183,7 +183,11 @@ public class DefinitionService implements ConfigurationReloadable {
 
   public List<DefinitionVersionResponseDto> getDefinitionVersions(
       final DefinitionType type, final String key, final List<String> tenantIds) {
-    final Set<String> tenantsToFilterFor = Sets.newHashSet(tenantIds);
+    if (key == null) {
+      return Collections.emptyList();
+    }
+    final Set<String> tenantsToFilterFor =
+        tenantIds == null ? Sets.newHashSet() : Sets.newHashSet(tenantIds);
     tenantsToFilterFor.add(null);
     return definitionReader.getDefinitionVersions(type, key, tenantsToFilterFor);
   }
