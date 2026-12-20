@@ -90,6 +90,7 @@ import io.camunda.zeebe.protocol.record.intent.SecretReferenceIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
+import io.camunda.zeebe.protocol.record.intent.StorageOrdinalPartitionIntent;
 import io.camunda.zeebe.protocol.record.intent.TenantIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.intent.UsageMetricIntent;
@@ -168,6 +169,7 @@ import io.camunda.zeebe.protocol.record.value.SecretReferenceRecordValue;
 import io.camunda.zeebe.protocol.record.value.SignalRecordValue;
 import io.camunda.zeebe.protocol.record.value.SignalSubscriptionRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalManagementRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalPartitionRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantRecordValue;
 import io.camunda.zeebe.protocol.record.value.TimerRecordValue;
 import io.camunda.zeebe.protocol.record.value.UsageMetricRecordValue;
@@ -324,6 +326,10 @@ public final class ValueTypeMapping {
         ValueType.STORAGE_ORDINAL_MANAGEMENT,
         new Mapping<>(
             StorageOrdinalManagementRecordValue.class, StorageOrdinalManagementIntent.class));
+    mapping.put(
+        ValueType.STORAGE_ORDINAL_PARTITION,
+        new Mapping<>(
+            StorageOrdinalPartitionRecordValue.class, StorageOrdinalPartitionIntent.class));
     mapping.put(
         ValueType.RESOURCE_DELETION,
         new Mapping<>(ResourceDeletionRecordValue.class, ResourceDeletionIntent.class));

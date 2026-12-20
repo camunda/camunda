@@ -152,6 +152,7 @@ import io.camunda.zeebe.protocol.record.value.SecretReferenceRecordValue;
 import io.camunda.zeebe.protocol.record.value.SignalRecordValue;
 import io.camunda.zeebe.protocol.record.value.SignalSubscriptionRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalManagementRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalPartitionRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.TenantRecordValue;
 import io.camunda.zeebe.protocol.record.value.TimerRecordValue;
@@ -371,6 +372,7 @@ public class CompactRecordLogger {
     valueLoggers.put(ValueType.PROBE, this::summarizeProbe);
     valueLoggers.put(ValueType.PROBE_BATCH, this::summarizeProbeBatch);
     valueLoggers.put(ValueType.STORAGE_ORDINAL_MANAGEMENT, this::summarizeStorageOrdinal);
+    valueLoggers.put(ValueType.STORAGE_ORDINAL_PARTITION, this::summarizeStorageOrdinalPartition);
     valueLoggers.put(
         ValueType.PROCESS_DEFINITION_SUSPENSION, this::summarizeProcessDefinitionSuspension);
     valueLoggers.put(ValueType.AGENT_INSTANCE, this::summarizeAgentInstance);
@@ -2426,6 +2428,12 @@ public class CompactRecordLogger {
             value.getStatus(),
             value.getIssuedByStrategy(),
             value.getIssuedByStrategyScope());
+  }
+
+  private String summarizeStorageOrdinalPartition(final Record<?> record) {
+    final var value = (StorageOrdinalPartitionRecordValue) record.getValue();
+    return "ordinal:%d status:%s scope:%s"
+        .formatted(value.getStorageOrdinal(), value.getStatus(), value.getIssuedByStrategyScope());
   }
 
   private String formatPinnedTime(final long time) {

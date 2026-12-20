@@ -116,6 +116,7 @@ import io.camunda.zeebe.protocol.impl.record.value.secretreference.SecretReferen
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalRecord;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalSubscriptionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalPartitionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.tenant.TenantRecord;
 import io.camunda.zeebe.protocol.impl.record.value.timer.TimerRecord;
 import io.camunda.zeebe.protocol.impl.record.value.user.UserRecord;
@@ -5738,6 +5739,42 @@ final class JsonSerializableToJsonTest {
           "issuedByStrategyScope": "",
           "replacedStorageOrdinal": -1,
           "closedByStrategy": ""
+        }
+        """
+      },
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      /////////////////////////////// StorageOrdinalPartitionRecord ///////////////////////////////
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      {
+        "StorageOrdinalPartitionRecord",
+        (Supplier<StorageOrdinalPartitionRecord>)
+            () ->
+                new StorageOrdinalPartitionRecord()
+                    .setStorageOrdinal(11)
+                    .setPartitionId(3)
+                    .setStatus(StorageOrdinalStatus.CLOSED)
+                    .setTransitionedAt(2000L)
+                    .setIssuedByStrategyScope("global"),
+        """
+        {
+          "storageOrdinal": 11,
+          "partitionId": 3,
+          "status": "CLOSED",
+          "transitionedAt": 2000,
+          "issuedByStrategyScope": "global"
+        }
+        """
+      },
+      {
+        "Empty StorageOrdinalPartitionRecord",
+        (Supplier<StorageOrdinalPartitionRecord>) StorageOrdinalPartitionRecord::new,
+        """
+        {
+          "storageOrdinal": 0,
+          "partitionId": -1,
+          "status": "PENDING",
+          "transitionedAt": -1,
+          "issuedByStrategyScope": ""
         }
         """
       },

@@ -88,6 +88,7 @@ import io.camunda.zeebe.protocol.impl.record.value.secretreference.SecretReferen
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalRecord;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalSubscriptionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalPartitionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.tenant.TenantRecord;
 import io.camunda.zeebe.protocol.impl.record.value.timer.TimerRecord;
 import io.camunda.zeebe.protocol.impl.record.value.user.UserRecord;
@@ -257,6 +258,7 @@ public class UnifiedRecordValue extends UnpackedObject implements RecordValue {
       case ValueType.PROCESS_DEFINITION_SUSPENSION -> new ProcessDefinitionSuspensionRecord();
       case ValueType.CLUSTER_BEHAVIOR -> new ClusterBehaviorRecord();
       case ValueType.STORAGE_ORDINAL_MANAGEMENT -> new StorageOrdinalManagementRecord();
+      case ValueType.STORAGE_ORDINAL_PARTITION -> new StorageOrdinalPartitionRecord();
       case ValueType.SBE_UNKNOWN -> null;
       case ValueType.NULL_VAL -> null;
     };

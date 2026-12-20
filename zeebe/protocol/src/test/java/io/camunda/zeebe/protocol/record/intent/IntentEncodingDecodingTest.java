@@ -115,6 +115,24 @@ final class IntentEncodingDecodingTest {
         .isSameAs(StorageOrdinalManagementIntent.CLOSE);
   }
 
+  @Test
+  void shouldIdentifyStorageOrdinalPartitionCommandsAndEvents() {
+    // when
+    final Set<StorageOrdinalPartitionIntent> events =
+        Stream.of(StorageOrdinalPartitionIntent.values())
+            .filter(Intent::isEvent)
+            .collect(Collectors.toSet());
+
+    // then
+    assertThat(events)
+        .containsExactlyInAnyOrder(
+            StorageOrdinalPartitionIntent.ACTIVATED, StorageOrdinalPartitionIntent.CLOSED);
+    assertThat(Intent.fromProtocolValue(ValueType.STORAGE_ORDINAL_PARTITION, "ACTIVATE"))
+        .isSameAs(StorageOrdinalPartitionIntent.ACTIVATE);
+    assertThat(Intent.fromProtocolValue(ValueType.STORAGE_ORDINAL_PARTITION, "CLOSE"))
+        .isSameAs(StorageOrdinalPartitionIntent.CLOSE);
+  }
+
   private static Stream<ParameterSet> parameters() {
     final List<ParameterSet> result = new ArrayList<>();
     result.addAll(buildParameterSets(AgentDefinitionIntent.class, AgentDefinitionIntent::from));
@@ -235,6 +253,9 @@ final class IntentEncodingDecodingTest {
     result.addAll(
         buildParameterSets(
             StorageOrdinalManagementIntent.class, StorageOrdinalManagementIntent::from));
+    result.addAll(
+        buildParameterSets(
+            StorageOrdinalPartitionIntent.class, StorageOrdinalPartitionIntent::from));
     result.addAll(buildParameterSets(TenantIntent.class, TenantIntent::from));
     result.addAll(
         buildParameterSets(ElementInstanceWalkIntent.class, ElementInstanceWalkIntent::from));
