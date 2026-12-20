@@ -133,7 +133,7 @@
     <version.rest-assured>6.0.1</version.rest-assured>
     <version.spring>7.0.12</version.spring>
     <version.spring-security>7.1.4</version.spring-security>
-    <version.spring-boot>4.1.3</version.spring-boot>
+    <version.spring-boot>4.1.4</version.spring-boot>
     <version.spring-ai>2.0.3</version.spring-ai>
     <version.mcp-sdk>2.0.1</version.mcp-sdk>
     <version.jsonschema-generator>5.0.0</version.jsonschema-generator>
