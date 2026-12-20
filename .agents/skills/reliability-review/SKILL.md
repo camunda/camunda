@@ -66,18 +66,20 @@ camunda/camunda#73688.
 3. **For a changed default, find everything that reads it.** Grep for the property name, its
    environment variable, its getter and the builder method, in the gateway, the broker and the
    client. A default often matters most in a component the change does not touch.
-4. **Walk each trigger through the scenarios that apply to it.** Follow the code: who calls it,
-   what it calls, which thread it runs on, what happens on each error path. Read unchanged code as
-   needed, with targeted reads and greps, not whole modules. Note the file and line for every step.
-   Follow a chain until it reaches the failure, or until the next step is not in the code: it
-   leaves this repository, or depends on a setting or default the code does not show. A module
-   boundary is not a reason to stop. If you stop short of the failure, note the unresolved step;
-   Confidence below decides whether it is reported as a question.
+4. **Walk each trigger through the scenarios that apply to it.** Use only the scenarios in
+   section 3, and no others: that keeps reviews comparable between runs and shows what was
+   checked. Follow the code: who calls it, what it calls, which thread it runs on, what happens on
+   each error path. Read unchanged code as needed, with targeted reads and greps, not whole
+   modules. Note the file and line for every step. Follow a chain until it reaches the failure, or
+   until the next step is not in the code: it leaves this repository, or depends on a setting or
+   default the code does not show. A module boundary is not a reason to stop. If you stop short of
+   the failure, note the unresolved step; Confidence below decides whether it is reported as a
+   question.
 5. **Draft every finding first.** Then, for each one:
    - check the rule's "Does not apply when";
    - merge it with any other draft about the same lines and the same failure, and report the merged
-     one under a single rule: the one that the others' "Does not apply when" hands it to, or, if
-     none does, the lowest-numbered;
+     one once, under a single rule: the one that the others' "Does not apply when" hands it to, or,
+     if none does, the lowest-numbered;
    - count the steps the code does not show and let Confidence below decide: none is a finding,
      exactly one is a question naming that step, two or more is a drop;
    - drop it if the change neither introduces the problem nor makes it worse.

@@ -1,7 +1,7 @@
 # Reliability review guidelines
 
 > **Audience:** engineers who write or review code that calls other services, runs on shared
-> threads or ships defaults. The `reliability-review` skill reads this document to review changes.
+> threads or ships defaults.
 
 These rules describe how code should behave when something goes wrong: a dependency is slow, an
 instance restarts, the cluster is overloaded. Each rule says what to look for in a change, the
@@ -31,14 +31,13 @@ or ships defaults, including the communication between brokers and gateways. The
 
 Every rule has the same parts, in the same order: the rule itself, **Look for**, **Failure
 scenario**, **Does not apply when** and **Sources**. When two rules fit the same code, the "Does
-not apply when" of one says which wins, and the problem is reported once, under that rule. If
-neither says, the lower-numbered rule wins. The steps of a review are in the `reliability-review`
+not apply when" of one may say which applies. The steps of a review are in the `reliability-review`
 skill.
 
 ## 3. Failure scenarios
 
-Use these scenarios, and only these, when walking through a change. They keep reviews comparable
-and make clear what was checked.
+These are the situations the rules are written for. Walk a change through them to see which rules
+apply to it.
 
 Each scenario has a label (S for scenario) and a title. The rules refer to a scenario by both, as in
 "scenario S3 (Network partition)", and link to its definition here.
@@ -133,7 +132,7 @@ single-thread executors) never sleep, wait on I/O or wait to acquire a resource.
   blocks the shared thread, and every other task on it stops too, including unrelated ones.
 - **Does not apply when:** the thread is dedicated to that one task, and blocking it affects
   nothing else. When a call is both unbounded in time and on a shared thread, this rule wins over
-  4.1 and the finding is reported here, once.
+  4.1.
 - **Sources:** [*Release It!*][release-it], Blocked Threads anti-pattern.
 
 ### 7.2 Release capacity on every path
