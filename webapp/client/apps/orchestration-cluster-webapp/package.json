@@ -38,7 +38,7 @@
 		"@tanstack/react-query-devtools": "5.108.7",
 		"@tanstack/react-router": "1.171.0",
 		"@tanstack/react-router-devtools": "1.167.5",
-		"@tanstack/react-virtual": "3.15.2",
+		"@tanstack/react-virtual": "3.15.3",
 		"@tanstack/router-plugin": "1.170.1",
 		"@xstate/react": "6.1.0",
 		"bpmn-js": "18.33.1",
