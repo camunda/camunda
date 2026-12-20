@@ -159,7 +159,7 @@
     <version.rest-assured>7.0.0</version.rest-assured>
     <version.spring>7.1.1</version.spring>
     <version.spring-security>7.2.1</version.spring-security>
-    <version.spring-boot>4.2.0</version.spring-boot>
+    <version.spring-boot>4.2.1</version.spring-boot>
     <version.spring-ai>2.0.3</version.spring-ai>
     <version.mcp-sdk>2.2.1</version.mcp-sdk>
     <version.jsonschema-generator>5.0.0</version.jsonschema-generator>
