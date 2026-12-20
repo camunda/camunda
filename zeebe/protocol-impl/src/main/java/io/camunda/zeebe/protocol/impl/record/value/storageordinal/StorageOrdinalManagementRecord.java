@@ -67,6 +67,12 @@ public class StorageOrdinalManagementRecord extends UnifiedRecordValue
         .declareProperty(closedByStrategyProp);
   }
 
+  public StorageOrdinalManagementRecord copy() {
+    final StorageOrdinalManagementRecord copy = new StorageOrdinalManagementRecord();
+    copy.copyFrom(this);
+    return copy;
+  }
+
   @Override
   public int getStorageOrdinal() {
     return storageOrdinalProp.getValue();
