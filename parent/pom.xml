@@ -157,7 +157,7 @@
     <version.feel-scala>1.22.1</version.feel-scala>
     <version.dmn-scala>1.12.7</version.dmn-scala>
     <version.rest-assured>7.0.0</version.rest-assured>
-    <version.spring>7.1.0</version.spring>
+    <version.spring>7.1.1</version.spring>
     <version.spring-security>7.2.1</version.spring-security>
     <version.spring-boot>4.2.0</version.spring-boot>
     <version.spring-ai>2.0.3</version.spring-ai>
