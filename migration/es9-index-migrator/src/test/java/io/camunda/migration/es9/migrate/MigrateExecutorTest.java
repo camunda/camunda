@@ -63,7 +63,7 @@ final class MigrateExecutorTest {
           inspector, deleter, classifier, copier, fence, quiescence, ilm, systemFeatures);
 
   @BeforeEach
-  void noHold() throws IOException {
+  void givenHealthyCluster() throws IOException {
     when(fence.state()).thenReturn(new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of()));
     markers(new MarkerScan(Set.of(), List.of()));
     when(quiescence.await()).thenReturn(Optional.empty());

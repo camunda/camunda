@@ -487,27 +487,13 @@ public final class ClusterInspector {
    */
   public List<String> foreignWriteTasks() throws IOException {
     final var listing =
-        retrier.call(
-            "list the write tasks",
-            () -> {
-              final var response =
-                  client.tasks().list(l -> l.actions("*reindex", "*byquery").detailed(false));
-              // a listing with failures can miss a task, and a missed task is a missed writer
-              if (!response.nodeFailures().isEmpty() || !response.taskFailures().isEmpty()) {
-                throw new IOException(
-                    "the list of write tasks is incomplete, node failures: "
-                        + response.nodeFailures()
-                        + ", task failures: "
-                        + response.taskFailures());
-              }
-              return response;
-            });
+        TaskLister.list(client, retrier, "list the write tasks", "*reindex", "*byquery");
     return listing.nodes().values().stream()
         .flatMap(node -> node.tasks().values().stream())
         .filter(
             task -> {
-              final var opaqueId = task.headers().get("X-Opaque-Id");
-              return opaqueId == null || !opaqueId.startsWith("es9-migration-");
+              final var opaqueId = task.headers().get(TaskLister.OPAQUE_ID_HEADER);
+              return opaqueId == null || !opaqueId.startsWith(TaskLister.OPAQUE_ID_PREFIX);
             })
         .map(task -> task.action() + " " + task.node() + ":" + task.id())
         .toList();
