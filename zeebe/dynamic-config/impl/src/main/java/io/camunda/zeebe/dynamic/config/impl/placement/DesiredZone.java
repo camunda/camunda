@@ -20,19 +20,20 @@ import java.util.TreeSet;
  */
 record DesiredZone(
     Set<MemberId> brokers,
-    long brokerCapacity,
+    double brokerCapacity,
     int replicationFactor,
-    Map<String, Long> tenantShares,
+    Map<String, Double> tenantShares,
     Set<PartitionId> partitions) {
 
   DesiredZone {
 
-    if (brokerCapacity <= 0L) {
-      throw new IllegalArgumentException("brokerCapacity must be > 0, but was " + brokerCapacity);
+    if (!Double.isFinite(brokerCapacity) || brokerCapacity <= 0.0) {
+      throw new IllegalArgumentException(
+          "Expected brokerCapacity to be finite and > 0, but was " + brokerCapacity);
     }
     if (replicationFactor <= 0) {
       throw new IllegalArgumentException(
-          "replicationFactor must be > 0, but was " + replicationFactor);
+          "Expected replicationFactor to be > 0, but was " + replicationFactor);
     }
 
     final var normalized = PlacementSupport.normalizeZone(brokers, tenantShares);
@@ -45,8 +46,8 @@ record DesiredZone(
     partitions = Collections.unmodifiableSet(normalizedPartitions);
   }
 
-  long shareOf(final PartitionId partitionId) {
-    final Long share = tenantShares.get(partitionId.group());
+  double shareOf(final PartitionId partitionId) {
+    final var share = tenantShares.get(partitionId.group());
     if (share == null) {
       throw new IllegalArgumentException(
           "Missing desired share for tenant '" + partitionId.group() + "'");

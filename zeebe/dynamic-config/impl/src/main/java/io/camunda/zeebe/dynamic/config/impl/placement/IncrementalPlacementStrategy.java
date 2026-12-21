@@ -80,7 +80,7 @@ final class IncrementalPlacementStrategy {
         .tenantShares()
         .forEach(
             (tenant, share) -> {
-              if (desired.tenantShares().getOrDefault(tenant, 0L) > share) {
+              if (desired.tenantShares().getOrDefault(tenant, 0.0) > share) {
                 increased.add(tenant);
               }
             });
@@ -98,26 +98,26 @@ final class IncrementalPlacementStrategy {
   }
 
   private static boolean isBetterRepairScore(
-      final long sourceLoad,
-      final long relief,
+      final double sourceLoad,
+      final double relief,
       final double gain,
-      final long bestSourceLoad,
-      final long bestRelief,
+      final double bestSourceLoad,
+      final double bestRelief,
       final double bestGain) {
-    if (sourceLoad != bestSourceLoad) {
+    if (Double.compare(sourceLoad, bestSourceLoad) != 0) {
       return sourceLoad > bestSourceLoad;
     }
-    if (relief != bestRelief) {
+    if (Double.compare(relief, bestRelief) != 0) {
       return relief > bestRelief;
     }
     return Double.compare(gain, bestGain) > 0;
   }
 
   /** A single replica relocation, used for both repair and balance moves. */
-  private record Move(PartitionId partition, MemberId source, MemberId destination, long share) {}
+  private record Move(PartitionId partition, MemberId source, MemberId destination, double share) {}
 
   private record BalanceGoal(
-      long capacity, int requiredPopulated, double maxPeakPct, double maxVariancePctSq) {
+      double capacity, int requiredPopulated, double maxPeakPct, double maxVariancePctSq) {
     boolean hasCoverage(final WorkingState state) {
       return state.nonEmptyBrokerCount() >= requiredPopulated;
     }
@@ -186,20 +186,21 @@ final class IncrementalPlacementStrategy {
       final var canRepair =
           hasBrokerChanges
               || !increasedShareTenants.isEmpty()
-              || retained.maxLoad() > desired.brokerCapacity();
+              || PlacementSupport.exceedsCapacity(retained.maxLoad(), desired.brokerCapacity());
       placeMissingReplicas(
           retained, canRepair ? CapacityPolicy.ALLOW_OVERLOAD : CapacityPolicy.ENFORCE);
 
       // First try to repair the overload using only replicas of tenants whose share increased.
       // If that gets stuck, restart from the retained layout and allow moves from any tenant.
       boolean repairOnlyIncreasedTenants =
-          !increasedShareTenants.isEmpty() && retained.maxLoad() > desired.brokerCapacity();
+          !increasedShareTenants.isEmpty()
+              && PlacementSupport.exceedsCapacity(retained.maxLoad(), desired.brokerCapacity());
       // Work on a copy so the retained layout stays available for a tenant-only rollback.
       var state = retained.copy();
       var candidates =
           repairOnlyIncreasedTenants ? partitionsOfIncreasedTenants() : desired.partitions();
 
-      while (state.maxLoad() > desired.brokerCapacity()) {
+      while (PlacementSupport.exceedsCapacity(state.maxLoad(), desired.brokerCapacity())) {
         final var move = findBestRepairMove(state, candidates);
         if (move != null) {
           state.apply(move);
@@ -250,7 +251,8 @@ final class IncrementalPlacementStrategy {
             GreedyReplicaSelector.select(desired.brokers(), state.hostsOf(partition), rf, byLoad);
         for (final var broker : selected) {
           if (capacityPolicy == CapacityPolicy.ENFORCE
-              && state.loadOf(broker) > desired.brokerCapacity() - share) {
+              && PlacementSupport.exceedsCapacity(
+                  state.loadOf(broker) + share, desired.brokerCapacity())) {
             throw InfeasiblePlacementException.noPlanFound(
                 "could not place partition "
                     + partition
@@ -280,8 +282,8 @@ final class IncrementalPlacementStrategy {
       sortDestinations(state);
       final var capacity = desired.brokerCapacity();
       Move best = null;
-      long bestSourceLoad = 0L;
-      long bestRelief = 0L;
+      double bestSourceLoad = 0.0;
+      double bestRelief = 0.0;
       double bestGain = 0.0;
 
       for (final var partitionId : candidatePartitions) {
@@ -291,7 +293,7 @@ final class IncrementalPlacementStrategy {
         final var hosts = state.hostsOf(partitionId);
         final var source = state.heaviestHost(hosts);
         final var sourceLoad = state.loadOf(source);
-        if (sourceLoad <= capacity) {
+        if (!PlacementSupport.exceedsCapacity(sourceLoad, capacity)) {
           continue;
         }
         final var destination = findFirstNonHost(rankedDestinations, hosts);
@@ -300,11 +302,11 @@ final class IncrementalPlacementStrategy {
         }
         final var share = desired.shareOf(partitionId);
         final var destinationLoad = state.loadOf(destination);
-        if (destinationLoad > capacity - share) {
+        if (PlacementSupport.exceedsCapacity(destinationLoad + share, capacity)) {
           continue;
         }
         final var relief = Math.min(sourceLoad - capacity, share);
-        final double gain = (double) share * (sourceLoad - share - destinationLoad);
+        final var gain = share * (sourceLoad - share - destinationLoad);
         // Candidate partitions are ordered by PartitionId, so equal scores keep the first one.
         if (best == null
             || isBetterRepairScore(
@@ -363,10 +365,10 @@ final class IncrementalPlacementStrategy {
         final var source = state.heaviestHost(hosts);
         final var share = desired.shareOf(partitionId);
         final var difference = state.loadOf(source) - share - state.loadOf(destination);
-        if (difference <= 0L) {
+        if (difference <= 0.0) {
           continue;
         }
-        final double gain = (double) share * difference;
+        final var gain = share * difference;
         // Partitions are scanned in ID order, so equal gain and destination keeps the first one.
         if (best == null
             || gain > bestGain
@@ -393,7 +395,7 @@ final class IncrementalPlacementStrategy {
       final var leftLoad = state.loadOf(left);
       final var rightLoad = state.loadOf(right);
       if (leftLoad != rightLoad) {
-        return Long.compare(leftLoad, rightLoad);
+        return Double.compare(leftLoad, rightLoad);
       }
       return compareDestinationTie(left, right, state);
     }
@@ -409,7 +411,7 @@ final class IncrementalPlacementStrategy {
     }
 
     private boolean isNewEmptyBroker(final MemberId broker, final WorkingState state) {
-      return state.loadOf(broker) == 0L && !current.brokers().contains(broker);
+      return state.loadOf(broker) == 0.0 && !current.brokers().contains(broker);
     }
 
     private boolean consumeEvaluation() {
@@ -449,10 +451,10 @@ final class IncrementalPlacementStrategy {
     private static final Comparator<MemberId> HIGHEST_ID_FIRST = MemberId.ID_COMPARATOR.reversed();
 
     private final Map<PartitionId, Set<MemberId>> layout;
-    private final Map<MemberId, Long> loads;
+    private final Map<MemberId, Double> loads;
 
     private WorkingState(
-        final Map<PartitionId, Set<MemberId>> layout, final Map<MemberId, Long> loads) {
+        final Map<PartitionId, Set<MemberId>> layout, final Map<MemberId, Double> loads) {
       this.layout = layout;
       this.loads = loads;
     }
@@ -497,7 +499,7 @@ final class IncrementalPlacementStrategy {
     private MemberId heaviestHost(
         final Set<MemberId> hosts, final Comparator<MemberId> tieBreaker) {
       MemberId best = null;
-      long bestLoad = -1L;
+      double bestLoad = -1.0;
       for (final var host : hosts) {
         final var load = loadOf(host);
         if (best == null
@@ -522,14 +524,14 @@ final class IncrementalPlacementStrategy {
       return Objects.requireNonNull(layout.get(partitionId), "Missing partition layout");
     }
 
-    private long loadOf(final MemberId broker) {
+    private double loadOf(final MemberId broker) {
       return PlacementSupport.loadOf(loads, broker);
     }
 
     private void addReplica(
-        final PartitionId partitionId, final MemberId broker, final long share) {
+        final PartitionId partitionId, final MemberId broker, final double share) {
       hostsOf(partitionId).add(broker);
-      loads.put(broker, Math.addExact(loadOf(broker), share));
+      loads.put(broker, loadOf(broker) + share);
     }
 
     private void apply(final Move move) {
@@ -538,7 +540,7 @@ final class IncrementalPlacementStrategy {
       addReplica(move.partition(), move.destination(), move.share());
     }
 
-    private long maxLoad() {
+    private double maxLoad() {
       return PlacementSupport.maxLoad(loads);
     }
 
@@ -546,11 +548,11 @@ final class IncrementalPlacementStrategy {
       return PlacementSupport.nonEmptyBrokerCount(loads);
     }
 
-    private double peakUtilizationPct(final long brokerCapacity) {
+    private double peakUtilizationPct(final double brokerCapacity) {
       return PlacementSupport.peakUtilizationPct(loads, brokerCapacity);
     }
 
-    private double utilizationVariancePctSq(final long brokerCapacity) {
+    private double utilizationVariancePctSq(final double brokerCapacity) {
       return PlacementSupport.utilizationVariancePctSq(loads, brokerCapacity);
     }
 

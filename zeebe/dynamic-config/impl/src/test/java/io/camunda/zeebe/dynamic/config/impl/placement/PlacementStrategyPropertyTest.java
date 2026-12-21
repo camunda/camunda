@@ -115,13 +115,13 @@ final class PlacementStrategyPropertyTest {
         PlacementSupport.computeLoads(
             brokers,
             initialPlacement.assignments(),
-            new DesiredZone(brokers, Long.MAX_VALUE, rf, updatedShares, workload.partitions()));
+            new DesiredZone(brokers, Double.MAX_VALUE, rf, updatedShares, workload.partitions()));
     final var peakAfterChange = PlacementSupport.maxLoad(preRepairLoads);
     final var targetCapacity =
         generousHeadroom
             ? peakAfterChange
             : Math.max(
-                updatedShares.values().stream().mapToLong(Long::longValue).max().orElse(1L),
+                updatedShares.values().stream().mapToDouble(Double::doubleValue).max().orElse(1.0),
                 Math.max(
                     baseCapacity,
                     (totalRequiredLoad(updatedShares, workload.partitions(), rf) + brokerCount - 1L)
@@ -233,16 +233,19 @@ final class PlacementStrategyPropertyTest {
     final var loads =
         PlacementSupport.computeLoads(desired.brokers(), placement.assignments(), desired);
     assertThat(loads.values())
-        .allSatisfy(load -> assertThat(load).isLessThanOrEqualTo(desired.brokerCapacity()));
+        .allSatisfy(
+            load ->
+                assertThat(PlacementSupport.exceedsCapacity(load, desired.brokerCapacity()))
+                    .isFalse());
   }
 
-  private static long totalRequiredLoad(final PlacementWorkload workload, final int rf) {
+  private static double totalRequiredLoad(final PlacementWorkload workload, final int rf) {
     return totalRequiredLoad(workload.shares(), workload.partitions(), rf);
   }
 
-  private static long totalRequiredLoad(
-      final Map<String, Long> shares, final Set<PartitionId> partitions, final int rf) {
-    long total = 0L;
+  private static double totalRequiredLoad(
+      final Map<String, Double> shares, final Set<PartitionId> partitions, final int rf) {
+    double total = 0.0;
     for (final var partitionId : partitions) {
       total += Objects.requireNonNull(shares.get(partitionId.group())) * rf;
     }
@@ -270,7 +273,7 @@ final class PlacementStrategyPropertyTest {
     Collections.shuffle(brokerList, rng);
     Collections.shuffle(partitionList, rng);
     Collections.shuffle(tenantList, rng);
-    final var shuffledShares = new LinkedHashMap<String, Long>(tenantList.size());
+    final var shuffledShares = new LinkedHashMap<String, Double>(tenantList.size());
     for (final var tenant : tenantList) {
       shuffledShares.put(tenant, Objects.requireNonNull(desired.tenantShares().get(tenant)));
     }

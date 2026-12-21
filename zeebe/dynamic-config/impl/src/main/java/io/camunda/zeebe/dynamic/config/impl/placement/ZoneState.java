@@ -15,7 +15,7 @@ import java.util.Set;
  * Current state of a single zone before planning: its member brokers, active per-tenant shares, and
  * current partition placement.
  */
-record ZoneState(Set<MemberId> brokers, Map<String, Long> tenantShares, ZonePlacement placement) {
+record ZoneState(Set<MemberId> brokers, Map<String, Double> tenantShares, ZonePlacement placement) {
 
   private static final ZoneState EMPTY = new ZoneState(Set.of(), Map.of(), ZonePlacement.empty());
 

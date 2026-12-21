@@ -15,8 +15,8 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
-record PlacementWorkload(Map<String, Long> shares, Set<PartitionId> partitions) {
-  private static final long[] SHARE_CHOICES = {1L, 2L, 4L, 8L};
+record PlacementWorkload(Map<String, Double> shares, Set<PartitionId> partitions) {
+  private static final double[] SHARE_CHOICES = {1.0, 2.0, 4.0, 8.0};
   private static final int[] PARTITION_COUNTS = {1, 3, 6, 12};
 
   static PlacementWorkload generate(final Random rng, final int tenantCount) {
@@ -37,7 +37,7 @@ record PlacementWorkload(Map<String, Long> shares, Set<PartitionId> partitions) 
     return new PlacementWorkload(nextShares, nextPartitions);
   }
 
-  Map<String, Long> doubledShare(final String tenant) {
+  Map<String, Double> doubledShare(final String tenant) {
     final var updated = new LinkedHashMap<>(shares);
     updated.computeIfPresent(tenant, (id, share) -> share * 2);
     return updated;
@@ -46,7 +46,7 @@ record PlacementWorkload(Map<String, Long> shares, Set<PartitionId> partitions) 
   ZonePlacement placeSequentially(
       final IncrementalPlacementStrategy strategy, final Set<MemberId> brokers, final int rf) {
     ZoneState current = new ZoneState(brokers, Map.of(), ZonePlacement.empty());
-    final var sharesSoFar = new LinkedHashMap<String, Long>();
+    final var sharesSoFar = new LinkedHashMap<String, Double>();
     final var partitionsSoFar = new LinkedHashSet<PartitionId>();
     for (final var entry : shares.entrySet()) {
       sharesSoFar.put(entry.getKey(), entry.getValue());
@@ -56,7 +56,7 @@ record PlacementWorkload(Map<String, Long> shares, Set<PartitionId> partitions) 
         }
       }
       final var desired =
-          new DesiredZone(brokers, Long.MAX_VALUE / 4L, rf, sharesSoFar, partitionsSoFar);
+          new DesiredZone(brokers, Double.MAX_VALUE / 4.0, rf, sharesSoFar, partitionsSoFar);
       current = desired.toState(strategy.plan(current, desired));
     }
     return current.placement();
