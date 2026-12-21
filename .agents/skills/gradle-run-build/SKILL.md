@@ -82,6 +82,14 @@ IT classes: same filter on the `it` task.
 - `-Pjacoco`: JaCoCo coverage for `test` only, report in `build/reports/jacoco/test/`. Off by default.
 - `-PincludeSlowTests`, `-PincludePerformanceTests`, `-PincludeStraceTests`,
   `-PincludeRandomTests`.
+- `-Perrorprone.patchChecks=Varifier`: opt-in Error Prone Varifier patch mode for `compileJava`
+  and `compileTestJava` (the one-off refactor also covers integration tests in the test source set;
+  normal builds keep Error Prone off for test sources; tasks below Java 11 are skipped by default;
+  override with `-Perrorprone.patchMinRelease=N`; see [`gradle/README.md`](../../../gradle/README.md)).
+  Use it after writing Java code to replace eligible explicit local types with `var`; review the
+  diff and add explicit type witnesses when inference loses target typing. Scope it to the changed
+  module: each run rewrites every eligible local in the targeted projects, including files
+  intentionally left with explicit types.
 - Build and configuration caches are on. Check `UP-TO-DATE` / `FROM-CACHE` with `--info`.
   Some tasks need `--no-configuration-cache` (e.g. `writeDistDependencyReport`).
 

@@ -84,6 +84,37 @@ that changed. `-Pquickly` skips them, like Maven's `-Dquickly`.
   `dependencyConvergence`) are not ported. Gradle dependency resolution and the version catalog
   cover the dependency rules.
 
+### Error Prone patch mode
+
+The Gradle build has an opt-in Error Prone Varifier patch mode for replacing eligible explicit local
+types with `var`:
+
+```bash
+./gradlew :zeebe-scheduler:compileJava -Perrorprone.patchChecks=Varifier
+```
+
+Normal builds run Error Prone only on `compileJava`, not on test sources. The opt-in patch mode is
+the exception: `-Perrorprone.patchChecks=Varifier` temporarily enables Error Prone on both
+`compileJava` and `compileTestJava` so this one-off refactor also covers test sources, including
+integration tests compiled from the test source set. It is off by default, so normal builds never
+rewrite sources or run Error Prone on tests. Tasks targeting a language level below the configured
+minimum are skipped: the default minimum is Java 11 (override with
+`-Perrorprone.patchMinRelease=N`); Varifier itself needs at least Java 10 for `var`. Custom tool or
+code-generation compile tasks are not patched. There is no Maven equivalent yet.
+
+To convert all eligible locals in the active projects:
+
+```bash
+./gradlew testClasses -Perrorprone.patchChecks=Varifier
+```
+
+Patch mode rewrites every eligible local in the targeted projects on each run and has no memory of
+files intentionally left with explicit types. Prefer targeting the module(s) you changed rather than
+running it across the whole build, and review the diff afterwards. Where `var` changes the inferred
+type, add an explicit type witness (for example `Map.<String, Object>of(...)` or
+`List.<T>of(...)`) or keep the explicit type. Generic factory calls such as `List.of`, `Map.of` and
+`Set.of` are common cases, but casts and mixed-value factories can also lose target typing.
+
 ## Packaging and frontend assets
 
 ```bash
@@ -167,6 +198,10 @@ apply the documented policy for transitive patch-version differences.
 - `-Pskip.fe.build` (default `true`) disables frontend npm/yarn tasks while keeping the active
   project graph. Pass `-Pskip.fe.build=false` to build them.
 - `-Pquickly` omits Optimize projects and disables tests and Spotless.
+- `-Perrorprone.patchChecks=Varifier` runs Varifier in patch mode on `compileJava` and
+  `compileTestJava` (see [Error Prone patch mode](#error-prone-patch-mode)); off by default.
+- `-Perrorprone.patchMinRelease=N` sets the minimum Java language level for patch mode; default
+  `11`.
 - `-PuseMavenLocal` adds Maven Local to dependency resolution when explicitly needed.
 - `-Ptest.max.forks=N` overrides the number of Gradle test JVM forks. The default is `1`, except
   for `:zeebe-workflow-engine:test`, which defaults to `2`. `SocketUtil` coordinates dynamically
