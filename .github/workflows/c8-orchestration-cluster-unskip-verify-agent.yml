@@ -341,8 +341,10 @@ jobs:
         # The deadline in the prompt binds a cooperating agent; this binds a stuck
         # one, and leaves the always() steps below to stop the environment.
         timeout-minutes: 55
+        # A step's env is evaluated even when its if is false, and fromJSON of
+        # the skipped unwrap's empty output fails the step instead of skipping it.
         env:
-          ANTHROPIC_API_KEY: ${{ fromJSON(steps.unwrap.outputs.secrets).ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ steps.unwrap.outputs.secrets && fromJSON(steps.unwrap.outputs.secrets).ANTHROPIC_API_KEY || '' }}
           PR_NUMBER: ${{ inputs.pr_number }}
           BRANCH: ${{ inputs.branch }}
           BASE_REF: ${{ inputs.base_ref }}
