@@ -523,7 +523,19 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * [key built from the scope id of the issuing strategy] -> storageOrdinal: the storage ordinal
    * that is active for that scope now. Only partition 1 writes it.
    */
-  STORAGE_ORDINAL_MANAGEMENT_ACTIVE_ORDINALS(186, PARTITION_LOCAL);
+  STORAGE_ORDINAL_MANAGEMENT_ACTIVE_ORDINALS(186, PARTITION_LOCAL),
+
+  /**
+   * [storageOrdinal] -> persisted partition storage ordinal: the storage ordinal with its lifecycle
+   * data, as this partition has it.
+   */
+  STORAGE_ORDINAL_PARTITION_ORDINALS(187, PARTITION_LOCAL),
+
+  /**
+   * [key built from the scope id of the issuing strategy] -> storageOrdinal: the storage ordinal
+   * that is active for that scope on this partition now.
+   */
+  STORAGE_ORDINAL_PARTITION_ACTIVE_ORDINALS(188, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

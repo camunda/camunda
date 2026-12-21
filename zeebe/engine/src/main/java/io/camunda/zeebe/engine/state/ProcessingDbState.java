@@ -108,6 +108,7 @@ import io.camunda.zeebe.engine.state.mutable.MutableRoutingState;
 import io.camunda.zeebe.engine.state.mutable.MutableSecretReferenceState;
 import io.camunda.zeebe.engine.state.mutable.MutableSignalSubscriptionState;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
+import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalPartitionState;
 import io.camunda.zeebe.engine.state.mutable.MutableSuspensionState;
 import io.camunda.zeebe.engine.state.mutable.MutableTenantState;
 import io.camunda.zeebe.engine.state.mutable.MutableTimerInstanceState;
@@ -123,6 +124,7 @@ import io.camunda.zeebe.engine.state.routing.DbRoutingState;
 import io.camunda.zeebe.engine.state.secretreference.DbSecretReferenceState;
 import io.camunda.zeebe.engine.state.signal.DbSignalSubscriptionState;
 import io.camunda.zeebe.engine.state.storageordinal.DbStorageOrdinalManagementState;
+import io.camunda.zeebe.engine.state.storageordinal.DbStorageOrdinalPartitionState;
 import io.camunda.zeebe.engine.state.suspension.DbSuspensionState;
 import io.camunda.zeebe.engine.state.tenant.DbTenantState;
 import io.camunda.zeebe.engine.state.user.DbUserState;
@@ -192,6 +194,7 @@ public class ProcessingDbState implements MutableProcessingState {
   private final MutableProbeState probeState;
   private final MutableCaseState caseState;
   private final MutableStorageOrdinalManagementState storageOrdinalManagementState;
+  private final MutableStorageOrdinalPartitionState storageOrdinalPartitionState;
   private final int partitionId;
 
   public ProcessingDbState(
@@ -283,6 +286,7 @@ public class ProcessingDbState implements MutableProcessingState {
     }
     storageOrdinalManagementState =
         new DbStorageOrdinalManagementState(zeebeDb, transactionContext);
+    storageOrdinalPartitionState = new DbStorageOrdinalPartitionState(zeebeDb, transactionContext);
   }
 
   @Override
@@ -556,6 +560,11 @@ public class ProcessingDbState implements MutableProcessingState {
   @Override
   public MutableStorageOrdinalManagementState getStorageOrdinalManagementState() {
     return storageOrdinalManagementState;
+  }
+
+  @Override
+  public MutableStorageOrdinalPartitionState getStorageOrdinalPartitionState() {
+    return storageOrdinalPartitionState;
   }
 
   @Override

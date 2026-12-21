@@ -87,6 +87,7 @@ import io.camunda.zeebe.protocol.record.intent.SecretReferenceIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
+import io.camunda.zeebe.protocol.record.intent.StorageOrdinalPartitionIntent;
 import io.camunda.zeebe.protocol.record.intent.TenantIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.intent.UsageMetricIntent;
@@ -199,6 +200,7 @@ public final class EventAppliers implements EventApplier {
     registerClusterBehaviorAppliers(state);
 
     registerStorageOrdinalManagementAppliers(state);
+    registerStorageOrdinalPartitionAppliers(state);
 
     return this;
   }
@@ -1279,6 +1281,15 @@ public final class EventAppliers implements EventApplier {
     register(
         StorageOrdinalManagementIntent.CLOSED,
         new StorageOrdinalManagementClosedV1Applier(state.getStorageOrdinalManagementState()));
+  }
+
+  private void registerStorageOrdinalPartitionAppliers(final MutableProcessingState state) {
+    register(
+        StorageOrdinalPartitionIntent.ACTIVATED,
+        new StorageOrdinalPartitionActivatedV1Applier(state.getStorageOrdinalPartitionState()));
+    register(
+        StorageOrdinalPartitionIntent.CLOSED,
+        new StorageOrdinalPartitionClosedV1Applier(state.getStorageOrdinalPartitionState()));
   }
 
   private <I extends Intent> void register(final I intent, final TypedEventApplier<I, ?> applier) {

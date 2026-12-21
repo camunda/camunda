@@ -172,5 +172,8 @@ public interface MutableProcessingState extends ProcessingState {
   @Override
   MutableStorageOrdinalManagementState getStorageOrdinalManagementState();
 
+  @Override
+  MutableStorageOrdinalPartitionState getStorageOrdinalPartitionState();
+
   KeyGenerator getKeyGenerator();
 }
