@@ -74,12 +74,20 @@ public class StarterProperties {
   }
 
   public List<String> getExtraBpmnModels() {
+    return extraBpmnModels(System::getenv);
+  }
+
+  /**
+   * The extra models that are bound, or else those of the indexed environment variables, which
+   * {@code getenv} reads.
+   */
+  List<String> extraBpmnModels(final Function<String, String> getenv) {
     if (extraBpmnModels.isEmpty()) {
       // Workaround: Spring Boot's relaxed binding cannot map indexed env vars like
       // LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_ to load-tester.starter.extra-bpmn-models[0]
       // because the underscore in LOAD_TESTER is ambiguous (could be load.tester or load-tester).
       // Fall back to reading the indexed env vars directly.
-      final List<String> fromEnv = extraBpmnModelsOfVariables(System::getenv);
+      final List<String> fromEnv = extraBpmnModelsOfVariables(getenv);
       if (!fromEnv.isEmpty()) {
         extraBpmnModels = fromEnv;
       }
