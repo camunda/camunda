@@ -2,11 +2,13 @@
 """Decides which manual markers of one unskip cell the pushed change resolved.
 
 Usage: unskip-confirm-markers.py <plan-json> <meta-json> <patch> <baseline-results>
-                                 <after-results> <pushed> <after-verdict> [<history>]
+                                 <after-results> <pushed> <after-verdict> [<history>
+                                 [<pushed-sha>]]
 
 Prints a JSON list with one {path, line, outcome, resolved, note} per marker of
-the plan; a marker resolved by this cell's change also carries its test, and
-one resolved by an earlier repair the commit that holds it.
+the plan; a marker resolved by this cell's change also carries its test and,
+given <pushed-sha>, that commit; one resolved by an earlier repair carries the
+commit that holds it.
 
 The agent's word on a marker is not evidence: a marker it reports as unskipped
 is resolved only when the change was pushed, the run on it is green, the change
@@ -28,7 +30,8 @@ cell measured on, from that commit back. A commit the publish job pushed names,
 in its last paragraph, each marker its change resolved and the test that
 resolved it; the marker is resolved here when that test ran green in this
 cell's own run. The agent writes no commit message line of that paragraph, and
-the PR body is not read.
+the PR body is not read. A commit counts only when the publish job's bot is
+both its author and its committer, by name and by GitHub login.
 """
 
 import json
@@ -138,7 +141,9 @@ def evidence(history):
         commit = (c.get("commit") if isinstance(c, dict) else None) or {}
         message = str(commit.get("message") or "")
         names = {str((commit.get(k) or {}).get("name")) for k in ("author", "committer")}
-        if not message.startswith(PUBLISH_SUBJECT) or names != {PUBLISHER}:
+        # The name is only git config; the login is the account GitHub matched.
+        logins = {str((c.get(k) or {}).get("login")) for k in ("author", "committer")}
+        if not message.startswith(PUBLISH_SUBJECT) or names | logins != {PUBLISHER}:
             continue
         lines = message.rstrip("\n").split("\n\n")[-1].split("\n")
         if not all(line.startswith(EVIDENCE) for line in lines):
@@ -169,6 +174,7 @@ def main():
     baseline, after = specs(load(sys.argv[4])), specs(load(sys.argv[5]))
     pushed, green = sys.argv[6] == "true", sys.argv[7] == "green"
     earlier = evidence(load(sys.argv[8])) if len(sys.argv) > 8 else []
+    pushed_sha = sys.argv[9] if len(sys.argv) > 9 and pushed else ""
 
     listed_before = {s["key"] for s in baseline}
     ran_before = {s["key"] for s in baseline if s["ran"]}
@@ -231,6 +237,7 @@ def main():
         }
         if test:
             entry["test"] = {"file": test[0], "titles": list(test[1])}
+            commit = commit or pushed_sha or None
         if commit:
             entry["commit"] = commit
         out.append(entry)

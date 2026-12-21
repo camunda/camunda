@@ -25,7 +25,7 @@ def patch(*hunks):
 
 
 def confirm(tmp_path, markers, claims, patch_text, baseline, after, pushed="true", verdict="green",
-            history=None):
+            history=None, pushed_sha=None):
     files = {}
     for name, data in (("baseline.json", baseline), ("after.json", after)):
         files[name] = tmp_path / name
@@ -37,7 +37,9 @@ def confirm(tmp_path, markers, claims, patch_text, baseline, after, pushed="true
     out = subprocess.run([sys.executable, "-I", str(SCRIPT), json.dumps(plan), json.dumps(meta),
                           str(tmp_path / "change.patch"), str(files["baseline.json"]),
                           str(files["after.json"]), pushed, verdict]
-                         + ([str(_write(tmp_path / "history.json", history))] if history is not None else []),
+                         + ([str(_write(tmp_path / "history.json", history))]
+                            if history is not None or pushed_sha is not None else [])
+                         + ([pushed_sha] if pushed_sha is not None else []),
                          capture_output=True, text=True, check=True).stdout
     return json.loads(out)
 
@@ -47,14 +49,16 @@ def _write(path, data):
     return path
 
 
-def publish_commit(sha, *evidence, author="qa-processes[bot]", extra=""):
+def publish_commit(sha, *evidence, author="qa-processes[bot]", login=None, extra=""):
     """A commit as the GitHub API lists it, written the way unskip-publish.sh writes one."""
     lines = "\n".join("Unskip-Marker: " + json.dumps(e) for e in evidence)
     message = ("test: repair stale un-skipped tests (unskip main, es)\n\nroot cause\n\n"
                "The scoped specs failed 1 time(s) before this change and 0 after it\n\n"
                f"{lines}{extra}\n")
     who = {"name": author, "email": "x@example.com"}
-    return {"sha": sha, "commit": {"message": message, "author": who, "committer": who}}
+    account = {"login": author if login is None else login, "type": "Bot"}
+    return {"sha": sha, "commit": {"message": message, "author": who, "committer": who},
+            "author": account, "committer": account}
 
 
 # A conditional skip at line 12, inside test 'm' declared at line 10.
@@ -168,6 +172,16 @@ def test_a_confirmed_marker_records_its_test(tmp_path):
     result = confirm(tmp_path, [12], [12], CONDITIONAL,
                      report(("m", 10, "skipped")), report(("m", 10, "expected")))
     assert result[0]["test"] == {"file": "operate/x.spec.ts", "titles": ["m"]}
+    assert "commit" not in result[0]
+
+
+def test_the_cell_that_pushes_a_repair_records_its_commit(tmp_path):
+    result = confirm(tmp_path, [12], [12], CONDITIONAL,
+                     report(("m", 10, "skipped")), report(("m", 10, "expected")), pushed_sha="f" * 40)
+    assert result[0]["commit"] == "f" * 40
+    unpushed = confirm(tmp_path, [12], [12], CONDITIONAL, report(("m", 10, "skipped")),
+                       report(("m", 10, "expected")), pushed="false", pushed_sha="f" * 40)
+    assert "commit" not in unpushed[0]
 
 
 def test_a_later_cell_accepts_the_repair_an_earlier_cell_pushed(tmp_path):
@@ -215,6 +229,19 @@ def test_only_the_publish_jobs_own_evidence_counts(tmp_path):
     ]
     result = confirm(tmp_path, [12], [], NO_CHANGE, report(("m", 10, "expected")),
                      {}, pushed="false", verdict="", history=forged)
+    assert result[0]["resolved"] is False
+
+
+def test_a_commit_by_another_account_with_the_bots_name_does_not_count(tmp_path):
+    for login in ("someone", ""):
+        result = confirm(tmp_path, [12], [], NO_CHANGE, report(("m", 10, "expected")),
+                         {}, pushed="false", verdict="",
+                         history=[publish_commit("abc", MARKER_TEST, login=login)])
+        assert result[0]["resolved"] is False
+    unlinked = publish_commit("abc", MARKER_TEST)
+    del unlinked["author"], unlinked["committer"]
+    result = confirm(tmp_path, [12], [], NO_CHANGE, report(("m", 10, "expected")),
+                     {}, pushed="false", verdict="", history=[unlinked])
     assert result[0]["resolved"] is False
 
 

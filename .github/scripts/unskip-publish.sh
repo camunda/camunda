@@ -137,8 +137,10 @@ history_file=$(mktemp)
 echo '[]' > "$history_file"
 if [ "$run" = "true" ] && [ -n "$start_sha" ] \
    && [ "$(jq '.manual_markers // [] | length' <<< "$plan")" -gt 0 ]; then
-  gh api "repos/${REPO}/commits?sha=${start_sha}&per_page=100" > "$history_file" 2>/dev/null \
-    || echo '[]' > "$history_file"
+  if ! gh api "repos/${REPO}/commits?sha=${start_sha}&per_page=100" > "$history_file"; then
+    echo "::warning::could not list the commits of ${start_sha}; earlier marker repairs cannot be confirmed in this cell"
+    echo '[]' > "$history_file"
+  fi
 fi
 
 publish_patch() {
@@ -296,7 +298,11 @@ fi
 # it ran green here. An unresolved marker keeps the cell from reading green or
 # fixed.
 markers=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patch" \
-  "$baseline_results" "$after_results" "$pushed" "$after" "$history_file")
+  "$baseline_results" "$after_results" "$pushed" "$after" "$history_file" "$measured_sha")
+if [ "$(jq 'if type == "array" then length else 0 end' "$history_file" 2>/dev/null || echo 0)" -ge 100 ] \
+   && [ "$(jq '[.[] | select(.resolved | not)] | length' <<< "$markers")" -gt 0 ]; then
+  echo "::warning::only the latest 100 commits of ${start_sha} were read; an older marker repair would not be found"
+fi
 if [ "$(jq '[.[] | select(.resolved | not)] | length' <<< "$markers")" -gt 0 ]; then
   case "$verdict" in
     green|fixed) verdict="partial" ;;
@@ -404,7 +410,9 @@ jq -n \
     manual_markers: [$markers[] | {path: (.path | clean), line, resolved,
                                     outcome: (.outcome | clean), note: (.note | clean),
                                     commit: (if (.commit // "" | test("^[0-9a-f]{40}$"))
-                                             then .commit else null end)}],
+                                             then .commit else null end),
+                                    test: (if .test then {file: (.test.file | clean),
+                                           titles: [.test.titles[] | clean]} else null end)}],
     meta: {root_cause: ($meta.root_cause // "" | clean), note: ($meta.note // "" | clean)},
     plan: {spec_paths: ($plan.spec_paths // []),
            unskipped_tests: ($plan.unskipped_tests // []),

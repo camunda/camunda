@@ -1,0 +1,107 @@
+"""Tests for unskip-publish.sh, run end to end: the push goes to a local bare
+repository and gh is a stub, so the cell result is read as the finalize job
+reads it."""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent / "unskip-publish.sh"
+REPO = "camunda/camunda"
+BRANCH = "auto/unskip-test"
+SPEC = "tests/operate/x.spec.ts"
+PATCHED = f"qa/c8-orchestration-cluster-e2e-test-suite/{SPEC}"
+SOURCE = ("import {test} from '@playwright/test';\n" + "\n" * 8
+          + "test('m', async () => {\n  await a();\n  test.skip(flag, 'bug');\n  await b();\n});\n")
+CHANGE = (f"diff --git a/{PATCHED} b/{PATCHED}\n--- a/{PATCHED}\n+++ b/{PATCHED}\n"
+          "@@ -10,5 +10,4 @@\n test('m', async () => {\n   await a();\n"
+          "-  test.skip(flag, 'bug');\n   await b();\n });\n")
+# gh lists no reviews and, unless told to fail, no earlier commits.
+GH = """#!/bin/sh
+case "$*" in
+  *"/commits?"*) [ -n "$GH_FAIL_COMMITS" ] && { echo "HTTP 502" >&2; exit 1; }; echo '[]' ;;
+  *) ;;
+esac
+"""
+
+
+def report(status):
+    expected = 1 if status == "expected" else 0
+    return {"suites": [{"title": "x.spec.ts", "file": "operate/x.spec.ts", "specs": [
+        {"title": "m", "line": 10, "file": "operate/x.spec.ts",
+         "tests": [{"projectName": "chromium", "status": status, "expectedStatus": "passed"}]}]}],
+        "stats": {"expected": expected, "unexpected": 1 - expected}, "errors": []}
+
+
+def git(*args, cwd=None):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def publish(tmp_path, after="green", env_extra=None):
+    origin = tmp_path / "origin.git"
+    work = tmp_path / "seed"
+    git("init", "--quiet", "--bare", str(origin))
+    git("init", "--quiet", "-b", BRANCH, str(work))
+    (work / PATCHED).parent.mkdir(parents=True)
+    (work / PATCHED).write_text(SOURCE)
+    git("add", ".", cwd=work)
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "seed", cwd=work)
+    git("push", "--quiet", str(origin), f"HEAD:refs/heads/{BRANCH}", cwd=work)
+    start = git("rev-parse", "HEAD", cwd=work)
+
+    out = tmp_path / "agent-output"
+    out.mkdir()
+    marker = {"path": SPEC, "line": 12}
+    files = {
+        "status.json": {"run": True, "baseline": "red", "after": after, "start_sha": start,
+                        "agent_step": "success"},
+        "cell-plan.json": {"spec_paths": [SPEC], "unskipped_tests": [], "manual_markers": [marker]},
+        "unskip-meta.json": {"root_cause": "the skip hid a fixed bug",
+                             "manual_markers": [dict(marker, outcome="unskipped-green")]},
+        "baseline-results.json": report("skipped") | {"stats": {"expected": 0, "unexpected": 1}},
+    }
+    if after:
+        files["after-results.json"] = report("expected")
+        (out / "change.patch").write_text(CHANGE)
+    for name, data in files.items():
+        (out / name).write_text(json.dumps(data))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(GH)
+    (bin_dir / "gh").chmod(0o755)
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update({
+        "PATH": f"{bin_dir}:{env['PATH']}", "HOME": str(tmp_path),
+        "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.file://{origin}.insteadOf",
+        "GIT_CONFIG_VALUE_0": f"https://github.com/{REPO}.git",
+        "GH_TOKEN": "x", "GIT_PUSH_HEADER": "X-Test: 1", "REPO": REPO, "BRANCH": BRANCH,
+        "PR_NUMBER": "1", "VERSION": "main", "CELL": "es", "CATEGORY": "e2e", "DATABASE": "es",
+        "TASKLIST_MODE": "v2", "RUN_URL": "https://example.com/run", "AGENT_RESULT": "success",
+    })
+    env.update(env_extra or {})
+    result = tmp_path / "cell" / "result.json"
+    run = subprocess.run(["bash", str(SCRIPT), str(out), str(result)], env=env,
+                         capture_output=True, text=True, check=True)
+    tip = git("--git-dir", str(origin), "rev-parse", f"refs/heads/{BRANCH}")
+    return json.loads(result.read_text()), run.stdout, start, tip, origin
+
+
+def test_the_cell_that_pushes_a_repair_records_its_test_and_commit(tmp_path):
+    result, _, start, tip, origin = publish(tmp_path)
+    assert result["pushed"] is True
+    assert tip != start
+    assert result["manual_markers"] == [{
+        "path": SPEC, "line": 12, "resolved": True, "outcome": "unskipped-green", "note": "",
+        "commit": tip, "test": {"file": "operate/x.spec.ts", "titles": ["m"]}}]
+    message = git("--git-dir", str(origin), "log", "-1", "--format=%B", tip)
+    assert message.splitlines()[-1].startswith("Unskip-Marker: ")
+
+
+def test_a_cell_that_cannot_list_the_commits_warns(tmp_path):
+    result, stdout, start, tip, _ = publish(tmp_path, after="", env_extra={"GH_FAIL_COMMITS": "1"})
+    assert f"::warning::could not list the commits of {start}" in stdout
+    assert tip == start
+    assert result["manual_markers"][0]["resolved"] is False
