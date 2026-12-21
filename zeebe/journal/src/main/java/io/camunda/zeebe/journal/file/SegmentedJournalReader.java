@@ -246,7 +246,10 @@ class SegmentedJournalReader implements JournalReader {
    * truncated records mapped, while the thread that reads may still be using them.
    */
   void onTruncatedAfter(final long index) {
-    pendingTruncationIndex = index;
+    // a later truncation may delete after a higher index; the records after the lower one are gone
+    // all the same, so the reader must still go back to the lower one
+    pendingTruncationIndex =
+        pendingTruncationIndex == NO_TRUNCATION ? index : Math.min(pendingTruncationIndex, index);
   }
 
   /**

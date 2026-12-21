@@ -449,6 +449,32 @@ class SegmentedJournalTest {
   }
 
   @Test
+  void shouldRewindToTheEarliestTruncationTheReaderHasNotAppliedYet() {
+    // given - a reader that read past two truncations before it reads again
+    journal = openJournal(10);
+    final var reader = journal.openReader();
+    for (int asqn = 1; asqn <= 6; asqn++) {
+      journal.append(asqn, journalFactory.entry());
+    }
+    while (reader.hasNext()) {
+      reader.next();
+    }
+
+    // when - the second truncation deletes after a higher index than the first
+    journal.deleteAfter(2);
+    for (int asqn = 3; asqn <= 6; asqn++) {
+      journal.append(asqn, entry("bbbb"));
+    }
+    journal.deleteAfter(5);
+
+    // then - the reader reads every record written after the first truncation
+    assertThat(reader.hasNext()).isTrue();
+    final var record = reader.next();
+    assertThat(record.index()).isEqualTo(3);
+    assertThat(BufferUtil.bufferAsString(record.data())).isEqualTo("bbbb");
+  }
+
+  @Test
   void shouldReadRecordsWrittenAfterTheSegmentAReaderReadFromIsDeleted() {
     // given - a reader that read a record from a segment which is deleted afterwards
     journal = openJournal(1);
