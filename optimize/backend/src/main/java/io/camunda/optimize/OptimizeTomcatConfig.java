@@ -29,6 +29,7 @@ import org.apache.catalina.connector.Connector;
 import org.apache.catalina.valves.rewrite.RewriteValve;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.coyote.http2.Http2Protocol;
+import org.apache.tomcat.util.buf.EncodedSolidusHandling;
 import org.apache.tomcat.util.net.SSLHostConfig;
 import org.apache.tomcat.util.net.SSLHostConfigCertificate;
 import org.apache.tomcat.util.net.SSLHostConfigCertificate.Type;
@@ -249,6 +250,9 @@ public class OptimizeTomcatConfig {
 
   private void applyCommonConfiguration(final Connector connector) {
     connector.setXpoweredBy(false); // do not send server version header
+    // Group ids from an identity provider can contain '/' (e.g. Keycloak's /finance/admins); the
+    // admin API takes them as %2F in the path, which Tomcat rejects by default.
+    connector.setEncodedSolidusHandling(EncodedSolidusHandling.DECODE.getValue());
     enableGzipSupport(connector);
     connector.setProperty(
         "maxHttpRequestHeaderSize",

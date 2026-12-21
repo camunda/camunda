@@ -45,10 +45,12 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
+import org.springframework.security.web.firewall.StrictHttpFirewall;
 
 /**
  * Default configuration that adopts CSL for Optimize. See <a
@@ -98,6 +100,19 @@ public class OptimizeCamundaSecurityConfig {
   @Bean
   public SecurityPathPort securityPathPort() {
     return new OptimizeSecurityPathAdapter();
+  }
+
+  /**
+   * Lets {@code %2F} through Spring Security's firewall, which rejects it by default, so an admin
+   * API path can carry a group id with a {@code /}. Tomcat decodes it (see {@code
+   * OptimizeTomcatConfig}). Same as the Orchestration Cluster's {@code
+   * WebSecurityConfig.encodedSlashFirewallCustomizer()}.
+   */
+  @Bean
+  public WebSecurityCustomizer encodedSlashFirewallCustomizer() {
+    final StrictHttpFirewall firewall = new StrictHttpFirewall();
+    firewall.setAllowUrlEncodedSlash(true);
+    return web -> web.httpFirewall(firewall);
   }
 
   /*

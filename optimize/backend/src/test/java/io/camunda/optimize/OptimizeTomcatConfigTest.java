@@ -18,6 +18,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.EnvironmentPropertiesConstants;
 import org.apache.catalina.connector.Connector;
+import org.apache.tomcat.util.buf.EncodedSolidusHandling;
 import org.apache.tomcat.util.net.SSLHostConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -93,6 +94,21 @@ public class OptimizeTomcatConfigTest {
     assertThat(httpsConnector.getScheme()).isEqualTo("https");
     assertThat(httpsConnector.getSecure()).isTrue();
     assertThat(httpsConnector.getProperty("SSLEnabled")).isEqualTo(true);
+  }
+
+  @Test
+  public void shouldDecodeEncodedSlashes() {
+    // given
+    when(environment.getProperty(anyString())).thenReturn("property");
+    when(environment.getProperty(EnvironmentPropertiesConstants.HTTPS_PORT_KEY)).thenReturn("8091");
+
+    // when
+    final Connector httpsConnector = new Connector();
+    optimizeTomcatConfig.configureHttpsConnector(httpsConnector);
+
+    // then
+    assertThat(httpsConnector.getEncodedSolidusHandling())
+        .isEqualTo(EncodedSolidusHandling.DECODE.getValue());
   }
 
   @Test
