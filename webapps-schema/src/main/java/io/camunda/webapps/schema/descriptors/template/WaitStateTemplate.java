@@ -30,6 +30,7 @@ public class WaitStateTemplate extends AbstractTemplateDescriptor
   public static final String DETAILS = "details";
   public static final String TENANT_ID = "tenantId";
   public static final String PARTITION_ID = "partitionId";
+  public static final String START_DATE = "startDate";
 
   public WaitStateTemplate(final String indexPrefix, final boolean isElasticsearch) {
     super(indexPrefix, isElasticsearch);

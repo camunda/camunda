@@ -140,6 +140,7 @@ public class SearchQuerySortRequestMapper {
         case PROCESS_INSTANCE_KEY -> builder.processInstanceKey();
         case ROOT_PROCESS_INSTANCE_KEY -> builder.rootProcessInstanceKey();
         case ELEMENT_ID -> builder.elementId();
+        case START_DATE -> builder.startDate();
         default -> validationErrors.add(ERROR_UNKNOWN_SORT_BY.formatted(field));
       }
     }

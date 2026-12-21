@@ -156,6 +156,7 @@ abstract class AbstractEntityReader<T> {
           KeySetPaginationFieldEntry.of(sorting.column().name(), sortValues[i])
               .order(sorting.order())
               .isSearchAfter(isSearchAfter)
+              .alwaysSortNullsLast(sorting.column().alwaysSortNullsLast())
               .build();
 
       // a NO_MATCH comparator makes the whole OR-group unsatisfiable (e.g. nothing sorts after a
@@ -164,6 +165,12 @@ abstract class AbstractEntityReader<T> {
       // least one satisfiable group remains.
       if (comparator.operator() == DbQueryPage.Operator.NO_MATCH) {
         continue;
+      }
+      // Neither strict comparison matches NULL. Include trailing NULLs under the same sort prefix.
+      if (sorting.column().alwaysSortNullsLast() && isSearchAfter && sortValues[i] != null) {
+        final var nullEntries = new ArrayList<>(fieldEntries);
+        nullEntries.add(KeySetPaginationFieldEntry.equality(sorting.column().name(), null));
+        keySetPagination.add(new KeySetPagination(nullEntries));
       }
       fieldEntries.add(comparator);
 

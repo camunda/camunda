@@ -44,6 +44,7 @@ public record DbQueryPage(
       private final Object fieldValue;
       private @Nullable SortOrder order;
       private boolean isSearchAfter;
+      private boolean alwaysSortNullsLast;
 
       private Builder(final String fieldName, final Object fieldValue) {
         this.fieldName = fieldName;
@@ -60,24 +61,24 @@ public record DbQueryPage(
         return this;
       }
 
+      public Builder alwaysSortNullsLast(final boolean alwaysSortNullsLast) {
+        this.alwaysSortNullsLast = alwaysSortNullsLast;
+        return this;
+      }
+
       public KeySetPaginationFieldEntry build() {
         // Paging backwards over a sort is paging forwards over the reversed sort — the same
         // equivalence the mapper's ORDER BY relies on (see Commons.orderBy). Flipping the order up
         // front leaves a single set of comparators to reason about, for both directions.
         final var seekOrder = isSearchAfter ? order : SortOptionsBuilders.reverseOrder(order);
 
-        // NULL ordering is standardized across all supported databases (see Commons.xml orderBy):
-        // ASC sorts NULLs FIRST, DESC sorts NULLs LAST, and reversing the order swaps both halves
-        // of that pairing together. The strict comparator for a NULL cursor value therefore depends
-        // only on the seek order: where the NULLs sit at the far end of the traversal there is no
-        // row beyond them, which must yield NO_MATCH rather than IS_NULL (which would match every
-        // NULL row and stall the cursor).
+        // Reversing the seek also reverses NULL placement. Tied NULLs advance via the next column.
+        final boolean nullsFirst =
+            alwaysSortNullsLast ? !isSearchAfter : seekOrder == SortOrder.ASC;
         final Operator operator =
-            seekOrder == SortOrder.ASC
-                // ASC NULLs FIRST: the rows beyond a NULL cursor are the non-NULL rows
-                ? fieldValue == null ? Operator.IS_NOT_NULL : Operator.GREATER
-                // DESC NULLs LAST: nothing sorts beyond a NULL cursor
-                : fieldValue == null ? Operator.NO_MATCH : Operator.LOWER;
+            fieldValue == null
+                ? nullsFirst ? Operator.IS_NOT_NULL : Operator.NO_MATCH
+                : seekOrder == SortOrder.ASC ? Operator.GREATER : Operator.LOWER;
         return new KeySetPaginationFieldEntry(fieldName, operator, fieldValue);
       }
     }

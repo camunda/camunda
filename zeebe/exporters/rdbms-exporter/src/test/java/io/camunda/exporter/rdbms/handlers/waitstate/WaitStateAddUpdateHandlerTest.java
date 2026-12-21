@@ -151,6 +151,7 @@ class WaitStateAddUpdateHandlerTest {
                 r.withKey(999L)
                     .withRecordType(RecordType.EVENT)
                     .withIntent(JobIntent.CREATED)
+                    .withTimestamp(1_700_000_000_123L)
                     .withValue(value));
 
     // when
@@ -169,6 +170,7 @@ class WaitStateAddUpdateHandlerTest {
     assertThat(model.processDefinitionId()).isEqualTo("payment-process");
     assertThat(model.tenantId()).isEqualTo(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
     assertThat(model.partitionId()).isEqualTo(record.getPartitionId());
+    assertThat(model.startDate()).isEqualTo("2023-11-14T22:13:20.123Z");
     assertThat(model.details())
         .contains("\"jobType\":\"payment-service\"")
         .contains("\"jobKind\":\"BPMN_ELEMENT\"")

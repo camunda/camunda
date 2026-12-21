@@ -39,7 +39,8 @@ public class WaitStateEntityMapper {
         dbModel.rootProcessInstanceKey(),
         nullToEmpty(dbModel.processDefinitionId()),
         parseDetails(dbModel.waitStateType(), dbModel.details()),
-        nullToEmpty(dbModel.tenantId()));
+        nullToEmpty(dbModel.tenantId()),
+        dbModel.startDate());
   }
 
   private static FlowNodeType toFlowNodeType(final String elementType) {
