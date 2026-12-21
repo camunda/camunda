@@ -15,10 +15,14 @@ Invoke the `create-issue` skill and follow its procedure, with these two overrid
 
 ### Override 1 — Component label (replaces `create-issue` Step 3)
 
-Skip `create-issue`'s component auto-detection entirely. Always apply one of `component/load-tester` (the Java load tester app under
-`load-tests/load-tester/`) or `component/load-test-setup` (Helm chart, workflows, k6, tooling;
-everything else under `load-tests/`), regardless of which files are touched or what the issue is about — this skill is only invoked for
-RT/load-test work.
+Skip `create-issue`'s component auto-detection entirely. This skill is only invoked for
+RT/load-test work, so always apply exactly one of these two labels, chosen by the area the issue
+affects:
+
+- `component/load-tester`: the Java load tester app (`load-tests/load-tester/`), for example its
+  workers, starters, metrics or client usage.
+- `component/load-test-setup`: everything else, such as the Helm chart, workflows, k6, `loadtestctl`
+  and cluster tooling. Use it when the area is unclear.
 
 ### Override 2 — RT focus-area label (new step, alongside `create-issue` Step 2's field inference)
 
