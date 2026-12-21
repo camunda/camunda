@@ -22,6 +22,7 @@ import io.camunda.zeebe.broker.system.configuration.PartitioningCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneAwareCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
+import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneRole;
 import io.camunda.zeebe.dynamic.config.state.ExporterState;
 import io.camunda.zeebe.dynamic.config.state.ExporterState.State;
 import java.io.IOException;
@@ -364,6 +365,50 @@ fixed:
     // Primary should be from the highest-priority zone (us-east)
     partitionDistribution.forEach(
         p -> assertThat(p.getPrimary().orElseThrow().isInZone("us-east")).isTrue());
+  }
+
+  @Test
+  void shouldNotPlaceAnyPartitionOnTheControlZone() {
+    // given two data zones and a control zone with one broker
+    final var zoneAwareCfg =
+        new ZoneAwareCfg(
+            List.of(
+                new ZoneCfg("zoneA", 3, 2, 1000),
+                new ZoneCfg("zoneB", 3, 2, 500),
+                new ZoneCfg("control", 1, 0, 1, ZoneRole.CONTROL)));
+
+    final var partitioningCfg = new PartitioningCfg();
+    partitioningCfg.setScheme(Scheme.ZONE_AWARE);
+    partitioningCfg.setZoneAware(zoneAwareCfg);
+
+    final var clusterCfg = new ClusterCfg();
+    clusterCfg.setClusterSize(7);
+    clusterCfg.setPartitionsCount(3);
+    clusterCfg.setReplicationFactor(4);
+
+    final var brokerCfg = new BrokerCfg();
+    brokerCfg.setCluster(clusterCfg);
+    brokerCfg.getExperimental().setPartitioning(partitioningCfg);
+    brokerCfg.setExporters(Map.of());
+
+    // when
+    final var staticConfiguration =
+        StaticConfigurationGenerator.getStaticConfiguration(
+            brokerCfg,
+            Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, brokerCfg),
+            MemberId.from("control", 0));
+    final var partitionDistribution = staticConfiguration.generatePartitionDistribution();
+
+    // then every partition has its 4 replicas in the data zones only
+    assertThat(partitionDistribution).hasSize(3);
+    partitionDistribution.forEach(
+        p -> {
+          assertThat(p.members()).hasSize(4);
+          assertThat(p.members()).noneMatch(m -> m.isInZone("control"));
+        });
+
+    // and the broker of the control zone is still a member of the cluster
+    assertThat(staticConfiguration.clusterMembers()).contains(MemberId.from("control", 0));
   }
 
   @Test

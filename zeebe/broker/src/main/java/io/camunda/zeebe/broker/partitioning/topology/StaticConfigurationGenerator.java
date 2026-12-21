@@ -126,8 +126,10 @@ public final class StaticConfigurationGenerator {
 
   private static ZoneAwarePartitionDistributor buildZoneAwarePartitionDistributor(
       final PartitioningCfg config) {
+    // the control zone holds no data, so no partition is placed on it
     final var specs =
         config.getZoneAware().zones().stream()
+            .filter(zone -> !zone.isControl())
             .map(r -> new ZoneSpec(r.name(), r.numberOfReplicas(), r.priority()))
             .toList();
     return new ZoneAwarePartitionDistributor(specs);
