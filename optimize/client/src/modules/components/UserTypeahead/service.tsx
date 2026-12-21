@@ -38,7 +38,7 @@ export async function searchIdentities(
 }
 
 export async function getUser(id: string): Promise<Identity> {
-  const response = await get(`api/identity/${id}`);
+  const response = await get(`api/identity/${encodeURIComponent(id)}`);
   return await response.json();
 }
 

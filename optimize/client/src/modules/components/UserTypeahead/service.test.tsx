@@ -47,6 +47,14 @@ describe('UserTypeahead service', () => {
       expect(get).toHaveBeenCalledWith('api/identity/1');
       expect(result).toEqual({id: '1', name: 'John Doe'});
     });
+
+    it('should encode the id so characters like # stay part of it', async () => {
+      (get as jest.Mock).mockResolvedValue({json: jest.fn().mockResolvedValue({})});
+
+      await getUser('alice#alerts@example.com');
+
+      expect(get).toHaveBeenCalledWith('api/identity/alice%23alerts%40example.com');
+    });
   });
 
   describe('getUserId', () => {
