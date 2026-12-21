@@ -213,13 +213,16 @@ jobs:
 
       # Reliability Testing (#202)
       - id: add-to-reliability-testing
-        if: github.event.action != 'labeled' || github.event.label.name == 'component/load-tests'
+        if: >
+          github.event.action != 'labeled'
+            || github.event.label.name == 'component/load-test-setup'
+            || github.event.label.name == 'component/load-tester'
         name: Add to Reliability Testing project
         uses: actions/add-to-project@f2c1f1fa649a891be84948ea89b5dfba1526ef05 # v2.0.1
         with:
           project-url: https://github.com/orgs/camunda/projects/202
           github-token: ${{ steps.github-token.outputs.token }}
-          labeled: component/load-tests
+          labeled: component/load-test-setup, component/load-tester
 
       # CamundaEx (#182)
       - id: add-to-camunda-ex

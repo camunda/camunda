@@ -36,7 +36,7 @@ GitHub unless the user asks and approves the exact text.
 ### 3. Place it on the roadmap
 
 - Find the epics and open issues the PR serves or blocks: the RT board (`camunda` project 202),
-  `component/load-tests` and `rt/*` issues, the PR thread, Slack.
+  `component/load-test-setup`, `component/load-tester` and `rt/*` issues, the PR thread, Slack.
 - One line per epic: serves, unblocks, overlaps or conflicts. If nothing is found, say so; do not invent epics.
 
 ### 4. Write the report
