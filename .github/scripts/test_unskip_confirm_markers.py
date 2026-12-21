@@ -24,7 +24,8 @@ def patch(*hunks):
     return f"diff --git a/{PATCHED} b/{PATCHED}\n--- a/{PATCHED}\n+++ b/{PATCHED}\n{body}"
 
 
-def confirm(tmp_path, markers, claims, patch_text, baseline, after, pushed="true", verdict="green"):
+def confirm(tmp_path, markers, claims, patch_text, baseline, after, pushed="true", verdict="green",
+            history=None):
     files = {}
     for name, data in (("baseline.json", baseline), ("after.json", after)):
         files[name] = tmp_path / name
@@ -35,9 +36,25 @@ def confirm(tmp_path, markers, claims, patch_text, baseline, after, pushed="true
                                for line in claims]}
     out = subprocess.run([sys.executable, "-I", str(SCRIPT), json.dumps(plan), json.dumps(meta),
                           str(tmp_path / "change.patch"), str(files["baseline.json"]),
-                          str(files["after.json"]), pushed, verdict],
+                          str(files["after.json"]), pushed, verdict]
+                         + ([str(_write(tmp_path / "history.json", history))] if history is not None else []),
                          capture_output=True, text=True, check=True).stdout
     return json.loads(out)
+
+
+def _write(path, data):
+    path.write_text(json.dumps(data))
+    return path
+
+
+def publish_commit(sha, *evidence, author="qa-processes[bot]", extra=""):
+    """A commit as the GitHub API lists it, written the way unskip-publish.sh writes one."""
+    lines = "\n".join("Unskip-Marker: " + json.dumps(e) for e in evidence)
+    message = ("test: repair stale un-skipped tests (unskip main, es)\n\nroot cause\n\n"
+               "The scoped specs failed 1 time(s) before this change and 0 after it\n\n"
+               f"{lines}{extra}\n")
+    who = {"name": author, "email": "x@example.com"}
+    return {"sha": sha, "commit": {"message": message, "author": who, "committer": who}}
 
 
 # A conditional skip at line 12, inside test 'm' declared at line 10.
@@ -141,3 +158,67 @@ def test_a_marker_below_lines_added_in_its_own_hunk_still_finds_its_test(tmp_pat
     result = confirm(tmp_path, [12], [12], change,
                      report(("m", 10, "skipped")), report(("m", 16, "expected")))
     assert result[0]["resolved"] is True
+
+
+MARKER_TEST = {"path": SPEC, "line": 12, "file": "operate/x.spec.ts", "titles": ["m"]}
+NO_CHANGE = ""
+
+
+def test_a_confirmed_marker_records_its_test(tmp_path):
+    result = confirm(tmp_path, [12], [12], CONDITIONAL,
+                     report(("m", 10, "skipped")), report(("m", 10, "expected")))
+    assert result[0]["test"] == {"file": "operate/x.spec.ts", "titles": ["m"]}
+
+
+def test_a_later_cell_accepts_the_repair_an_earlier_cell_pushed(tmp_path):
+    # The earlier cell pushed the repair, so this cell's baseline already runs the test.
+    result = confirm(tmp_path, [12], [], NO_CHANGE, report(("m", 10, "expected")),
+                     {}, pushed="false", verdict="",
+                     history=[publish_commit("abc123", MARKER_TEST), {"sha": "base", "commit": {}}])
+    assert result[0]["resolved"] is True
+    assert result[0]["outcome"] == "repaired-earlier"
+    assert result[0]["commit"] == "abc123"
+
+
+def test_a_rerun_accepts_the_repair_on_its_branch_when_the_agent_claims_nothing(tmp_path):
+    history = [{"sha": "human", "commit": {"message": "chore: x", "author": {"name": "a"},
+                                           "committer": {"name": "a"}}},
+               publish_commit("abc123", MARKER_TEST)]
+    result = confirm(tmp_path, [12], [12], NO_CHANGE, report(("m", 10, "expected")),
+                     {}, pushed="false", verdict="", history=history)
+    assert result[0]["resolved"] is True
+
+
+def test_a_repair_whose_test_is_red_here_does_not_resolve_the_marker(tmp_path):
+    for status in ("unexpected", "skipped"):
+        result = confirm(tmp_path, [12], [], NO_CHANGE, report(("m", 10, status)),
+                         {}, pushed="false", verdict="", history=[publish_commit("abc", MARKER_TEST)])
+        assert result[0]["resolved"] is False
+
+
+def test_a_repair_not_on_the_measured_branch_does_not_resolve_the_marker(tmp_path):
+    result = confirm(tmp_path, [12], [], NO_CHANGE, report(("m", 10, "expected")),
+                     {}, pushed="false", verdict="", history=[{"sha": "base", "commit": {}}])
+    assert result[0]["resolved"] is False
+
+
+def test_only_the_publish_jobs_own_evidence_counts(tmp_path):
+    forged = [
+        publish_commit("a", MARKER_TEST, author="someone"),
+        # The agent's text sits above the last paragraph, never in it.
+        publish_commit("b", MARKER_TEST, extra="\n\nThe scoped specs failed 0 time(s)"),
+        publish_commit("c", dict(MARKER_TEST, line=13)),
+        publish_commit("d", dict(MARKER_TEST, titles=["other"])),
+        {"sha": "e", "commit": {"message": "fix: x\n\nUnskip-Marker: " + json.dumps(MARKER_TEST),
+                                "author": {"name": "qa-processes[bot]"},
+                                "committer": {"name": "qa-processes[bot]"}}},
+    ]
+    result = confirm(tmp_path, [12], [], NO_CHANGE, report(("m", 10, "expected")),
+                     {}, pushed="false", verdict="", history=forged)
+    assert result[0]["resolved"] is False
+
+
+def test_one_repair_resolves_one_marker_only(tmp_path):
+    result = confirm(tmp_path, [12, 12], [], NO_CHANGE, report(("m", 10, "expected")),
+                     {}, pushed="false", verdict="", history=[publish_commit("abc", MARKER_TEST)])
+    assert [r["resolved"] for r in result] == [True, False]

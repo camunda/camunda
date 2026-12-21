@@ -2,10 +2,11 @@
 """Decides which manual markers of one unskip cell the pushed change resolved.
 
 Usage: unskip-confirm-markers.py <plan-json> <meta-json> <patch> <baseline-results>
-                                 <after-results> <pushed> <after-verdict>
+                                 <after-results> <pushed> <after-verdict> [<history>]
 
 Prints a JSON list with one {path, line, outcome, resolved, note} per marker of
-the plan. The agent's word on a marker is not evidence: a marker it reports as
+the plan; a marker resolved by this cell's change also carries its test, and
+one resolved by an earlier repair the commit that holds it. The agent's word on a marker is not evidence: a marker it reports as
 unskipped is resolved only when the change was pushed, the run on it is green,
 the change touches the marker's file and a test newly run on the change is the
 marker's own test. That test is either
@@ -16,6 +17,14 @@ marker's own test. That test is either
     a test declaration the hunk removed carried (a commented-out test brought
     back).
 Each newly run test resolves at most one marker, and a new test resolves none.
+
+A marker an earlier cell or run already resolved is no longer new here: its
+test ran in the baseline. <history> is the GitHub API list of the commits the
+cell measured on, from that commit back. A commit the publish job pushed names,
+in its last paragraph, each marker its change resolved and the test that
+resolved it; the marker is resolved here when that test ran green in this
+cell's own run. The agent writes no commit message line of that paragraph, and
+the PR body is not read.
 """
 
 import json
@@ -23,6 +32,10 @@ import re
 import sys
 
 CLAIMS = ("unskipped-green", "unskipped-fixed")
+# Written by unskip-publish.sh: its commit subject, author and evidence lines.
+PUBLISH_SUBJECT = "test: repair stale un-skipped tests (unskip "
+PUBLISHER = "qa-processes[bot]"
+EVIDENCE = "Unskip-Marker: "
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 LIVE_SKIP = re.compile(r"^\s*(?!//|/\*|\*)\S.*\.\s*(?:skip|fixme)\s*\(")
 # A test declaration, commented out or not, with its title as the first argument.
@@ -55,6 +68,9 @@ def specs(results):
                 "title": spec.get("title") or "",
                 "key": (spec.get("file") or "", tuple(titles + [spec.get("title") or ""])),
                 "ran": any(t.get("status") != "skipped" for t in tests if isinstance(t, dict)),
+                "green": bool(tests) and all(
+                    isinstance(t, dict) and t.get("status") in ("expected", "flaky")
+                    and (t.get("expectedStatus") or "passed") == "passed" for t in tests),
             })
         for child in suite.get("suites") or []:
             walk(child, titles + [child.get("title") or ""])
@@ -111,6 +127,33 @@ def locate(marker_line, file_hunks):
     return marker_line + offset, touching
 
 
+def evidence(history):
+    """The markers the publish job's commits in <history> say they resolved."""
+    found = []
+    for c in history if isinstance(history, list) else []:
+        commit = (c.get("commit") if isinstance(c, dict) else None) or {}
+        message = str(commit.get("message") or "")
+        names = {str((commit.get(k) or {}).get("name")) for k in ("author", "committer")}
+        if not message.startswith(PUBLISH_SUBJECT) or names != {PUBLISHER}:
+            continue
+        lines = message.rstrip("\n").split("\n\n")[-1].split("\n")
+        if not all(line.startswith(EVIDENCE) for line in lines):
+            continue
+        for line in lines:
+            try:
+                e = json.loads(line[len(EVIDENCE):])
+            except ValueError:
+                continue
+            if (isinstance(e, dict) and isinstance(e.get("path"), str)
+                    and isinstance(e.get("line"), int) and isinstance(e.get("file"), str)
+                    and isinstance(e.get("titles"), list)
+                    and all(isinstance(t, str) for t in e["titles"])):
+                found.append({"path": e["path"], "line": e["line"],
+                              "key": (e["file"], tuple(e["titles"])),
+                              "commit": str(c.get("sha") or "")})
+    return found
+
+
 def main():
     plan = json.loads(sys.argv[1] or "{}")
     meta = json.loads(sys.argv[2] or "{}")
@@ -121,10 +164,13 @@ def main():
         patch_text = ""
     baseline, after = specs(load(sys.argv[4])), specs(load(sys.argv[5]))
     pushed, green = sys.argv[6] == "true", sys.argv[7] == "green"
+    earlier = evidence(load(sys.argv[8])) if len(sys.argv) > 8 else []
 
     listed_before = {s["key"] for s in baseline}
     ran_before = {s["key"] for s in baseline if s["ran"]}
     newly = [s for s in after if s["ran"] and s["key"] not in ran_before]
+    # What the branch holds once this cell is done: its change if pushed.
+    green_now = {s["key"] for s in (after if pushed else baseline) if s["green"]}
     patch_files = hunks(patch_text)
     used = set()
 
@@ -142,7 +188,7 @@ def main():
                        if r.get("path") == m.get("path") and str(r.get("line")) == str(m.get("line"))), {})
         claimed = str(report.get("outcome") or "not-reported")
         file_hunks = next((h for p, h in patch_files.items() if same(p, path)), None)
-        confirmed = False
+        confirmed, test, commit = False, None, None
         if claimed in CLAIMS and pushed and green and file_hunks is not None:
             moved, touching = locate(line, file_hunks)
             in_file = [s for s in after if same(s["file"], path)]
@@ -162,15 +208,28 @@ def main():
             for s in candidates:
                 if s in newly and s["key"] not in used:
                     used.add(s["key"])
-                    confirmed = True
+                    confirmed, test = True, s["key"]
                     break
-        out.append({
+        outcome = claimed if confirmed or claimed not in CLAIMS else "unconfirmed"
+        if not confirmed:
+            for e in earlier:
+                if (same(e["path"], path) and e["line"] == line
+                        and e["key"] in green_now and e["key"] not in used):
+                    used.add(e["key"])
+                    confirmed, commit, outcome = True, e["commit"], "repaired-earlier"
+                    break
+        entry = {
             "path": path,
             "line": line,
-            "outcome": claimed if confirmed or claimed not in CLAIMS else "unconfirmed",
+            "outcome": outcome,
             "resolved": confirmed,
             "note": str(report.get("note") or ""),
-        })
+        }
+        if test:
+            entry["test"] = {"file": test[0], "titles": list(test[1])}
+        if commit:
+            entry["commit"] = commit
+        out.append(entry)
     print(json.dumps(out))
 
 

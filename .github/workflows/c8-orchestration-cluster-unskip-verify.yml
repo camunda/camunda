@@ -309,6 +309,7 @@ jobs:
               (if (.note // "") != "" then " — \(.note)" else "" end)' /tmp/cells.json
             jq -r '.[] | .manual_markers[]? |
               "- manual marker `\(.path)`:\(.line) — **\(.outcome)**" +
+              (if .commit then " (repaired in \(.commit[0:10]))" else "" end) +
               (if (.note // "") != "" then " — \(.note)" else "" end)' /tmp/cells.json
             jq -r '.[] | select(.push_blocked == true) |
               "- ❌ `\(.cell)`: the agent repaired these tests but the change could NOT be pushed — " +

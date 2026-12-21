@@ -131,6 +131,16 @@ if report_ok "$after_results"; then
   after_failed=$(failed_count "$after_results")
 fi
 
+# The commits the cell measured on, newest first: the publish job's earlier
+# repairs among them carry the markers they resolved.
+history_file=$(mktemp)
+echo '[]' > "$history_file"
+if [ "$run" = "true" ] && [ -n "$start_sha" ] \
+   && [ "$(jq '.manual_markers // [] | length' <<< "$plan")" -gt 0 ]; then
+  gh api "repos/${REPO}/commits?sha=${start_sha}&per_page=100" > "$history_file" 2>/dev/null \
+    || echo '[]' > "$history_file"
+fi
+
 publish_patch() {
   # Called in an if, where set -e does not apply: every step checks itself.
   local work msg tip
@@ -158,6 +168,12 @@ publish_patch() {
     echo ""
     echo "The scoped specs of the ${CELL} cell failed ${baseline_failed} time(s)"
     echo "before this change and ${after_failed} after it, in ${RUN_URL}"
+    # Last, in a paragraph of their own: the markers this change resolves,
+    # which later cells and runs read back (unskip-confirm-markers.py).
+    if [ -n "$evidence_lines" ]; then
+      echo ""
+      printf '%s\n' "$evidence_lines"
+    fi
   } > "$msg"
 
   # Only agent branches: the suite PR check skips those, so the pushed code
@@ -223,6 +239,9 @@ if [ "$run" = "true" ] && [ -s "$patch" ]; then
        || { [ "$after" = "red" ] && report_ok "$baseline_results" && [ "$after_failed" -lt "$baseline_failed" ]; }; then
     reason_file=$(mktemp)
     sha_file=$(mktemp)
+    evidence_lines=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patch" \
+        "$baseline_results" "$after_results" true "$after" "$history_file" \
+      | jq -r '.[] | select(.test) | "Unskip-Marker: " + ({path, line, file: .test.file, titles: .test.titles} | tojson)')
     if (publish_patch); then
       pushed=true
       reason=""
@@ -267,10 +286,12 @@ fi
 
 # The agent's word on a manual marker is not evidence: unskip-confirm-markers
 # resolves a marker only when a test newly run on the pushed, green change is
-# that marker's own test, not merely some new test in its file. An unresolved
-# marker keeps the cell from reading green or fixed.
+# that marker's own test, not merely some new test in its file, or when an
+# earlier repair this job pushed onto the measured commit names that test and
+# it ran green here. An unresolved marker keeps the cell from reading green or
+# fixed.
 markers=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patch" \
-  "$baseline_results" "$after_results" "$pushed" "$after")
+  "$baseline_results" "$after_results" "$pushed" "$after" "$history_file")
 if [ "$(jq '[.[] | select(.resolved | not)] | length' <<< "$markers")" -gt 0 ]; then
   case "$verdict" in
     green|fixed) verdict="partial" ;;
@@ -376,7 +397,9 @@ jq -n \
     tests_after: [$after_measured[] | {file, test_name, state}],
     not_run: (if $not_run == "" then null else ($not_run | clean) end),
     manual_markers: [$markers[] | {path: (.path | clean), line, resolved,
-                                    outcome: (.outcome | clean), note: (.note | clean)}],
+                                    outcome: (.outcome | clean), note: (.note | clean),
+                                    commit: (if (.commit // "" | test("^[0-9a-f]{40}$"))
+                                             then .commit else null end)}],
     meta: {root_cause: ($meta.root_cause // "" | clean), note: ($meta.note // "" | clean)},
     plan: {spec_paths: ($plan.spec_paths // []),
            unskipped_tests: ($plan.unskipped_tests // []),
