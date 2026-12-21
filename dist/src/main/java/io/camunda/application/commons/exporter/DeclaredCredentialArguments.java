@@ -15,6 +15,7 @@ import io.camunda.configuration.ConfigurationValues;
 import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.data.Exporter;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -88,6 +89,49 @@ public final class DeclaredCredentialArguments {
                 ConfigurationSecretReference.PREFIX));
   }
 
+  /**
+   * Actuator reports the root configuration even when a tenant overrides the exporter's arguments.
+   * The broker configuration can also contain legacy arguments that aren't in the unified
+   * configuration.
+   */
+  public static Set<String> valuesToMask(
+      final Set<String> paths,
+      final @Nullable Exporter root,
+      final @Nullable Exporter resolved,
+      final @Nullable ExporterCfg broker) {
+    if (paths.isEmpty()) {
+      return Set.of();
+    }
+    final var declared = declaredKeys(paths);
+    final Set<String> values = new HashSet<>();
+    collectValues(root, declared, values);
+    if (resolved != root) {
+      collectValues(resolved, declared, values);
+    }
+    collectValues(broker, declared, values);
+    return values;
+  }
+
+  private static void collectValues(
+      final @Nullable Object exporter, final Set<String> declared, final Set<String> values) {
+    if (exporter != null) {
+      ConfigurationValues.walk(
+          exporter,
+          (path, field, value) -> {
+            if (declared.contains(normalizeExporterArgument(path))) {
+              values.add(value);
+            }
+            return value;
+          });
+    }
+  }
+
+  private static Set<String> declaredKeys(final Set<String> paths) {
+    final Set<String> declared = new HashSet<>();
+    paths.forEach(path -> declared.add(normalizeExporterArgument("args." + path)));
+    return declared;
+  }
+
   private static void collect(
       final String physicalTenantId,
       final String exporterId,
@@ -99,8 +143,7 @@ public final class DeclaredCredentialArguments {
     if (resolved == null || resolved.getArgs() == null) {
       return;
     }
-    final Set<String> declared = new HashSet<>();
-    paths.forEach(path -> declared.add(normalizeExporterArgument("args." + path)));
+    final var declared = declaredKeys(paths);
     final var listed = resolved.getCredentialArguments();
     if (listed != null) {
       listed.forEach(path -> declared.remove(normalizeExporterArgument("args." + path)));

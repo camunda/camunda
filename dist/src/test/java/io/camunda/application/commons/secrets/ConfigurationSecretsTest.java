@@ -145,6 +145,52 @@ class ConfigurationSecretsTest {
   }
 
   @Test
+  void shouldKnowTheSecretValuesOfEveryTenant() throws IOException {
+    // given
+    writeSecret("root", "bearer", "root-bearer");
+    writeSecret("root", "host", "root-host");
+    writeSecret("tenanta", "es-password", "tenanta-password");
+    final var properties = new HashMap<String, Object>();
+    properties.put("camunda.secrets.internal-config.file.path", secrets.resolve("root").toString());
+    properties.put("camunda.data.exporters.custom.class-name", "com.acme.Exporter");
+    properties.put("camunda.data.exporters.custom.args.auth.bearer", "secret:bearer");
+    properties.put("camunda.data.exporters.custom.args.hosts[0]", "secret:host");
+    properties.put("camunda.data.exporters.custom.args.level", "INFO");
+    properties.put("camunda.data.exporters.custom.args.api.bearer", "literal-bearer");
+    properties.put("camunda.data.exporters.custom.credential-arguments[0]", "api.bearer");
+    properties.put("camunda.data.secondary-storage.elasticsearch.password", "literal-password");
+    properties.put(
+        "camunda.physical-tenants.tenanta.secrets.internal-config.file.path",
+        secrets.resolve("tenanta").toString());
+    properties.put("camunda.physical-tenants.tenanta." + PASSWORD, "secret:es-password");
+    properties.put("camunda.physical-tenants.tenanta.data.exporters-assigned", "");
+    final var environment = environment(properties);
+    final var camunda = bind(environment);
+    final var configurationSecrets = new ConfigurationSecrets(environment);
+
+    // when
+    try {
+      configurationSecrets.resolve(camunda);
+
+      // then
+      final var sanitization = configurationSecrets.sanitization();
+      assertThat(
+              List.of(
+                  "root-bearer",
+                  "root-host",
+                  "tenanta-password",
+                  "literal-bearer",
+                  "literal-password"))
+          .allMatch(value -> sanitization.shouldMask("another.property", value));
+      assertThat(sanitization.shouldMask("another.property", "INFO")).isFalse();
+      assertThat(sanitization.shouldMask("another.property", "secret:bearer")).isFalse();
+      assertThat(sanitization.shouldMask("another.property", null)).isFalse();
+    } finally {
+      configurationSecrets.destroy();
+    }
+  }
+
+  @Test
   void shouldResolveTheInitialUsersOfEachTenantFromItsOwnStore() throws IOException {
     // given
     writeSecret("root", "admin-password", "root-password");

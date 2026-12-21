@@ -7,25 +7,29 @@
  */
 package io.camunda.zeebe.shared;
 
+import io.camunda.application.commons.secrets.ConfigurationSanitization;
 import io.camunda.zeebe.shared.ConfigSanitizingFunction.ConfigSanitizingProperties;
 import java.util.List;
 import java.util.Locale;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.actuate.endpoint.SanitizableData;
 import org.springframework.boot.actuate.endpoint.SanitizingFunction;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.stereotype.Component;
 
 @Component
 @EnableConfigurationProperties(ConfigSanitizingProperties.class)
 public final class ConfigSanitizingFunction implements SanitizingFunction {
 
-  private final ConfigSanitizingProperties properties;
+  private final List<String> keywords;
+  private final ConfigurationSanitization sanitization;
 
-  @Autowired
-  public ConfigSanitizingFunction(final ConfigSanitizingProperties properties) {
-    this.properties = properties;
+  public ConfigSanitizingFunction(
+      final ConfigSanitizingProperties properties, final ConfigurationSanitization sanitization) {
+    keywords =
+        properties.keywords().stream().map(keyword -> keyword.toLowerCase(Locale.ROOT)).toList();
+    this.sanitization = sanitization;
   }
 
   @Override
@@ -35,18 +39,29 @@ public final class ConfigSanitizingFunction implements SanitizingFunction {
       return data;
     }
 
-    for (final var keyword : properties.keywords()) {
-      // at times the cases are changed by Spring, e.g. when it tries to sanitize the input via a
-      // qualified key; it might be upper case, lower case, etc., so anything with camel case, for
-      // example, would not be matched. instead, we match all cases.
-      if (key.toLowerCase(Locale.ROOT).contains(keyword.toLowerCase(Locale.ROOT))) {
-        return data.withSanitizedValue();
-      }
+    if (sanitization.shouldMask(key, data.getValue()) || matchesKeyword(key)) {
+      return data.withSanitizedValue();
     }
-
     return data;
   }
 
+  private boolean matchesKeyword(final String key) {
+    final var normalized = key.toLowerCase(Locale.ROOT);
+    return keywords.stream().anyMatch(normalized::contains);
+  }
+
   @ConfigurationProperties(prefix = "management.sanitize")
-  public record ConfigSanitizingProperties(List<String> keywords) {}
+  public record ConfigSanitizingProperties(
+      @DefaultValue({
+            "user",
+            "pass",
+            "secret",
+            "license",
+            "accessKey",
+            "accountKey",
+            "token",
+            "connectionString",
+            "ssec"
+          })
+          List<String> keywords) {}
 }

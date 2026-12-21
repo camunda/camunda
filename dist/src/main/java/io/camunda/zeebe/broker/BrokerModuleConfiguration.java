@@ -14,6 +14,7 @@ import io.camunda.application.commons.exporter.DeclaredCredentialArguments;
 import io.camunda.application.commons.exporter.RefreshableExporters;
 import io.camunda.application.commons.pt.SchemaInitializer;
 import io.camunda.application.commons.search.SearchExporterChecks;
+import io.camunda.application.commons.secrets.ConfigurationSanitization;
 import io.camunda.application.commons.secrets.RefreshableClients;
 import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.configuration.UnifiedConfiguration;
@@ -32,6 +33,7 @@ import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.hub.HubFanoutConfiguration;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
+import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
@@ -106,6 +108,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
   private final ObjectProvider<SchemaInitializer> schemaInitializer;
   private final FanoutFactory hubFanoutFactory;
   private final ObjectProvider<RefreshableClients> refreshableClients;
+  private final ConfigurationSanitization sanitization;
   private final Environment environment;
 
   private Broker broker;
@@ -139,6 +142,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
       // none without camunda.hub.base-url: the cluster is not connected to Hub
       final ObjectProvider<FanoutFactory> hubFanoutFactory,
       final ObjectProvider<RefreshableClients> refreshableClients,
+      final ConfigurationSanitization sanitization,
       final Environment environment,
       // Spring Boot provides a bean also when the SDK is disabled; none exists only without its
       // autoconfiguration
@@ -167,6 +171,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     this.schemaInitializer = schemaInitializer;
     this.hubFanoutFactory = HubFanoutConfiguration.fanoutFactory(hubFanoutFactory);
     this.refreshableClients = refreshableClients;
+    this.sanitization = sanitization;
     this.environment = environment;
   }
 
@@ -208,7 +213,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
             .createSystemContext();
     springBrokerBridge.registerShutdownHelper(shutdownHelper::initiateShutdown);
     springBrokerBridge.registerSchemaInitializerLookup(schemaInitializerLookupSupplier());
-    validateDeclaredCredentialArguments(systemContext);
+    processDeclaredCredentialArguments(systemContext);
     broker = new Broker(systemContext, springBrokerBridge, Collections.emptyList());
     refreshableClients.ifAvailable(
         clients ->
@@ -246,31 +251,50 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     }
   }
 
-  private void validateDeclaredCredentialArguments(final SystemContext systemContext) {
+  private void processDeclaredCredentialArguments(final SystemContext systemContext) {
     final Map<String, Map<String, Optional<Set<String>>>> declared = new LinkedHashMap<>();
+    final Map<String, Map<String, Exporter>> ownExporters = new LinkedHashMap<>();
     systemContext
         .getPhysicalTenantContexts()
         .forEach(
             (tenantId, tenant) -> {
-              final Map<String, Optional<Set<String>>> exporters = new LinkedHashMap<>();
-              tenant
-                  .exporterRepository()
-                  .getExporters()
-                  .forEach((id, exporter) -> exporters.put(id, exporter.credentialArguments()));
-              declared.put(tenantId, exporters);
+              declared.put(tenantId, registerExporterCredentials(tenantId, tenant));
+              ownExporters.put(tenantId, boundExporters("camunda.physical-tenants." + tenantId));
             });
-    final Map<String, Map<String, Exporter>> ownExporters = new LinkedHashMap<>();
-    declared
-        .keySet()
-        .forEach(
-            tenantId ->
-                ownExporters.put(tenantId, boundExporters("camunda.physical-tenants." + tenantId)));
     DeclaredCredentialArguments.validate(
         boundExporters("camunda"),
         ownExporters,
         physicalTenantResolver.getAll(),
         declared,
         unifiedConfiguration.getCamunda().getSecrets().isRejectLiteralCredentials());
+  }
+
+  private Map<String, Optional<Set<String>>> registerExporterCredentials(
+      final String tenantId, final PhysicalTenantContext tenant) {
+    final var root = unifiedConfiguration.getCamunda().getData().getExporters();
+    final var resolved =
+        physicalTenantResolver.forPhysicalTenant(tenantId).getData().getExporters();
+    // Only the implicit default tenant uses the root broker configuration with legacy overrides.
+    final var usesRootBrokerConfig = tenant.config() == configuration.config();
+    final Map<String, Optional<Set<String>>> declared = new LinkedHashMap<>();
+    for (final var exporter : tenant.exporterRepository().getExporters().entrySet()) {
+      final var id = exporter.getKey();
+      final var paths = exporter.getValue().credentialArguments();
+      declared.put(id, paths);
+      final var effective = tenant.config().getExporters().get(id);
+      if (effective == null) {
+        continue;
+      }
+      final var values =
+          DeclaredCredentialArguments.valuesToMask(
+              paths.orElseGet(Set::of), root.get(id), resolved.get(id), effective);
+      if (usesRootBrokerConfig && !root.containsKey(id)) {
+        sanitization.registerLoadedLegacyExporter(id, values);
+      } else {
+        sanitization.registerLoadedExporter(tenantId, id, values);
+      }
+    }
+    return declared;
   }
 
   // as configured, with secret references unresolved
