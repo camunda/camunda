@@ -15,6 +15,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Optional;
 import org.springframework.context.annotation.Condition;
 import org.springframework.context.annotation.ConditionContext;
@@ -38,7 +39,7 @@ public @interface ConditionalOnSecondaryStorageType {
           Optional.ofNullable(env.getProperty("camunda.data.secondary-storage.type"))
               .orElse("elasticsearch");
 
-      final var type = SecondaryStorageType.valueOf(strType.toLowerCase());
+      final var type = SecondaryStorageType.valueOf(strType.toLowerCase(Locale.ROOT));
 
       final var attributes =
           metadata.getAnnotationAttributes(ConditionalOnSecondaryStorageType.class.getName());

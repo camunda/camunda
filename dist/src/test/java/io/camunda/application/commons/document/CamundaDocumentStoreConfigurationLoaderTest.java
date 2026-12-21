@@ -19,6 +19,7 @@ import io.camunda.document.store.gcp.GcpDocumentStoreProvider;
 import io.camunda.document.store.localstorage.LocalStorageDocumentStoreProvider;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
 import java.util.List;
+import java.util.Locale;
 import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -27,7 +28,8 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.env.MockEnvironment;
 
-@Isolated("Changes the static UnifiedConfigurationHelper environment and logger level")
+@Isolated(
+    "Changes the static UnifiedConfigurationHelper environment, logger level and default locale")
 class CamundaDocumentStoreConfigurationLoaderTest {
 
   @Test
@@ -306,6 +308,77 @@ class CamundaDocumentStoreConfigurationLoaderTest {
         assertThat(logs.contains(unifiedConnectionString)).isFalse();
       }
     } finally {
+      UnifiedConfigurationHelper.setCustomEnvironment(null);
+    }
+  }
+
+  // In Turkish and Azerbaijani, "I" lower-cases to a dotless "ı", so the legacy store would be
+  // registered as "ınmemory" and the default store id "inmemory" would match no store.
+  @ParameterizedTest
+  @ValueSource(strings = {"tr", "az"})
+  void shouldMatchLegacyDefaultStoreIndependentlyOfDefaultLocale(final String languageTag) {
+    // given
+    final var previousLocale = Locale.getDefault();
+    final var previousDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
+    final var previousFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
+    Locale.setDefault(Locale.forLanguageTag(languageTag));
+
+    final var mockEnv = new MockEnvironment();
+    mockEnv.setProperty("DOCUMENT_DEFAULT_STORE_ID", "INMEMORY");
+    UnifiedConfigurationHelper.setCustomEnvironment(mockEnv);
+    System.setProperty(
+        "DOCUMENT_STORE_INMEMORY_CLASS",
+        "io.camunda.document.store.inmemory.InMemoryDocumentStoreProvider");
+
+    try {
+      // when
+      final var configuration =
+          new CamundaDocumentStoreConfigurationLoader(new Camunda()).loadConfiguration();
+
+      // then
+      assertThat(configuration.defaultDocumentStoreId()).isEqualTo("inmemory");
+      assertThat(configuration.documentStores())
+          .extracting(DocumentStoreConfigurationRecord::id)
+          .containsExactly("inmemory");
+    } finally {
+      Locale.setDefault(previousLocale);
+      Locale.setDefault(Locale.Category.DISPLAY, previousDisplayLocale);
+      Locale.setDefault(Locale.Category.FORMAT, previousFormatLocale);
+      UnifiedConfigurationHelper.setCustomEnvironment(null);
+      System.clearProperty("DOCUMENT_STORE_INMEMORY_CLASS");
+    }
+  }
+
+  // In Turkish and Azerbaijani, "i" upper-cases to a dotted "İ", so the legacy key would be looked
+  // up as DOCUMENT_STORE_İNVOİCES_BUCKET.
+  @ParameterizedTest
+  @ValueSource(strings = {"tr", "az"})
+  void shouldResolveLegacyStorePropertiesIndependentlyOfDefaultLocale(final String languageTag) {
+    // given
+    final var previousLocale = Locale.getDefault();
+    final var previousDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
+    final var previousFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
+    Locale.setDefault(Locale.forLanguageTag(languageTag));
+
+    final Camunda camunda = new Camunda();
+    camunda.getDocument().getAws().put("invoices", new Document.AwsStore());
+
+    final var mockEnv = new MockEnvironment();
+    mockEnv.setProperty("DOCUMENT_STORE_INVOICES_BUCKET", "legacy-bucket");
+    UnifiedConfigurationHelper.setCustomEnvironment(mockEnv);
+
+    try {
+      // when
+      final var configuration =
+          new CamundaDocumentStoreConfigurationLoader(camunda).loadConfiguration();
+
+      // then
+      assertThat(store("invoices", configuration.documentStores()).properties())
+          .containsEntry("BUCKET", "legacy-bucket");
+    } finally {
+      Locale.setDefault(previousLocale);
+      Locale.setDefault(Locale.Category.DISPLAY, previousDisplayLocale);
+      Locale.setDefault(Locale.Category.FORMAT, previousFormatLocale);
       UnifiedConfigurationHelper.setCustomEnvironment(null);
     }
   }

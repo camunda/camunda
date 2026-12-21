@@ -23,6 +23,7 @@ import io.camunda.document.store.inmemory.InMemoryDocumentStoreProvider;
 import io.camunda.document.store.localstorage.LocalStorageDocumentStoreProvider;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -165,7 +166,7 @@ public final class CamundaDocumentStoreConfigurationLoader
             configuredValue,
             String.class,
             BackwardsCompatibilityMode.SUPPORTED,
-            Set.of(LEGACY_STORE_PREFIX + storeId.toUpperCase() + "_" + propertyKey));
+            Set.of(LEGACY_STORE_PREFIX + storeId.toUpperCase(Locale.ROOT) + "_" + propertyKey));
     final String resolved = configuredValue != null ? configuredValue : validatedValue;
     if (resolved != null) {
       properties.put(propertyKey, resolved);

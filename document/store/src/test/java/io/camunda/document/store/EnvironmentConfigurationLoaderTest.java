@@ -9,10 +9,16 @@ package io.camunda.document.store;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.document.api.DocumentStoreConfiguration.DocumentStoreConfigurationRecord;
 import io.camunda.document.store.gcp.GcpDocumentStoreProvider;
 import io.camunda.document.store.inmemory.InMemoryDocumentStoreProvider;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+@Isolated("Changes the JVM default locale")
 public class EnvironmentConfigurationLoaderTest {
 
   @Test
@@ -105,5 +111,38 @@ public class EnvironmentConfigurationLoaderTest {
     assertThat(configuration.threadPoolSize()).isEqualTo(10);
 
     System.clearProperty("DOCUMENT_THREAD_POOL_SIZE");
+  }
+
+  // In Turkish and Azerbaijani, "I" lower-cases to a dotless "ı", so the store would be registered
+  // as "ınmemory" while the unified configuration resolves the default store as "inmemory".
+  @ParameterizedTest
+  @ValueSource(strings = {"tr", "az"})
+  void shouldLowerCaseStoreIdsIndependentlyOfDefaultLocale(final String languageTag) {
+    // given
+    final var previousLocale = Locale.getDefault();
+    final var previousDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
+    final var previousFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
+    Locale.setDefault(Locale.forLanguageTag(languageTag));
+    System.setProperty("DOCUMENT_DEFAULT_STORE_ID", "INMEMORY");
+    System.setProperty(
+        "DOCUMENT_STORE_INMEMORY_CLASS",
+        "io.camunda.document.store.inmemory.InMemoryDocumentStoreProvider");
+
+    try {
+      // when
+      final var configuration = new EnvironmentConfigurationLoader().loadConfiguration();
+
+      // then
+      assertThat(configuration.defaultDocumentStoreId()).isEqualTo("inmemory");
+      assertThat(configuration.documentStores())
+          .extracting(DocumentStoreConfigurationRecord::id)
+          .containsExactly("inmemory");
+    } finally {
+      Locale.setDefault(previousLocale);
+      Locale.setDefault(Locale.Category.DISPLAY, previousDisplayLocale);
+      Locale.setDefault(Locale.Category.FORMAT, previousFormatLocale);
+      System.clearProperty("DOCUMENT_DEFAULT_STORE_ID");
+      System.clearProperty("DOCUMENT_STORE_INMEMORY_CLASS");
+    }
   }
 }
