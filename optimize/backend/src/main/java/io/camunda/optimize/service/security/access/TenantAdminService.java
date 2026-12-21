@@ -95,7 +95,7 @@ public class TenantAdminService {
   public void removeMember(
       final String tenantId, final EntityType memberType, final String memberId) {
     getTenant(tenantId);
-    requireValidMember(memberType, memberId);
+    requireMemberType(memberType);
     if (!tenantRepository.removeMember(tenantId, new TenantMemberDto(memberType, memberId))) {
       throw new NotFoundException(
           "'" + memberId + "' is not a member of tenant '" + tenantId + "'");
@@ -103,10 +103,14 @@ public class TenantAdminService {
   }
 
   private void requireValidMember(final EntityType memberType, final String memberId) {
+    requireMemberType(memberType);
+    AccessStoreValidation.requireNoViolations(
+        validation.validateMembers(List.of(memberId), memberType));
+  }
+
+  private static void requireMemberType(final EntityType memberType) {
     if (memberType == null || !MEMBER_TYPES.contains(memberType)) {
       throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
     }
-    AccessStoreValidation.requireNoViolations(
-        validation.validateMembers(List.of(memberId), memberType));
   }
 }

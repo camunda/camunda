@@ -118,16 +118,22 @@ public class GroupAdminService {
 
   public void removeMember(final String groupId, final EntityType type, final String memberId) {
     getGroup(groupId);
-    requireValidMember(type, memberId);
+    requireMemberType(type);
     if (!groupRepository.removeMember(groupId, new GroupMemberDto(type, memberId))) {
       throw new NotFoundException("'" + memberId + "' is not a member of group '" + groupId + "'");
     }
   }
 
   private void requireValidMember(final EntityType type, final String memberId) {
+    requireMemberType(type);
+    AccessStoreValidation.requireNoViolations(validation.validateMembers(List.of(memberId), type));
+  }
+
+  // removal takes the stored id as it is: an id the current id pattern no longer allows must stay
+  // removable
+  private static void requireMemberType(final EntityType type) {
     if (type == null || !MEMBER_TYPES.contains(type)) {
       throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
     }
-    AccessStoreValidation.requireNoViolations(validation.validateMembers(List.of(memberId), type));
   }
 }

@@ -115,17 +115,23 @@ public class RoleAdminService {
   public void removeMember(
       final String roleId, final EntityType memberType, final String memberId) {
     getRole(roleId);
-    requireValidMember(memberType, memberId);
+    requireMemberType(memberType);
     if (!roleRepository.removeMember(roleId, new RoleMemberDto(memberType, memberId))) {
       throw new NotFoundException("'" + memberId + "' is not a member of role '" + roleId + "'");
     }
   }
 
   private void requireValidMember(final EntityType memberType, final String memberId) {
+    requireMemberType(memberType);
+    AccessStoreValidation.requireNoViolations(
+        validation.validateMembers(List.of(memberId), memberType));
+  }
+
+  // removal takes the stored id as it is: an id the current id pattern no longer allows must stay
+  // removable
+  private static void requireMemberType(final EntityType memberType) {
     if (memberType == null || !MEMBER_TYPES.contains(memberType)) {
       throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
     }
-    AccessStoreValidation.requireNoViolations(
-        validation.validateMembers(List.of(memberId), memberType));
   }
 }

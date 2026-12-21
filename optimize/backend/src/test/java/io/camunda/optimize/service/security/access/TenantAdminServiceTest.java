@@ -96,6 +96,19 @@ class TenantAdminServiceTest {
   }
 
   @Test
+  void shouldRemoveAMemberWhoseIdTheIdPatternNoLongerAllows() {
+    // given a member stored before the id pattern was tightened
+    service.createTenant(new TenantDto("finance", "Finance", null));
+    tenants.addMember("finance", new TenantMemberDto(EntityType.USER, "a/b"));
+
+    // when
+    service.removeMember("finance", EntityType.USER, "a/b");
+
+    // then
+    assertThat(tenants.getMembers("finance")).isEmpty();
+  }
+
+  @Test
   void shouldRejectAddingARoleThatDoesNotExist() {
     // given
     service.createTenant(new TenantDto("finance", "Finance", null));
