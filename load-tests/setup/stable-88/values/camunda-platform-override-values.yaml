@@ -1,8 +1,5 @@
-# Overrides for the stress scenario: consistency checks off.
+# Consistency check overrides for the stress scenario.
 # This file is injected as application-override.yml (loaded after and overrides application.yml)
-# when scenario=stress, to remove overhead during stress tests.
-# The short archiver wait is set with the helm flag of common.mk, not here: a
-# zeebe.broker.exporters.camundaexporter property creates an exporter without a className when there
-# is no secondary storage, and the brokers do not start.
+# when scenario=stress, to disable checks that would add overhead during stress tests.
 zeebe.broker.experimental.consistencyChecks.enablePreconditions: "false"
 zeebe.broker.experimental.consistencyChecks.enableForeignKeyChecks: "false"
