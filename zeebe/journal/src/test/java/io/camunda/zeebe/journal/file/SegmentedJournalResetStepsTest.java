@@ -16,6 +16,7 @@ import io.camunda.zeebe.journal.JournalException;
 import io.camunda.zeebe.journal.JournalException.OutOfDiskSpace;
 import io.camunda.zeebe.journal.JournalMetaStore;
 import io.camunda.zeebe.journal.JournalReader;
+import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.camunda.zeebe.util.buffer.BufferWriter;
 import io.camunda.zeebe.util.buffer.DirectBufferWriter;
@@ -109,6 +110,21 @@ final class SegmentedJournalResetStepsTest {
           dynamicTest(
               config + ", fail " + steps.get(step) + ", readers at every position",
               () -> failWithReadersAtEveryPosition(config, step)));
+    }
+    return tests.stream();
+  }
+
+  @TestFactory
+  Stream<DynamicTest> shouldKeepReadRecordsReadableWhenAnyStepOfResetFails() throws FlushException {
+    final var config = new Config(PreCreatedSegment.NONE, false);
+    final var steps = stepsOfSuccessfulReset(config);
+    final List<DynamicTest> tests = new ArrayList<>();
+    for (int failAt = 0; failAt < steps.size(); failAt++) {
+      final int step = failAt;
+      tests.add(
+          dynamicTest(
+              config + ", fail " + steps.get(step) + ", readers holding a record of every segment",
+              () -> failWithReadersHoldingRecords(config, step)));
     }
     return tests.stream();
   }
@@ -235,6 +251,37 @@ final class SegmentedJournalResetStepsTest {
         if (expectedIndex == lastAfter + 1) {
           assertThat(JournalEntry.of(next)).isEqualTo(appended);
         }
+      }
+    } finally {
+      readers.forEach(JournalReader::close);
+    }
+  }
+
+  private void failWithReadersHoldingRecords(final Config config, final int failAt)
+      throws FlushException {
+    // given - readers on other threads than the one resetting, each holding the record it read last
+    final var root = newDirectory("fail-hold-" + config.fileName() + "-" + failAt);
+    final var steps = new ResetSteps(failAt);
+    final var readers = new ArrayList<JournalReader>();
+    final var records = new ArrayList<JournalRecord>();
+    try (final var journal = ResetJournal.open(root, config, steps)) {
+      for (long index = journal.journal.getFirstIndex();
+          index <= journal.journal.getLastIndex();
+          index++) {
+        final var reader = journal.journal.openReader();
+        reader.seek(index);
+        records.add(reader.next());
+        readers.add(reader);
+      }
+
+      // when
+      assertThatThrownBy(() -> steps.during(journal::reset)).isNotNull();
+
+      // then - each reader moves itself on its next read, so the records they hold stay mapped
+      for (final var record : records) {
+        assertThat(BufferUtil.bufferAsString(record.data()))
+            .describedAs("record %d after a failed reset", record.index())
+            .isEqualTo("test");
       }
     } finally {
       readers.forEach(JournalReader::close);
