@@ -17,6 +17,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -443,30 +444,28 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   }
 
   /**
-   * Walks the entries of a map of sections in the order of their names, such as the worker
-   * overrides, whose names are free text. A name that is not made of letters, digits, dots, dashes
-   * and underscores is not printed, as it could break the line: the first such entry is {@code
-   * ****}, and the others {@code ****2}, {@code ****3} and so on, so that they do not overwrite one
-   * another.
+   * Walks the entries of a map of sections, such as the worker overrides, whose names are free
+   * text. A name that is not made of letters, digits, dots, dashes and underscores is not printed,
+   * as it could break the line: the entry is named {@code ****} and the eight hexadecimal digits of
+   * the hash of its name instead. The same name gets the same key in every client and on every
+   * start, so that two such entries do not overwrite one another, an inherited one is not taken for
+   * an overridden one, and two lines can be compared. The digits say nothing but whether two names
+   * are the same.
    */
   private static void walkEntries(
       final Map<?, ?> sections, final String path, final Settings settings) {
-    final var byName = new TreeMap<String, Object>();
     sections.forEach(
-        (key, section) -> {
+        (name, section) -> {
           if (section != null) {
-            byName.put(String.valueOf(key), section);
+            walk(section, path + "." + key(String.valueOf(name)) + ".", settings);
           }
         });
-    var masked = 0;
-    for (final var entry : byName.entrySet()) {
-      var key = entry.getKey();
-      if (!KEY.matcher(key).matches()) {
-        masked++;
-        key = masked == 1 ? MASKED : MASKED + masked;
-      }
-      walk(entry.getValue(), path + "." + key + ".", settings);
-    }
+  }
+
+  private static String key(final String name) {
+    return KEY.matcher(name).matches()
+        ? name
+        : MASKED + HexFormat.of().toHexDigits(name.hashCode());
   }
 
   /**
