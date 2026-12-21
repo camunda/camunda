@@ -8,7 +8,6 @@
 package io.camunda.zeebe.dynamic.config.impl.placement;
 
 import io.atomix.cluster.MemberId;
-import io.camunda.cluster.PartitionId;
 import java.util.Map;
 import java.util.Set;
 
@@ -22,19 +21,15 @@ record ZoneState(Set<MemberId> brokers, Map<String, Long> tenantShares, ZonePlac
 
   ZoneState {
 
-    brokers = PlacementSupport.sortedBrokers(brokers);
-    tenantShares = PlacementSupport.validatedShares(tenantShares);
+    final var normalized = PlacementSupport.normalizeZone(brokers, tenantShares);
+    brokers = normalized.brokers();
+    tenantShares = normalized.tenantShares();
+    PlacementSupport.validateSharesForPartitions(
+        tenantShares, placement.assignments().keySet(), "current");
 
     for (final var entry : placement.assignments().entrySet()) {
-      final PartitionId partitionId = entry.getKey();
-      if (!tenantShares.containsKey(partitionId.group())) {
-        throw new IllegalArgumentException(
-            "Missing current share for tenant '"
-                + partitionId.group()
-                + "' of partition "
-                + partitionId);
-      }
-      for (final MemberId host : entry.getValue()) {
+      final var partitionId = entry.getKey();
+      for (final var host : entry.getValue()) {
         if (!brokers.contains(host)) {
           throw new IllegalArgumentException(
               "Current placement assigns partition " + partitionId + " to unknown broker " + host);

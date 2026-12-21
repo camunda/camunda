@@ -26,6 +26,13 @@ final class PlacementSupport {
 
   private PlacementSupport() {}
 
+  record NormalizedZone(Set<MemberId> brokers, Map<String, Long> tenantShares) {}
+
+  static NormalizedZone normalizeZone(
+      final Set<MemberId> brokers, final Map<String, Long> tenantShares) {
+    return new NormalizedZone(sortedBrokers(brokers), validatedShares(tenantShares));
+  }
+
   static Set<MemberId> sortedBrokers(final Set<MemberId> brokers) {
     return Collections.unmodifiableSet(
         new LinkedHashSet<>(brokers.stream().sorted(MemberId.ID_COMPARATOR).toList()));
@@ -42,22 +49,39 @@ final class PlacementSupport {
     return Collections.unmodifiableMap(new TreeMap<>(shares));
   }
 
+  static void validateSharesForPartitions(
+      final Map<String, Long> tenantShares,
+      final Collection<PartitionId> partitions,
+      final String shareKind) {
+    for (final var partitionId : partitions) {
+      if (!tenantShares.containsKey(partitionId.group())) {
+        throw new IllegalArgumentException(
+            "Missing "
+                + shareKind
+                + " share for tenant '"
+                + partitionId.group()
+                + "' of partition "
+                + partitionId);
+      }
+    }
+  }
+
   static void validateFeasibilityLowerBounds(final DesiredZone desired) {
     if (desired.partitions().isEmpty()) {
       return;
     }
-    final int brokerCount = desired.brokers().size();
-    final int rf = desired.replicationFactor();
+    final var brokerCount = desired.brokers().size();
+    final var rf = desired.replicationFactor();
     if (brokerCount < rf) {
       throw InfeasiblePlacementException.provenInfeasible(
           "need " + rf + " distinct brokers per partition, but only " + brokerCount + " available");
     }
 
-    final long capacity = desired.brokerCapacity();
-    BigInteger totalRequiredLoad = BigInteger.ZERO;
-    final BigInteger rfBig = BigInteger.valueOf(rf);
-    for (final PartitionId partitionId : desired.partitions()) {
-      final long share = desired.shareOf(partitionId);
+    final var capacity = desired.brokerCapacity();
+    var totalRequiredLoad = BigInteger.ZERO;
+    final var rfBig = BigInteger.valueOf(rf);
+    for (final var partitionId : desired.partitions()) {
+      final var share = desired.shareOf(partitionId);
       if (share > capacity) {
         throw InfeasiblePlacementException.provenInfeasible(
             "tenant '"
@@ -70,7 +94,7 @@ final class PlacementSupport {
       totalRequiredLoad = totalRequiredLoad.add(BigInteger.valueOf(share).multiply(rfBig));
     }
 
-    final BigInteger totalZoneCapacity =
+    final var totalZoneCapacity =
         BigInteger.valueOf(brokerCount).multiply(BigInteger.valueOf(capacity));
     if (totalRequiredLoad.compareTo(totalZoneCapacity) > 0) {
       throw InfeasiblePlacementException.provenInfeasible(
@@ -96,13 +120,13 @@ final class PlacementSupport {
       final Map<PartitionId, Set<MemberId>> layout,
       final DesiredZone desired) {
     final var loads = new LinkedHashMap<MemberId, Long>(brokers.size());
-    for (final MemberId broker : brokers) {
+    for (final var broker : brokers) {
       loads.put(broker, 0L);
     }
     for (final var entry : layout.entrySet()) {
-      final long share = desired.shareOf(entry.getKey());
-      for (final MemberId host : entry.getValue()) {
-        final Long current = loads.get(host);
+      final var share = desired.shareOf(entry.getKey());
+      for (final var host : entry.getValue()) {
+        final var current = loads.get(host);
         if (current == null) {
           throw new IllegalStateException("Placement references unknown broker " + host);
         }
@@ -125,7 +149,7 @@ final class PlacementSupport {
   }
 
   static int requiredPopulatedBrokers(final DesiredZone desired) {
-    final long totalReplicas =
+    final var totalReplicas =
         (long) desired.partitions().size() * (long) desired.replicationFactor();
     return (int) Math.min(totalReplicas, desired.brokers().size());
   }
@@ -140,13 +164,13 @@ final class PlacementSupport {
       return 0.0;
     }
     double sum = 0.0;
-    for (final long load : loads.values()) {
+    for (final var load : loads.values()) {
       sum += load;
     }
-    final double mean = sum / loads.size();
+    final var mean = sum / loads.size();
     double sumSquaredDiffPct = 0.0;
-    for (final long load : loads.values()) {
-      final double diffPct = 100.0 * (load - mean) / brokerCapacity;
+    for (final var load : loads.values()) {
+      final var diffPct = 100.0 * (load - mean) / brokerCapacity;
       sumSquaredDiffPct += diffPct * diffPct;
     }
     return sumSquaredDiffPct / loads.size();
@@ -160,9 +184,9 @@ final class PlacementSupport {
     if (!target.assignments().keySet().equals(desired.partitions())) {
       throw new IllegalStateException("Target placement partition set does not match desired");
     }
-    final int rf = desired.replicationFactor();
+    final var rf = desired.replicationFactor();
     for (final var entry : target.assignments().entrySet()) {
-      final Set<MemberId> hosts = entry.getValue();
+      final var hosts = entry.getValue();
       if (hosts.size() != rf) {
         throw new IllegalStateException(
             "Partition " + entry.getKey() + " has " + hosts.size() + " replicas instead of " + rf);
@@ -173,7 +197,7 @@ final class PlacementSupport {
       }
     }
     final var loads = computeLoads(desired.brokers(), target.assignments(), desired);
-    final long peak = maxLoad(loads);
+    final var peak = maxLoad(loads);
     if (peak > desired.brokerCapacity()) {
       throw new IllegalStateException(
           "Target placement exceeds broker capacity: peak="

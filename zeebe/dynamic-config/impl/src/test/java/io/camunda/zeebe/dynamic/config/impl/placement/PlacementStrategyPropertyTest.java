@@ -35,11 +35,11 @@ final class PlacementStrategyPropertyTest {
       @ForAll @IntRange(min = 0, max = 8) final int extraBrokers,
       @ForAll @IntRange(min = 1, max = 12) final int tenantCount) {
     // given
-    final int brokerCount = rf + extraBrokers;
+    final var brokerCount = rf + extraBrokers;
     final var rng = new Random(seed);
     final var workload = PlacementWorkload.generate(rng, tenantCount);
-    final long totalLoad = totalRequiredLoad(workload, rf);
-    final long capacity = Math.max(8L, (totalLoad + brokerCount - 1L) / brokerCount + 8L);
+    final var totalLoad = totalRequiredLoad(workload, rf);
+    final var capacity = Math.max(8L, (totalLoad + brokerCount - 1L) / brokerCount + 8L);
     final var brokers = brokers(brokerCount);
     final var desired =
         new DesiredZone(brokers, capacity, rf, workload.shares(), workload.partitions());
@@ -65,12 +65,12 @@ final class PlacementStrategyPropertyTest {
       @ForAll @IntRange(min = 1, max = 8) final int initialTenants,
       @ForAll @IntRange(min = 1, max = 3) final int addedTenants) {
     // given
-    final int brokerCount = rf + extraBrokers;
+    final var brokerCount = rf + extraBrokers;
     final var rng = new Random(seed);
     final var initialWorkload = PlacementWorkload.generate(rng, initialTenants);
     final var combined = initialWorkload.addTenants(rng, addedTenants);
-    final long combinedLoad = totalRequiredLoad(combined.shares(), combined.partitions(), rf);
-    final long capacity = Math.max(16L, (combinedLoad + brokerCount - 1L) / brokerCount + 16L);
+    final var combinedLoad = totalRequiredLoad(combined.shares(), combined.partitions(), rf);
+    final var capacity = Math.max(16L, (combinedLoad + brokerCount - 1L) / brokerCount + 16L);
     final var brokers = brokers(brokerCount);
     final var initialDesired =
         new DesiredZone(
@@ -85,7 +85,7 @@ final class PlacementStrategyPropertyTest {
 
     // then
     assertHardInvariants(target, nextDesired);
-    for (final PartitionId existing : initialWorkload.partitions()) {
+    for (final var existing : initialWorkload.partitions()) {
       assertThat(target.hostsOf(existing)).isEqualTo(initialPlacement.hostsOf(existing));
     }
   }
@@ -98,17 +98,17 @@ final class PlacementStrategyPropertyTest {
       @ForAll @IntRange(min = 2, max = 10) final int tenantCount,
       @ForAll final boolean generousHeadroom) {
     // given
-    final int brokerCount = rf + extraBrokers;
+    final var brokerCount = rf + extraBrokers;
     final var rng = new Random(seed);
     final var workload = PlacementWorkload.generate(rng, tenantCount);
     final var brokers = brokers(brokerCount);
-    final long baseLoad = totalRequiredLoad(workload, rf);
-    final long baseCapacity = Math.max(16L, (baseLoad + brokerCount - 1L) / brokerCount + 8L);
+    final var baseLoad = totalRequiredLoad(workload, rf);
+    final var baseCapacity = Math.max(16L, (baseLoad + brokerCount - 1L) / brokerCount + 8L);
     final var initialDesired =
         new DesiredZone(brokers, baseCapacity, rf, workload.shares(), workload.partitions());
     final var initialPlacement = incremental.plan(ZoneState.empty(), initialDesired);
 
-    final String changedTenant = "t" + rng.nextInt(tenantCount);
+    final var changedTenant = "t" + rng.nextInt(tenantCount);
     final var updatedShares = workload.doubledShare(changedTenant);
 
     final var preRepairLoads =
@@ -116,8 +116,8 @@ final class PlacementStrategyPropertyTest {
             brokers,
             initialPlacement.assignments(),
             new DesiredZone(brokers, Long.MAX_VALUE, rf, updatedShares, workload.partitions()));
-    final long peakAfterChange = PlacementSupport.maxLoad(preRepairLoads);
-    final long targetCapacity =
+    final var peakAfterChange = PlacementSupport.maxLoad(preRepairLoads);
+    final var targetCapacity =
         generousHeadroom
             ? peakAfterChange
             : Math.max(
@@ -155,14 +155,14 @@ final class PlacementStrategyPropertyTest {
       @ForAll @IntRange(min = 1, max = 10) final int tenantCount,
       @ForAll final boolean lowLoad) {
     // given
-    final int oldBrokerCount = rf + extraBrokers;
-    final int newBrokerCount = oldBrokerCount + addedBrokers;
+    final var oldBrokerCount = rf + extraBrokers;
+    final var newBrokerCount = oldBrokerCount + addedBrokers;
     final var rng = new Random(seed);
     final var workload = PlacementWorkload.generate(rng, tenantCount);
     final var oldBrokers = brokers(oldBrokerCount);
-    final long totalLoad = totalRequiredLoad(workload, rf);
-    final long minCap = Math.max(8L, (totalLoad + oldBrokerCount - 1L) / oldBrokerCount + 8L);
-    final long capacity = lowLoad ? minCap * 25L : minCap;
+    final var totalLoad = totalRequiredLoad(workload, rf);
+    final var minCap = Math.max(8L, (totalLoad + oldBrokerCount - 1L) / oldBrokerCount + 8L);
+    final var capacity = lowLoad ? minCap * 25L : minCap;
     final var initialPlacement = workload.placeSequentially(incremental, oldBrokers, rf);
     final var current = new ZoneState(oldBrokers, workload.shares(), initialPlacement);
     final var initialReplicaCounts = replicaCounts(oldBrokers, initialPlacement);
@@ -199,14 +199,13 @@ final class PlacementStrategyPropertyTest {
       @ForAll @IntRange(min = 1, max = 2) final int removedCount,
       @ForAll @IntRange(min = 1, max = 10) final int tenantCount) {
     // given
-    final int oldBrokerCount = rf + extraBrokers;
-    final int newBrokerCount = oldBrokerCount - removedCount;
+    final var oldBrokerCount = rf + extraBrokers;
+    final var newBrokerCount = oldBrokerCount - removedCount;
     final var rng = new Random(seed);
     final var workload = PlacementWorkload.generate(rng, tenantCount);
     final var oldBrokers = brokers(oldBrokerCount);
-    final long totalLoad = totalRequiredLoad(workload, rf);
-    final long capacity = Math.max(8L, (totalLoad + newBrokerCount - 1L) / newBrokerCount + 8L);
-
+    final var totalLoad = totalRequiredLoad(workload, rf);
+    final var capacity = Math.max(8L, (totalLoad + newBrokerCount - 1L) / newBrokerCount + 8L);
     final var initialDesired =
         new DesiredZone(oldBrokers, capacity, rf, workload.shares(), workload.partitions());
     final var initialPlacement = incremental.plan(ZoneState.empty(), initialDesired);
@@ -244,7 +243,7 @@ final class PlacementStrategyPropertyTest {
   private static long totalRequiredLoad(
       final Map<String, Long> shares, final Set<PartitionId> partitions, final int rf) {
     long total = 0L;
-    for (final PartitionId partitionId : partitions) {
+    for (final var partitionId : partitions) {
       total += Objects.requireNonNull(shares.get(partitionId.group())) * rf;
     }
     return total;
@@ -253,11 +252,11 @@ final class PlacementStrategyPropertyTest {
   private static Map<MemberId, Integer> replicaCounts(
       final Set<MemberId> brokers, final ZonePlacement placement) {
     final var counts = new LinkedHashMap<MemberId, Integer>(brokers.size());
-    for (final MemberId broker : brokers) {
+    for (final var broker : brokers) {
       counts.put(broker, 0);
     }
-    for (final Set<MemberId> hosts : placement.assignments().values()) {
-      for (final MemberId host : hosts) {
+    for (final var hosts : placement.assignments().values()) {
+      for (final var host : hosts) {
         counts.merge(host, 1, Integer::sum);
       }
     }
@@ -272,7 +271,7 @@ final class PlacementStrategyPropertyTest {
     Collections.shuffle(partitionList, rng);
     Collections.shuffle(tenantList, rng);
     final var shuffledShares = new LinkedHashMap<String, Long>(tenantList.size());
-    for (final String tenant : tenantList) {
+    for (final var tenant : tenantList) {
       shuffledShares.put(tenant, Objects.requireNonNull(desired.tenantShares().get(tenant)));
     }
     return new DesiredZone(

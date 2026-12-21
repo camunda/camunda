@@ -10,7 +10,6 @@ package io.camunda.zeebe.dynamic.config.impl.placement;
 import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
 import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -26,10 +25,8 @@ record ZonePlacement(Map<PartitionId, Set<MemberId>> assignments) {
   ZonePlacement {
     final var normalized = new TreeMap<PartitionId, Set<MemberId>>();
     for (final var entry : assignments.entrySet()) {
-      final PartitionId partitionId = entry.getKey();
-      final Set<MemberId> hosts = entry.getValue();
-      final var sortedHosts = hosts.stream().sorted(MemberId.ID_COMPARATOR).toList();
-      normalized.put(partitionId, Collections.unmodifiableSet(new LinkedHashSet<>(sortedHosts)));
+      final var partitionId = entry.getKey();
+      normalized.put(partitionId, PlacementSupport.sortedBrokers(entry.getValue()));
     }
     assignments = Collections.unmodifiableMap(normalized);
   }
@@ -45,8 +42,8 @@ record ZonePlacement(Map<PartitionId, Set<MemberId>> assignments) {
   int copiedReplicasFrom(final ZonePlacement previous) {
     int copies = 0;
     for (final var entry : assignments.entrySet()) {
-      final Set<MemberId> previousHosts = previous.hostsOf(entry.getKey());
-      for (final MemberId host : entry.getValue()) {
+      final var previousHosts = previous.hostsOf(entry.getKey());
+      for (final var host : entry.getValue()) {
         if (!previousHosts.contains(host)) {
           copies++;
         }

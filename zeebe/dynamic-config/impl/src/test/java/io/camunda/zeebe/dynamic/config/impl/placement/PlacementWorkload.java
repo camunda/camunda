@@ -27,9 +27,9 @@ record PlacementWorkload(Map<String, Long> shares, Set<PartitionId> partitions) 
     final var nextShares = new LinkedHashMap<>(shares);
     final var nextPartitions = new LinkedHashSet<>(partitions);
     for (int i = 0; i < count; i++) {
-      final String tenant = "t" + nextShares.size();
+      final var tenant = "t" + nextShares.size();
       nextShares.put(tenant, SHARE_CHOICES[rng.nextInt(SHARE_CHOICES.length)]);
-      final int partCount = PARTITION_COUNTS[rng.nextInt(PARTITION_COUNTS.length)];
+      final var partCount = PARTITION_COUNTS[rng.nextInt(PARTITION_COUNTS.length)];
       for (int p = 1; p <= partCount; p++) {
         nextPartitions.add(new PartitionId(tenant, p));
       }
@@ -50,7 +50,7 @@ record PlacementWorkload(Map<String, Long> shares, Set<PartitionId> partitions) 
     final var partitionsSoFar = new LinkedHashSet<PartitionId>();
     for (final var entry : shares.entrySet()) {
       sharesSoFar.put(entry.getKey(), entry.getValue());
-      for (final PartitionId partition : partitions) {
+      for (final var partition : partitions) {
         if (entry.getKey().equals(partition.group())) {
           partitionsSoFar.add(partition);
         }

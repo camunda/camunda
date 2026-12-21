@@ -35,20 +35,13 @@ record DesiredZone(
           "replicationFactor must be > 0, but was " + replicationFactor);
     }
 
-    brokers = PlacementSupport.sortedBrokers(brokers);
-    tenantShares = PlacementSupport.validatedShares(tenantShares);
+    final var normalized = PlacementSupport.normalizeZone(brokers, tenantShares);
+    brokers = normalized.brokers();
+    tenantShares = normalized.tenantShares();
+    PlacementSupport.validateSharesForPartitions(tenantShares, partitions, "desired");
 
     final var normalizedPartitions = new TreeSet<PartitionId>();
-    for (final PartitionId partitionId : partitions) {
-      if (!tenantShares.containsKey(partitionId.group())) {
-        throw new IllegalArgumentException(
-            "Missing desired share for tenant '"
-                + partitionId.group()
-                + "' of partition "
-                + partitionId);
-      }
-      normalizedPartitions.add(partitionId);
-    }
+    normalizedPartitions.addAll(partitions);
     partitions = Collections.unmodifiableSet(normalizedPartitions);
   }
 

@@ -2,8 +2,8 @@
  * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
  * one or more contributor license agreements. See the NOTICE file distributed
  * with this work for additional information regarding copyright ownership.
- * Licensed under the Camunda License 1.0. You may not use this file
- * except in compliance with the Camunda License 1.0.
+ * Licensed under the Camunda License 1L. You may not use this file
+ * except in compliance with the Camunda License 1L.
  */
 package io.camunda.zeebe.dynamic.config.impl.placement;
 
@@ -224,7 +224,7 @@ final class PlacementStrategyTest {
 
       // then
       assertValidPlacement(target, nextDesired);
-      for (final PartitionId existing : initialPartitions) {
+      for (final var existing : initialPartitions) {
         assertThat(target.hostsOf(existing))
             .as("existing partition %s must not move on tenant add", existing)
             .isEqualTo(initialPlacement.hostsOf(existing));
@@ -278,7 +278,7 @@ final class PlacementStrategyTest {
       // then
       assertValidPlacement(target, desired);
       assertThat(target.copiedReplicasFrom(initialPlacement)).isZero();
-      for (final PartitionId partitionId : partitionsOf("keep", 3)) {
+      for (final var partitionId : partitionsOf("keep", 3)) {
         assertThat(target.hostsOf(partitionId)).isEqualTo(initialPlacement.hostsOf(partitionId));
       }
     }
@@ -415,8 +415,8 @@ final class PlacementStrategyTest {
       // then
       assertValidPlacement(target, desired);
       int expectedDisplaced = 0;
-      for (final PartitionId partitionId : desired.partitions()) {
-        final Set<MemberId> oldHosts = initialPlacement.hostsOf(partitionId);
+      for (final var partitionId : desired.partitions()) {
+        final var oldHosts = initialPlacement.hostsOf(partitionId);
         if (oldHosts.contains(removedBroker)) {
           expectedDisplaced++;
         } else {
@@ -477,7 +477,7 @@ final class PlacementStrategyTest {
       assertValidPlacement(target, scaledDesired);
       final var loads =
           PlacementSupport.computeLoads(scaledBrokers, target.assignments(), scaledDesired);
-      for (final MemberId added : Set.of(MemberId.from(6), MemberId.from(7), MemberId.from(8))) {
+      for (final var added : Set.of(MemberId.from(6), MemberId.from(7), MemberId.from(8))) {
         assertThat(loads.get(added)).as("added broker %s must be populated", added).isPositive();
       }
       assertThat(target.copiedReplicasFrom(initialPlacement))
@@ -615,7 +615,7 @@ final class PlacementStrategyTest {
           new DesiredZone(brokers(3), 10L, 2, Map.of("t1", 6L), partitionsOf("t1", 3));
 
       // when / then
-      for (final DesiredZone infeasible : List.of(tooFewBrokers, shareTooBig, totalTooBig)) {
+      for (final var infeasible : List.of(tooFewBrokers, shareTooBig, totalTooBig)) {
         assertThatThrownBy(() -> incremental.plan(ZoneState.empty(), infeasible))
             .isInstanceOf(InfeasiblePlacementException.class)
             .hasMessageStartingWith("Infeasible placement:")
