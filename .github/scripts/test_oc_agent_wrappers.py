@@ -157,6 +157,17 @@ def test_agent_git_ignores_git_variables_from_the_caller(box):
     assert head_subject(box) == "fix: here"
 
 
+def test_agent_git_called_by_claude_codes_user_runs_as_the_runner_user(box):
+    wrapper = git_repo(box)
+    (box.etc / "runner").write_text("runner\n")
+    stub(box.bin / "id", 'echo oc-claude\n')
+    stub(box.bin / "sudo", f'echo "sudo $*" >> "{box.log}"\n')
+    result = box.run(wrapper, "commit", "-m", "fix: x")
+    assert result.returncode == 0, result.stderr
+    assert f"sudo -n -u runner -- {box.bin}/agent-git commit -m fix: x" in box.calls()
+    assert head_subject(box) == ""
+
+
 @pytest.mark.parametrize("args", [
     ["push"], ["config", "core.hooksPath", "x"], ["restore", "--source=HEAD", "."],
     ["checkout", "."], ["fetch"], ["remote", "add", "o", "x"], ["-c", "a=b", "commit"], [],
@@ -449,3 +460,37 @@ def test_oc_agent_playwright_replaces_a_stdout_symlink_without_writing_through_i
     assert secret.read_text() == "keep"
     assert not out.is_symlink()
     assert json.loads(out.read_text()) == {"suites": []}
+
+
+# --- Claude Code's sudo rules ---------------------------------------------------
+
+SUDOERS = (SCRIPTS / "oc-agent-claude.sudoers").read_text(encoding="utf-8")
+
+
+def test_claude_codes_user_may_run_only_what_the_wrappers_need():
+    rules = [line for line in SUDOERS.splitlines() if line and not line.startswith("#")]
+    assert rules == [
+        "oc-claude ALL=(root) NOPASSWD: /usr/libexec/oc-agent/oc-agent-exec",
+        "oc-claude ALL=(root) NOPASSWD: /usr/bin/find /tmp /var/tmp /dev/shm -xdev -mindepth 1 -user agent -delete",
+        "oc-claude ALL=(agent) NOPASSWD: /usr/bin/kill -KILL -1",
+        "oc-claude ALL=(@RUNNER@) NOPASSWD: /usr/libexec/oc-agent/agent-git",
+    ]
+
+
+def test_the_wrappers_call_sudo_only_as_the_rules_allow():
+    calls = {
+        "oc-agent-ro.sh": "sudo -n /usr/libexec/oc-agent/oc-agent-exec ",
+        "oc-agent-playwright.sh": "sudo -n find /tmp /var/tmp /dev/shm -xdev -mindepth 1 -user agent -delete",
+        "oc-agent-kill.sh": 'sudo -n -u "$user" -- kill -KILL -1',
+        "oc-agent-git.sh": 'sudo -n -u "$(cat /etc/oc-agent/runner)" -- /usr/libexec/oc-agent/agent-git "$@"',
+    }
+    for script, call in calls.items():
+        assert call in (SCRIPTS / script).read_text(encoding="utf-8"), script
+
+
+@pytest.mark.skipif(not Path("/usr/sbin/visudo").exists(), reason="visudo is not installed")
+def test_the_sudo_rules_parse(tmp_path):
+    rules = tmp_path / "oc-agent-claude"
+    rules.write_text(SUDOERS.replace("@RUNNER@", "runner"))
+    result = subprocess.run(["/usr/sbin/visudo", "-cqf", str(rules)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

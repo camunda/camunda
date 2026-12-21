@@ -164,11 +164,30 @@ else
       problem "Claude Code can reach ${sock}"
     fi
   done
+
+  # 8. Claude Code runs as its own user, which sudo lets run only what the
+  #    wrappers need (oc-agent-claude.sudoers), and which can neither read the
+  #    runner user's home nor change .git.
+  if [ "$(in_claude_ns id -un 2>/dev/null)" != oc-claude ]; then
+    problem "Claude Code does not run as its own user"
+  fi
+  if in_claude_ns sudo -n true 2>/dev/null; then
+    problem "Claude Code can run any command as root"
+  fi
+  if in_claude_ns sudo -n -u "$(id -un)" true 2>/dev/null; then
+    problem "Claude Code can run any command as the runner user"
+  fi
+  if in_claude_ns test -r "$HOME"; then
+    problem "Claude Code can read ${HOME}"
+  fi
+  if [ -n "$repo" ] && { in_claude_ns test -w "$repo" || in_claude_ns test -w "${repo}/.git"; }; then
+    problem "Claude Code can change ${repo}/.git"
+  fi
 fi
 
 if [ "$fail" -eq 0 ]; then
   msg="Agent credential boundary: no OIDC token, no credential in the environment or git config, sandbox closed"
-  [ "$check_claude" = 0 ] || msg+=", Claude Code's network limited to the model endpoint"
+  [ "$check_claude" = 0 ] || msg+=", Claude Code on its own user with its network limited to the model endpoint"
   echo "$msg."
 fi
 exit "$fail"

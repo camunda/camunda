@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs the suite's type check, formatter or linter for an OC fix agent with
-# fixed flags (see oc-agent-sandbox-setup.sh). It runs as the runner user,
-# because prettier and eslint rewrite the files, so the agent picks only the
-# files: it cannot pass -c, --plugin or any other flag that loads code it wrote,
-# and eslint goes through oc-agent-eslint for the lookups flags cannot close.
+# fixed flags (see oc-agent-sandbox-setup.sh). It runs as the caller, Claude
+# Code's user, because prettier and eslint rewrite the files, so the agent
+# picks only the files: it cannot pass -c, --plugin or any other flag that
+# loads code it wrote, and eslint goes through oc-agent-eslint for the lookups
+# flags cannot close.
 # None of the three tools runs the code it checks. The model key is not passed on.
 # Installed as /usr/libexec/oc-agent/agent-lint.
 #

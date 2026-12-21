@@ -372,7 +372,7 @@ jobs:
           # The transcript stays on this runner: job logs and artifacts are public.
           install -m 600 /dev/null /tmp/flaky-agent-output.md
           timeout $(( deadline - $(date -u +%s) )) \
-            sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
+            sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME=/home/oc-claude \
             claude -p "$prompt" \
               --tools Read,Edit,Write,Bash \
               --permission-mode dontAsk \

@@ -432,8 +432,10 @@ jobs:
           cd /etc/oc-agent/cwd
           # The transcript stays on this runner: job logs and artifacts are public.
           install -m 600 /dev/null "$RUNNER_TEMP/unskip-agent-output.md"
+          # Claude Code runs as oc-claude, which may write this file and nothing else in ${OUT}.
+          sudo chown -h oc-claude:oc-claude "$OUT/unskip-meta.json"
           timeout $(( deadline + 5 * 60 - $(date +%s) )) \
-            sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
+            sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME=/home/oc-claude \
             claude -p "$prompt" \
               --tools Read,Edit,Write,Bash \
               --permission-mode dontAsk \

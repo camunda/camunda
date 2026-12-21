@@ -3,12 +3,16 @@
 # flakiness, review response) before Claude Code starts, and the nightly fix
 # verify job before it runs the agent's tests.
 #
-# Claude Code runs as the runner user, which holds the model key and has
-# passwordless sudo, so no tool the agent may call can be allowed to run code it
-# chose. Commands that read files or run test code instead go through the
-# wrappers installed here, which run them as the unprivileged `agent` user:
+# Claude Code runs as its own user, oc-claude, which holds the model key while
+# it runs. It may write the workspace but not .git, cannot read the runner
+# user's home, and may run through sudo only what the wrappers below need
+# (oc-agent-claude.sudoers). Still, no tool the agent may call can be allowed to
+# run code it chose. Commands that read files or run test code instead go
+# through the wrappers installed here, which run them as the unprivileged
+# `agent` user:
 #   agent-ro <cmd> ...      read-only commands (git log, jq, unzip -p, ...)
-#   agent-lint <tool> ...   tsc, prettier and eslint with fixed flags (runner user)
+#   agent-lint <tool> ...   tsc, prettier and eslint with fixed flags (caller)
+#   agent-git <sub> ...     the git commands of the nightly fix (runner user)
 #   unskip-run-tests        the unskip cell's scoped Playwright run
 #   oc-agent-playwright     any Playwright run of the jobs (never the agent's)
 # The agent user has no credential, cannot read the runner user's home or
@@ -40,6 +44,12 @@ if ! id agent >/dev/null 2>&1; then
   sudo useradd --create-home --shell /usr/sbin/nologin agent
 fi
 sudo chmod 755 /home/agent
+if ! id oc-claude >/dev/null 2>&1; then
+  sudo useradd --create-home --shell /usr/sbin/nologin oc-claude
+fi
+sudo chmod 700 /home/oc-claude
+command -v setfacl >/dev/null 2>&1 \
+  || { sudo apt-get update -q && sudo apt-get install -y -q acl; } >/dev/null
 # The runner's home holds the job's step files, git config and tool state.
 sudo chmod 750 "$HOME"
 
@@ -50,8 +60,12 @@ fi
 sudo install -d -m 755 /etc/oc-agent
 # The wrappers take one lock for a whole call, since each ends by killing every
 # process of the agent user and unskip-run-tests reuses one run directory.
-# Owned by this user and closed to the agent user, which cannot hold it.
+# Owned by this user, open to Claude Code's, and closed to the agent user,
+# which cannot hold it.
 sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 /run/oc-agent
+[ -f /run/oc-agent/sandbox.lock ] || install -m 600 /dev/null /run/oc-agent/sandbox.lock
+sudo setfacl -m u:oc-claude:x /run/oc-agent
+sudo setfacl -m u:oc-claude:rw /run/oc-agent/sandbox.lock
 printf '%s\n' "$suite" | sudo tee /etc/oc-agent/suite >/dev/null
 printf '%s\n' "$node_path" | sudo tee /etc/oc-agent/path >/dev/null
 
@@ -75,6 +89,14 @@ sudo install -o root -g root -m 755 "$scripts/oc-agent-egress-proxy.py" "$bin/oc
 sudo install -o root -g root -m 755 "$scripts/oc-agent-egress-bridge.py" "$bin/oc-agent-egress-bridge"
 # Later steps, Claude Code's included, find the wrappers here before anything else.
 [ -z "${GITHUB_PATH:-}" ] || echo "$bin" >> "$GITHUB_PATH"
+printf '%s\n' "$(id -un)" | sudo tee /etc/oc-agent/runner >/dev/null
+
+# A broken sudoers file would lock this job out of sudo, so it is checked first.
+sudoers=$(mktemp)
+sed "s/@RUNNER@/$(id -un)/" "$scripts/oc-agent-claude.sudoers" > "$sudoers"
+sudo visudo -cqf "$sudoers" || { echo "::error::the sudoers rules for Claude Code's user do not parse"; exit 1; }
+sudo install -o root -g root -m 440 "$sudoers" /etc/sudoers.d/oc-agent-claude
+rm -f "$sudoers"
 
 # Everything else this user runs must be out of the agent user's reach too:
 # hosted images make /usr/local/bin, /usr/local/lib/node_modules and /opt
@@ -118,6 +140,12 @@ if [ "$(git -C "$repo" config --local --type=bool --get extensions.worktreeConfi
 fi
 sha256sum "${repo}/.git/config" | sudo tee /etc/oc-agent/git-config.sha256 >/dev/null
 
+# Claude Code's user may write the workspace, outside .git and node_modules,
+# but not the top directory, where it could swap .git for one of its own.
+# Symlinks are skipped, since setfacl would change what they point to.
+sudo find "$repo" -xdev -mindepth 1 \( -path "${repo}/.git" -o -name node_modules \) -prune \
+  -o ! -type l -exec setfacl -m u:oc-claude:rwX {} +
+
 # DNS is refused even on loopback: the local resolver would forward a query,
 # and with it whatever the query name carries.
 for ipt in iptables ip6tables; do
@@ -151,6 +179,10 @@ if sudo -n "$bin/oc-agent-exec" -- env -i PATH=/usr/bin:/bin curl -sS -m 10 -o /
 fi
 if sudo -n "$bin/oc-agent-exec" -- test -r "$HOME"; then
   echo "::error::the agent user can still read ${HOME}"
+  exit 1
+fi
+if sudo -n -u oc-claude -- test -r "$HOME"; then
+  echo "::error::Claude Code's user can still read ${HOME}"
   exit 1
 fi
 echo "The agent sandbox is ready for ${suite}."

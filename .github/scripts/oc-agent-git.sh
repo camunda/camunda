@@ -16,6 +16,11 @@
 # under tests/ could be restored over the suite-root .prettierrc.
 set -uo pipefail
 
+# Claude Code's user cannot write .git, so it hands the call to the runner user.
+if [ "$(id -un)" = oc-claude ]; then
+  exec sudo -n -u "$(cat /etc/oc-agent/runner)" -- /usr/libexec/oc-agent/agent-git "$@"
+fi
+
 repo=$(cat /etc/oc-agent/repo 2>/dev/null) || { echo "agent-git: no workspace is set up" >&2; exit 2; }
 if [ ! -f /etc/oc-agent/git-config.sha256 ] \
    || ! sha256sum --quiet --check /etc/oc-agent/git-config.sha256 >/dev/null 2>&1; then

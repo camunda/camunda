@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs Claude Code as the calling user in a network namespace whose only way
+# Runs Claude Code as its own user, oc-claude, in a network namespace whose only way
 # out is the egress proxy (oc-agent-egress-proxy), which tunnels to the model
 # endpoint and refuses every other host. Installed root-owned as
 # /usr/libexec/oc-agent/oc-agent-netns and run through sudo by the agent jobs:
 #
 #   sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- \
-#     env PATH="$PATH" HOME="$HOME" claude -p ...
+#     env PATH="$PATH" HOME=/home/oc-claude claude -p ...
 #
 # --preserve-env keeps the model key (sudo-rs ignores -E). The namespace has loopback only,
 # and the resolver's sockets and Docker's are hidden, since each would carry a
@@ -46,7 +46,7 @@ fcntl.ioctl(socket.socket(), 0x8914, struct.pack(\"16sH\", b\"lo\", 0x1 | 0x8 | 
   done
 
   proxy=http://127.0.0.1:3128
-  setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups -- \
+  setpriv --reuid=oc-claude --regid=oc-claude --init-groups -- \
     env -u NO_PROXY -u no_proxy -u ALL_PROXY -u all_proxy \
     HTTPS_PROXY="$proxy" https_proxy="$proxy" HTTP_PROXY="$proxy" http_proxy="$proxy" "$@" &
   child=$!
@@ -60,4 +60,6 @@ fcntl.ioctl(socket.socket(), 0x8914, struct.pack(\"16sH\", b\"lo\", 0x1 | 0x8 | 
     rc=$?
   done
   kill "$bridge" 2>/dev/null
+  # Nothing Claude Code started may outlive it.
+  pkill -KILL -U oc-claude 2>/dev/null
   exit "$rc"' oc-agent-netns "$sock" "$@"

@@ -270,7 +270,7 @@ jobs:
           # The transcript stays on this runner: job logs and artifacts are public.
           install -m 600 /dev/null /tmp/claude-review-response.md
           # shellcheck disable=SC2024 # this user writes the transcript, not root
-          sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
+          sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME=/home/oc-claude \
           claude -p "$prompt" \
             --tools Read,Edit,Write,Bash \
             --permission-mode dontAsk \
