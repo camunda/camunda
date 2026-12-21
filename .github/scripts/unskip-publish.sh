@@ -173,6 +173,17 @@ publish_patch() {
     echo "${BRANCH} moved from ${start_sha:-an unrecorded commit} to ${tip} since the run; the change was not tested on it" > "$reason_file"
     return 1
   fi
+  # The branch rules keep an approval through later pushes, so the change would
+  # sit under a person's earlier approval, as in nightly-fix-publish.sh. A
+  # dismissed approval reads DISMISSED; reviews that cannot be read count as approved.
+  local approvals
+  if [ -z "${PR_NUMBER:-}" ] \
+     || ! approvals=$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" \
+          --jq '.[] | select(.state == "APPROVED") | .id' 2>/dev/null) \
+     || [ -n "$approvals" ]; then
+    echo "#${PR_NUMBER:-?} is already approved, or its reviews could not be read; the change was not pushed under that approval" > "$reason_file"
+    return 1
+  fi
   if ! git apply --index "$patch"; then
     echo "the change does not apply to the tip of ${BRANCH}" > "$reason_file"
     return 1

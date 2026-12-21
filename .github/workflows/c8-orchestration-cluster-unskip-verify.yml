@@ -178,6 +178,13 @@ jobs:
           pattern: unskip-cell-*
           path: /tmp/cells
 
+      - name: Download scope
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unskip-scope
+          path: /tmp/scope
+
       - name: Aggregate
         id: agg
         env:
@@ -227,7 +234,18 @@ jobs:
             missing=$(( ${CELL_COUNT:-0} - $(jq 'length' /tmp/cells.json) ))
             [ "$missing" -ge 0 ] || missing=0
           fi
-          if [ "$PREPARE_RESULT" != "success" ] || [ "$missing" -gt 0 ]; then
+          # A scoped spec that no cell planned to run (nor reported as unsupported)
+          # was checked nowhere, so the cells that are green cannot vouch for it.
+          if [ -s /tmp/scope/unskip-scope.json ]; then
+            jq --slurpfile cells /tmp/cells.json '
+              ([.specs[]?.file] + [.manual_markers[]?.path | select(. != null)] | unique) as $scoped
+              | ([$cells[0][] | .plan.spec_paths[]?, .plan.unsupported[]?.file] | unique) as $planned
+              | $scoped - $planned' /tmp/scope/unskip-scope.json > /tmp/unplanned.json
+          else
+            echo '["(the scope file could not be read)"]' > /tmp/unplanned.json
+          fi
+          unplanned=$(jq 'length' /tmp/unplanned.json)
+          if [ "$PREPARE_RESULT" != "success" ] || [ "$missing" -gt 0 ] || [ "$unplanned" -gt 0 ]; then
             status=unverified
           elif [ "$total" -eq 0 ] && [ "$unsupported" -eq 0 ]; then
             status=not-applicable
@@ -247,6 +265,7 @@ jobs:
             echo "incomplete=${incomplete}"
             echo "stale=${stale}"
             echo "missing=${missing}"
+            echo "unplanned=${unplanned}"
             echo "prepare=${PREPARE_RESULT}"
           } >> "$GITHUB_OUTPUT"
 
@@ -316,8 +335,12 @@ jobs:
               "which this environment does not provide."' /tmp/cells.json
             if [ "$PREPARE" != "success" ]; then
               echo "- ❌ The scope could not be computed (prepare: ${PREPARE}), so no environment was verified."
-            elif [ "${MISSING:-0}" -gt 0 ]; then
-              echo "- ❌ ${MISSING} environment cell(s) ended without reporting a result."
+            else
+              if [ "${MISSING:-0}" -gt 0 ]; then
+                echo "- ❌ ${MISSING} environment cell(s) ended without reporting a result."
+              fi
+              jq -r '.[] | "- ⚠️ `\(.)` was NOT verified — no environment cell planned to run it."' \
+                /tmp/unplanned.json 2>/dev/null || true
             fi
             echo ""
             echo "<sub>[Verification run ↗](${RUN_URL})</sub>"

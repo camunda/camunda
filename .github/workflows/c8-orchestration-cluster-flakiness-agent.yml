@@ -605,7 +605,9 @@ jobs:
             echo "test: stabilize flaky \"${title}\" (${VERSION}, attempt ${ITERATION})"
             echo
             if [[ -s "$summary" ]]; then
-              fold -s -w 72 "$summary"
+              # Defused as in nightly-fix-publish.sh: a merge would act on mentions and issue refs.
+              head -c 20000 "$summary" | fold -s -w 72 | sed -E 's/@([A-Za-z0-9_-])/@\xe2\x80\x8b\1/g; s/#([0-9])/#\xe2\x80\x8b\1/g
+                                  s/\b(close|fix|resolve)([sd]?|e[sd])(:?[[:space:]]+https?:)/\1\xe2\x80\x8b\2\3/gI'
             else
               echo "Fix attempt ${ITERATION} by the OC flakiness fix agent."
             fi

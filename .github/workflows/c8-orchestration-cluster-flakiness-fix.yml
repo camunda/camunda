@@ -1310,7 +1310,9 @@ jobs:
               if [[ -s "$summary_file" ]]; then
                 echo "### Root cause and fix (agent)"
                 echo
-                cat "$summary_file"
+                # Defused as in nightly-fix-publish.sh: a merge would act on mentions and issue refs.
+                head -c 20000 "$summary_file" | sed -E 's/@([A-Za-z0-9_-])/@\xe2\x80\x8b\1/g; s/#([0-9])/#\xe2\x80\x8b\1/g
+                       s/\b(close|fix|resolve)([sd]?|e[sd])(:?[[:space:]]+https?:)/\1\xe2\x80\x8b\2\3/gI'
                 echo
               fi
               echo "Run: ${GITHUB_SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}"
