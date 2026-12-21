@@ -324,7 +324,8 @@ markers=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patc
 if [ "$(jq 'if type == "array" then length else 0 end' "$history_file" 2>/dev/null || echo 0)" -ge 100 ] \
    && [ "$(jq '[.[] | select(.resolved | not)] | length' <<< "$markers")" -gt 0 ]; then
   echo "::warning::only the latest 100 commits of ${start_sha} were read; an older marker repair would not be found"
-  history_error=truncated
+  # A failed lookup says more than a full page does.
+  history_error=${history_error:-truncated}
 fi
 if [ "$(jq '[.[] | select(.resolved | not)] | length' <<< "$markers")" -gt 0 ]; then
   case "$verdict" in

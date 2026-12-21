@@ -24,7 +24,8 @@ which must still be green itself. That test is either
     back).
 Each newly run test resolves at most one marker, and a new test resolves none.
 A test declared in a loop gives one test per pass, all on the declaration's
-line: the marker is resolved only when every one of them ran green.
+line: the marker is resolved only when every one of them ran green, and every
+pass the baseline listed is still there.
 
 A marker an earlier cell or run already resolved is no longer new here: its
 test ran in the baseline. <history> is the GitHub API list of the commits the
@@ -207,7 +208,8 @@ def main():
     ran_before = {s["key"] for s in baseline if s["ran"]}
     newly = [s for s in after if s["ran"] and s["key"] not in ran_before]
     # What the branch holds once this cell is done: its change if pushed.
-    green_now = {s["key"] for s in (after if pushed else baseline) if s["green"]}
+    current = after if pushed else baseline
+    green_now = {s["key"] for s in current if s["green"]}
     patch_files = hunks(patch_text)
     used = set()
 
@@ -244,7 +246,13 @@ def main():
                                and s["title"] in declared]
             for s in candidates:
                 instances = [x for x in after if x["file"] == s["file"] and x["line"] == s["line"]]
-                if (s in newly and all(x["ran"] and x["green"] for x in instances)
+                was = next((b for b in baseline if b["key"] == s["key"]), None)
+                kept = {x["key"] for x in instances}
+                # Dropping a pass the baseline skipped would remove coverage, not restore it.
+                dropped = was is not None and any(
+                    b["key"] not in kept for b in baseline
+                    if b["file"] == was["file"] and b["line"] == was["line"])
+                if (s in newly and not dropped and all(x["ran"] and x["green"] for x in instances)
                         and not any(x["key"] in used for x in instances)):
                     used.update(x["key"] for x in instances)
                     confirmed, tests = True, [x["key"] for x in instances]
@@ -252,10 +260,13 @@ def main():
         outcome = claimed if confirmed or claimed not in CLAIMS else "unconfirmed"
         if not confirmed:
             for e in earlier:
+                # Every pass now on the recorded tests' lines, not only the recorded ones.
+                lines = {(x["file"], x["line"]) for x in current if x["key"] in e["keys"]}
+                keys = set(e["keys"]) | {x["key"] for x in current if (x["file"], x["line"]) in lines}
                 if (same(e["path"], path) and e["line"] == line
-                        and all(k in green_now and k not in used for k in e["keys"])
+                        and all(k in green_now and k not in used for k in keys)
                         and still_holds(e["commit"], path, file_history, publisher_shas)):
-                    used.update(e["keys"])
+                    used.update(keys)
                     confirmed, commit, outcome = True, e["commit"], "repaired-earlier"
                     break
         entry = {

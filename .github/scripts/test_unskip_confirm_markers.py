@@ -327,3 +327,22 @@ def test_an_earlier_repair_of_a_loop_needs_every_pass_green_here(tmp_path):
                           report(("m a", 10, "expected"), ("m b", 10, "skipped")),
                           {}, pushed="false", verdict="", history=[repair])
     assert one_skipped[0]["resolved"] is False
+
+
+def test_a_repair_that_drops_a_pass_of_a_loop_does_not_resolve_its_marker(tmp_path):
+    before = report(("m a", 10, "skipped"), ("m b", 10, "skipped"))
+    result = confirm(tmp_path, [12], [12], CONDITIONAL, before, report(("m a", 10, "expected")))
+    assert result[0]["resolved"] is False
+
+
+def test_an_earlier_repair_needs_every_current_pass_of_its_loop_green(tmp_path):
+    # The repair recorded one pass; another cell runs a second one, still skipped.
+    repair = publish_commit("abc", dict(MARKER_TEST, tests=[["m a"]]))
+    result = confirm(tmp_path, [12], [], NO_CHANGE,
+                     report(("m a", 10, "expected"), ("m b", 10, "skipped")),
+                     {}, pushed="false", verdict="", history=[repair])
+    assert result[0]["resolved"] is False
+    result = confirm(tmp_path, [12], [], NO_CHANGE,
+                     report(("m a", 10, "expected"), ("m b", 10, "expected")),
+                     {}, pushed="false", verdict="", history=[repair])
+    assert result[0]["resolved"] is True

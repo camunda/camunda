@@ -162,3 +162,10 @@ def test_a_cell_that_cannot_list_a_marker_files_commits_warns(tmp_path):
     assert f"::warning::could not list the commits that changed {SPEC}" in stdout
     assert result["manual_markers"][0]["resolved"] is False
     assert result["history_error"] == "unavailable"
+
+
+def test_a_failed_file_lookup_is_not_reported_as_a_full_page(tmp_path):
+    page = [{"sha": "%040d" % i, "commit": {}} for i in range(100)]
+    result, _, _, _, _ = publish(tmp_path, after="", baseline="expected",
+                                 env_extra={"GH_HISTORY": json.dumps(page), "GH_FAIL_FILE": "1"})
+    assert result["history_error"] == "unavailable"
