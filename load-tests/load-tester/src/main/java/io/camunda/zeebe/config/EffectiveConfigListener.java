@@ -17,7 +17,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.Collection;
-import java.util.HexFormat;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -189,9 +189,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     final var client = new CamundaClientProperties();
     binder.bind(CLIENT, Bindable.ofInstance(client));
     normalizePhysicalTenantId(client);
-    final var shared = settingsOfClient(client);
+    final var maskedNames = new HashMap<String, String>();
+    final var shared = settingsOfClient(client, maskedNames);
     shared.printed().forEach((name, value) -> entries.put(CLIENT + "." + name, value));
-    describeNamedClients(environment, binder, shared, entries);
+    describeNamedClients(environment, binder, shared, maskedNames, entries);
 
     return entries.entrySet().stream()
         .map(entry -> entry.getKey() + "=" + entry.getValue())
@@ -218,6 +219,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
       final ConfigurableEnvironment environment,
       final Binder binder,
       final ClientSettings shared,
+      final Map<String, String> maskedNames,
       final Map<String, String> entries) {
     final var named = binder.bind(CLIENTS, Bindable.mapOf(String.class, Object.class));
     if (!named.isBound()) {
@@ -225,13 +227,12 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     }
     final var clients = MultiCamundaClientPropertiesResolver.resolve(environment);
     final var primary = clients.getPrimaryClientName().orElse(null);
-    clients
-        .getClients()
+    new TreeMap<>(clients.getClients())
         .forEach(
             (name, properties) -> {
               final var prefix = CLIENTS + "." + name + ".";
               entries.put(prefix + "primary", String.valueOf(name.equals(primary)));
-              final var own = settingsOfClient(properties);
+              final var own = settingsOfClient(properties, maskedNames);
               own.printed()
                   .forEach(
                       (setting, text) -> {
@@ -263,8 +264,9 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
    * The settings of a client that are printed. The authentication method is added to them, as it is
    * the one setting of the sections that are not printed that is.
    */
-  private static ClientSettings settingsOfClient(final CamundaClientProperties client) {
-    final var values = new TreeMap<String, @Nullable Object>(walk(client).printed());
+  private static ClientSettings settingsOfClient(
+      final CamundaClientProperties client, final Map<String, String> maskedNames) {
+    final var values = new TreeMap<String, @Nullable Object>(walk(client, maskedNames).printed());
     Optional.ofNullable(client.getAuth().getMethod())
         .ifPresent(method -> values.put("auth.method", method));
     return new ClientSettings(rendered(values), values);
@@ -287,8 +289,16 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
    * the ones that are not printed, whether they are hidden or have a type that is not printed.
    */
   static Settings walk(final Object properties) {
+    return walk(properties, new HashMap<>());
+  }
+
+  /**
+   * As {@link #walk(Object)}, with the keys that the entries of a map get when their name is not
+   * printed kept in {@code maskedNames}, by name, so that clients that share it agree on them.
+   */
+  static Settings walk(final Object properties, final Map<String, String> maskedNames) {
     final var settings = new Settings(new TreeMap<>(), new TreeSet<>());
-    walk(properties, "", settings);
+    walk(properties, "", settings, maskedNames);
     return settings;
   }
 
@@ -297,7 +307,11 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
    * properties of a type that {@link #isSection} accepts and the entries of a map of such a type,
    * named after their key.
    */
-  private static void walk(final Object bean, final String path, final Settings settings) {
+  private static void walk(
+      final Object bean,
+      final String path,
+      final Settings settings,
+      final Map<String, String> maskedNames) {
     for (final var property : BeanUtils.getPropertyDescriptors(bean.getClass())) {
       final var getter = property.getReadMethod();
       if (getter == null || getter.getDeclaringClass() == Object.class) {
@@ -311,10 +325,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
         settings.printed().put(name, read(bean, getter));
       } else if (isSection(type.resolve())) {
         Optional.ofNullable(read(bean, getter))
-            .ifPresent(section -> walk(section, name + ".", settings));
+            .ifPresent(section -> walk(section, name + ".", settings, maskedNames));
       } else if (isSection(type.asMap().getGeneric(1).resolve())
           && read(bean, getter) instanceof final Map<?, ?> sections) {
-        walkEntries(sections, name, settings);
+        walkEntries(sections, name, settings, maskedNames);
       } else {
         settings.notPrinted().add(name);
       }
@@ -445,27 +459,40 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   /**
    * Walks the entries of a map of sections, such as the worker overrides, whose names are free
-   * text. A name that is not made of letters, digits, dots, dashes and underscores is not printed,
-   * as it could break the line: the entry is named {@code ****} and the eight hexadecimal digits of
-   * the hash of its name instead. The same name gets the same key in every client and on every
-   * start, so that two such entries do not overwrite one another, an inherited one is not taken for
-   * an overridden one, and two lines can be compared. The digits say nothing but whether two names
-   * are the same.
+   * text, in the order of their names. A name that is not made of letters, digits, dots, dashes and
+   * underscores is not printed, as it could break the line: the entry is named {@code ****}, {@code
+   * ****2}, {@code ****3} and so on instead, in the order in which {@code maskedNames} first sees
+   * the names. Two names never get the same key, and a name gets the same key in every client that
+   * shares {@code maskedNames}, so that an inherited entry is not taken for an overridden one.
    */
   private static void walkEntries(
-      final Map<?, ?> sections, final String path, final Settings settings) {
+      final Map<?, ?> sections,
+      final String path,
+      final Settings settings,
+      final Map<String, String> maskedNames) {
+    final var byName = new TreeMap<String, Object>();
     sections.forEach(
         (name, section) -> {
           if (section != null) {
-            walk(section, path + "." + key(String.valueOf(name)) + ".", settings);
+            byName.put(String.valueOf(name), section);
           }
         });
+    byName.forEach(
+        (name, section) ->
+            walk(section, path + "." + key(name, maskedNames) + ".", settings, maskedNames));
   }
 
-  private static String key(final String name) {
-    return KEY.matcher(name).matches()
-        ? name
-        : MASKED + HexFormat.of().toHexDigits(name.hashCode());
+  private static String key(final String name, final Map<String, String> maskedNames) {
+    if (KEY.matcher(name).matches()) {
+      return name;
+    }
+    final var known = maskedNames.get(name);
+    if (known != null) {
+      return known;
+    }
+    final var masked = maskedNames.isEmpty() ? MASKED : MASKED + (maskedNames.size() + 1);
+    maskedNames.put(name, masked);
+    return masked;
   }
 
   /**
