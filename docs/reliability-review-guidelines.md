@@ -18,8 +18,8 @@ hypothesis worth a test, not a measured result.
 - [2. How to read a rule](#2-how-to-read-a-rule)
 - [3. Failure scenarios](#3-failure-scenarios)
 - [4. Timeouts and deadlines](#4-timeouts-and-deadlines)
-- [7. Threads, capacity and shared resources](#7-threads-capacity-and-shared-resources)
-- [11. Sources](#11-sources)
+- [5. Threads, capacity and shared resources](#5-threads-capacity-and-shared-resources)
+- [Sources](#sources)
 
 ## 1. Scope
 
@@ -89,13 +89,13 @@ response, and overall.
   a limit can wait for minutes. Whatever waits on it (a thread, a connection, a lock) is stuck for
   that long.
 - **Does not apply when:** the call is deliberately long-lived, such as a stream or a long poll,
-  and the client can itself see that it is still alive (keepalive, heartbeat). Section 8 covers
+  and the client can itself see that it is still alive (keepalive, heartbeat). Section 6 covers
   those. A server-side limit alone does not count: the client never observes it, so if the
   connection or the response is lost the client waits anyway. Opening the connection, and
   noticing that an open one has stalled, still need bounds of their own.
-  Also when the call blocks a thread that serves other work: rule 7.1 covers it and wins, because
+  Also when the call blocks a thread that serves other work: rule 5.1 covers it and wins, because
   the thread is held whether or not the call is bounded, so a bound alone would not fix it. A call
-  only started on such a thread, completing elsewhere, holds nothing: 7.1 does not reach it, so it
+  only started on such a thread, completing elsewhere, holds nothing: 5.1 does not reach it, so it
   still needs a deadline under this rule.
 - **Sources:** AWS Builders' Library, [*Timeouts, retries, and backoff with jitter*][aws-timeouts];
   [*Release It!*][release-it], Timeouts pattern and Integration Points anti-pattern.
@@ -119,9 +119,9 @@ producing an answer nobody is waiting for.
 - **Sources:** gRPC, [*Deadlines*][grpc-deadlines] guide; AWS Builders' Library,
   [*Timeouts, retries, and backoff with jitter*][aws-timeouts].
 
-## 7. Threads, capacity and shared resources
+## 5. Threads, capacity and shared resources
 
-### 7.1 Do not block shared threads
+### 5.1 Do not block shared threads
 
 Threads that serve many tasks (event loops, gRPC and Netty callback threads, shared schedulers,
 single-thread executors) never sleep, wait on I/O or wait to acquire a resource.
@@ -135,7 +135,7 @@ single-thread executors) never sleep, wait on I/O or wait to acquire a resource.
   4.1.
 - **Sources:** [*Release It!*][release-it], Blocked Threads anti-pattern.
 
-### 7.2 Release capacity on every path
+### 5.2 Release capacity on every path
 
 Permits, counters and other capacity limits that are taken for a unit of work are given back on
 every way that work ends: success, failure, rejection, exception, timeout and cancellation.
@@ -151,7 +151,7 @@ every way that work ends: success, failure, rejection, exception, timeout and ca
 - **Sources:** Java SE [`Semaphore`][java-semaphore] documentation (release in `finally`);
   [*Release It!*][release-it], Steady State pattern.
 
-### 7.3 Keep one slow item or path from holding up others
+### 5.3 Keep one slow item or path from holding up others
 
 Work that is independent is not processed in a way that makes it wait for the slowest item, and
 when several paths share one limit, none of them can be starved.
@@ -165,7 +165,7 @@ when several paths share one limit, none of them can be starved.
 - **Sources:** [*Release It!*][release-it], Blocked Threads anti-pattern; Dean and Barroso,
   [*The tail at scale*][tail-at-scale].
 
-## 11. Sources
+## Sources
 
 - AWS Builders' Library:
   [Timeouts, retries, and backoff with jitter][aws-timeouts],

@@ -45,7 +45,7 @@ Only these files are reviewed. If none of the changed files is in scope, say so 
 - configuration and its defaults: `configuration/`, `dist/src/main/config/defaults.yaml`, client
   defaults set by the Spring Boot starters in `clients/`, and the broker's own config classes in
   `zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/configuration/` — backpressure
-  settings live there and decide what a client sees as overload, and rule 9.2 compares a setting
+  settings live there and decide what a client sees as overload, and rule 7.2 compares a setting
   with its counterpart, which it cannot do when only one side can trigger a review
 
 Out of scope for now: broker internals other than those config classes, the engine, exporters,
