@@ -34,9 +34,9 @@ jobs:
     permissions: {}
     outputs:
       # renovate: datasource=docker depName=docker.io/camunda/camunda
-      v8-7: '8.7.47'
+      v8-7: '8.7.48'
       # renovate: datasource=docker depName=docker.io/camunda/camunda
-      v8-8: '8.8.49'
+      v8-8: '8.8.50'
       # renovate: datasource=docker depName=docker.io/camunda/camunda
       v8-9: '8.9.31'
       # renovate: datasource=docker depName=docker.io/camunda/camunda
