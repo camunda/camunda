@@ -16,6 +16,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import io.atomix.cluster.AtomixCluster;
+import io.atomix.utils.concurrent.AtomixThread;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.api.context.OidcClaimsProvider;
@@ -205,19 +206,6 @@ final class PhysicalTenantPartitionManagerIT {
                   }
                 });
 
-        for (final var tenant : tenants) {
-          final var group = pools.threadGroupOf(tenant).orElseThrow();
-          await()
-              .untilAsserted(
-                  () -> {
-                    final var threadNames = threadNamesIn(group);
-                    assertThat(threadNames)
-                        .as("Raft threads in the thread group of %s", tenant)
-                        .anyMatch(name -> name.startsWith("raft-server-"))
-                        .anyMatch(name -> name.startsWith("raft-log-"));
-                  });
-        }
-
         // Submit from the test thread so an ungated worker cannot inherit the tenant's group.
         for (final var tenant : tenants) {
           final var exporter = exporterContexts.get(tenant).get(30, TimeUnit.SECONDS);
@@ -266,20 +254,9 @@ final class PhysicalTenantPartitionManagerIT {
               .succeedsWithin(Duration.ofSeconds(5))
               .isEqualTo(false);
 
-          final var raftThread = new CompletableFuture<Thread>();
-          broker
-              .getBrokerContext()
-              .getPartitionManagers()
-              .get("tenant2")
-              .getRaftPartition(1)
-              .getServer()
-              .getServer()
-              .getContext()
-              .getThreadContext()
-              .execute(() -> raftThread.complete(Thread.currentThread()));
-          assertThat(raftThread.get(5, TimeUnit.SECONDS).getThreadGroup())
-              .as("Raft thread group while the tenant budget is exhausted")
-              .isSameAs(pools.threadGroupOf("tenant2").orElseThrow());
+          for (final var tenant : tenants) {
+            assertRaftRunsWithExhaustedBudget(pools.activePool(tenant).orElseThrow());
+          }
           assertThat(childGroup.get(10, TimeUnit.SECONDS))
               .isSameAs(pools.threadGroupOf("tenant2").orElseThrow());
           assertThat(accounting.usage("not-a-tenant")).isEmpty();
@@ -363,11 +340,44 @@ final class PhysicalTenantPartitionManagerIT {
     return new ExporterRepository(List.of(new ExporterDescriptor(factory.exporterId(), factory)));
   }
 
-  private static List<String> threadNamesIn(final ThreadGroup group) {
-    return Thread.getAllStackTraces().keySet().stream()
-        .filter(thread -> thread.getThreadGroup() == group)
-        .map(Thread::getName)
-        .toList();
+  private static void assertRaftRunsWithExhaustedBudget(final TenantScheduler pool)
+      throws Exception {
+    final var threads =
+        Thread.getAllStackTraces().keySet().stream()
+            .filter(thread -> thread.getThreadGroup() == pool.threadGroup())
+            .filter(AtomixThread.class::isInstance)
+            .map(AtomixThread.class::cast)
+            .toList();
+    final var server = raftThread(threads, "raft-server-");
+    final var flusher = raftThread(threads, "raft-log-");
+
+    final var gate = pool.scheduler().cpuBudgetGate();
+    // Hold the gate monitor so the sampler cannot refill the budget while the tasks run.
+    synchronized (gate) {
+      final var wasExhausted = gate.isExhausted();
+      gate.setExhausted(true);
+      try {
+        final var serverTask =
+            CompletableFuture.supplyAsync(Thread::currentThread, server.getContext());
+        final var flushTask = new CompletableFuture<Thread>();
+        flusher
+            .getContext()
+            .schedule(Duration.ZERO, () -> flushTask.complete(Thread.currentThread()));
+
+        assertThat(serverTask.get(5, TimeUnit.SECONDS)).isSameAs(server);
+        assertThat(flushTask.get(5, TimeUnit.SECONDS)).isSameAs(flusher);
+        assertThat(gate.isExhausted()).isTrue();
+      } finally {
+        gate.setExhausted(wasExhausted);
+      }
+    }
+  }
+
+  private static AtomixThread raftThread(final List<AtomixThread> threads, final String prefix) {
+    return threads.stream()
+        .filter(thread -> thread.getName().startsWith(prefix))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("Missing " + prefix + " thread in " + threads));
   }
 
   private static CompletableFuture<Boolean> readBudgetExhausted(
