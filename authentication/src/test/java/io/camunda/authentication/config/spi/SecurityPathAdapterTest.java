@@ -25,7 +25,7 @@ class SecurityPathAdapterTest {
     // them here would let the cluster chain shadow a scoped chain and break audience isolation.
     assertThat(port.apiPaths())
         .containsExactlyInAnyOrder(
-            "/api/**", "/v1/**", "/v2/**", "/mcp/**", "/.well-known/oauth-protected-resource/**");
+            "/api/**", "/v2/**", "/mcp/**", "/.well-known/oauth-protected-resource/**");
   }
 
   @Test
@@ -35,7 +35,6 @@ class SecurityPathAdapterTest {
             "/v2/license",
             "/v2/setup/user",
             "/v2/status",
-            "/v1/external/process/**",
             "/.well-known/oauth-protected-resource/**");
   }
 
@@ -54,7 +53,9 @@ class SecurityPathAdapterTest {
             "/startup",
             "/favicon.ico",
             "/cluster/v2/status",
-            "/cluster/v2/status/upgrade");
+            "/cluster/v2/status/upgrade",
+            "/v1/topology",
+            "/v1/user-tasks/**");
   }
 
   @Test
