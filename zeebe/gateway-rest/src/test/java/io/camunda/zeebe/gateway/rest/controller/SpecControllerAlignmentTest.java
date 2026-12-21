@@ -42,8 +42,12 @@ import org.springframework.web.bind.annotation.RequestMethod;
  *   <li>Every public controller endpoint must have a spec operation. Without this check, an
  *       endpoint can ship undocumented and be invisible to SDK generators. Handlers (or
  *       controllers) annotated with {@code @Hidden} are excluded from this direction only, since a
- *       hidden handler still exists in code. Legacy {@code /v1} endpoints are exempt too.
+ *       hidden handler still exists in code.
  * </ul>
+ *
+ * <p>It also guards that no controller serves a {@code /v1} path, hidden or not: the Zeebe REST v1
+ * API was removed in 8.11. The only exception is {@link ZeebeRestV1RedirectController}, which
+ * redirects the removed routes to {@code /v2}.
  *
  * <p>Controllers are discovered by statically scanning for {@link CamundaRestController} and
  * reading their {@link RequestMapping} meta-annotations rather than by booting a Spring context:
@@ -63,9 +67,21 @@ final class SpecControllerAlignmentTest {
 
   private static final String SPEC_RELATIVE_PATH =
       "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml";
-  // Pre-8.6 aliases that share handlers with documented /v2 endpoints (e.g. UserTaskController,
-  // TopologyController), so @Hidden cannot exclude them per path.
-  private static final String LEGACY_V1_PREFIX = "/v1/";
+  private static final String REMOVED_V1_ROOT = "/v1";
+  private static final Set<Endpoint> ALLOWED_V1_REDIRECT_ENDPOINTS =
+      Set.of(
+          new Endpoint("GET", "/v1/topology"),
+          new Endpoint("GET", "/v1/user-tasks/{}"),
+          new Endpoint("GET", "/v1/user-tasks/{}/form"),
+          new Endpoint("POST", "/v1/user-tasks/search"),
+          new Endpoint("POST", "/v1/user-tasks/{}/completion"),
+          new Endpoint("POST", "/v1/user-tasks/{}/lookup"),
+          new Endpoint("POST", "/v1/user-tasks/{}/assignment"),
+          new Endpoint("POST", "/v1/user-tasks/{}/variables/search"),
+          new Endpoint("POST", "/v1/user-tasks/{}/effective-variables/search"),
+          new Endpoint("POST", "/v1/user-tasks/{}/audit-logs/search"),
+          new Endpoint("PATCH", "/v1/user-tasks/{}"),
+          new Endpoint("DELETE", "/v1/user-tasks/{}/assignee"));
   private static final Pattern PATH_VARIABLE = Pattern.compile("\\{[^}]*}");
   private static final Pattern REPEATED_SLASHES = Pattern.compile("/{2,}");
 
@@ -113,9 +129,6 @@ final class SpecControllerAlignmentTest {
     final List<String> undocumented =
         controllerEndpoints.stream()
             .filter(controllerEndpoint -> !controllerEndpoint.hidden())
-            .filter(
-                controllerEndpoint ->
-                    !controllerEndpoint.endpoint().path().startsWith(LEGACY_V1_PREFIX))
             .filter(controllerEndpoint -> !specEndpoints.contains(controllerEndpoint.endpoint()))
             .sorted(
                 Comparator.comparing(controllerEndpoint -> controllerEndpoint.endpoint().path()))
@@ -138,6 +151,32 @@ final class SpecControllerAlignmentTest {
                 + " (docs/rest-api-endpoint-guidelines.md §2.16). Add the operation to the spec"
                 + " and $ref it from rest-api.yaml, or annotate the handler with @Hidden.",
             String.join(System.lineSeparator(), undocumented))
+        .isEmpty();
+  }
+
+  @Test
+  void shouldNotServeRemovedV1Endpoints() {
+    // when
+    final List<String> v1Endpoints =
+        controllerEndpoints().stream()
+            .filter(controllerEndpoint -> isV1Path(controllerEndpoint.endpoint().path()))
+            .filter(controllerEndpoint -> !isAllowedV1Redirect(controllerEndpoint))
+            .map(
+                controllerEndpoint ->
+                    "%s (%s %s)"
+                        .formatted(
+                            controllerEndpoint.handler(),
+                            controllerEndpoint.endpoint().method(),
+                            controllerEndpoint.endpoint().path()))
+            .sorted()
+            .toList();
+
+    // then
+    assertThat(v1Endpoints)
+        .as(
+            "Controller endpoints under /v1:%n%s%n%n"
+                + "The Zeebe REST v1 API was removed in 8.11. Serve the endpoint under /v2.",
+            String.join(System.lineSeparator(), v1Endpoints))
         .isEmpty();
   }
 
@@ -242,6 +281,17 @@ final class SpecControllerAlignmentTest {
       return List.of("");
     }
     return new ArrayList<>(Arrays.asList(mapping.path()));
+  }
+
+  private static boolean isAllowedV1Redirect(final ControllerEndpoint controllerEndpoint) {
+    return controllerEndpoint
+            .handler()
+            .startsWith(ZeebeRestV1RedirectController.class.getSimpleName() + "#")
+        && ALLOWED_V1_REDIRECT_ENDPOINTS.contains(controllerEndpoint.endpoint());
+  }
+
+  private static boolean isV1Path(final String path) {
+    return path.equals(REMOVED_V1_ROOT) || path.startsWith(REMOVED_V1_ROOT + "/");
   }
 
   private static String normalize(final String path) {
