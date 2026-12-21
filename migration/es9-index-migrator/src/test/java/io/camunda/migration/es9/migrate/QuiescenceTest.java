@@ -8,11 +8,14 @@
 package io.camunda.migration.es9.migrate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.ErrorResponse;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.FakeTime;
 import io.camunda.migration.es9.es.Waiter;
@@ -102,6 +105,35 @@ final class QuiescenceTest {
     // then
     assertThat(busy).hasValueSatisfying(reason -> assertThat(reason).contains("n1:7"));
     verifyPolledUntilTheTimeout();
+  }
+
+  @Test
+  void shouldGiveUpAtOnceWhenTheClusterCannotBeReadForGood() throws IOException {
+    // given: for example a missing privilege
+    when(inspector.runningSnapshots()).thenThrow(failure(403));
+
+    // when
+    final var busy = quiescence.await();
+
+    // then: no poll for a read that will not change
+    assertThat(busy).hasValueSatisfying(reason -> assertThat(reason).contains("cannot be read"));
+    verify(inspector, times(1)).runningSnapshots();
+  }
+
+  @Test
+  void shouldNotHideAnUnexpectedFailureOfTheRead() throws IOException {
+    // given
+    when(inspector.foreignWriteTasks()).thenThrow(failure(500));
+    when(inspector.runningSnapshots()).thenReturn(List.of());
+
+    // when / then
+    assertThatThrownBy(quiescence::await).isInstanceOf(ElasticsearchException.class);
+  }
+
+  private static ElasticsearchException failure(final int status) {
+    final var response =
+        ErrorResponse.of(r -> r.status(status).error(e -> e.type("some_exception").reason("x")));
+    return new ElasticsearchException("endpoint", response);
   }
 
   /** Polls at 0 s, 1 s, 2 s and 3 s, when the timeout is spent. */

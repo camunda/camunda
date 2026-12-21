@@ -9,11 +9,14 @@ package io.camunda.migration.es9.migrate;
 
 import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.es.Waiter;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Waits until nothing in Elasticsearch can get in the way of the deletes and the copy: a running
@@ -23,6 +26,7 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class Quiescence {
 
+  private static final Logger LOG = LoggerFactory.getLogger(Quiescence.class);
   private static final Duration DEFAULT_POLL_INTERVAL = Duration.ofSeconds(5);
 
   private final ClusterInspector inspector;
@@ -40,10 +44,20 @@ public final class Quiescence {
   }
 
   /**
-   * @return empty once nothing runs, or what still ran when the timeout was spent
+   * @return empty once nothing runs, or what still ran when the timeout was spent, or that the
+   *     cluster cannot be read because of a client error that no retry can change, such as a
+   *     missing privilege
    */
   public Optional<String> await() throws IOException {
-    return waiter.await(timeout, this::busy).map(busy -> busy + " still after " + timeout);
+    try {
+      return waiter.await(timeout, this::busy).map(busy -> busy + " still after " + timeout);
+    } catch (final IOException | RuntimeException e) {
+      if (!Retrier.isNonRetryableClientError(e)) {
+        throw e;
+      }
+      LOG.error("Elasticsearch rejected a read of the cluster state", e);
+      return Optional.of("the cluster state cannot be read: " + e.getMessage());
+    }
   }
 
   private Optional<String> busy() throws IOException {
