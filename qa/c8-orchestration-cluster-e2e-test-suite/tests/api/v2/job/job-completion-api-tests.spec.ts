@@ -28,11 +28,15 @@ test.describe('Job Completion API Tests', () => {
   const state: Record<string, unknown> = {};
 
   test.beforeAll(async () => {
-    await deploy(['./resources/job_api_process.bpmn']);
+    await deploy(['./resources/job_completion_api_process.bpmn']);
   });
 
   test.beforeEach(async () => {
-    const processInstance = await createInstances('jobApiProcess', 1, 1);
+    const processInstance = await createInstances(
+      'jobCompletionApiProcess',
+      1,
+      1,
+    );
     state['processInstanceKey'] = processInstance[0].processInstanceKey;
   });
 
@@ -45,7 +49,7 @@ test.describe('Job Completion API Tests', () => {
   test('Complete Job - success', async ({request}) => {
     const jobKey = await activateJobToObtainAValidJobKey(
       request,
-      'jobApiTaskType',
+      'jobCompletionApiTaskType',
     );
 
     const completeRes = await request.post(
@@ -100,7 +104,7 @@ test.describe('Job Completion API Tests', () => {
     await test.step('Activate a job to obtain a valid job key', async () => {
       localState['jobKey'] = await activateJobToObtainAValidJobKey(
         request,
-        'jobApiTaskType',
+        'jobCompletionApiTaskType',
       );
     });
 
