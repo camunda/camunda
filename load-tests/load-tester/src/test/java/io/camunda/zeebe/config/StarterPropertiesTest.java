@@ -11,9 +11,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.config.StarterProperties.WorkloadModel;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class StarterPropertiesTest {
+
+  private static final String MODEL_VARIABLE = "LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_";
 
   @Test
   void shouldDeriveMaxInFlightRequestsFromRatePerSecond() {
@@ -68,5 +72,80 @@ class StarterPropertiesTest {
 
     // then
     assertThat(maxInFlight).isEqualTo(500);
+  }
+
+  @Test
+  void shouldReadTheIndexedExtraBpmnModelVariablesUpToTheFirstMissingOne() {
+    // given
+    final var variables =
+        Map.of(
+            MODEL_VARIABLE + "0_", "bpmn/a.bpmn",
+            MODEL_VARIABLE + "1_", "bpmn/b.bpmn",
+            MODEL_VARIABLE + "3_", "bpmn/d.bpmn");
+
+    // when
+    final var models = StarterProperties.extraBpmnModelsOfVariables(variables::get);
+
+    // then
+    assertThat(models).containsExactly("bpmn/a.bpmn", "bpmn/b.bpmn");
+  }
+
+  @Test
+  void shouldStopReadingTheExtraBpmnModelVariablesAtABlankOne() {
+    // given
+    final var variables =
+        Map.of(
+            MODEL_VARIABLE + "0_", "bpmn/a.bpmn",
+            MODEL_VARIABLE + "1_", " ",
+            MODEL_VARIABLE + "2_", "bpmn/c.bpmn");
+
+    // when
+    final var models = StarterProperties.extraBpmnModelsOfVariables(variables::get);
+
+    // then
+    assertThat(models).containsExactly("bpmn/a.bpmn");
+  }
+
+  @Test
+  void shouldUseTheExtraBpmnModelVariablesWhenNoModelIsBound() {
+    // given
+    final var properties = new StarterProperties();
+    final var variables =
+        Map.of(
+            MODEL_VARIABLE + "0_", "bpmn/a.bpmn",
+            MODEL_VARIABLE + "1_", "bpmn/b.bpmn");
+
+    // when
+    final var models = properties.extraBpmnModels(variables::get);
+
+    // then
+    assertThat(models).containsExactly("bpmn/a.bpmn", "bpmn/b.bpmn");
+  }
+
+  @Test
+  void shouldPreferTheBoundExtraBpmnModelsToTheVariables() {
+    // given
+    final var properties = new StarterProperties();
+    properties.setExtraBpmnModels(List.of("bpmn/bound.bpmn"));
+    final var variables = Map.of(MODEL_VARIABLE + "0_", "bpmn/a.bpmn");
+
+    // when
+    final var models = properties.extraBpmnModels(variables::get);
+
+    // then
+    assertThat(models).containsExactly("bpmn/bound.bpmn");
+  }
+
+  @Test
+  void shouldHaveNoExtraBpmnModelWhenNoneIsBoundAndNoVariableIsSet() {
+    // given
+    final var properties = new StarterProperties();
+    final Map<String, String> variables = Map.of();
+
+    // when
+    final var models = properties.extraBpmnModels(variables::get);
+
+    // then
+    assertThat(models).isEmpty();
   }
 }
