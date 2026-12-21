@@ -50,8 +50,7 @@
 #   of 1 hour. A stress test lasts 45 minutes, so with the default it would never archive.
 #   The dual region exporters take the wait period (scenario_stress_archive_wait) directly, because
 #   they replace the exporter that the flag configures.
-#   Set it empty for versions that do not take the helm flag (8.8 sets it in its override
-#   file, 8.7 has no Camunda Exporter).
+#   Set it empty for versions that do not take the helm flag (8.7 has no Camunda Exporter).
 #
 # - cluster_rebalance_supported
 #   Set to `false` for versions without the `/cluster/v2/rebalance` endpoint (before 8.10),

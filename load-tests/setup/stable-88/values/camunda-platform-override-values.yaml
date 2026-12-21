@@ -1,9 +1,8 @@
-# Overrides for the stress scenario: consistency checks off and a short archiver wait.
+# Overrides for the stress scenario: consistency checks off.
 # This file is injected as application-override.yml (loaded after and overrides application.yml)
-# when scenario=stress, to remove overhead and to exercise the archiver during stress tests.
+# when scenario=stress, to remove overhead during stress tests.
+# The short archiver wait is set with the helm flag of common.mk, not here: a
+# zeebe.broker.exporters.camundaexporter property creates an exporter without a className when there
+# is no secondary storage, and the brokers do not start.
 zeebe.broker.experimental.consistencyChecks.enablePreconditions: "false"
 zeebe.broker.experimental.consistencyChecks.enableForeignKeyChecks: "false"
-
-# CUSTOMIZATION: archive after 1 minute so the 45 minute stress test exercises the archiver,
-# the default of 1 hour would never archive within the test.
-zeebe.broker.exporters.camundaexporter.args.history.waitPeriodBeforeArchiving: "1m"

@@ -132,6 +132,16 @@ var defaultScenarios = []scenario{
 			"templates/orchestration/configmap-unified.yaml",
 			"templates/zeebe/configmap.yaml",
 		}},
+	// Without secondary storage the stress config must not mention the Camunda Exporter: a raw
+	// zeebe.broker.exporters.camundaexporter property creates an exporter without a className and the
+	// brokers fail to start.
+	{Name: "stress-platform-config-none", Storage: "none", Optimize: false, Stable: false,
+		PlatformOnly: true, PlatformScenario: "stress", OnlyVersions: []string{"stable-88"},
+		PathFilter: []string{
+			"templates/orchestration/configmap.yaml",
+			"templates/orchestration/configmap-unified.yaml",
+			"templates/zeebe/configmap.yaml",
+		}},
 	{Name: "realistic", Storage: "elasticsearch", Optimize: true, Stable: false, Workload: "realistic"},
 	// SetupTarget scenarios render only the load-test-setup chart via a named
 	// Makefile target, verifying opt-in chart features without duplicating the
