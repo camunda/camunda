@@ -22,6 +22,9 @@ import co.elastic.clients.elasticsearch.indices.stats.ShardRouting;
 import co.elastic.clients.elasticsearch.indices.stats.ShardRoutingState;
 import co.elastic.clients.elasticsearch.indices.stats.ShardSequenceNumber;
 import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
+import co.elastic.clients.elasticsearch.snapshot.SnapshotStatusRequest;
+import co.elastic.clients.elasticsearch.snapshot.SnapshotStatusResponse;
+import co.elastic.clients.elasticsearch.snapshot.Status;
 import co.elastic.clients.elasticsearch.tasks.ListRequest;
 import co.elastic.clients.elasticsearch.tasks.ListResponse;
 import co.elastic.clients.json.JsonData;
@@ -41,6 +44,30 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentMatchers;
 
 final class ClusterInspectorTest {
+
+  @Test
+  void shouldNameTheRunningSnapshotsByRepositoryAndSnapshot() throws IOException {
+    // given
+    final var client = mock(ElasticsearchClient.class, RETURNS_DEEP_STUBS);
+    final var running = mock(Status.class);
+    when(running.repository()).thenReturn("repo");
+    when(running.snapshot()).thenReturn("snap-1");
+    final var response = mock(SnapshotStatusResponse.class);
+    when(response.snapshots()).thenReturn(List.of(running));
+    when(client
+            .snapshot()
+            .status(
+                ArgumentMatchers
+                    .<Function<SnapshotStatusRequest.Builder, ObjectBuilder<SnapshotStatusRequest>>>
+                        any()))
+        .thenReturn(response);
+
+    // when
+    final var snapshots = new ClusterInspector(client, new Retrier()).runningSnapshots();
+
+    // then
+    assertThat(snapshots).containsExactly("repo/snap-1");
+  }
 
   @Test
   void shouldCountAForeignChildTaskWhoseParentIsNotInTheListing() throws IOException {
