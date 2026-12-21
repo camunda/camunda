@@ -41,6 +41,21 @@ Prometheus defaults to `http://localhost:9090` without authentication, for examp
 
 Every option can also be set through an environment variable named `LOADTESTCTL_VERIFY_<OPTION>`, for example `LOADTESTCTL_VERIFY_WAIT_TIMEOUT`. The Prometheus options are read from `LOADTESTCTL_PROMETHEUS_URL`, `LOADTESTCTL_PROMETHEUS_USER` and `LOADTESTCTL_PROMETHEUS_PASSWORD`, which the workflow sets. A flag on the command line overrides the variable. `./loadtestctl verify --help` lists the variable next to each option.
 
+### cleanup
+
+`loadtestctl cleanup` deletes the load test namespaces whose `deadline-date` label is on or before a date, today by default, so a namespace is still deleted when a daily run was missed. It also deletes the Keycloak instance and secrets that the load test has in the `keycloak-operator` namespace. The [TTL cleanup workflow](../../.github/workflows/camunda-load-test-ttl-cleanup.yml) runs it every day.
+
+```bash
+./loadtestctl cleanup [--date YYYY-MM-DD] [--execute] [--result-file <file>]
+```
+
+- Without `--execute` it is a dry-run: it only lists the namespaces that would be deleted, so it is safe to run locally against any cluster.
+- A `deadline-date` that is not a date is logged and the namespace is retained.
+- It needs `kubectl` access to the cluster. Progress is logged to stderr. The exit code is `1` if the namespaces cannot be listed or a deletion fails; the other expired namespaces are still deleted.
+- The result is the `NAMESPACES` and `STATS` outputs in the multi-line `$GITHUB_OUTPUT` syntax, printed to stdout or appended to `--result-file`. `NAMESPACES` separates its entries with a literal `\n`, which the Slack step turns into line breaks.
+
+Every option can also be set through an environment variable named `LOADTESTCTL_CLEANUP_<OPTION>`, for example `LOADTESTCTL_CLEANUP_DATE`. An empty variable counts as unset.
+
 ### prometheus
 
 `loadtestctl prometheus` port-forwards the load-test Prometheus (`kubectl port-forward`) until you press Ctrl-C. It requires `kubectl` on the `PATH` with the load-test cluster as current context.
