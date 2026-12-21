@@ -10,6 +10,7 @@ package io.camunda.optimize.service.security.access;
 import static io.camunda.optimize.service.db.DatabaseConstants.ZEEBE_DATA_SOURCE;
 
 import io.camunda.optimize.dto.optimize.TenantDto;
+import io.camunda.optimize.rest.exceptions.NotAuthorizedException;
 import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
@@ -60,8 +61,13 @@ public class StoreTenantResolver {
 
   private CamundaAuthentication currentAuthentication() {
     final CamundaAuthenticationProvider provider = authenticationProvider.getIfAvailable();
-    final CamundaAuthentication authentication =
-        provider == null ? null : provider.getCamundaAuthentication();
+    if (provider == null) {
+      return null;
+    }
+    if (!provider.hasAuthentication()) {
+      throw new NotAuthorizedException("Could not extract the authentication of the request");
+    }
+    final CamundaAuthentication authentication = provider.getCamundaAuthentication();
     return authentication == null || authentication.isAnonymous() ? null : authentication;
   }
 }
