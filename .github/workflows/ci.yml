@@ -298,6 +298,8 @@ jobs:
           minimum_release_age: 15d
           install_args: helm
           cache_save: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/stable/') }}
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Run golden file tests
         working-directory: load-tests/setup/test
         run: make test

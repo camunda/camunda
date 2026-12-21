@@ -810,7 +810,11 @@
       // Disable automerge for all the load test updates, by default.
       // Automerge can be turned on, on a case by case basis, as needed, until
       // the teams are more confident about the updates received.
-      matchFileNames: ["load-tests/setup/**"],
+      matchFileNames: [
+        "load-tests/setup/**",
+        // The platform chart versions of the load test setup.
+        "load-tests/loadtestctl/src/loadtestctl/scaffold/versions.py",
+      ],
       automerge: false,
       prBodyNotes: [
         "**:warning: Manual verification required before merging :warning:**",

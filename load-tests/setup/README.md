@@ -86,36 +86,32 @@ Shared baseline platform config lives in `camunda-platform-values-defaults.yaml`
 
 ### How to set up a load test namespace
 
-The root `newLoadTest.sh` is a **version dispatcher** — it forwards to a version-specific script
-under `setup/<version>/newLoadTest.sh`, defaulting to `main`. Each stable version has its own
-subfolder (`stable-87`, `stable-88`, …) so all version setups live on `main` without backports.
-
-Run `./newLoadTest.sh --help` to see currently available versions. To target a specific version:
+`newLoadTest.sh` is a thin wrapper around `loadtestctl scaffold` (see
+[`load-tests/loadtestctl`](../loadtestctl/README.md)), which needs [uv](https://docs.astral.sh/uv/).
+Each stable version has its own subfolder (`stable-87`, `stable-88`, …) so all version setups live
+on `main` without backports. `--target-version` picks one, defaulting to `main`:
 
 ```sh
 ./newLoadTest.sh --target-version stable-89 my-test   # stable/8.9 setup
-./newLoadTest.sh --target-version stable-89 -h        # version-specific help
+./newLoadTest.sh --help                               # arguments, options, storage per version
 ```
 
-The rest of this section documents the `main` setup.
-
-Running `newLoadTest.sh` without arguments shows the `main` help:
+The usage, from `./newLoadTest.sh --help`:
 
 ```sh
-Usage: newLoadTest.sh <namespace> [secondaryStorage] [ttl_days] [enable_optimize]
+Usage: loadtestctl scaffold [OPTIONS] [NAMESPACE] [SECONDARY_STORAGE] [TTL_DAYS] [ENABLE_OPTIMIZE]
 
 Arguments:
-  namespace          Base namespace name. Will be prefixed with "c8-" if missing.
-  secondaryStorage   Optional. One of: elasticsearch, opensearch, postgresql, mysql, mariadb, mssql, oracle, none. Default: elasticsearch.
-  ttl_days           Optional. Positive integer for namespace TTL in days. Default: 1.
-  enable_optimize    Optional. true|false to enable Optimize. Default: true.
-
-Options:
-  -h, --help         Show this help message.
+  NAMESPACE          Base namespace name. Prefixed with "c8-" if missing.
+  SECONDARY_STORAGE  Secondary storage, allowed values depend on --target-version (see below).
+                     Default: elasticsearch.
+  TTL_DAYS           Namespace TTL in days. Default: 1.
+  ENABLE_OPTIMIZE    true or false. Default: true. Ignored without secondary storage.
 
 Examples:
-  ./newLoadTest.sh demo
-  ./newLoadTest.sh perf opensearch 3 true
+  loadtestctl scaffold demo
+  loadtestctl scaffold perf elasticsearch 3 true
+  loadtestctl scaffold perf postgresql 3 true --use-pgbouncer
 ```
 
 As you can see, you can create a test (namespace) by passing a name; other parameters are optional. Like, secondary storage, TTL, and whether Optimize should be enabled.
@@ -743,14 +739,16 @@ The `clean` job works regardless and cleans up both the platform and load-test d
 
 The Camunda Platform Helm Chart version pinned in each versioned setup folder is tracked and
 automatically updated by [Renovate](https://docs.renovatebot.com/). A custom regex manager in
-`.github/renovate.json5` reads a structured annotation comment immediately before the
-`camunda_platform_helm_chart_version` assignment in each `newLoadTest.sh`.
+`.github/renovate/team-reliability-testing.json5` reads a structured annotation comment
+immediately before each `camunda_platform_helm_chart_version` in
+[`versions.py`](../loadtestctl/src/loadtestctl/scaffold/versions.py), the version table of
+`loadtestctl scaffold`.
 
 ### Annotation format
 
-```sh
+```python
 # renovate: version=<tag-prefix>
-camunda_platform_helm_chart_version="<chart-version>"
+camunda_platform_helm_chart_version="<chart-version>",
 ```
 
 The `version=` value must match the GitHub tag prefix used in the
@@ -770,17 +768,21 @@ latest available version for the related Camunda version.
 
 When adding a versioned setup folder for a new stable branch (e.g. `stable-8X/`):
 
-1. Add the annotation comment immediately above the `camunda_platform_helm_chart_version`
-   assignment in the new `newLoadTest.sh`:
+1. Add a `SetupVersion` entry for it to
+   [`versions.py`](../loadtestctl/src/loadtestctl/scaffold/versions.py), with the annotation
+   comment immediately above its `camunda_platform_helm_chart_version`:
 
-   ```sh
-   # renovate: version=camunda-platform-8.X
-   camunda_platform_helm_chart_version="a.b.c"
+   ```python
+   SetupVersion(
+       name="stable-8X",
+       # renovate: version=camunda-platform-8.X
+       camunda_platform_helm_chart_version="a.b.c",
+   ),
    ```
 2. The `camunda_platform_helm_chart_version` value should match the actual Helm
    Chart version for that specific Camunda version.
 
-There should not be any need to update `.github/renovate.json5` when a new version is added.
+There should not be any need to update the Renovate configuration when a new version is added.
 
 ## Load testing Camunda SaaS
 
