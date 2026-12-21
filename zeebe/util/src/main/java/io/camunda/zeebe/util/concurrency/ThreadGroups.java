@@ -15,6 +15,15 @@ public final class ThreadGroups {
 
   private ThreadGroups() {}
 
+  /** The JVM root group, outside any tenant group, even when called from a tenant thread. */
+  public static ThreadGroup rootGroup() {
+    var group = Thread.currentThread().getThreadGroup();
+    while (group.getParent() != null) {
+      group = group.getParent();
+    }
+    return group;
+  }
+
   /**
    * Returns a thread factory that creates every thread of the given factory in the given group,
    * using plain {@link Thread} instances.

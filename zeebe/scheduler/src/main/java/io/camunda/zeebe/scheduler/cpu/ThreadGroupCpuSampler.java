@@ -11,6 +11,7 @@ import com.google.errorprone.annotations.concurrent.GuardedBy;
 import com.sun.management.ThreadMXBean;
 import io.camunda.zeebe.scheduler.CpuBudgetGate;
 import io.camunda.zeebe.util.VisibleForTesting;
+import io.camunda.zeebe.util.concurrency.ThreadGroups;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
@@ -64,7 +65,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   private final long maxRepayNanos;
   private final UnaryOperator<long[]> threadCpuNanos;
   private final LongSupplier nanoClock;
-  private final ThreadGroup rootGroup = rootGroup();
+  private final ThreadGroup rootGroup = ThreadGroups.rootGroup();
   private final Logger sampleFailureLog = new ThrottledLogger(LOG, Duration.ofMinutes(1));
   private final Logger readFailureLog = new ThrottledLogger(LOG, Duration.ofMinutes(1));
   private final Map<String, Account> accounts = new ConcurrentHashMap<>();
@@ -360,14 +361,6 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
       }
     }
     return null;
-  }
-
-  private static ThreadGroup rootGroup() {
-    var group = Thread.currentThread().getThreadGroup();
-    while (group.getParent() != null) {
-      group = group.getParent();
-    }
-    return group;
   }
 
   @VisibleForTesting
