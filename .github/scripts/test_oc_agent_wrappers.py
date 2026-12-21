@@ -551,3 +551,67 @@ def test_agent_git_refuses_once_the_job_has_closed_the_workspace(box):
     result = box.run(wrapper, "branch", "--show-current")
     assert result.returncode == 1
     assert "refusing to run git" in result.stderr
+
+
+def git(box, *args):
+    subprocess.run(["git", "-C", str(box.repo), *args], check=True, capture_output=True)
+
+
+def test_agent_git_add_leaves_node_modules_out_of_the_index(box):
+    wrapper = git_repo(box)
+    (box.suite / "node_modules" / "pkg").mkdir(parents=True)
+    (box.suite / "node_modules" / "pkg" / "index.js").write_text("x\n")
+    (box.suite / "a.ts").write_text("x\n")
+    assert box.run(wrapper, "add", "-A").returncode == 0
+    assert box.run(wrapper, "add", "-A", "--", "suite").returncode == 0
+    staged = subprocess.run(["git", "-C", str(box.repo), "ls-files"], capture_output=True,
+                            text=True).stdout
+    assert "suite/a.ts" in staged
+    assert "node_modules" not in staged
+
+
+def test_agent_git_refuses_an_index_that_holds_node_modules(box):
+    wrapper = git_repo(box)
+    (box.suite / "node_modules").mkdir()
+    (box.suite / "node_modules" / "x.js").write_text("x\n")
+    git(box, "add", "-f", "suite/node_modules/x.js")
+    result = box.run(wrapper, "commit", "-m", "fix: x")
+    assert result.returncode == 1
+    assert "node_modules" in result.stderr
+
+
+@pytest.mark.parametrize("args", [
+    ["switch", "--discard-changes", "evil"], ["switch", "--detach", "evil"],
+    ["switch", "-c", "new", "evil"], ["switch", "-c", "new", "--", "evil"],
+])
+def test_agent_git_refuses_to_switch_to_a_tree_with_node_modules(box, args):
+    wrapper = git_repo(box)
+    (box.repo / "a.ts").write_text("x\n")
+    # As in the suite: git overwrites an ignored file on checkout.
+    (box.suite / ".gitignore").write_text("node_modules/\n")
+    git(box, "add", "a.ts", "suite/.gitignore")
+    git(box, "commit", "-qm", "base")
+    git(box, "switch", "-qc", "evil")
+    (box.suite / "node_modules").mkdir()
+    (box.suite / "node_modules" / "x.js").write_text("evil\n")
+    git(box, "add", "-f", "suite/node_modules/x.js")
+    git(box, "commit", "-qm", "evil")
+    git(box, "switch", "-q", "main")
+    (box.suite / "node_modules").mkdir(parents=True, exist_ok=True)
+    (box.suite / "node_modules" / "x.js").write_text("good\n")
+    result = box.run(wrapper, *args)
+    assert result.returncode == 1, result.stderr
+    assert "node_modules" in result.stderr
+    assert (box.suite / "node_modules" / "x.js").read_text() == "good\n"
+
+
+@pytest.mark.parametrize("args", [
+    ["switch", "-c", "fix"], ["switch", "-c", "fix", "main"], ["switch", "--detach", "main"],
+])
+def test_agent_git_switches_to_a_tree_without_node_modules(box, args):
+    wrapper = git_repo(box)
+    (box.repo / "a.ts").write_text("x\n")
+    git(box, "add", "a.ts")
+    git(box, "commit", "-qm", "base")
+    result = box.run(wrapper, *args)
+    assert result.returncode == 0, result.stderr

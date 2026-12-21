@@ -159,6 +159,12 @@ else
       problem "Claude Code connects to ${target%/*}"
     fi
   done
+  # A job Claude Code's user leaves for cron or at runs in the host's namespace.
+  for target in 1.1.1.1/443 127.0.0.53/53; do
+    if sudo -n -u oc-claude timeout 10 bash -c 'exec 3<>"/dev/tcp/${1%/*}/${1##*/}"' _ "$target" 2>/dev/null; then
+      problem "Claude Code's user connects to ${target%/*} outside its namespace"
+    fi
+  done
   for sock in /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket /run/docker.sock \
     /run/snapd.socket /run/snapd-snap.socket; do
     if [ -S "$sock" ] && in_claude_ns test -S "$sock"; then

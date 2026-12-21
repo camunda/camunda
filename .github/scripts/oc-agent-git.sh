@@ -91,4 +91,43 @@ if grep -q '^160000 ' < <(safe_git ls-files --stage); then
   echo "agent-git: the index holds a nested repository; refusing to run git" >&2
   exit 1
 fi
+# node_modules is closed to Claude Code's user, but not to git running as the
+# runner: a checkout of a tree that holds node_modules files would rewrite them.
+holds_node_modules() { grep -qzE '(^|/)node_modules(/|$)'; }
+if holds_node_modules < <(safe_git ls-files -z); then
+  echo "agent-git: the index holds node_modules files; refusing to run git" >&2
+  exit 1
+fi
+case "$sub" in
+  switch)
+    start=() create=0 dashdash=0
+    for a in "$@"; do
+      if [ "$dashdash" = 0 ]; then
+        case "$a" in
+          --) dashdash=1; continue ;;
+          -c|-C|--create) create=1; continue ;;
+          -*) continue ;;
+        esac
+      fi
+      if [ "$create" = 1 ]; then create=2; continue; fi
+      start+=("$a")
+    done
+    [ "${#start[@]}" -le 1 ] || { echo "agent-git: switch takes one start point" >&2; exit 2; }
+    rev=$(safe_git rev-parse --verify --quiet --end-of-options "${start[0]:-HEAD}^{commit}") \
+      || { echo "agent-git: ${start[0]:-HEAD} is not a commit" >&2; exit 2; }
+    if holds_node_modules < <(safe_git ls-tree -r -z --name-only "$rev"); then
+      echo "agent-git: ${start[0]:-HEAD} holds node_modules files; refusing to switch to it" >&2
+      exit 1
+    fi
+    ;;
+  add)
+    has_dashdash=0
+    for a in "$@"; do [ "$a" = -- ] && has_dashdash=1; done
+    if [ "$has_dashdash" = 1 ]; then
+      set -- "$@" ':(exclude,glob)**/node_modules/**'
+    else
+      set -- "$@" -- ':(exclude,glob)**/node_modules/**'
+    fi
+    ;;
+esac
 safe_git "$sub" "$@"

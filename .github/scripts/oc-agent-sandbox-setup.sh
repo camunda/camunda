@@ -168,6 +168,18 @@ for ipt in iptables ip6tables; do
   fi
 done
 
+# Claude Code's user has no use for the host's network: its own namespace has
+# only the proxy. Anything it starts outside that namespace, through cron, at
+# or another service that runs a user's jobs, is refused here.
+for ipt in iptables ip6tables; do
+  if ! sudo "$ipt" -C OUTPUT -m owner --uid-owner oc-claude -j REJECT 2>/dev/null; then
+    sudo "$ipt" -I OUTPUT 1 -m owner --uid-owner oc-claude -j REJECT
+  fi
+done
+for deny in /etc/cron.deny /etc/at.deny; do
+  sudo grep -qx oc-claude "$deny" 2>/dev/null || echo oc-claude | sudo tee -a "$deny" >/dev/null
+done
+
 # Only root can reach the proxy's socket. Its log, which names refused hosts,
 # stays on the runner.
 egress=/run/oc-agent-egress
