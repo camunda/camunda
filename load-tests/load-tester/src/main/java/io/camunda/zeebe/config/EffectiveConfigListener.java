@@ -187,8 +187,9 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
     final var client = new CamundaClientProperties();
     binder.bind(CLIENT, Bindable.ofInstance(client));
-    final var shared = printedOfClient(client);
-    shared.forEach((name, value) -> entries.put(CLIENT + "." + name, value));
+    normalizePhysicalTenantId(client);
+    final var shared = settingsOfClient(client);
+    shared.printed().forEach((name, value) -> entries.put(CLIENT + "." + name, value));
     describeNamedClients(environment, binder, shared, entries);
 
     return entries.entrySet().stream()
@@ -208,13 +209,14 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   /**
    * The settings of the named clients that differ from the shared ones, and which of them is the
-   * primary one. A shared setting that a named client clears is {@code <unset>} for it. A client
-   * that is configured without a name is not named.
+   * primary one. A setting differs when its value does, even if the difference is in a part that is
+   * not printed, such as the path of an address. A shared setting that a named client clears is
+   * {@code <unset>} for it. A client that is configured without a name is not named.
    */
   private static void describeNamedClients(
       final ConfigurableEnvironment environment,
       final Binder binder,
-      final Map<String, String> shared,
+      final ClientSettings shared,
       final Map<String, String> entries) {
     final var named = binder.bind(CLIENTS, Bindable.mapOf(String.class, Object.class));
     if (!named.isBound()) {
@@ -228,36 +230,54 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
             (name, properties) -> {
               final var prefix = CLIENTS + "." + name + ".";
               entries.put(prefix + "primary", String.valueOf(name.equals(primary)));
-              final var own = printedOfClient(properties);
-              own.forEach(
-                  (setting, value) -> {
-                    if (!value.equals(shared.get(setting))) {
-                      entries.put(prefix + setting, value);
-                    }
-                  });
-              shared.keySet().stream()
-                  .filter(setting -> !own.containsKey(setting))
+              final var own = settingsOfClient(properties);
+              own.printed()
+                  .forEach(
+                      (setting, text) -> {
+                        if (!Objects.equals(
+                            own.values().get(setting), shared.values().get(setting))) {
+                          entries.put(prefix + setting, text);
+                        }
+                      });
+              shared.printed().keySet().stream()
+                  .filter(setting -> !own.printed().containsKey(setting))
                   .forEach(setting -> entries.put(prefix + setting, UNSET));
             });
+  }
+
+  /**
+   * Applies to the physical tenant id of the shared client what the client resolver applies to the
+   * one of each client, so that it is printed as the application uses it: a blank one is not set,
+   * and any other is trimmed.
+   */
+  private static void normalizePhysicalTenantId(final CamundaClientProperties client) {
+    final var tenantId = client.getPhysicalTenantId();
+    if (tenantId != null) {
+      final var trimmed = tenantId.trim();
+      client.setPhysicalTenantId(trimmed.isEmpty() ? null : trimmed);
+    }
   }
 
   /**
    * The settings of a client that are printed. The authentication method is added to them, as it is
    * the one setting of the sections that are not printed that is.
    */
-  private static Map<String, String> printedOfClient(final CamundaClientProperties client) {
-    final var settings = printed(client);
+  private static ClientSettings settingsOfClient(final CamundaClientProperties client) {
+    final var values = new TreeMap<String, @Nullable Object>(walk(client).printed());
     Optional.ofNullable(client.getAuth().getMethod())
-        .ifPresent(method -> settings.put("auth.method", kebab(method.name())));
-    return settings;
+        .ifPresent(method -> values.put("auth.method", method));
+    return new ClientSettings(rendered(values), values);
   }
 
   /** The settings of a properties object that are printed, by path, with the value as printed. */
   static Map<String, String> printed(final Object properties) {
+    return rendered(walk(properties).printed());
+  }
+
+  private static Map<String, String> rendered(final Map<String, @Nullable Object> values) {
     final var settings = new TreeMap<String, String>();
-    walk(properties)
-        .printed()
-        .forEach((name, value) -> render(name, value).ifPresent(text -> settings.put(name, text)));
+    values.forEach(
+        (name, value) -> render(name, value).ifPresent(text -> settings.put(name, text)));
     return settings;
   }
 
@@ -468,4 +488,14 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
    * @param notPrinted the settings that are not printed, by path
    */
   record Settings(Map<String, @Nullable Object> printed, Set<String> notPrinted) {}
+
+  /**
+   * The settings of a client that are printed.
+   *
+   * @param printed the settings by path, with their value as printed
+   * @param values the settings by path, with their value as the client has it, so that two clients
+   *     can be told apart by a part of a value that is not printed
+   */
+  private record ClientSettings(
+      Map<String, String> printed, Map<String, @Nullable Object> values) {}
 }

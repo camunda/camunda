@@ -42,7 +42,9 @@ workload model and ten times that for the open one. In the starter the settings 
 The settings of a named client (`camunda.clients.<name>`) are printed when they differ from the
 shared `camunda.client` ones, next to `camunda.clients.<name>.primary`. A shared setting that a named
 client clears, such as a blank `physical-tenant-id`, is printed as `<unset>` for that client, so it
-is not taken for an inherited one.
+is not taken for an inherited one. A setting that differs only in a part that is not printed, such as
+the path of an address, is printed all the same, so it shows the same text as the shared one. The
+`physical-tenant-id` is printed as the application uses it: trimmed, and not at all when it is blank.
 
 A setting that nothing reads is not printed, so a misspelled name does not show up: the property is
 not printed because the application ignores it.
