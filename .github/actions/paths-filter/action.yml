@@ -601,6 +601,8 @@ runs:
         scripts-change:
           - '.github/scripts/**'
           - '.ci/db-versions.yml'
+          # test_workflow_wrap_debug_guard.py checks every workflow, CI-relevant or not.
+          - '.github/workflows/**'
         load-test-scripts-change:
           - 'load-tests/loadtestctl/**'
         load-test-k6-change:

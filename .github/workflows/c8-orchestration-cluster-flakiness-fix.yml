@@ -1099,7 +1099,7 @@ jobs:
 
   decide:
     name: Decide — PR or delete
-    needs: [prepare, baseline, fix1, validate1, fix2, validate2]
+    needs: [prepare, baseline, fix1-secrets, fix1, validate1, fix2-secrets, fix2, validate2]
     if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.skip == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -1135,11 +1135,12 @@ jobs:
         id: final
         env:
           # success: the attempt completed, including a patch the publish
-          # checks rejected. failure: it broke for any other reason.
+          # checks rejected. failure: it broke for any other reason, or its
+          # secrets job failed (a debug re-run, Vault) so the agent never ran.
           FIX_RESULTS: >-
             ${{ format('{0},{1}',
-              needs.fix1.result != 'skipped' && ((needs.fix1.result == 'success' || needs.fix1.outputs.rejected == 'true') && 'success' || 'failure') || '',
-              needs.fix2.result != 'skipped' && ((needs.fix2.result == 'success' || needs.fix2.outputs.rejected == 'true') && 'success' || 'failure') || '') }}
+              needs.fix1.result != 'skipped' && ((needs.fix1.result == 'success' || needs.fix1.outputs.rejected == 'true') && 'success' || 'failure') || (needs.fix1-secrets.result == 'failure' && 'failure' || ''),
+              needs.fix2.result != 'skipped' && ((needs.fix2.result == 'success' || needs.fix2.outputs.rejected == 'true') && 'success' || 'failure') || (needs.fix2-secrets.result == 'failure' && 'failure' || '')) }}
         run: |
           set -euo pipefail
           o="$RUNNER_TEMP/out"
