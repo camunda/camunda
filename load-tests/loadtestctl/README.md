@@ -311,6 +311,22 @@ window ends at a different time, `--reference-end`. The command uses the same
 - The service names and ports are those of 8.8 and later, 8.7 has separate Operate and Tasklist services.
 - Optimize shows `No static resource for request '/'` when its image was built without the frontend (`build-frontend=false`, the dispatch default).
 
+### archive
+
+`loadtestctl archive` uploads the results of a stress test run to the long-term GCS archive (`gs://camunda-benchmark-load-test-results-prod`). `load-test-publish-results.yml` runs it for the daily and the stable stress tests, and it backfills a run whose upload failed (see [the load test README](../README.md#historical-results-archive-gcs)).
+
+```bash
+./loadtestctl archive <benchmark> --prefix <path> --metrics-dir <dir> [--reports-dir <dir>] [--flamegraphs-dir <dir>] [--dry-run]
+```
+
+The inputs are the downloaded workflow artifacts, and the command owns the layout of the run's folder `gs://<bucket>/<prefix>/<benchmark>/`:
+
+- `variants.json` and `metrics-<key>.json`: the combined metrics artifact, read from `--metrics-dir`. It must contain at least one of them.
+- `report-<key>.json`: the full `loadtestctl report` of each variant, read from `--reports-dir/load-test-report-c8-<benchmark>-<key>/report.json`. Folders of other runs are skipped.
+- `flamegraphs/<artifact>/<file>`: one folder per flamegraph artifact, read from `--flamegraphs-dir`.
+
+A missing reports or flamegraphs directory is skipped, as profiling and the full report are best-effort. Each planned copy is printed to stdout as `<local file> -> <gs:// object>`, progress goes to stderr. `--dry-run` only prints the plan. Without it, the files are staged in a temporary directory and uploaded with one `gcloud storage cp -r`, so `gcloud` must be on the `PATH` and authenticated with write access to the bucket. The exit code is `0` on success and `1` on failure. `--bucket` overrides the bucket, and every option can be set through `LOADTESTCTL_ARCHIVE_<OPTION>`.
+
 ## Development
 
 ### Test
