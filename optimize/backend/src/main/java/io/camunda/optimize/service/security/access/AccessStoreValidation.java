@@ -7,6 +7,8 @@
  */
 package io.camunda.optimize.service.security.access;
 
+import static io.camunda.optimize.service.db.DatabaseConstants.MAX_RESPONSE_SIZE_LIMIT;
+
 import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
@@ -131,13 +133,14 @@ public class AccessStoreValidation {
 
   /**
    * Rejects a member that is not in the store as not found, as the Orchestration Cluster does when
-   * an entity is added to a role or group. Users and clients live in the identity provider, so they
-   * are not checked.
+   * an entity is added to a role, group or tenant. Users and clients live in the identity provider,
+   * so they are not checked.
    */
   public void requireMemberExists(final EntityType memberType, final String memberId) {
     final boolean exists =
         switch (memberType) {
           case GROUP -> groupExists(memberId);
+          case ROLE -> roleRepository.get(memberId).isPresent();
           case MAPPING_RULE -> mappingRuleRepository.get(memberId).isPresent();
           default -> true;
         };
@@ -152,9 +155,18 @@ public class AccessStoreValidation {
         || groupRepository.get(groupId).isPresent();
   }
 
-  /** The requested offset, or {@link #DEFAULT_PAGE_OFFSET} when the caller sent none. */
+  /**
+   * The requested offset, or {@link #DEFAULT_PAGE_OFFSET} when the caller sent none. Rejects a page
+   * that ends past {@link io.camunda.optimize.service.db.DatabaseConstants#MAX_RESPONSE_SIZE_LIMIT}
+   * results, which the database refuses to read.
+   */
   public static int offsetOf(final PaginationRequestDto pagination) {
-    return Optional.ofNullable(pagination.getOffset()).orElse(DEFAULT_PAGE_OFFSET);
+    final int offset = Optional.ofNullable(pagination.getOffset()).orElse(DEFAULT_PAGE_OFFSET);
+    if ((long) offset + limitOf(pagination) > MAX_RESPONSE_SIZE_LIMIT) {
+      throw new BadRequestException(
+          "offset + limit must not exceed " + MAX_RESPONSE_SIZE_LIMIT + " results");
+    }
+    return offset;
   }
 
   /** The requested limit, or {@link #DEFAULT_PAGE_LIMIT} when the caller sent none. */

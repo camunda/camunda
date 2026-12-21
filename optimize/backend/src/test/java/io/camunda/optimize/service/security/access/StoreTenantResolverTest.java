@@ -9,15 +9,18 @@ package io.camunda.optimize.service.security.access;
 
 import static io.camunda.optimize.service.db.DatabaseConstants.ZEEBE_DATA_SOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.optimize.dto.optimize.TenantDto;
+import io.camunda.optimize.rest.exceptions.NotAuthorizedException;
 import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -31,6 +34,11 @@ class StoreTenantResolverTest {
       mock(ObjectProvider.class);
 
   private final StoreTenantResolver resolver = new StoreTenantResolver(providers, tenants);
+
+  @BeforeEach
+  void authenticate() {
+    when(provider.hasAuthentication()).thenReturn(true);
+  }
 
   @Test
   void shouldNameTheTenantsOfThePrincipalFromTheStoreAndSkipOnesTheStoreDoesNotHave() {
@@ -90,6 +98,17 @@ class StoreTenantResolverTest {
     // when / then
     assertThat(resolver.currentUserTenants()).isEmpty();
     assertThat(resolver.currentUserTenantIds()).isEmpty();
+  }
+
+  @Test
+  void shouldRejectARequestWithoutAnAuthentication() {
+    // given
+    when(providers.getIfAvailable()).thenReturn(provider);
+    when(provider.hasAuthentication()).thenReturn(false);
+
+    // when / then
+    assertThatThrownBy(resolver::currentUserTenantIds).isInstanceOf(NotAuthorizedException.class);
+    verifyNoInteractions(tenants);
   }
 
   @Test
