@@ -54,7 +54,6 @@ camunda:
     use-client-side-load-balancing: true
     # Since the starter doesn't need any job worker execution threads
     execution-threads: 0
-    max-http-connections: 100
     auth:
       method: ${ZEEBE_AUTH_METHOD:none}
       username: ${ZEEBE_AUTH_USERNAME:demo}
