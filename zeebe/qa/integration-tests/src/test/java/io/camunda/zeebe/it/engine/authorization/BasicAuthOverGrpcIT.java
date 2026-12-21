@@ -41,8 +41,8 @@ public class BasicAuthOverGrpcIT {
   private static final ElasticsearchContainer CONTAINER =
       TestSearchContainers.createDefeaultElasticsearchContainer();
 
-  private static AuthorizationsUtil authUtil;
-  @AutoClose private static CamundaClient defaultUserClient;
+  @AutoClose private AuthorizationsUtil authUtil;
+  @AutoClose private CamundaClient defaultUserClient;
 
   @TestZeebe(autoStart = false)
   private final TestStandaloneBroker broker =

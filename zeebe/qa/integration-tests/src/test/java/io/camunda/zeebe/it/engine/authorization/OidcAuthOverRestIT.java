@@ -63,8 +63,8 @@ public class OidcAuthOverRestIT {
   @Container
   private static final KeycloakContainer KEYCLOAK = DefaultTestContainers.createDefaultKeycloak();
 
-  @AutoClose private static CamundaClient defaultMappingRuleClient;
-  @AutoClose private static CamundaClient restrictedClient;
+  @AutoClose private CamundaClient defaultMappingRuleClient;
+  @AutoClose private CamundaClient restrictedClient;
 
   @TestZeebe(awaitCompleteTopology = false)
   private final TestStandaloneBroker broker =
