@@ -13,21 +13,18 @@ import co.elastic.clients.elasticsearch.migration.get_feature_upgrade_status.Mig
 import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.es.SystemFeatureMigrator.Outcome;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 final class Es9SystemFeatureMigratorIT extends Es7MigratedClusterIT {
 
   private static final String SYSTEM_INDEX = ".tasks";
 
   @BeforeAll
-  static void createPre8SystemIndexOnEs7ThenStartEs8(@TempDir final Path repository)
-      throws Exception {
-    start(new Fixtures(Map.of(SYSTEM_INDEX, "{}"), List.of(), SYSTEM_INDEX), repository);
+  static void createPre8SystemIndexOnEs7ThenStartEs8() throws Exception {
+    start(new Fixtures(Map.of(SYSTEM_INDEX, "{}"), List.of(), SYSTEM_INDEX));
   }
 
   @Test

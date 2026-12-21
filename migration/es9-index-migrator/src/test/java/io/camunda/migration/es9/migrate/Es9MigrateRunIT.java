@@ -28,13 +28,11 @@ import io.camunda.migration.es9.es.SystemFeatureMigrator;
 import io.camunda.migration.es9.es.TestFences;
 import io.camunda.migration.es9.model.Group;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /** Runs {@code migrate} for a whole group against pre-8 indices that came from Elasticsearch 7. */
 final class Es9MigrateRunIT extends Es7MigratedClusterIT {
@@ -59,8 +57,8 @@ final class Es9MigrateRunIT extends Es7MigratedClusterIT {
           SYSTEM_INDEX, "{}");
 
   @BeforeAll
-  static void createPre8IndicesOnEs7ThenStartEs8(@TempDir final Path repository) throws Exception {
-    start(new Fixtures(FIXTURES, STREAMS, "*," + SYSTEM_INDEX), repository);
+  static void createPre8IndicesOnEs7ThenStartEs8() throws Exception {
+    start(new Fixtures(FIXTURES, STREAMS, "*," + SYSTEM_INDEX));
   }
 
   @AfterEach
