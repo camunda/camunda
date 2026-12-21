@@ -26,51 +26,61 @@ variables (e.g. `CAMUNDA_CLIENT_GRPC_ADDRESS`, `LOAD_TESTER_STARTER_RATE`) or Sp
 ## Effective configuration in the log
 
 At startup, before any bean is created and so before the application waits for the cluster, one
-line `Effective config: ...` lists the settings that matter for comparing runs, with the value the
-application resolves. The line shows up at the default `LOG_LEVEL`.
+line `Effective config: ...` lists the settings of the application with the value it resolves. The
+line shows up at the default `LOG_LEVEL`.
 
-Only the settings listed in `EffectiveConfigListener` are read, one by one, with Spring Boot's own
-binder. A setting is therefore found however it is spelled (`rest-address`, `restAddress`,
-`CAMUNDA_CLIENT_REST_ADDRESS`), a placeholder is resolved, and a setting that is not listed is never
-read, so the credential settings are never in the log, whatever their name or value is, unless a
-credential is written into a listed setting (see below). The listed settings are the starter,
-worker, Optimize and monitoring settings of `load-tester`, and per client (`camunda.client` and
-every `camunda.clients.<name>`) its addresses, mode, connection, request and message settings, the
-authentication method and every job worker default. Not listed are the credentials of a client
-(`auth` apart from its method, `mtls`, `cloud`, `ca-certificate-path`, `cluster-variables`) and of
-Optimize (client id, client secret and audience), the deployment settings of a client and the
-per-worker overrides (`worker.override`). The settings of a client under `camunda.clients` are
-printed only when its name is made of lowercase letters, digits and dashes.
+The properties of the load tester (`load-tester`) and of the client (`camunda.client`) are bound the
+way the application binds them, and every setting of the bound objects is printed, set or not, so
+a new setting needs no change to the listener. A setting is printed once, under its name in kebab
+case, whichever way it is set: placeholders are resolved, and the legacy names of the client,
+camel case names and environment variables give the value the application uses. The settings that
+the application derives are printed too, such as `load-tester.starter.max-in-flight-requests`: the
+rate per second (`load-tester.starter.rate` over `load-tester.starter.rate-duration`) for the closed
+workload model and ten times that for the open one. In the starter the settings of
+`load-tester.worker` are left out, and in the worker those of `load-tester.starter`.
 
-The extra BPMN models given as indexed environment variables (`LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_`,
-which Spring Boot cannot bind) are listed as `load-tester.starter.extra-bpmn-models`, read the way the
-starter reads them.
+The settings of a named client (`camunda.clients.<name>`) are printed when they differ from the
+shared `camunda.client` ones, next to `camunda.clients.<name>.primary`.
 
-A new setting of the load tester or of the client has to be added to the list or marked as not
-printed in `EffectiveConfigListenerSettingsTest`, which fails otherwise.
+A setting that nothing reads is not printed, so a misspelled name does not show up: the property is
+not printed because the application ignores it.
 
-Settings that are not set anywhere do not appear, which is why the HTTP connection pool size of the
-Camunda client is set in `application.yaml`. The job poll interval is not: setting it there would
-disable its deprecated aliases, which the client library maps to it only when it is not set. It
-therefore appears when it is set under its name or under one of its aliases, and not otherwise. The
-maximum number of in-flight requests of the starter is derived, so the starter adds it as
-`load-tester.starter.max-in-flight-requests`: it is the rate per second for the closed workload
-model and ten times that for the open one, and the rate per second is `load-tester.starter.rate`
-over `load-tester.starter.rate-duration`.
+What is printed is decided by the type of a setting, never by its value:
 
-A value is printed only when it is plain text (letters, digits, spaces and `._/,-`), and is
-otherwise `****`, so it cannot hold a line break. The value of an address is printed as scheme, host
-and port, with its path shown as `/****` unless it is empty or `/`. It is `****` when it has no
-scheme or host, a port above 65535, or an `@` that is not its single user info separator, and so is
-a value that cannot be resolved. The entries of a list setting (the extra BPMN models, the tenant ids
-and the variables to fetch) are printed separated by commas, so a list with an entry that holds a
-comma is `****` as a whole: its entries could not be told apart in the line.
+- Only settings of a plain type are printed: text, numbers, booleans, enums, durations, sizes, URIs
+  and lists of these. A map of text, for example, is not.
+- Every section of the load tester is printed. Of the sections of the client only `worker` is, so a
+  credential section that a release of the client adds is not printed until somebody lists it in
+  `CLIENT_SECTIONS`. The other sections are `auth`, `mtls`, `cloud`, `cluster-variables` and
+  `deployment`; of these only `auth.method` is printed.
+- The settings in `HIDDEN_SETTINGS` are not printed: `ca-certificate-path`, and the `client-id`,
+  `client-secret` and `audience` of Optimize, which sit in a section that is printed.
 
-The value of a listed setting is printed as the application resolves it. A credential written into a
-listed setting, or a placeholder in it that points at one (`${camunda.client.auth.client-secret}`
+A credential that is added to a section that is printed is printed, as nothing here tells a
+credential from any other setting. `EffectiveConfigListenerCredentialsTest` reads the settings from
+the properties classes and fails when one whose name looks like a credential is printed, and when a
+setting is not printed that nobody decided to hide: hide the setting in `HIDDEN_SETTINGS` then, or
+list the section in `CLIENT_SECTIONS` if it holds no credential.
+
+A value is printed only when it is plain text (letters, digits, spaces and `._/,<>-`), and is
+otherwise `****`, so it cannot hold a line break. The value of an address, a setting whose name
+ends in `address`, `url`, `uri` or `endpoint`, or of any value that is not plain text, is printed as
+scheme, host and port, with its path shown as `/****` unless it is empty or `/`. It is `****` when it
+has no scheme or host, a port above 65535, or an `@` that is not its single user info separator, and
+so is a value that cannot be resolved. A list is printed with its entries separated by commas, so a
+list with an entry that holds a comma is `****` as a whole: its entries could not be told apart in
+the line. Durations are printed in their largest whole unit (`90s`, `2h`), and enums as they are
+configured (`self-managed`). The name of a worker override that is not made of letters, digits,
+dots, dashes and underscores is printed as `****`.
+
+The value of a printed setting is the value the application resolves. A credential written into a
+setting that is printed, or a placeholder in it that points at one (`${camunda.client.auth.client-secret}`
 or the name of a secret environment variable), is therefore printed too, as nothing tells such a
-placeholder from any other. The listed settings are not credentials, so a credential does not
-belong in them.
+placeholder from any other. A credential does not belong in such a setting.
+
+A value that cannot be bound to its setting (`load-tester.starter.rate=fast`) stops the line, and
+a warning with the type of the error, never its message, is logged instead: the application fails
+with the same error when it binds the setting.
 
 ## Camunda clients
 
