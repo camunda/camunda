@@ -9,7 +9,6 @@ package io.camunda.migration.es9.es;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch.migration.GetFeatureUpgradeStatusResponse;
-import co.elastic.clients.elasticsearch.migration.PostFeatureUpgradeResponse;
 import co.elastic.clients.elasticsearch.migration.get_feature_upgrade_status.MigrationStatus;
 import io.camunda.migration.es9.MigratorSettings;
 import java.io.IOException;
@@ -70,6 +69,19 @@ public final class SystemFeatureMigrator {
    * ERROR} that a human may have fixed since), and waits until it is finished.
    */
   public Outcome migrate() throws IOException {
+    try {
+      return migrateAndWait();
+    } catch (final IOException | RuntimeException e) {
+      if (!Retrier.isNonRetryableClientError(e)) {
+        throw e;
+      }
+      // a retry of the Job would fail the same way, after the indices of the group were copied
+      LOG.error("Elasticsearch rejected a request for the migration of the system features", e);
+      return Outcome.ERROR;
+    }
+  }
+
+  private Outcome migrateAndWait() throws IOException {
     final var before = awaitStatusOtherThan(Set.of(MigrationStatus.InProgress));
     if (before.isEmpty()) {
       return Outcome.TIMEOUT;
@@ -78,20 +90,10 @@ public final class SystemFeatureMigrator {
       return Outcome.DONE;
     }
 
-    final PostFeatureUpgradeResponse response;
-    try {
-      response =
-          retrier.callNonIdempotent(
-              "start the migration of the system features",
-              () -> client.migration().postFeatureUpgrade());
-    } catch (final IOException | RuntimeException e) {
-      if (!Retrier.isNonRetryableClientError(e)) {
-        throw e;
-      }
-      // a retry of the Job would fail the same way, after the indices of the group were copied
-      LOG.error("Elasticsearch rejected the migration of the system features", e);
-      return Outcome.ERROR;
-    }
+    final var response =
+        retrier.callNonIdempotent(
+            "start the migration of the system features",
+            () -> client.migration().postFeatureUpgrade());
     if (!response.accepted()) {
       LOG.error("Elasticsearch did not accept the migration of the system features: {}", response);
       return Outcome.ERROR;

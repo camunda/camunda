@@ -53,18 +53,22 @@ final class SystemFeatureMigratorTest {
       throws IOException {
     final var responses = new ArrayList<GetFeatureUpgradeStatusResponse>();
     for (final var status : Stream.concat(Stream.of(first), Stream.of(more)).toList()) {
-      final var response = mock(GetFeatureUpgradeStatusResponse.class);
-      when(response.migrationStatus()).thenReturn(status);
-      final var feature = mock(MigrationFeature.class);
-      when(feature.featureName()).thenReturn("tasks");
-      when(feature.migrationStatus()).thenReturn(status);
-      when(response.features()).thenReturn(List.of(feature));
-      responses.add(response);
+      responses.add(response(status));
     }
     when(migrationClient.getFeatureUpgradeStatus())
         .thenReturn(
             responses.getFirst(),
             responses.subList(1, responses.size()).toArray(GetFeatureUpgradeStatusResponse[]::new));
+  }
+
+  private static GetFeatureUpgradeStatusResponse response(final MigrationStatus status) {
+    final var response = mock(GetFeatureUpgradeStatusResponse.class);
+    when(response.migrationStatus()).thenReturn(status);
+    final var feature = mock(MigrationFeature.class);
+    when(feature.featureName()).thenReturn("tasks");
+    when(feature.migrationStatus()).thenReturn(status);
+    when(response.features()).thenReturn(List.of(feature));
+    return response;
   }
 
   private static ElasticsearchException failure(final int status) {
@@ -166,6 +170,20 @@ final class SystemFeatureMigratorTest {
     // given: for example a missing privilege
     statuses(MigrationNeeded);
     when(migrationClient.postFeatureUpgrade()).thenThrow(failure(403));
+
+    // when
+    final var outcome = migration.migrate();
+
+    // then
+    assertThat(outcome).isEqualTo(Outcome.ERROR);
+  }
+
+  @Test
+  void shouldReportAnErrorWhenTheStatusCannotBeReadForGood() throws IOException {
+    // given: for example a missing privilege, after Elasticsearch accepted the migration
+    final var needed = response(MigrationNeeded);
+    when(migrationClient.getFeatureUpgradeStatus()).thenReturn(needed).thenThrow(failure(403));
+    postAccepted(true);
 
     // when
     final var outcome = migration.migrate();

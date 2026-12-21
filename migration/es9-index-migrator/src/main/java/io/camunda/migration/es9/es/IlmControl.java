@@ -52,7 +52,8 @@ public final class IlmControl {
   /**
    * Stops ILM.
    *
-   * @return whether ILM is {@code STOPPED} within the bound
+   * @return whether ILM is {@code STOPPED} within the bound, and false at once when the status
+   *     cannot be read because of a client error that no retry can change
    */
   public boolean stop() throws IOException {
     retrier.call("stop ILM", () -> client.ilm().stop());
@@ -79,16 +80,25 @@ public final class IlmControl {
   }
 
   private boolean await(final LifecycleOperationMode target) throws IOException {
-    final var pending =
-        waiter.await(
-            timeout,
-            () -> {
-              final var mode =
-                  retrier
-                      .call("read the ILM status", () -> client.ilm().getStatus())
-                      .operationMode();
-              return mode == target ? Optional.empty() : Optional.of("ILM is " + mode);
-            });
+    final Optional<String> pending;
+    try {
+      pending =
+          waiter.await(
+              timeout,
+              () -> {
+                final var mode =
+                    retrier
+                        .call("read the ILM status", () -> client.ilm().getStatus())
+                        .operationMode();
+                return mode == target ? Optional.empty() : Optional.of("ILM is " + mode);
+              });
+    } catch (final IOException | RuntimeException e) {
+      if (!Retrier.isNonRetryableClientError(e)) {
+        throw e;
+      }
+      LOG.error("Elasticsearch rejected the request to read the ILM status", e);
+      return false;
+    }
     pending.ifPresent(reason -> LOG.error("{}, not {}, after {}", reason, target, timeout));
     return pending.isEmpty();
   }

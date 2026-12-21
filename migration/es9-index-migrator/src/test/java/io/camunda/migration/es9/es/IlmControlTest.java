@@ -135,6 +135,28 @@ final class IlmControlTest {
   }
 
   @Test
+  void shouldReportThatIlmIsNotStoppedWhenTheStatusCannotBeReadForGood() throws IOException {
+    // given: for example a missing privilege
+    when(ilmClient.getStatus()).thenThrow(failure(403));
+
+    // when
+    final var stopped = ilm.stop();
+
+    // then: no poll for a status that will not change
+    assertThat(stopped).isFalse();
+    verify(ilmClient).getStatus();
+  }
+
+  @Test
+  void shouldNotHideAnUnexpectedFailureOfTheStatusRead() throws IOException {
+    // given
+    when(ilmClient.getStatus()).thenThrow(failure(500));
+
+    // when / then
+    assertThatThrownBy(ilm::stop).isInstanceOf(ElasticsearchException.class);
+  }
+
+  @Test
   void shouldNotHideAnUnexpectedFailureOfTheStartRequest() throws IOException {
     // given
     when(ilmClient.start()).thenThrow(failure(500));
