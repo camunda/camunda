@@ -59,6 +59,7 @@ data:
           oidc:
             client-id: "optimize"
             client-secret: ${VALUES_OPTIMIZE_CLIENT_SECRET:}
+            client-id-claim: "client_id"
             audiences:
               - "optimize"
               - "optimize-api"
