@@ -568,10 +568,8 @@ jobs:
       ZEEBE_DISTRIBUTED_MODULES: ${{ steps.set-constants.outputs.distributed }}
       # Zeebe modules owned by the @camunda/camundaex team
       ZEEBE_CLIENT_MODULES: ${{ steps.set-constants.outputs.client }}
-      # Extra modules for skipping in general-unit-tests, these modules are used in ZEEBE_EXPORTER_MODULES instead
-      GENERAL_UT_EXTRA_SKIP_MODULES: ${{ steps.set-constants.outputs.general_ut_extra_skip }}
-      # Zeebe, Operate, Tasklist, Optimize modules that are required for a successful build
-      GENERAL_UT_DO_NOT_SKIP_MODULES: ${{ steps.set-constants.outputs.general_ut_do_not_skip }}
+      # All modules of the Zeebe UT shards above; general-unit-tests skips them
+      ZEEBE_UT_MODULES: ${{ steps.set-constants.outputs.zeebe_ut }}
       # Integration test module constants (computed dynamically from UT constants)
       # IT Distributed = ZEEBE_DISTRIBUTED_MODULES + ZEEBE_BACKUP_MODULES
       ZEEBE_IT_DISTRIBUTED_MODULES: ${{ steps.set-constants.outputs.it_distributed }}
@@ -604,9 +602,9 @@ jobs:
           # Zeebe modules owned by @camunda/camundaex
           CLIENT="':zeebe-client-java',':camunda-client-java'"
 
-          # General UT configuration
-          GENERAL_UT_EXTRA_SKIP="camunda-exporter rdbms-exporter"
-          GENERAL_UT_DO_NOT_SKIP="zeebe-bom zeebe-build-tools zeebe-parent zeebe-qa zeebe-qa-util zeebe-qa-integration-tests zeebe-qa-update-tests zeebe-root operate-qa operate-qa-util operate-qa-data-generator operate-qa-it-tests operate-qa-backup-restore-tests tasklist-qa tasklist-qa-util tasklist-it-tests tasklist-qa-backup-restore-tests tasklist-test-coverage"
+          # General UT skips the modules of all shards above, so a module runs in exactly one job.
+          # A module that is in no shard runs in General UT.
+          ZEEBE_UT="${CORE_FEATURES},${PROTOCOL},${GATEWAY},${EXPORTER},${BACKUP},${DISTRIBUTED},${CLIENT}"
 
           # ============================================================================
           # Integration Test Module Constants (computed from UT constants)
@@ -634,8 +632,7 @@ jobs:
             echo "backup=${BACKUP}"
             echo "distributed=${DISTRIBUTED}"
             echo "client=${CLIENT}"
-            echo "general_ut_extra_skip=${GENERAL_UT_EXTRA_SKIP}"
-            echo "general_ut_do_not_skip=${GENERAL_UT_DO_NOT_SKIP}"
+            echo "zeebe_ut=${ZEEBE_UT}"
 
             # IT constants
             echo "it_distributed=${IT_DISTRIBUTED}"
@@ -643,7 +640,7 @@ jobs:
             echo "it_engine=${IT_ENGINE}"
           } >> "$GITHUB_OUTPUT"
 
-  # Runs unit tests for all modules that are not Operate, Optimize, Tasklist, or Zeebe. This test will run any new modules that are added and are not included in setup-tests
+  # Runs unit tests for all modules that are not in a Zeebe UT shard and are not Optimize, Operate, or Tasklist modules. This job runs any new module that is not added to a shard in setup-tests
   general-unit-tests:
     if: needs.detect-changes.outputs.java-code-changes == 'true'
     name: "General / Unit - Back End"
@@ -675,11 +672,12 @@ jobs:
         run: echo "BUILD_OUTPUT_FILE_PATH=$(mktemp)" >> "$GITHUB_ENV"
       # shellcheck disabled because the list of modules needs to contain single quotes
       - name: Setup General UT Modules
-        run: |
-          bash .ci/scripts/ci/setup-general-ut.sh "${{ needs.setup-tests.outputs.GENERAL_UT_DO_NOT_SKIP_MODULES}}" "${{ needs.setup-tests.outputs.GENERAL_UT_EXTRA_SKIP_MODULES}}"
+        env:
+          ZEEBE_UT_MODULES: ${{ needs.setup-tests.outputs.ZEEBE_UT_MODULES }}
+        run: bash .ci/scripts/ci/setup-general-ut.sh "$ZEEBE_UT_MODULES"
       - name: Maven Test Build Unit
         shell: bash
-        # Modules in zeebe, operate, tasklist, and optimize are skipped as they have dedicated unit test jobs
+        # Modules of the Zeebe UT shards and Optimize, Operate, and Tasklist modules are skipped as they have dedicated unit test jobs
         #
         # we use the verify goal here as flaky test extraction is bound to the post-integration-test
         # phase of Maven https://maven.apache.org/guides/introduction/introduction-to-the-lifecycle.html#default-lifecycle
