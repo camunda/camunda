@@ -78,10 +78,10 @@ final class JobWorkerPollMetricsTest {
 
   @Test
   void shouldReportAPollAsCompletedBeforeTheJobsOfItsResponseRun() {
-    // given a worker whose job handler runs on the calling thread of the poll response, as with an
-    // executor that runs jobs inline
+    // given a poller that, like the real one, reports the response before it hands out the jobs,
+    // and only then calls the done callback
     final CountingJobWorkerMetrics metrics = new CountingJobWorkerMetrics();
-    final AtomicInteger pollsCompletedWhenJobRan = new AtomicInteger(-1);
+    final AtomicInteger pollsCompletedWhenJobsWouldRun = new AtomicInteger(-1);
     final JobPoller inlinePoller =
         new JobPoller() {
           @Override
@@ -103,17 +103,18 @@ final class JobWorkerPollMetricsTest {
               final Consumer<Throwable> errorCallback,
               final BooleanSupplier openSupplier) {
             responseCallback.run();
-            pollsCompletedWhenJobRan.set(metrics.pollsCompleted.get());
+            // the point where the jobs would be dispatched, possibly inline on this thread
+            pollsCompletedWhenJobsWouldRun.set(metrics.pollsCompleted.get());
             doneCallback.accept(1);
           }
         };
 
     try (final JobWorkerImpl ignored = createWorker(metrics, inlinePoller)) {
-      // when the poll gets its response, and the job runs before the done callback
+      // when the poll gets its response, and the jobs would run before the done callback
       executor.tick(POLL_INTERVAL.getSeconds(), TimeUnit.SECONDS);
 
-      // then the poll no longer counts as in flight while the job runs, and is ended only once
-      assertThat(pollsCompletedWhenJobRan).hasValue(1);
+      // then the poll no longer counts as in flight while the jobs run, and is ended only once
+      assertThat(pollsCompletedWhenJobsWouldRun).hasValue(1);
       assertThat(metrics.pollsCompleted).hasValue(1);
     }
   }
