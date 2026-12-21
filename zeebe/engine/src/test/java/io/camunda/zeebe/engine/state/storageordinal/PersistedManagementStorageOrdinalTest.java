@@ -14,7 +14,7 @@ import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
 
-final class PersistedStorageOrdinalTest {
+final class PersistedManagementStorageOrdinalTest {
 
   @Test
   void shouldWrapAllFieldsOfTheRecord() {
@@ -31,7 +31,7 @@ final class PersistedStorageOrdinalTest {
             .setClosedByStrategy("manual");
 
     // when
-    final var persisted = new PersistedStorageOrdinal().wrap(record);
+    final var persisted = new PersistedManagementStorageOrdinal().wrap(record);
 
     // then
     assertThat(persisted.getStorageOrdinal()).isEqualTo(7);
@@ -48,7 +48,7 @@ final class PersistedStorageOrdinalTest {
   void shouldCopyAllFields() {
     // given
     final var original =
-        new PersistedStorageOrdinal()
+        new PersistedManagementStorageOrdinal()
             .setStorageOrdinal(7)
             .setCreatedAt(1_000L)
             .setStatus(StorageOrdinalStatus.CLOSED)
@@ -85,12 +85,12 @@ final class PersistedStorageOrdinalTest {
   @Test
   void shouldSerializeWithDefaultStrategyFields() {
     // given
-    final var persisted = new PersistedStorageOrdinal().setStorageOrdinal(1);
+    final var persisted = new PersistedManagementStorageOrdinal().setStorageOrdinal(1);
     final var buffer = new UnsafeBuffer(new byte[persisted.getLength()]);
     persisted.write(buffer, 0);
 
     // when
-    final var readBack = new PersistedStorageOrdinal();
+    final var readBack = new PersistedManagementStorageOrdinal();
     readBack.wrap(buffer, 0, persisted.getLength());
 
     // then

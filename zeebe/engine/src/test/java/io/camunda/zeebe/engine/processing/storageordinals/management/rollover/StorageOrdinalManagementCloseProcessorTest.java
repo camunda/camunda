@@ -22,7 +22,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
-import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedManagementStorageOrdinal;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.RejectionType;
@@ -229,9 +229,9 @@ final class StorageOrdinalManagementCloseProcessorTest {
         .setIssuedByStrategyScope(SCOPE);
   }
 
-  private static PersistedStorageOrdinal stored(
+  private static PersistedManagementStorageOrdinal stored(
       final int storageOrdinal, final StorageOrdinalStatus status) {
-    return new PersistedStorageOrdinal()
+    return new PersistedManagementStorageOrdinal()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(500L)
         .setStatus(status)

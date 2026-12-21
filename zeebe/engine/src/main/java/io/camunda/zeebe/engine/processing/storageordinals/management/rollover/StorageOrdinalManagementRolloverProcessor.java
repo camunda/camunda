@@ -16,7 +16,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
-import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedManagementStorageOrdinal;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
@@ -100,7 +100,7 @@ public final class StorageOrdinalManagementRolloverProcessor
     }
 
     if (expectedActiveOrdinal != StorageOrdinalUtils.NO_STORAGE_ORDINAL) {
-      final Optional<PersistedStorageOrdinal> maybeActiveStorageOrdinal =
+      final Optional<PersistedManagementStorageOrdinal> maybeActiveStorageOrdinal =
           managementBehaviours.maybeGetStorageOrdinalRecord(activeOrdinal);
 
       if (maybeActiveStorageOrdinal.isEmpty()) {
@@ -112,7 +112,8 @@ public final class StorageOrdinalManagementRolloverProcessor
         return;
       }
 
-      final PersistedStorageOrdinal persistedActiveStorageOrdinal = maybeActiveStorageOrdinal.get();
+      final PersistedManagementStorageOrdinal persistedActiveStorageOrdinal =
+          maybeActiveStorageOrdinal.get();
       if (!StorageOrdinalStatus.ACTIVE.equals(persistedActiveStorageOrdinal.getStatus())) {
         rejectionWriter.appendRejection(
             command,
@@ -132,7 +133,7 @@ public final class StorageOrdinalManagementRolloverProcessor
     // see a change between two starts, where strategy A had the storage ordinal before the restart
     // and strategy B has it after. A storage ordinal must not be active in two scopes at the same
     // time, so this removes the active status from the other scope in this step.
-    final Optional<PersistedStorageOrdinal> maybeExistingNewOrdinal =
+    final Optional<PersistedManagementStorageOrdinal> maybeExistingNewOrdinal =
         managementBehaviours.maybeGetStorageOrdinalRecord(newOrdinal);
     maybeExistingNewOrdinal.ifPresent(
         existingNewOrdinal -> {
@@ -162,7 +163,7 @@ public final class StorageOrdinalManagementRolloverProcessor
    * moves to another scope is not active again at a time before it is closed.
    */
   private StorageOrdinalManagementRecord closeForRollover(
-      final PersistedStorageOrdinal storedOrdinal,
+      final PersistedManagementStorageOrdinal storedOrdinal,
       final StorageOrdinalManagementRecord rolloverRecord) {
     return managementBehaviours
         .closeOrdinal(

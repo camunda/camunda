@@ -16,7 +16,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
-import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedManagementStorageOrdinal;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
@@ -90,7 +90,7 @@ public final class StorageOrdinalManagementCloseProcessor
       return;
     }
 
-    final Optional<PersistedStorageOrdinal> maybeActiveStorageOrdinal =
+    final Optional<PersistedManagementStorageOrdinal> maybeActiveStorageOrdinal =
         managementBehaviours.maybeGetStorageOrdinalRecord(pendingCloseOrdinal);
 
     if (maybeActiveStorageOrdinal.isEmpty()) {
@@ -102,7 +102,8 @@ public final class StorageOrdinalManagementCloseProcessor
       return;
     }
 
-    final PersistedStorageOrdinal persistedActiveStorageOrdinal = maybeActiveStorageOrdinal.get();
+    final PersistedManagementStorageOrdinal persistedActiveStorageOrdinal =
+        maybeActiveStorageOrdinal.get();
     if (!StorageOrdinalStatus.ACTIVE.equals(persistedActiveStorageOrdinal.getStatus())) {
       rejectionWriter.appendRejection(
           command,

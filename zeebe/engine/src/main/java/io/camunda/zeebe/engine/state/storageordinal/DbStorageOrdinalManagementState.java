@@ -30,9 +30,10 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
   // prefix of the key that holds the active storage ordinal of a scope
   private static final String ACTIVE_ORDINAL_KEY_PREFIX = "ASO_";
 
-  private final ColumnFamily<DbInt, PersistedStorageOrdinal> ordinalColumnFamily;
+  private final ColumnFamily<DbInt, PersistedManagementStorageOrdinal> ordinalColumnFamily;
   private final DbInt ordinalKey = new DbInt();
-  private final PersistedStorageOrdinal persistedOrdinal = new PersistedStorageOrdinal();
+  private final PersistedManagementStorageOrdinal persistedOrdinal =
+      new PersistedManagementStorageOrdinal();
 
   private final ColumnFamily<DbString, DbInt> activeOrdinalColumnFamily;
   private final DbString activeOrdinalKey = new DbString();
@@ -93,18 +94,19 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
   }
 
   @Override
-  public Optional<PersistedStorageOrdinal> getStorageOrdinal(final int storageOrdinal) {
+  public Optional<PersistedManagementStorageOrdinal> getStorageOrdinal(final int storageOrdinal) {
     ordinalKey.wrapInt(storageOrdinal);
     return Optional.ofNullable(ordinalColumnFamily.get(ordinalKey))
-        .map(PersistedStorageOrdinal::copy);
+        .map(PersistedManagementStorageOrdinal::copy);
   }
 
   @Override
-  public List<PersistedStorageOrdinal> getActiveStorageOrdinals() {
-    final List<PersistedStorageOrdinal> persistedStorageOrdinals = new ArrayList<>();
+  public List<PersistedManagementStorageOrdinal> getActiveStorageOrdinals() {
+    final List<PersistedManagementStorageOrdinal> persistedStorageOrdinals = new ArrayList<>();
     activeOrdinalColumnFamily.forEach(
         activeOrdinal -> {
-          final PersistedStorageOrdinal storageOrdinal = ordinalColumnFamily.get(activeOrdinal);
+          final PersistedManagementStorageOrdinal storageOrdinal =
+              ordinalColumnFamily.get(activeOrdinal);
           if (storageOrdinal != null) {
             persistedStorageOrdinals.add(storageOrdinal.copy());
           }

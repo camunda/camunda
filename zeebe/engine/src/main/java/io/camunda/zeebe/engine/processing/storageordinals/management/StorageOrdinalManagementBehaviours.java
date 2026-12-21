@@ -9,7 +9,7 @@ package io.camunda.zeebe.engine.processing.storageordinals.management;
 
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategy;
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
-import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedManagementStorageOrdinal;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.time.InstantSource;
@@ -40,7 +40,7 @@ public final class StorageOrdinalManagementBehaviours {
   }
 
   /** Copies a persisted storage ordinal into a new storage ordinal record. */
-  public StorageOrdinalManagementRecord wrap(final PersistedStorageOrdinal persisted) {
+  public StorageOrdinalManagementRecord wrap(final PersistedManagementStorageOrdinal persisted) {
     return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(persisted.getStorageOrdinal())
         .setCreatedAt(persisted.getCreatedAt())
@@ -73,7 +73,7 @@ public final class StorageOrdinalManagementBehaviours {
   }
 
   /** Returns the active storage ordinals from the state, one for each scope. */
-  public List<PersistedStorageOrdinal> getActiveOrdinals() {
+  public List<PersistedManagementStorageOrdinal> getActiveOrdinals() {
     return managementState.getActiveStorageOrdinals();
   }
 
@@ -133,7 +133,8 @@ public final class StorageOrdinalManagementBehaviours {
   }
 
   /** Returns a copy of the stored storage ordinal, or empty if it is not in the state. */
-  public Optional<PersistedStorageOrdinal> maybeGetStorageOrdinalRecord(final int storageOrdinal) {
+  public Optional<PersistedManagementStorageOrdinal> maybeGetStorageOrdinalRecord(
+      final int storageOrdinal) {
     return managementState.getStorageOrdinal(storageOrdinal);
   }
 }

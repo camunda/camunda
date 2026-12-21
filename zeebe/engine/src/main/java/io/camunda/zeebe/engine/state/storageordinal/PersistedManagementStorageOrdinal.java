@@ -19,7 +19,7 @@ import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinal
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 
 /** A storage ordinal with its lifecycle data, as the engine state stores it. */
-public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
+public class PersistedManagementStorageOrdinal extends UnpackedObject implements DbValue {
 
   /** The storage ordinal property, the key for the record */
   private final IntegerProperty storageOrdinalProp = new IntegerProperty("storageOrdinal");
@@ -55,7 +55,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
   /** The short code of the strategy that closed the storage ordinal, empty before that */
   private final StringProperty closedByStrategyProp = new StringProperty("closedByStrategy", "");
 
-  public PersistedStorageOrdinal() {
+  public PersistedManagementStorageOrdinal() {
     super(8);
     declareProperty(storageOrdinalProp)
         .declareProperty(createdAtProp)
@@ -67,13 +67,14 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
         .declareProperty(closedByStrategyProp);
   }
 
-  public PersistedStorageOrdinal copy() {
-    final PersistedStorageOrdinal copy = new PersistedStorageOrdinal();
+  public PersistedManagementStorageOrdinal copy() {
+    final PersistedManagementStorageOrdinal copy = new PersistedManagementStorageOrdinal();
     copy.copyFrom(this);
     return copy;
   }
 
-  public PersistedStorageOrdinal wrap(final StorageOrdinalManagementRecord storageOrdinalRecord) {
+  public PersistedManagementStorageOrdinal wrap(
+      final StorageOrdinalManagementRecord storageOrdinalRecord) {
     setStorageOrdinal(storageOrdinalRecord.getStorageOrdinal())
         .setCreatedAt(storageOrdinalRecord.getCreatedAt())
         .setStatus(storageOrdinalRecord.getStatus())
@@ -89,7 +90,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     return storageOrdinalProp.getValue();
   }
 
-  public PersistedStorageOrdinal setStorageOrdinal(final int storageOrdinal) {
+  public PersistedManagementStorageOrdinal setStorageOrdinal(final int storageOrdinal) {
     storageOrdinalProp.setValue(storageOrdinal);
     return this;
   }
@@ -98,7 +99,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     return createdAtProp.getValue();
   }
 
-  public PersistedStorageOrdinal setCreatedAt(final long createdAt) {
+  public PersistedManagementStorageOrdinal setCreatedAt(final long createdAt) {
     createdAtProp.setValue(createdAt);
     return this;
   }
@@ -107,7 +108,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     return statusProp.getValue();
   }
 
-  public PersistedStorageOrdinal setStatus(final StorageOrdinalStatus status) {
+  public PersistedManagementStorageOrdinal setStatus(final StorageOrdinalStatus status) {
     statusProp.setValue(status);
     return this;
   }
@@ -116,7 +117,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     return transitionedAtProp.getValue();
   }
 
-  public PersistedStorageOrdinal setTransitionedAt(final long transitionedAt) {
+  public PersistedManagementStorageOrdinal setTransitionedAt(final long transitionedAt) {
     transitionedAtProp.setValue(transitionedAt);
     return this;
   }
@@ -125,7 +126,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     return bufferAsString(issuedByStrategyProp.getValue());
   }
 
-  public PersistedStorageOrdinal setIssuedByStrategy(final String issuedByStrategy) {
+  public PersistedManagementStorageOrdinal setIssuedByStrategy(final String issuedByStrategy) {
     issuedByStrategyProp.setValue(issuedByStrategy);
     return this;
   }
@@ -134,7 +135,8 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     return bufferAsString(issuedByStrategyScopeProp.getValue());
   }
 
-  public PersistedStorageOrdinal setIssuedByStrategyScope(final String issuedByStrategyScope) {
+  public PersistedManagementStorageOrdinal setIssuedByStrategyScope(
+      final String issuedByStrategyScope) {
     issuedByStrategyScopeProp.setValue(issuedByStrategyScope);
     return this;
   }
@@ -143,7 +145,8 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     return replacedStorageOrdinalProp.getValue();
   }
 
-  public PersistedStorageOrdinal setReplacedStorageOrdinal(final int replacedStorageOrdinal) {
+  public PersistedManagementStorageOrdinal setReplacedStorageOrdinal(
+      final int replacedStorageOrdinal) {
     replacedStorageOrdinalProp.setValue(replacedStorageOrdinal);
     return this;
   }
@@ -152,7 +155,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
     return bufferAsString(closedByStrategyProp.getValue());
   }
 
-  public PersistedStorageOrdinal setClosedByStrategy(final String closedByStrategy) {
+  public PersistedManagementStorageOrdinal setClosedByStrategy(final String closedByStrategy) {
     closedByStrategyProp.setValue(closedByStrategy);
     return this;
   }

@@ -23,7 +23,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
-import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedManagementStorageOrdinal;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
@@ -148,7 +148,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     final var scheduler = scheduler(true);
     onManagementPartition();
     final var active =
-        new PersistedStorageOrdinal()
+        new PersistedManagementStorageOrdinal()
             .setStorageOrdinal(11)
             .setCreatedAt(NOW - ROLLOVER_INTERVAL)
             .setTransitionedAt(NOW - ROLLOVER_INTERVAL)
@@ -178,7 +178,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     final var scheduler = scheduler(true);
     onManagementPartition();
     final var active =
-        new PersistedStorageOrdinal()
+        new PersistedManagementStorageOrdinal()
             .setStorageOrdinal(11)
             .setCreatedAt(NOW - 5 * ROLLOVER_INTERVAL)
             .setTransitionedAt(NOW - ROLLOVER_INTERVAL)
@@ -186,7 +186,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global");
     final var stored =
-        new PersistedStorageOrdinal()
+        new PersistedManagementStorageOrdinal()
             .setStorageOrdinal(22)
             .setCreatedAt(100L)
             .setTransitionedAt(200L)
@@ -277,7 +277,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     final var scheduler = scheduler(true, List.of(11));
     onManagementPartition();
     final var active =
-        new PersistedStorageOrdinal()
+        new PersistedManagementStorageOrdinal()
             .setStorageOrdinal(11)
             .setCreatedAt(NOW - 3 * ROLLOVER_INTERVAL)
             .setTransitionedAt(NOW - 3 * ROLLOVER_INTERVAL)
@@ -447,8 +447,8 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
   /**
    * An active storage ordinal of the fixed strategy that is due for a rollover at the given time.
    */
-  private static PersistedStorageOrdinal activeStorageOrdinalDueAt(final long dueTime) {
-    return new PersistedStorageOrdinal()
+  private static PersistedManagementStorageOrdinal activeStorageOrdinalDueAt(final long dueTime) {
+    return new PersistedManagementStorageOrdinal()
         .setStorageOrdinal(11)
         .setCreatedAt(dueTime - ROLLOVER_INTERVAL)
         .setTransitionedAt(dueTime - ROLLOVER_INTERVAL)
@@ -458,9 +458,9 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
   }
 
   /** An active storage ordinal that the fixed strategy does not manage. */
-  private static PersistedStorageOrdinal unmanagedActiveStorageOrdinal(
+  private static PersistedManagementStorageOrdinal unmanagedActiveStorageOrdinal(
       final int storageOrdinal, final String scope) {
-    return new PersistedStorageOrdinal()
+    return new PersistedManagementStorageOrdinal()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(NOW)
         .setStatus(StorageOrdinalStatus.ACTIVE)

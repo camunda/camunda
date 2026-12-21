@@ -7,7 +7,7 @@
  */
 package io.camunda.zeebe.engine.state.immutable;
 
-import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedManagementStorageOrdinal;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -18,7 +18,7 @@ public interface StorageOrdinalManagementState {
   /**
    * @return a copy of the stored storage ordinal, or empty if it is not in the state
    */
-  Optional<PersistedStorageOrdinal> getStorageOrdinal(int storageOrdinal);
+  Optional<PersistedManagementStorageOrdinal> getStorageOrdinal(int storageOrdinal);
 
   /**
    * Returns a copy of the stored storage ordinal that is active for each scope now. An active
@@ -26,7 +26,7 @@ public interface StorageOrdinalManagementState {
    *
    * @return the active storage ordinals, one for each scope
    */
-  List<PersistedStorageOrdinal> getActiveStorageOrdinals();
+  List<PersistedManagementStorageOrdinal> getActiveStorageOrdinals();
 
   /**
    * @return the storage ordinal that is active for the strategy scope, or empty if there is none

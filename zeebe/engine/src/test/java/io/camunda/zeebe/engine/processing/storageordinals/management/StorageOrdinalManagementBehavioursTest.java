@@ -15,7 +15,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.FixedStorageOrdinalRolloverStrategy;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategy;
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
-import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedManagementStorageOrdinal;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.time.Instant;
@@ -150,7 +150,7 @@ final class StorageOrdinalManagementBehavioursTest {
   void shouldWrapPersistedStorageOrdinalIntoRecord() {
     // given
     final var persisted =
-        new PersistedStorageOrdinal()
+        new PersistedManagementStorageOrdinal()
             .setStorageOrdinal(7)
             .setCreatedAt(1000L)
             .setStatus(StorageOrdinalStatus.CLOSED)
@@ -194,7 +194,7 @@ final class StorageOrdinalManagementBehavioursTest {
   @Test
   void shouldReturnStoredStorageOrdinalFromState() {
     // given
-    final var stored = new PersistedStorageOrdinal().setStorageOrdinal(11);
+    final var stored = new PersistedManagementStorageOrdinal().setStorageOrdinal(11);
     when(managementState.getStorageOrdinal(11)).thenReturn(Optional.of(stored));
     when(managementState.getStorageOrdinal(22)).thenReturn(Optional.empty());
 
@@ -219,7 +219,7 @@ final class StorageOrdinalManagementBehavioursTest {
   @Test
   void shouldReturnActiveOrdinalsFromState() {
     // given
-    final var active = new PersistedStorageOrdinal().setStorageOrdinal(11);
+    final var active = new PersistedManagementStorageOrdinal().setStorageOrdinal(11);
     when(managementState.getActiveStorageOrdinals()).thenReturn(List.of(active));
 
     // when

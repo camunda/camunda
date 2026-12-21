@@ -166,8 +166,8 @@ final class DbStorageOrdinalManagementStateTest {
     // then
     assertThat(result)
         .extracting(
-            PersistedStorageOrdinal::getStorageOrdinal,
-            PersistedStorageOrdinal::getIssuedByStrategyScope)
+            PersistedManagementStorageOrdinal::getStorageOrdinal,
+            PersistedManagementStorageOrdinal::getIssuedByStrategyScope)
         .containsExactlyInAnyOrder(tuple(11, GLOBAL_SCOPE), tuple(22, "4"));
   }
 
@@ -185,7 +185,9 @@ final class DbStorageOrdinalManagementStateTest {
     final var result = state.getActiveStorageOrdinals();
 
     // then
-    assertThat(result).extracting(PersistedStorageOrdinal::getStorageOrdinal).containsExactly(22);
+    assertThat(result)
+        .extracting(PersistedManagementStorageOrdinal::getStorageOrdinal)
+        .containsExactly(22);
   }
 
   @Test
@@ -205,7 +207,7 @@ final class DbStorageOrdinalManagementStateTest {
     assertThat(result).hasSize(2);
     assertThat(result.get(0)).isNotSameAs(result.get(1));
     assertThat(result)
-        .extracting(PersistedStorageOrdinal::getStorageOrdinal)
+        .extracting(PersistedManagementStorageOrdinal::getStorageOrdinal)
         .containsExactlyInAnyOrder(11, 22);
   }
 
@@ -334,7 +336,7 @@ final class DbStorageOrdinalManagementStateTest {
     // then
     assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).hasValue(22);
     assertThat(state.getActiveStorageOrdinals())
-        .extracting(PersistedStorageOrdinal::getStorageOrdinal)
+        .extracting(PersistedManagementStorageOrdinal::getStorageOrdinal)
         .containsExactly(22);
   }
 

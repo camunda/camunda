@@ -13,7 +13,7 @@ import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.Loggers;
 import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalUtils;
 import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
-import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedManagementStorageOrdinal;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
@@ -210,7 +210,8 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
       final Map<String, StorageOrdinalManagementRecord> pendingCloseOrdinalsByScope) {
     long nextRolloverDue = getDefaultNextRolloverDueAt();
 
-    for (final PersistedStorageOrdinal activeOrdinal : managementBehaviours.getActiveOrdinals()) {
+    for (final PersistedManagementStorageOrdinal activeOrdinal :
+        managementBehaviours.getActiveOrdinals()) {
       final StorageOrdinalManagementRecord activeOrdinalRecord =
           managementBehaviours.wrap(activeOrdinal);
 
@@ -318,7 +319,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
 
     final int nextOrdinal = strategy.getNextStorageOrdinal(currentActiveOrdinalRecord);
 
-    final Optional<PersistedStorageOrdinal> maybeExistingOrdinal =
+    final Optional<PersistedManagementStorageOrdinal> maybeExistingOrdinal =
         managementBehaviours.maybeGetStorageOrdinalRecord(nextOrdinal);
 
     final StorageOrdinalManagementRecord nextOrdinalRecord;
