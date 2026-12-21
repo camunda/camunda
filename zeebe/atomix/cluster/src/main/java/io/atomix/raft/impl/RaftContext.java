@@ -437,19 +437,26 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     if (!cluster.isStarted()) {
       return Either.left(new RaftError(RaftError.Type.UNAVAILABLE, "The server is not started"));
     }
-    final var rejection = rejectionOfFencedSender(request);
-    return rejection != null ? Either.left(rejection) : role.shouldAcceptRequest(request);
+    final var rejection = validateSystemPartitionSender(request);
+    if (rejection != null) {
+      return Either.left(rejection);
+    }
+    if (isSystemPartition() && request instanceof final ForceConfigureRequest force) {
+      final var invalid =
+          ReconfigurationHelper.validateForcedTarget(
+              this, force.newMembers(), force.fenced(), force.membershipVersion());
+      if (invalid != null) {
+        return Either.left(new RaftError(RaftError.Type.CONFIGURATION_ERROR, invalid));
+      }
+    }
+    return role.shouldAcceptRequest(request);
   }
 
   /**
-   * A member of the system partition rejects a poll, a vote, an append, an install, a configure and
-   * a join request of a sender that is on its fence list, before a role handles it, so that it does
-   * not update its term for it. The sender is only the member with this id and this incarnation:
-   * another incarnation of the same member is not rejected. The error is {@code FENCED} if the
-   * entry is committed in the view of this member, else {@code ILLEGAL_MEMBER_STATE}, which the
-   * sender ignores.
+   * Check the sender's incarnation before dispatch so that a rejected request cannot raise our
+   * term, reset the election timer, or cause a leader to step down.
    */
-  private RaftError rejectionOfFencedSender(final RaftRequest request) {
+  private RaftError validateSystemPartitionSender(final RaftRequest request) {
     if (!isSystemPartition()
         || !(request instanceof final AbstractRaftRequest sent)
         || !(request instanceof PollRequest
@@ -463,7 +470,27 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       return null;
     }
     final var sender = request.from();
-    if (sender == null || !cluster.isFenced(sender, sent.incarnation())) {
+    if (sender == null) {
+      return null;
+    }
+    if (!cluster.isFenced(sender, sent.incarnation())) {
+      // A demoted leader can miss the best-effort force request. Its heartbeats must not reset
+      // the election timer or change the term while the surviving voters elect a leader.
+      final var current = cluster.getConfiguration();
+      if (current != null
+          && current.force()
+          && !(request instanceof ForceConfigureRequest)
+          && !(request instanceof JoinRequest)
+          && current.newMembers().stream()
+              .noneMatch(
+                  member ->
+                      member.memberId().equals(sender)
+                          && member.incarnation() == sent.incarnation()
+                          && member.getType() == Type.ACTIVE)) {
+        return new RaftError(
+            RaftError.Type.ILLEGAL_MEMBER_STATE,
+            "Sender is not a voter of the forced configuration");
+      }
       return null;
     }
     final var type =

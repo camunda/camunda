@@ -22,6 +22,8 @@ import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.protocol.VersionedAppendRequest;
+import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
@@ -175,6 +177,110 @@ final class RaftForcedChangeTest {
   }
 
   @Test
+  void shouldForceAsTheReplacementOfAFencedPassiveMember() {
+    // given the passive caller is a new incarnation and the voters have fenced its predecessor
+    final var cluster = startClusterWithPassive(true);
+    final var caller = cluster.passive;
+    onRaftThread(
+        caller,
+        () -> {
+          caller.getContext().getCluster().setLocalIncarnation(7L);
+          return null;
+        });
+    final var target = new ArrayList<>(membersOf(cluster, Type.ACTIVE));
+    target.set(target.size() - 1, member(idOf(caller), Type.PASSIVE, 7L));
+    final var response = reconfigure(cluster.voters.getFirst(), target, List.of(), 2L);
+    final var previous = new FencedMember(idOf(caller), 0L);
+    assertThat(response.fenced()).contains(previous);
+    Awaitility.await()
+        .until(
+            () ->
+                cluster.voters.stream()
+                    .allMatch(voter -> configurationOf(voter).fenced().contains(previous)));
+
+    // when this incarnation sends the forced change
+    final var forced = caller.forceConfigure(target, List.of(previous), 3L);
+
+    // then every voter accepts the caller and the old incarnation remains fenced
+    assertThat(forced).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(caller.getContext().isFenced()).isFalse();
+    cluster.voters.forEach(voter -> assertThat(configurationOf(voter).fenced()).contains(previous));
+  }
+
+  @Test
+  void shouldRejectAnInvalidForcedQuorumBeforeChangingTheLeader() {
+    // given a leader whose own acknowledgement would be the only one required
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var before = configurationOf(leader);
+    final var id = idOf(leader);
+
+    // when the target has no voter, a different incarnation, or a fenced voter
+    final var noVoter = leader.forceConfigure(List.of(member(id, Type.PASSIVE, 0)), List.of(), 1);
+    final var wrongLife = leader.forceConfigure(List.of(member(id, Type.ACTIVE, 7)), List.of(), 1);
+    final var fenced =
+        leader.forceConfigure(
+            List.of(member(id, Type.ACTIVE, 0)), List.of(new FencedMember(id, 0)), 1);
+
+    // then none is installed or acknowledged
+    for (final var result : List.of(noVoter, wrongLife, fenced)) {
+      assertThat(result)
+          .failsWithin(Duration.ofSeconds(5))
+          .withThrowableThat()
+          .withRootCauseInstanceOf(IllegalStateException.class);
+    }
+    assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    assertThat(configurationOf(leader)).isSameAs(before);
+  }
+
+  @Test
+  void shouldRejectHeartbeatsAndVotesFromOutsideTheForcedVoterIncarnations() {
+    // given a leader that missed the force and is now passive in the survivors' view
+    final var all = startCluster(true, ID1, ID2, ID3);
+    final var oldLeader = awaitLeader(all);
+    final var voters = all.stream().filter(server -> server != oldLeader).toList();
+    final var caller = voters.getFirst();
+    final var other = voters.getLast();
+    voters.forEach(voter -> voter.disallowCampaigning().join());
+    protocols.get(idOf(caller)).disconnect(idOf(oldLeader));
+    final var members =
+        List.of(
+            member(idOf(oldLeader), Type.PASSIVE, 0),
+            member(idOf(caller), Type.ACTIVE, 0),
+            member(idOf(other), Type.ACTIVE, 0));
+    caller.forceConfigure(members, List.of(), 2).orTimeout(5, TimeUnit.SECONDS).join();
+    final var term = caller.getTerm();
+
+    // when the missing leader sends a heartbeat and a different incarnation campaigns
+    final var heartbeat =
+        VersionedAppendRequest.builder()
+            .withVersion(2)
+            .withTerm(term + 10)
+            .withLeader(idOf(oldLeader))
+            .withPrevLogIndex(0)
+            .withPrevLogTerm(0)
+            .withEntries(List.of())
+            .withCommitIndex(0)
+            .build();
+    final var candidate =
+        VoteRequest.builder()
+            .withCandidate(idOf(other))
+            .withTerm(term + 11)
+            .withLastLogIndex(100)
+            .withLastLogTerm(term + 10)
+            .build();
+    candidate.stampIncarnation(7L);
+    final var append = protocols.get(idOf(oldLeader)).append(idOf(caller), heartbeat).join();
+    final var vote = protocols.get(idOf(other)).vote(idOf(caller), candidate).join();
+
+    // then neither may change the term or keep the survivors following the old leader
+    assertThat(append.error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(vote.error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(caller.getTerm()).isEqualTo(term);
+    assertThat(configurationOf(caller).force()).isTrue();
+  }
+
+  @Test
   void shouldAddTheFenceEntriesToTheOwnOnesAndNeverRemoveOne() {
     // given a fence entry that the voters have from a change
     final var cluster = startClusterWithPassive(true);
@@ -254,6 +360,37 @@ final class RaftForcedChangeTest {
     assertThat(configurationOf(leader).force()).isFalse();
     assertThat(reconfigure(leader, members, List.of(), 4L).status()).isEqualTo(Status.ERROR);
     assertThat(configurationOf(leader).fenced()).containsExactly(fence);
+  }
+
+  @Test
+  void shouldRejectADelayedForceAfterANewerNormalChange() {
+    // given the leader has left a forced configuration and installed a newer membership version
+    final var cluster = startClusterWithPassive(true);
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var caller = cluster.passive;
+    caller.forceConfigure(members, List.of(), 2).orTimeout(10, TimeUnit.SECONDS).join();
+    final var leader = awaitLeader(cluster.voters);
+    assertThat(reconfigure(leader, members, List.of(), 3).status()).isEqualTo(Status.OK);
+    final var before = configurationOf(leader);
+    final var term = leader.getTerm();
+
+    // when an old force arrives late, even with a higher term
+    final var stale =
+        ForceConfigureRequest.builder()
+            .from(idOf(caller))
+            .withTerm(term + 1)
+            .withIndex(before.index() - 1)
+            .withTime(System.currentTimeMillis())
+            .withMembershipVersion(2)
+            .withNewMembers(new HashSet<>(members))
+            .build();
+    final var answer = protocols.get(idOf(caller)).forceConfigure(idOf(leader), stale).join();
+
+    // then the old request neither steps the leader down nor replaces the configuration
+    assertThat(answer.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    assertThat(leader.getTerm()).isEqualTo(term);
+    assertThat(configurationOf(leader)).isSameAs(before);
   }
 
   @Test
@@ -486,25 +623,9 @@ final class RaftForcedChangeTest {
   }
 
   private RaftServer awaitLeader(final List<RaftServer> candidates) {
-    final var leader = new AtomicReference<RaftServer>();
-    Awaitility.await("a leader is elected")
-        .atMost(Duration.ofSeconds(30))
-        .until(
-            () -> {
-              candidates.stream()
-                  .filter(server -> server.getRole() == Role.LEADER)
-                  .findAny()
-                  .ifPresent(leader::set);
-              return leader.get() != null;
-            });
-    Awaitility.await("the leader is ready")
-        .atMost(Duration.ofSeconds(20))
-        .until(
-            () ->
-                leader.get().getContext().getRaftRole() instanceof LeaderRole
-                    && leader.get().isLeader());
-    appendEntry(leader.get()).orTimeout(10, TimeUnit.SECONDS).join();
-    return leader.get();
+    final var leader = RaftTestLeader.await(candidates);
+    appendEntry(leader).orTimeout(10, TimeUnit.SECONDS).join();
+    return leader;
   }
 
   private ReconfigureResponse reconfigure(
