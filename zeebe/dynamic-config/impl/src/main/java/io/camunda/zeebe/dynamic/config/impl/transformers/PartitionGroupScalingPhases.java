@@ -24,6 +24,7 @@ import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.PartitionGroupPhas
 import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.Phase;
 import io.camunda.zeebe.dynamic.config.util.ConfigurationUtil;
 import io.camunda.zeebe.dynamic.config.util.RoundRobinPartitionDistributor;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.util.Either;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -239,6 +240,14 @@ final class PartitionGroupScalingPhases {
           new InvalidRequest(
               "New partition count [%d] of physical tenant '%s' must be greater than or equal to its current partition count [%d]"
                   .formatted(targetPartitionCount, targetGroupId, currentPartitionCount)));
+    }
+    if (targetPartitionCount > Protocol.MAXIMUM_PARTITIONS) {
+      // Checked before the new partitions are listed: planning an unbounded count exhausts the heap
+      // or keeps the coordinator busy, also for a dry run.
+      return Optional.of(
+          new InvalidRequest(
+              "New partition count [%d] of physical tenant '%s' must not exceed %d"
+                  .formatted(targetPartitionCount, targetGroupId, Protocol.MAXIMUM_PARTITIONS)));
     }
     if (replicationFactor <= 0) {
       return Optional.of(
