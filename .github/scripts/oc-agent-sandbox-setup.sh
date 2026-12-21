@@ -142,9 +142,14 @@ sha256sum "${repo}/.git/config" | sudo tee /etc/oc-agent/git-config.sha256 >/dev
 
 # Claude Code's user may write the workspace, outside .git and node_modules,
 # but not the top directory, where it could swap .git for one of its own.
-# Symlinks are skipped, since setfacl would change what they point to.
+# Symlinks are skipped, since setfacl would change what they point to. Default
+# entries let each writer keep access to what the other creates: agent-git
+# switch recreates files as the runner. The top directory gets them alone.
+runner=$(id -un)
 sudo find "$repo" -xdev -mindepth 1 \( -path "${repo}/.git" -o -name node_modules \) -prune \
-  -o ! -type l -exec setfacl -m u:oc-claude:rwX {} +
+  -o -type d -exec setfacl -m "u:oc-claude:rwX,d:u:oc-claude:rwX,d:u:${runner}:rwX" {} + \
+  -o -type f -exec setfacl -m u:oc-claude:rwX {} +
+sudo setfacl -m "d:u:oc-claude:rwX,d:u:${runner}:rwX" "$repo"
 
 # DNS is refused even on loopback: the local resolver would forward a query,
 # and with it whatever the query name carries.

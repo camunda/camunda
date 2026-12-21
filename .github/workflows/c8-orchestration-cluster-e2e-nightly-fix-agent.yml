@@ -175,6 +175,9 @@ jobs:
             exit 1
           fi
           if [ "$MEMORY_OUTCOME" = "success" ]; then
+            # Claude Code's user cannot enter the runner's home, so it reads a root-owned copy.
+            sudo install -d -o root -g root -m 755 /opt/oc-agent-runbook
+            tar -C eng-kit-memory --exclude=.git -cf - . | sudo tar -xf - --no-same-owner -C /opt/oc-agent-runbook
             echo "sha=$(git -C eng-kit-memory rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::camunda/eng-kit-memory could not be read, so the agent routes with .codeowners only"
@@ -319,7 +322,7 @@ jobs:
           fi
           routing_note="The routing runbook is not available in this run: route with .codeowners only."
           if [ -n "$ROUTING_RUNBOOK_SHA" ]; then
-            routing_note="The routing runbook is checked out read-only at ${GITHUB_WORKSPACE}/eng-kit-memory (camunda/eng-kit-memory at ${ROUTING_RUNBOOK_SHA})."
+            routing_note="The routing runbook is checked out read-only at /opt/oc-agent-runbook (camunda/eng-kit-memory at ${ROUTING_RUNBOOK_SHA})."
           fi
 
           prompt=$(cat <<EOF
@@ -362,7 +365,7 @@ jobs:
           # command that could run or write something it chose goes through agent-ro,
           # which runs it as the sandbox user.
           allowed=(
-            "Read(/${WS_DIR}/**)" "Read(/${GITHUB_WORKSPACE}/eng-kit-memory/**)"
+            "Read(/${WS_DIR}/**)" "Read(//opt/oc-agent-runbook/**)"
             "Read(//tmp/nightly-artifacts/**)" "Read(//tmp/nightly-logs/**)"
             "Read(//tmp/nightly-history/**)" "Read(//tmp/test_specs.json)"
             "Read(//tmp/open-bugs.json)" "Read(//tmp/existing-pr.diff)"

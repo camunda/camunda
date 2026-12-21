@@ -511,7 +511,17 @@ jobs:
       - name: Stop verify environment
         if: ${{ always() && steps.plan.outputs.run == 'true' }}
         working-directory: ${{ env.SUITE_DIR }}
-        run: ./scripts/stop-verify-env.sh || true
+        # The staged copy sits in the checkout Claude Code's user may write, and
+        # this step runs it as the runner: only main's, with that user stopped.
+        run: |
+          sudo pkill -KILL -U oc-claude || true
+          sudo pkill -KILL -U agent || true
+          if [ ! -L scripts ] && [ ! -L scripts/stop-verify-env.sh ] \
+             && cmp -s "${GITHUB_WORKSPACE}/${SUITE_PATH}/scripts/stop-verify-env.sh" scripts/stop-verify-env.sh; then
+            ./scripts/stop-verify-env.sh || true
+          else
+            echo "::warning::scripts/stop-verify-env.sh changed during the run, so it is not run; the runner is discarded with the stack"
+          fi
 
       - name: Collect the agent output
         if: always()
