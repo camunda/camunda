@@ -12,6 +12,8 @@ import io.camunda.secretstore.SecretStore;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A {@link SecretStore} backed by a HashiCorp Vault KV secrets engine.
@@ -22,21 +24,27 @@ import java.util.Set;
  * reference is a field of one entry). Every call to Vault goes through the store's one {@link
  * HashiCorpVaultClients}, closed with the store.
  *
- * <p>Signing in and reading Vault are not implemented yet (camunda/camunda#67230,
- * camunda/camunda#67231): until then {@link #resolve} reports every name as not found and {@link
- * #list} returns no names.
+ * <p>The store signs in in the background, with its own {@link HashiCorpVaultSession}; until that
+ * has worked, {@link #resolve} and {@link #list} throw {@link
+ * io.camunda.secretstore.SecretStoreUnavailableException}. Reading Vault is not implemented yet
+ * (camunda/camunda#71205): once signed in, {@link #resolve} reports every name as not found and
+ * {@link #list} returns no names.
  *
- * <p>This class is thread-safe: it and its resolvers keep no mutable state.
+ * <p>This class is thread-safe: it and its resolvers keep no mutable state of their own.
  */
 public final class HashiCorpVaultSecretStore implements SecretStore {
 
   private final HashiCorpVaultSecretResolver resolver;
   private final HashiCorpVaultClients clients;
+  private final HashiCorpVaultSession session;
 
   HashiCorpVaultSecretStore(
-      final HashiCorpVaultSecretResolver resolver, final HashiCorpVaultClients clients) {
+      final HashiCorpVaultSecretResolver resolver,
+      final HashiCorpVaultClients clients,
+      final HashiCorpVaultSession session) {
     this.resolver = resolver;
     this.clients = clients;
+    this.session = session;
   }
 
   /**
@@ -46,20 +54,34 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
    *     certificate
    */
   public static HashiCorpVaultSecretStore fromConfig(final HashiCorpVaultStoreConfig config) {
+    return fromConfig(config, System::getenv);
+  }
+
+  /**
+   * @param environment where {@code secretIdEnv} and {@code tokenEnv} are read from
+   */
+  static HashiCorpVaultSecretStore fromConfig(
+      final HashiCorpVaultStoreConfig config,
+      final Function<String, @Nullable String> environment) {
     final HashiCorpVaultSecretResolver resolver =
         config.containerPath() != null
             ? new ContainerSecretResolver()
             : new OneByOneSecretResolver();
-    return new HashiCorpVaultSecretStore(resolver, new HashiCorpVaultClients(config));
+    final var clients = new HashiCorpVaultClients(config);
+    final var session = new HashiCorpVaultSession(config, clients, environment);
+    session.start();
+    return new HashiCorpVaultSecretStore(resolver, clients, session);
   }
 
   @Override
   public Map<String, SecretResolutionResult> resolve(final Set<String> names) {
+    session.client();
     return resolver.resolve(names);
   }
 
   @Override
   public List<String> list() {
+    session.client();
     return resolver.list();
   }
 
@@ -70,6 +92,7 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
 
   @Override
   public void close() {
+    session.close();
     clients.close();
   }
 }

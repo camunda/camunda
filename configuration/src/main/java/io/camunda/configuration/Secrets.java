@@ -1395,10 +1395,11 @@ public class Secrets {
     private @Nullable String caBundlePath;
 
     /**
-     * Upper bound on connecting to Vault and on waiting for each answer's headers; reading an
-     * answer's body is not bounded. The background secret resolution calls the store from an
-     * IO-bound actor thread shared with every partition's exporter, so a long call there stalls
-     * exporting broker-wide (camunda/camunda#62869). Must be positive. Defaults to 5 seconds.
+     * How long a call to Vault is waited for, reading the whole answer included: past it the caller
+     * stops waiting and requests an interrupt of the call. The background secret resolution calls
+     * the store from an IO-bound actor thread shared with every partition's exporter, so a long
+     * call there stalls exporting broker-wide (camunda/camunda#62869). Must be positive. Defaults
+     * to 5 seconds.
      */
     private Duration callTimeout = DEFAULT_CALL_TIMEOUT;
 

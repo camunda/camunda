@@ -2105,10 +2105,10 @@ camunda: # Type: io.camunda.configuration.Camunda
         # A PEM file with the CA certificates to trust for {@link #address}, instead of the JVM's. Not set by
         # default, so the JVM's are used.
         ca-bundle-path: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_CABUNDLEPATH
-        # Upper bound on connecting to Vault and on waiting for each answer's headers; reading an answer's
-        # body is not bounded. The background secret resolution calls the store from an IO-bound actor thread
-        # shared with every partition's exporter, so a long call there stalls exporting broker-wide
-        # (camunda/camunda#62869). Must be positive. Defaults to 5 seconds.
+        # How long a call to Vault is waited for, reading the whole answer included: past it the caller stops
+        # waiting and requests an interrupt of the call. The background secret resolution calls the store from
+        # an IO-bound actor thread shared with every partition's exporter, so a long call there stalls
+        # exporting broker-wide (camunda/camunda#62869). Must be positive. Defaults to 5 seconds.
         call-timeout: null # Type: Duration, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_CALLTIMEOUT
         # Opt-in: when set, every reference is a field of this one entry, under {@link #pathPrefix}, instead
         # of its own entry. The same rules as {@link #mount}. Not set by default.
