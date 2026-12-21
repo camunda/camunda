@@ -12,6 +12,22 @@ The coordinator does not call the share-aware planner yet. The existing additive
 use the same [replica selector][selector], but still rank brokers by replica count, then leader
 count. Round robin is unchanged.
 
+## Terms
+
+- **Retained layout**: replicas from the current placement that stay on brokers in the desired zone,
+  trimmed to the desired replication factor.
+- **Missing replica**: a partition slot that still needs a host after retaining existing replicas.
+- **Repair move**: relocates one replica from an over-capacity host to a destination that can absorb
+  its share. Repair is mandatory.
+- **Balance move**: relocates one replica to improve load balance after capacity is satisfied. Balance
+  is optional.
+- **Greedy reference**: a layout built from scratch used to set the balance targets. It may exceed
+  capacity for scoring purposes but is never returned as a target.
+- **Coverage**: the number of non-empty brokers reached by a layout, compared with the number of
+  replicas or brokers, whichever is smaller.
+- **Candidate evaluation**: one partition examined while looking for a repair or balance move. The
+  search has a fixed budget of these evaluations per zone.
+
 ## How the planner chooses brokers
 
 Each replica reserves its tenant's CPU share, including followers that might become leaders.
