@@ -6,10 +6,14 @@ Usage: unskip-confirm-markers.py <plan-json> <meta-json> <patch> <baseline-resul
 
 Prints a JSON list with one {path, line, outcome, resolved, note} per marker of
 the plan; a marker resolved by this cell's change also carries its test, and
-one resolved by an earlier repair the commit that holds it. The agent's word on a marker is not evidence: a marker it reports as
-unskipped is resolved only when the change was pushed, the run on it is green,
-the change touches the marker's file and a test newly run on the change is the
-marker's own test. That test is either
+one resolved by an earlier repair the commit that holds it.
+
+The agent's word on a marker is not evidence: a marker it reports as unskipped
+is resolved only when the change was pushed, the run on it is green, the change
+touches the marker's file and a test newly run, and green, on the change is the
+marker's own test. <after-verdict> "green" means the whole run on the change;
+the publish job passes it when it only asks which tests to record, each of
+which must still be green itself. That test is either
   - the nearest one declared above the marker, as moved by the patch, when the
     baseline already listed it and the patch removes the marker's own line, a
     live (not commented-out) skip or fixme call, or
@@ -206,7 +210,7 @@ def main():
                 candidates += [s for s in in_file if c <= s["line"] < c + d and s["title"]
                                and s["title"] in declared]
             for s in candidates:
-                if s in newly and s["key"] not in used:
+                if s in newly and s["green"] and s["key"] not in used:
                     used.add(s["key"])
                     confirmed, test = True, s["key"]
                     break

@@ -241,8 +241,10 @@ if [ "$run" = "true" ] && [ -s "$patch" ]; then
        || { [ "$after" = "red" ] && report_ok "$baseline_results" && [ "$after_failed" -lt "$baseline_failed" ]; }; then
     reason_file=$(mktemp)
     sha_file=$(mktemp)
+    # A change pushed because it fails less can still restore a marker's test;
+    # each test recorded must be green itself, while this cell reads partial.
     evidence_lines=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patch" \
-        "$baseline_results" "$after_results" true "$after" "$history_file" \
+        "$baseline_results" "$after_results" true green "$history_file" \
       | jq -r '.[] | select(.test) | "Unskip-Marker: " + ({path, line, file: .test.file, titles: .test.titles}
                | tojson | gsub("@"; "\\u0040") | gsub("#"; "\\u0023") | gsub("/"; "\\u002f"))')
     if (publish_patch); then

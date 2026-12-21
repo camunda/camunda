@@ -236,3 +236,21 @@ def test_evidence_with_escaped_references_restores_the_exact_test(tmp_path):
     result = confirm(tmp_path, [12], [], NO_CHANGE, report((title, 10, "expected")),
                      {}, pushed="false", verdict="", history=[commit])
     assert result[0]["resolved"] is True
+
+
+def test_a_restored_test_that_fails_does_not_resolve_its_marker(tmp_path):
+    result = confirm(tmp_path, [12], [12], CONDITIONAL,
+                     report(("m", 10, "skipped")), report(("m", 10, "unexpected")))
+    assert result[0]["resolved"] is False
+    assert "test" not in result[0]
+
+
+def test_a_partial_push_records_a_marker_test_that_passes_on_its_own(tmp_path):
+    # The publish job asks with "green" for the evidence; the cell's own run is red elsewhere.
+    after = report(("m", 10, "expected"), ("other", 30, "unexpected"))
+    evidence = confirm(tmp_path, [12], [12], CONDITIONAL,
+                       report(("m", 10, "skipped"), ("other", 30, "unexpected")), after)
+    assert evidence[0]["test"] == {"file": "operate/x.spec.ts", "titles": ["m"]}
+    verdict = confirm(tmp_path, [12], [12], CONDITIONAL,
+                      report(("m", 10, "skipped"), ("other", 30, "unexpected")), after, verdict="red")
+    assert verdict[0]["resolved"] is False
