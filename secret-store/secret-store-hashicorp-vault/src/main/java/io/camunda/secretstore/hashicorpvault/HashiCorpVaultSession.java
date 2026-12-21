@@ -218,9 +218,10 @@ final class HashiCorpVaultSession implements AutoCloseable {
 
   private Vault signIn() {
     return switch (config.authMethod()) {
-      case APPROLE ->
-          clients.loginWithAppRole(
-              role(), credential("secret_id", config.secretIdFile(), config.secretIdEnv()));
+      case APPROLE -> {
+        final var secretId = credential("secret_id", config.secretIdFile(), config.secretIdEnv());
+        yield clients.loginWithAppRole(role(), secretId);
+      }
       case KUBERNETES ->
           clients.loginWithKubernetes(
               role(), credential("service account token", config.jwtPath(), null));
