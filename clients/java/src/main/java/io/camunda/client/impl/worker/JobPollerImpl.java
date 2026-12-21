@@ -43,6 +43,7 @@ public final class JobPollerImpl implements JobPoller {
   private int maxJobsToActivate;
 
   private Consumer<ActivatedJob> jobConsumer;
+  private Runnable responseCallback;
   private IntConsumer doneCallback;
   private Consumer<Throwable> errorCallback;
   private int activatedJobs;
@@ -87,10 +88,26 @@ public final class JobPollerImpl implements JobPoller {
       final IntConsumer doneCallback,
       final Consumer<Throwable> errorCallback,
       final BooleanSupplier openSupplier) {
+    poll(maxJobsToActivate, jobConsumer, () -> {}, doneCallback, errorCallback, openSupplier);
+  }
+
+  /**
+   * @param responseCallback runs when the response arrives, before any job is consumed
+   * @see #poll(int, Consumer, IntConsumer, Consumer, BooleanSupplier)
+   */
+  @Override
+  public void poll(
+      final int maxJobsToActivate,
+      final Consumer<ActivatedJob> jobConsumer,
+      final Runnable responseCallback,
+      final IntConsumer doneCallback,
+      final Consumer<Throwable> errorCallback,
+      final BooleanSupplier openSupplier) {
     reset();
 
     this.maxJobsToActivate = maxJobsToActivate;
     this.jobConsumer = jobConsumer;
+    this.responseCallback = responseCallback;
     this.doneCallback = doneCallback;
     this.errorCallback = errorCallback;
     this.openSupplier = openSupplier;
@@ -148,6 +165,9 @@ public final class JobPollerImpl implements JobPoller {
   }
 
   private void onPollResponse(final List<ActivatedJob> jobs) {
+    // before dispatching: an executor that runs jobs on the calling thread holds this thread for as
+    // long as the job handlers run, and the poll must not be reported as waiting for that long
+    reportResponse();
     activatedJobs += jobs.size();
     jobs.forEach(this::dispatch);
     if (activatedJobs > 0) {
@@ -157,6 +177,19 @@ public final class JobPollerImpl implements JobPoller {
       LOG.trace("No jobs activated for worker {} and job type {}", workerName, jobType);
     }
     doneCallback.accept(activatedJobs);
+  }
+
+  /** Never throws, for the same reason as {@link #dispatch(ActivatedJob)}. */
+  private void reportResponse() {
+    try {
+      responseCallback.run();
+    } catch (final Throwable e) {
+      LOG.warn(
+          "Failed to report the response of a poll for worker {} and job type {}",
+          workerName,
+          jobType,
+          e);
+    }
   }
 
   /**
