@@ -166,8 +166,7 @@ public final class PrepareExecutor {
         }
       } else if (inspector.isClosed(name)) {
         blockers.add(
-            ReasonCode.UNRECOVERABLE_SWAP.with(
-                name + " is closed, so its copy cannot be continued"));
+            ReasonCode.CLOSED_INDEX.with(name + " is closed, so its copy cannot be continued"));
       }
     }
     return blockers;

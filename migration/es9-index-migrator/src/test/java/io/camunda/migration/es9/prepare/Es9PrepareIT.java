@@ -259,7 +259,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     // then
     assertThat(blockedReason(result))
         .contains(
-            ReasonCode.UNRECOVERABLE_SWAP.with(
+            ReasonCode.CLOSED_INDEX.with(
                 COPY_OF_COPIED_OC + " is closed, so its copy cannot be continued"));
   }
 
