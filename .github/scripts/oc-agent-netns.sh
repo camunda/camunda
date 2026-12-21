@@ -61,5 +61,5 @@ fcntl.ioctl(socket.socket(), 0x8914, struct.pack(\"16sH\", b\"lo\", 0x1 | 0x8 | 
   done
   kill "$bridge" 2>/dev/null
   # Nothing Claude Code started may outlive it.
-  pkill -KILL -U oc-claude 2>/dev/null
+  /usr/libexec/oc-agent/oc-agent-kill oc-claude || rc=1
   exit "$rc"' oc-agent-netns "$sock" "$@"

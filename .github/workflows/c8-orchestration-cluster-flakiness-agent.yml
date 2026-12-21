@@ -399,8 +399,10 @@ jobs:
           # credential scan: stderr goes to a private runner file never uploaded.
           (umask 077 && : >> "$RUNNER_TEMP/export-stderr.log")
           exec 2>>"$RUNNER_TEMP/export-stderr.log"
-          # Nothing the sandbox user started may still be changing what is read here.
-          /usr/libexec/oc-agent/oc-agent-kill || { echo "::error::processes of the sandbox user survived the agent run"; exit 1; }
+          # Nothing either user started may still be changing what is read here.
+          for user in oc-claude agent; do
+            /usr/libexec/oc-agent/oc-agent-kill "$user" || { echo "::error::processes of ${user} survived the agent run"; exit 1; }
+          done
           git -C "$WS_DIR" add -A
           # Written straight to RUNNER_TEMP, which the sandbox user cannot reach.
           stage="$RUNNER_TEMP/agent-artifact/flaky-agent-iter${ITERATION}"

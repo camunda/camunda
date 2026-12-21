@@ -461,6 +461,10 @@ jobs:
           # credential scan: stderr goes to a private runner file never uploaded.
           (umask 077 && : >> "$RUNNER_TEMP/export-stderr.log")
           exec 2>>"$RUNNER_TEMP/export-stderr.log"
+          # Nothing either user started may still be changing what is read here.
+          for user in oc-claude agent; do
+            /usr/libexec/oc-agent/oc-agent-kill "$user" || { echo "::error::processes of ${user} survived the agent run"; exit 1; }
+          done
           git -C "$WS_DIR" ls-files --others --ignored --exclude-standard --directory -z -- "$SUITE_PATH" \
             | sort -z > "$RUNNER_TEMP/ignored-after"
           if ! cmp -s "$RUNNER_TEMP/ignored-before" "$RUNNER_TEMP/ignored-after"; then
@@ -510,18 +514,9 @@ jobs:
 
       - name: Stop verify environment
         if: ${{ always() && steps.plan.outputs.run == 'true' }}
-        working-directory: ${{ env.SUITE_DIR }}
-        # The staged copy sits in the checkout Claude Code's user may write, and
-        # this step runs it as the runner: only main's, with that user stopped.
-        run: |
-          sudo pkill -KILL -U oc-claude || true
-          sudo pkill -KILL -U agent || true
-          if [ ! -L scripts ] && [ ! -L scripts/stop-verify-env.sh ] \
-             && cmp -s "${GITHUB_WORKSPACE}/${SUITE_PATH}/scripts/stop-verify-env.sh" scripts/stop-verify-env.sh; then
-            ./scripts/stop-verify-env.sh || true
-          else
-            echo "::warning::scripts/stop-verify-env.sh changed during the run, so it is not run; the runner is discarded with the stack"
-          fi
+        # Not stop-verify-env.sh: it reads its PID file and Compose files from the
+        # checkout Claude Code's user may write. The runner is discarded after the job.
+        run: docker ps -aq | xargs -r docker rm -f -v > /dev/null 2>&1 || true
 
       - name: Collect the agent output
         if: always()

@@ -494,3 +494,10 @@ def test_the_sudo_rules_parse(tmp_path):
     rules.write_text(SUDOERS.replace("@RUNNER@", "runner"))
     result = subprocess.run(["/usr/sbin/visudo", "-cqf", str(rules)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_the_kill_helper_takes_only_the_two_sandbox_users():
+    script = Path(__file__).with_name("oc-agent-kill.sh")
+    for user in ("root", "runner", "-1"):
+        result = subprocess.run(["bash", str(script), user], capture_output=True, text=True)
+        assert result.returncode == 2, user
