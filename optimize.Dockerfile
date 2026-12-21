@@ -6,7 +6,7 @@ ARG BASE_DIGEST="sha256:a347d52285f7eac8e42a94f536c107a51d08fbab6692e3cf8934fb27
 # base images like this instead on your own risk.
 # Simply pass `--build-arg BASE=public` in order to build with the Temurin JDK.
 ARG BASE_IMAGE_PUBLIC="eclipse-temurin:21.0.13.1_2-jre-noble"
-ARG BASE_DIGEST_PUBLIC="sha256:db4cf61361c5cea7f09b6bbfecfc909f5be488e00f8fb03a17c4426df1e05a25"
+ARG BASE_DIGEST_PUBLIC="sha256:24993b031606539deb2743c4623a63285995177fcabbf8f99378a241dddab5f7"
 ARG BASE="hardened"
 
 ### Base Application Image ###
