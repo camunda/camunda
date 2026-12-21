@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Queue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
@@ -40,9 +41,9 @@ public class ActorTask {
           AtomicReferenceFieldUpdater.newUpdater(
               ActorTask.class, ActorLifecyclePhase.class, "lifecyclePhase");
 
-  // Start with a completed future to allow closing unscheduled tasks. The future is reset to
-  // uncompleted in `onTaskScheduled`.
-  public final CompletableActorFuture<Void> closeFuture = CompletableActorFuture.completed();
+  // Start with a completed future to allow closing unscheduled tasks. The future is replaced with
+  // an uncompleted future when the task is scheduled.
+  public volatile CompletableActorFuture<Void> closeFuture = CompletableActorFuture.completed();
   final Actor actor;
   ActorJob currentJob;
   boolean shouldYield;
@@ -65,6 +66,7 @@ public class ActorTask {
   private ActorMetricsScoped metrics = ActorMetricsScoped.NOOP;
   // never reset: FAILED is terminal, so a failed task is never scheduled again
   private boolean resumedAfterFailure;
+  private final AtomicBoolean hasBeenScheduled = new AtomicBoolean();
 
   public ActorTask(final Actor actor) {
     this.actor = actor;
@@ -76,20 +78,13 @@ public class ActorTask {
 
   /** called when the task is initially scheduled. */
   public ActorFuture<Void> onTaskScheduled(final ActorThreadGroup actorThreadGroup) {
+    if (lifecyclePhase != ActorLifecyclePhase.CLOSED
+        || !hasBeenScheduled.compareAndSet(false, true)) {
+      throw new IllegalStateException("ActorTask cannot be scheduled again!");
+    }
+
     this.actorThreadGroup = actorThreadGroup;
-    // reset previous state to allow re-scheduling
-    closeFuture.close();
-    closeFuture.setAwaitingResult();
-
-    jobClosingTaskFuture.close();
-    jobClosingTaskFuture.setAwaitingResult();
-
-    startingFuture.close();
-    startingFuture.setAwaitingResult();
-
-    jobStartingTaskFuture.close();
-    jobStartingTaskFuture.setAwaitingResult();
-
+    closeFuture = new CompletableActorFuture<>();
     submittedJobs = new ManyToOneConcurrentLinkedQueue<>();
     fastLaneJobs = new ArrayDeque<>();
     lifecyclePhase = ActorLifecyclePhase.STARTING;

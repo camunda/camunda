@@ -35,7 +35,7 @@ import java.util.function.Supplier;
 import org.agrona.concurrent.ManyToOneConcurrentLinkedQueue;
 import org.jspecify.annotations.Nullable;
 
-/** Completable future implementation that is garbage free and reusable */
+/** Completable future implementation that is garbage free */
 public final class CompletableActorFuture<V extends @Nullable Object> implements ActorFuture<V> {
   private static final FatalErrorHandler FATAL_ERROR_HANDLER =
       FatalErrorHandler.withLogger(Loggers.ACTOR_LOGGER);
@@ -45,7 +45,6 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
   private static final int COMPLETING = 2;
   private static final int COMPLETED = 3;
   private static final int COMPLETED_EXCEPTIONALLY = 4;
-  private static final int CLOSED = 5;
 
   static {
     try {
@@ -64,11 +63,11 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
       blockedCallbacks = new ManyToOneConcurrentLinkedQueue<>();
 
   private final ReentrantLock completionLock = new ReentrantLock();
-  private volatile int state = CLOSED;
+  private volatile int state = AWAITING_RESULT;
   private @Nullable Condition isDoneCondition;
 
   public CompletableActorFuture() {
-    setAwaitingResult();
+    isDoneCondition = completionLock.newCondition();
   }
 
   private CompletableActorFuture(final V value) {
@@ -89,11 +88,6 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
     if (throwable == null) {
       throw new NullPointerException("Throwable must not be null.");
     }
-  }
-
-  public void setAwaitingResult() {
-    state = AWAITING_RESULT;
-    isDoneCondition = completionLock.newCondition();
   }
 
   public static CompletableActorFuture<Void> completed() {
@@ -204,10 +198,6 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
       // value is set by complete() before this state is reachable
       return uncheckedCastToNonNull(value);
     }
-  }
-
-  public boolean isAwaitingResult() {
-    return state == AWAITING_RESULT;
   }
 
   @Override
@@ -483,24 +473,6 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
       FATAL_ERROR_HANDLER.handleError(e);
       Loggers.ACTOR_LOGGER.error("Uncaught exception in a callback of a completed future", e);
     }
-  }
-
-  /** future is reusable after close */
-  public boolean close() {
-    final int prevState = (int) STATE.getAndSet(this, CLOSED);
-
-    if (prevState != CLOSED) {
-      value = null;
-      failure = null;
-      failureCause = null;
-      notifyAllBlocked();
-    }
-
-    return prevState != CLOSED;
-  }
-
-  public boolean isClosed() {
-    return state == CLOSED;
   }
 
   public void completeWith(final CompletableActorFuture<V> otherFuture) {
