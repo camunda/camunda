@@ -15,6 +15,7 @@ import io.camunda.configuration.Secrets.AzureKeyVaultStore;
 import io.camunda.configuration.Secrets.EnvStore;
 import io.camunda.configuration.Secrets.FileStore;
 import io.camunda.configuration.Secrets.GcpSecretManagerStore;
+import io.camunda.configuration.Secrets.HashiCorpVaultStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -412,6 +413,165 @@ class StoreScopeTest {
   private static EnvStore env(final String prefix) {
     final var store = new EnvStore();
     store.setPrefix(prefix);
+    return store;
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "-",
+      value = {
+        // same server, namespace and mount: nested prefixes overlap
+        "https://vault.example.com:8200, -, secret, camunda/, https://vault.example.com:8200, -, secret, camunda/internal/, true",
+        // case of the host and an explicit default port don't make two servers
+        "https://Vault.example.com, -, secret, camunda/, https://vault.example.com:443, -, secret, camunda/, true",
+        "https://vault.example.com:8200, -, secret, camunda/, https://other.example.com:8200, -, secret, camunda/, false",
+        // a reverse proxy can route paths of one host to different Vaults
+        "https://proxy.example.com/team-a, -, secret, camunda/, https://proxy.example.com/team-b, -, secret, camunda/, false",
+        "https://proxy.example.com/team-a, -, secret, camunda/, https://proxy.example.com/team-a/, -, secret, camunda/, true",
+        "https://proxy.example.com/team-a, -, secret, camunda/, https://proxy.example.com, -, secret, camunda/, false",
+        "https://vault.example.com:8200, team-a, secret, camunda/, https://vault.example.com:8200, team-b, secret, camunda/, false",
+        "https://vault.example.com:8200, -, secret, camunda/, https://vault.example.com:8200, -, kv, camunda/, false",
+        "https://vault.example.com:8200, -, secret, jobs/, https://vault.example.com:8200, -, secret, config/, false",
+        // Vault paths are case-sensitive
+        "https://vault.example.com:8200, -, secret, Camunda/, https://vault.example.com:8200, -, secret, camunda/, false",
+        // Vault also accepts a namespace in the request path: namespace team + mount kv is mount
+        // team/kv
+        "https://vault.example.com:8200, team, kv, camunda/, https://vault.example.com:8200, -, team/kv, camunda/, true",
+        "https://vault.example.com:8200, team/a, kv, camunda/, https://vault.example.com:8200, team, a/kv, camunda/, true",
+        "https://vault.example.com:8200, team, kv, camunda/, https://vault.example.com:8200, -, kv, camunda/, false",
+        // only the port tells two listeners apart, not the scheme
+        "http://vault.example.com:8200, -, secret, camunda/, https://vault.example.com:8200, -, secret, camunda/, true",
+        // a trailing dot on the host and the spelling of an IPv6 address name the same server
+        "https://vault.example.com., -, secret, camunda/, https://vault.example.com, -, secret, camunda/, true",
+        "https://[::1]:8200, -, secret, camunda/, https://[0:0:0:0:0:0:0:1]:8200, -, secret, camunda/, true",
+        // another port may serve the same data, but that can't be known without asking: a limit
+        "https://vault.example.com, -, secret, camunda/, https://vault.example.com:8200, -, secret, camunda/, false"
+      })
+  void shouldTellHashiCorpVaultStoresApartByServerNamespaceMountAndPath(
+      final String firstAddress,
+      final String firstNamespace,
+      final String firstMount,
+      final String firstPrefix,
+      final String secondAddress,
+      final String secondNamespace,
+      final String secondMount,
+      final String secondPrefix,
+      final boolean overlaps) {
+    // given
+    final var first =
+        StoreScope.of(hashicorpVault(firstAddress, firstNamespace, firstMount, firstPrefix));
+    final var second =
+        StoreScope.of(hashicorpVault(secondAddress, secondNamespace, secondMount, secondPrefix));
+
+    // when
+    final var result = first.overlaps(second);
+
+    // then
+    assertThat(result).isEqualTo(overlaps);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    // a KV version 2 store reads below data/, which a version 1 store on the mount can name
+    "1, kv, data/config/, 2, kv, config/, true",
+    "1, kv, config/, 2, kv, config/, false",
+    // metadata/ holds names and versions, no secret value
+    "1, kv, metadata/config/, 2, kv, config/, false",
+    "1, kv, config/, 1, kv, jobs/, false",
+    "1, kv, config/, 1, kv, config/internal/, true",
+    "2, kv, config/, 2, kv, config/internal/, true",
+    // an empty prefix reads the whole mount
+    "1, kv, '', 2, kv, config/, true",
+    "2, kv, '', 2, kv, config/, true",
+    // a secret's path is the prefix followed by its name, so prefix job reaches jobs/x
+    "2, kv, job, 2, kv, jobs/x/, true",
+    "2, kv, jobs/, 2, kv, jobsx/, false",
+    // version 1 asks for mount/prefix as one path, so mount kv + prefix a/ is mount kv/a, and Vault
+    // routes a path to the longest mount it starts with, so a nested mount is reachable
+    "1, kv, a/b, 1, kv/a, b, true",
+    "1, kv, '', 1, kv/config, '', true",
+    "1, kv, jobs/, 1, kv/config, config/, false",
+    "1, kv, config/data/, 2, kv/config, '', true",
+    // version 2 puts data/ right after the mount, so the same spellings ask for other paths
+    "2, kv, a/b, 2, kv/a, b, false",
+    "2, kv, '', 2, kv/config, '', false",
+    // a mount whose name merely starts with the other one's is apart
+    "1, kv, '', 1, kv2, '', false"
+  })
+  void shouldCompareTheHashiCorpVaultPathThatVaultIsAskedFor(
+      final int firstKvVersion,
+      final String firstMount,
+      final String firstPrefix,
+      final int secondKvVersion,
+      final String secondMount,
+      final String secondPrefix,
+      final boolean overlaps) {
+    // given
+    final var first = hashicorpVault("https://vault.example.com", null, firstMount, firstPrefix);
+    first.setKvVersion(firstKvVersion);
+    final var second = hashicorpVault("https://vault.example.com", null, secondMount, secondPrefix);
+    second.setKvVersion(secondKvVersion);
+
+    // when
+    final var result = StoreScope.of(first).overlaps(StoreScope.of(second));
+
+    // then
+    assertThat(result).isEqualTo(overlaps);
+  }
+
+  @Test
+  void shouldOverlapWhenAKvVersion1StoreReadsAKvVersion2Container() {
+    // given
+    final var container = hashicorpVault("https://vault.example.com", null, "kv", "config/");
+    container.setContainerPath("all-secrets");
+    final var version1 = hashicorpVault("https://vault.example.com", null, "kv", "data/config/");
+    version1.setKvVersion(1);
+
+    // when
+    final var result = StoreScope.of(container).overlaps(StoreScope.of(version1));
+
+    // then
+    assertThat(result).isTrue();
+  }
+
+  @Test
+  void shouldOverlapWhenAHashiCorpVaultContainerLiesBelowTheOthersPrefix() {
+    // given
+    final var container = hashicorpVault("https://vault.example.com", null, "secret", "camunda/");
+    container.setContainerPath("all-secrets");
+    final var prefix = hashicorpVault("https://vault.example.com", null, "secret", "camunda/");
+
+    // when
+    final var result = StoreScope.of(container).overlaps(StoreScope.of(prefix));
+
+    // then
+    assertThat(result).isTrue();
+  }
+
+  @Test
+  void shouldNotOverlapWhenAHashiCorpVaultContainerLiesOutsideTheOthersPrefix() {
+    // given
+    final var container = hashicorpVault("https://vault.example.com", null, "secret", "camunda/");
+    container.setContainerPath("all-secrets");
+    final var prefix = hashicorpVault("https://vault.example.com", null, "secret", "jobs/");
+
+    // when
+    final var result = StoreScope.of(container).overlaps(StoreScope.of(prefix));
+
+    // then
+    assertThat(result).isFalse();
+  }
+
+  private static HashiCorpVaultStore hashicorpVault(
+      final String address,
+      final @org.jspecify.annotations.Nullable String namespace,
+      final String mount,
+      final String pathPrefix) {
+    final var store = new HashiCorpVaultStore();
+    store.setAddress(address);
+    store.setNamespace(namespace);
+    store.setMount(mount);
+    store.setPathPrefix(pathPrefix);
     return store;
   }
 }

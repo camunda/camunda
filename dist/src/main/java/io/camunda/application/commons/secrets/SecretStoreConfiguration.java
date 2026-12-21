@@ -15,6 +15,7 @@ import io.camunda.configuration.Secrets.AzureKeyVaultStore;
 import io.camunda.configuration.Secrets.EnvStore;
 import io.camunda.configuration.Secrets.FileStore;
 import io.camunda.configuration.Secrets.GcpSecretManagerStore;
+import io.camunda.configuration.Secrets.HashiCorpVaultStore;
 import io.camunda.configuration.Secrets.InternalConfig;
 import io.camunda.configuration.Secrets.Stores;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
@@ -32,6 +33,9 @@ import io.camunda.secretstore.env.EnvVarSecretStoreConfig;
 import io.camunda.secretstore.file.FileBasedSecretStore;
 import io.camunda.secretstore.gcp.GcpSecretManagerSecretStore;
 import io.camunda.secretstore.gcp.GcpSecretManagerStoreConfig;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultSecretStore;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig.AuthMethod;
 import io.camunda.zeebe.shared.management.ActorClockService;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
@@ -103,6 +107,13 @@ public class SecretStoreConfiguration {
               Stores::getAzure,
               InternalConfig::getAzure,
               SecretStoreConfiguration::azureStore,
+              StoreScope::of),
+          new StoreBinding<>(
+              "hashicorp-vault",
+              "HashiCorp Vault",
+              Stores::getHashicorpVault,
+              InternalConfig::getHashicorpVault,
+              StoreFactory.unmetered(SecretStoreConfiguration::hashicorpVaultStore),
               StoreScope::of));
 
   private static final Logger LOG = LoggerFactory.getLogger(SecretStoreConfiguration.class);
@@ -477,6 +488,85 @@ public class SecretStoreConfiguration {
             config.getCallTimeout(),
             config.getAttemptTimeout()),
         meterRegistry.get());
+  }
+
+  /**
+   * Builds the store, which checks every setting itself. Its message names the setting by its
+   * property name, so prefixing the store's property makes it name the property to fix.
+   */
+  private static SecretStore hashicorpVaultStore(
+      final String storeId,
+      final String tenantId,
+      final String property,
+      final HashiCorpVaultStore config) {
+    final var address = config.getAddress();
+    if (address == null || address.isEmpty()) {
+      throw new IllegalStateException(
+          "HashiCorp Vault store '%s' for physical tenant '%s' has no %s.address configured"
+              .formatted(storeId, tenantId, property));
+    }
+    final var configuredAuthMethod = config.getAuthMethod();
+    if (configuredAuthMethod == null) {
+      throw new IllegalStateException(
+          "HashiCorp Vault store '%s' for physical tenant '%s' has no %s.auth-method configured; set it to kubernetes, approle or token"
+              .formatted(storeId, tenantId, property));
+    }
+    final var authMethod =
+        switch (configuredAuthMethod) {
+          case KUBERNETES -> AuthMethod.KUBERNETES;
+          case APPROLE -> AuthMethod.APPROLE;
+          case TOKEN -> AuthMethod.TOKEN;
+        };
+    final HashiCorpVaultStoreConfig storeConfig;
+    try {
+      storeConfig =
+          new HashiCorpVaultStoreConfig(
+              address,
+              config.isAllowInsecure(),
+              config.getNamespace(),
+              config.getKvVersion(),
+              config.getMount(),
+              config.getPathPrefix(),
+              config.getContainerPath(),
+              config.getField(),
+              authMethod,
+              Objects.requireNonNullElse(config.getAuthMount(), authMethod.defaultMount()),
+              config.getRole(),
+              config.getSecretIdFile(),
+              config.getSecretIdEnv(),
+              Objects.requireNonNullElse(
+                  config.getJwtPath(), HashiCorpVaultStoreConfig.DEFAULT_JWT_PATH),
+              config.getTokenFile(),
+              config.getTokenEnv(),
+              config.getCaBundlePath(),
+              config.getCallTimeout());
+    } catch (final IllegalArgumentException invalid) {
+      throw misconfiguredHashiCorpVaultStore(storeId, tenantId, property, invalid);
+    }
+    if (address.regionMatches(true, 0, "http:", 0, "http:".length())) {
+      // only an http address gets here with allow-insecure set: the record refuses it otherwise
+      LOG.warn(
+          "HashiCorp Vault store '{}' for physical tenant '{}' uses a plain http address, allowed by {}.allow-insecure: Vault tokens and secrets cross the network unencrypted. Use it for local development only.",
+          storeId,
+          tenantId,
+          property);
+    }
+    try {
+      return HashiCorpVaultSecretStore.fromConfig(storeConfig);
+    } catch (final IllegalArgumentException invalid) {
+      throw misconfiguredHashiCorpVaultStore(storeId, tenantId, property, invalid);
+    }
+  }
+
+  private static IllegalArgumentException misconfiguredHashiCorpVaultStore(
+      final String storeId,
+      final String tenantId,
+      final String property,
+      final IllegalArgumentException invalid) {
+    return new IllegalArgumentException(
+        "HashiCorp Vault store '%s' for physical tenant '%s' is misconfigured: %s.%s"
+            .formatted(storeId, tenantId, property, invalid.getMessage()),
+        invalid);
   }
 
   private static SecretStore envStore(

@@ -184,8 +184,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
     try (final var in = Files.newInputStream(Path.of(caBundlePath))) {
       final var certificates = CertificateFactory.getInstance("X.509").generateCertificates(in);
       if (certificates.isEmpty()) {
-        throw new IllegalArgumentException(
-            "caBundlePath '" + caBundlePath + "' holds no PEM certificate");
+        throw new IllegalArgumentException("ca-bundle-path holds no PEM certificate");
       }
       final var trustStore = KeyStore.getInstance(KeyStore.getDefaultType());
       trustStore.load(null, null);
@@ -200,8 +199,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
       context.init(null, trustManagers.getTrustManagers(), null);
       return context;
     } catch (final IOException | GeneralSecurityException e) {
-      throw new IllegalArgumentException(
-          "caBundlePath '" + caBundlePath + "' cannot be read as PEM certificates", e);
+      throw new IllegalArgumentException("ca-bundle-path cannot be read as PEM certificates", e);
     }
   }
 

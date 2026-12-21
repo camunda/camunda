@@ -17,6 +17,7 @@ import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,8 @@ class StoreBindingsTest {
           "aws", Map.of("region", "eu-west-1"),
           "gcp", Map.of("project-id", "camunda"),
           "env", Map.of("prefix", "CONFIG_SECRET_"),
-          "azure", Map.of("vault-url", "https://camunda.vault.azure.net"));
+          "azure", Map.of("vault-url", "https://camunda.vault.azure.net"),
+          "hashicorp-vault", Map.of("address", "https://vault.example.com:8200"));
 
   @Test
   void shouldBindEveryJobStoreType() {
@@ -103,6 +105,8 @@ class StoreBindingsTest {
     return Arrays.stream(type.getDeclaredFields())
         .filter(field -> !Modifier.isStatic(field.getModifiers()))
         .map(Field::getName)
+        // a field binds to its name in kebab case, which is the binding's property key
+        .map(name -> name.replaceAll("([a-z])([A-Z])", "$1-$2").toLowerCase(Locale.ROOT))
         .toList();
   }
 }

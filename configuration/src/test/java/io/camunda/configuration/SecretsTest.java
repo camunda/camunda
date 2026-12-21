@@ -1611,4 +1611,166 @@ class SecretsTest {
                   + " .call-timeout (PT2S), but was PT5S");
     }
   }
+
+  @Nested
+  @TestPropertySource(
+      properties = {
+        "camunda.secrets.stores.hashicorp-vault.default.address=https://vault.example.com:8200",
+        "camunda.secrets.stores.hashicorp-vault.default.allow-insecure=true",
+        "camunda.secrets.stores.hashicorp-vault.default.namespace=team-a",
+        "camunda.secrets.stores.hashicorp-vault.default.kv-version=1",
+        "camunda.secrets.stores.hashicorp-vault.default.mount=kv/team-a",
+        "camunda.secrets.stores.hashicorp-vault.default.path-prefix=camunda/",
+        "camunda.secrets.stores.hashicorp-vault.default.container-path=all-secrets",
+        "camunda.secrets.stores.hashicorp-vault.default.field=secret",
+        "camunda.secrets.stores.hashicorp-vault.default.auth-method=approle",
+        "camunda.secrets.stores.hashicorp-vault.default.auth-mount=approle-eu",
+        "camunda.secrets.stores.hashicorp-vault.default.role=role-id",
+        "camunda.secrets.stores.hashicorp-vault.default.secret-id-file=/etc/vault/secret-id",
+        "camunda.secrets.stores.hashicorp-vault.default.secret-id-env=VAULT_SECRET_ID",
+        "camunda.secrets.stores.hashicorp-vault.default.jwt-path=/var/run/token",
+        "camunda.secrets.stores.hashicorp-vault.default.token-file=/etc/vault/token",
+        "camunda.secrets.stores.hashicorp-vault.default.token-env=VAULT_STORE_TOKEN",
+        "camunda.secrets.stores.hashicorp-vault.default.ca-bundle-path=/etc/vault/ca.pem",
+        "camunda.secrets.stores.hashicorp-vault.default.call-timeout=10s"
+      })
+  class WithHashiCorpVaultStoreConfigured {
+    private final UnifiedConfiguration unifiedConfiguration;
+
+    WithHashiCorpVaultStoreConfigured(@Autowired final UnifiedConfiguration unifiedConfiguration) {
+      this.unifiedConfiguration = unifiedConfiguration;
+    }
+
+    @Test
+    void shouldBindEveryHashiCorpVaultStoreProperty() {
+      // given every camunda.secrets.stores.hashicorp-vault.default.* property is set (see
+      // @TestPropertySource)
+      // when the unified configuration is bound
+      final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
+
+      // then the named store is present with every property bound
+      assertThat(secrets.getStores().getHashicorpVault()).containsOnlyKeys("default");
+      final var store = secrets.getStores().getHashicorpVault().get("default");
+      assertThat(store.getAddress()).isEqualTo("https://vault.example.com:8200");
+      assertThat(store.isAllowInsecure()).isTrue();
+      assertThat(store.getNamespace()).isEqualTo("team-a");
+      assertThat(store.getKvVersion()).isEqualTo(1);
+      assertThat(store.getMount()).isEqualTo("kv/team-a");
+      assertThat(store.getPathPrefix()).isEqualTo("camunda/");
+      assertThat(store.getContainerPath()).isEqualTo("all-secrets");
+      assertThat(store.getField()).isEqualTo("secret");
+      assertThat(store.getAuthMethod()).isEqualTo(Secrets.HashiCorpVaultStore.AuthMethod.APPROLE);
+      assertThat(store.getAuthMount()).isEqualTo("approle-eu");
+      assertThat(store.getRole()).isEqualTo("role-id");
+      assertThat(store.getSecretIdFile()).isEqualTo("/etc/vault/secret-id");
+      assertThat(store.getSecretIdEnv()).isEqualTo("VAULT_SECRET_ID");
+      assertThat(store.getJwtPath()).isEqualTo("/var/run/token");
+      assertThat(store.getTokenFile()).isEqualTo("/etc/vault/token");
+      assertThat(store.getTokenEnv()).isEqualTo("VAULT_STORE_TOKEN");
+      assertThat(store.getCaBundlePath()).isEqualTo("/etc/vault/ca.pem");
+      assertThat(store.getCallTimeout()).isEqualTo(Duration.ofSeconds(10));
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {
+        "camunda.secrets.stores.hashicorp-vault.default.address=https://vault.example.com:8200"
+      })
+  class WithOnlyHashiCorpVaultAddressConfigured {
+    private final UnifiedConfiguration unifiedConfiguration;
+
+    WithOnlyHashiCorpVaultAddressConfigured(
+        @Autowired final UnifiedConfiguration unifiedConfiguration) {
+      this.unifiedConfiguration = unifiedConfiguration;
+    }
+
+    @Test
+    void shouldDefaultEveryHashiCorpVaultStorePropertyButTheAddress() {
+      // given only the address is set (see @TestPropertySource)
+      // when the unified configuration is bound
+      final var store =
+          unifiedConfiguration
+              .getCamunda()
+              .getSecrets()
+              .getStores()
+              .getHashicorpVault()
+              .get("default");
+
+      // then every other property has its documented default; auth-method has none
+      assertThat(store.isAllowInsecure()).isFalse();
+      assertThat(store.getNamespace()).isNull();
+      assertThat(store.getKvVersion()).isEqualTo(2);
+      assertThat(store.getMount()).isEqualTo("secret");
+      assertThat(store.getPathPrefix()).isNull();
+      assertThat(store.getContainerPath()).isNull();
+      assertThat(store.getField()).isEqualTo("value");
+      assertThat(store.getAuthMethod()).isNull();
+      assertThat(store.getAuthMount()).isNull();
+      assertThat(store.getRole()).isNull();
+      assertThat(store.getSecretIdFile()).isNull();
+      assertThat(store.getSecretIdEnv()).isNull();
+      assertThat(store.getJwtPath()).isNull();
+      assertThat(store.getTokenFile()).isNull();
+      assertThat(store.getTokenEnv()).isNull();
+      assertThat(store.getCaBundlePath()).isNull();
+      assertThat(store.getCallTimeout()).isEqualTo(Duration.ofSeconds(5));
+    }
+
+    @Test
+    void shouldResetEveryDefaultedHashiCorpVaultStorePropertyToItsDefaultWhenSetToNull() {
+      // given a store with every defaulted property set away from its default
+      final var store = new Secrets.HashiCorpVaultStore();
+      store.setKvVersion(1);
+      store.setMount("kv");
+      store.setField("secret");
+      store.setCallTimeout(Duration.ofSeconds(30));
+
+      // when each is set to null, as an explicitly empty property binds
+      store.setKvVersion(null);
+      store.setMount(null);
+      store.setField(null);
+      store.setCallTimeout(null);
+
+      // then each is back to its documented default rather than left unset
+      assertThat(store.getKvVersion()).isEqualTo(2);
+      assertThat(store.getMount()).isEqualTo("secret");
+      assertThat(store.getField()).isEqualTo("value");
+      assertThat(store.getCallTimeout()).isEqualTo(Duration.ofSeconds(5));
+    }
+
+    @Test
+    void shouldStripWhitespaceAroundEveryHashiCorpVaultStringSetting() {
+      // given
+      final var store = new Secrets.HashiCorpVaultStore();
+
+      // when
+      store.setAddress(" https://vault.example.com ");
+      store.setNamespace(" team-a ");
+      store.setMount(" kv ");
+      store.setRole(" role-id ");
+      store.setSecretIdEnv(" SECRET_ID ");
+
+      // then
+      assertThat(store.getAddress()).isEqualTo("https://vault.example.com");
+      assertThat(store.getNamespace()).isEqualTo("team-a");
+      assertThat(store.getMount()).isEqualTo("kv");
+      assertThat(store.getRole()).isEqualTo("role-id");
+      assertThat(store.getSecretIdEnv()).isEqualTo("SECRET_ID");
+    }
+
+    @Test
+    void shouldOfferNoPropertyForAHashiCorpVaultCredential() {
+      // when
+      final var properties =
+          java.util.Arrays.stream(Secrets.HashiCorpVaultStore.class.getDeclaredFields())
+              .map(java.lang.reflect.Field::getName)
+              .toList();
+
+      // then credentials come only from a file or an environment variable
+      assertThat(properties)
+          .contains("secretIdFile", "secretIdEnv", "tokenFile", "tokenEnv")
+          .doesNotContain("secretId", "token", "password");
+    }
+  }
 }
