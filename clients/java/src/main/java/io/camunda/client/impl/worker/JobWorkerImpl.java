@@ -278,6 +278,7 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
     jobPoller.poll(
         maxJobsToActivate,
         this::handleJob,
+        this::reportPollCompleted,
         activatedJobs -> onPollSuccess(jobPoller, activatedJobs),
         error -> onPollError(jobPoller, error),
         this::isOpen);
