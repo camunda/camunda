@@ -31,7 +31,7 @@ Optional:
                       (a literal JSON string) if unset, for manual/local invocation. Empty or
                       missing data exits cleanly without posting to Slack.
   QUERIES_YAML        Path to queries.yaml. Default:
-                      load-tests/docs/scripts/queries.yaml
+                      load-tests/loadtestctl/src/loadtestctl/report/report-queries-comparison-display.yaml
   FLAMEGRAPH_LINKS    Pre-rendered Slack mrkdwn links to this run's flamegraph
                       artifacts, one bullet per line (e.g.
                       "• <url|name>\n• <url|name>"), built by the
@@ -69,7 +69,7 @@ webhook  = os.environ['SLACK_WEBHOOK_URL']
 flamegraph_links = os.environ.get('FLAMEGRAPH_LINKS', '').strip()
 title    = os.environ.get('SLACK_TITLE', 'Daily Load Test Results')
 
-queries_yaml = os.environ.get('QUERIES_YAML', 'load-tests/docs/scripts/queries.yaml')
+queries_yaml = os.environ.get('QUERIES_YAML', 'load-tests/loadtestctl/src/loadtestctl/report/report-queries-comparison-display.yaml')
 
 # Extract YYYY-MM-DD from medic-daily-YYYY-MM-DD-<sha>-test
 parts = bench.split('-')

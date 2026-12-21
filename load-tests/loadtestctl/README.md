@@ -164,6 +164,9 @@ for the Camunda 8.7 Zeebe broker and gateway layout. Select it with:
 [`report-queries-comparison.yaml`](src/loadtestctl/report/report-queries-comparison.yaml)
 holds the nine metrics that the daily load test results and the PR load test comparison
 use. Its keys match the metric names in `docs/scripts/optimal.json`.
+[`report-queries-comparison-display.yaml`](src/loadtestctl/report/report-queries-comparison-display.yaml)
+holds their display metadata (row label, format, unit) in the same order. Adding a metric
+needs an entry in both files.
 
 Custom files use the same top-level `queries:` schema.
 

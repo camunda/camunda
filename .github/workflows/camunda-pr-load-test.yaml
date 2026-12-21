@@ -282,8 +282,8 @@ jobs:
         with:
           name: load-test-results-${{ needs.resolve-daily-namespace.outputs.daily-namespace }}
           path: results/daily
-      - name: Convert queries.yaml to JSON for render step
-        run: yq -o=json '.' load-tests/docs/scripts/queries.yaml > /tmp/queries.json
+      - name: Convert the display metadata to JSON for render step
+        run: yq -o=json '.' load-tests/loadtestctl/src/loadtestctl/report/report-queries-comparison-display.yaml > /tmp/queries.json
       - name: Build comparison markdown
         id: render
         env:
