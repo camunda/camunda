@@ -282,6 +282,8 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   }
 
   private void onPollSuccess(final JobPoller jobPoller, final int activatedJobs) {
+    // no-op when the poller already reported the response; ends the poll for a poller that never
+    // does
     reportPollCompleted();
     if (!isOpen()) {
       releaseJobPoller(jobPoller);
