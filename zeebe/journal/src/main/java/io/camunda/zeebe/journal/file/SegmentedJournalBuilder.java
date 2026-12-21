@@ -21,11 +21,13 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import static java.util.Objects.requireNonNull;
 
 import io.camunda.zeebe.journal.JournalMetaStore;
+import io.camunda.zeebe.util.concurrency.ThreadGroups;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.jspecify.annotations.Nullable;
 
@@ -38,9 +40,7 @@ public class SegmentedJournalBuilder {
 
   // file deletion blocks, so it must not use the common pool, which segment preparation also uses;
   // idle threads end, so the pool needs no shutdown
-  private static final Executor SEGMENT_DELETION_EXECUTOR =
-      Executors.newCachedThreadPool(
-          Thread.ofPlatform().name("zeebe-journal-segment-deletion-", 0).daemon().factory());
+  private static final Executor SEGMENT_DELETION_EXECUTOR = newSegmentDeletionExecutor();
   private static final String DEFAULT_NAME = "journal";
   private static final String DEFAULT_DIRECTORY = System.getProperty("user.dir");
   private static final int DEFAULT_MAX_SEGMENT_SIZE = 1024 * 1024 * 32;
@@ -66,6 +66,16 @@ public class SegmentedJournalBuilder {
 
   SegmentedJournalBuilder(final MeterRegistry meterRegistry) {
     this.meterRegistry = meterRegistry;
+  }
+
+  static ExecutorService newSegmentDeletionExecutor() {
+    // Workers serve all journals, not just the tenant that triggers their creation.
+    return Executors.newCachedThreadPool(
+        Thread.ofPlatform()
+            .group(ThreadGroups.rootGroup())
+            .name("zeebe-journal-segment-deletion-", 0)
+            .daemon()
+            .factory());
   }
 
   /**
