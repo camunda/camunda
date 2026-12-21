@@ -35,6 +35,7 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.RaftStorage;
 import io.atomix.utils.concurrent.ThreadContext;
@@ -45,6 +46,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -121,49 +123,46 @@ public class DefaultRaftServer implements RaftServer {
 
   @Override
   public CompletableFuture<RaftConfigurationView> readLeaderConfiguration(final MemberId through) {
-    final var future = new CompletableFuture<RaftConfigurationView>();
-    context
-        .getThreadContext()
-        .execute(
-            () -> {
-              try {
-                final var request =
-                    ReadConfigurationRequest.builder()
-                        .withFrom(context.getCluster().getLocalMember().memberId())
-                        .build();
-                request.stampIncarnation(context.getLocalIncarnation());
-                context
-                    .getProtocol()
-                    .readConfiguration(through, request)
-                    .whenCompleteAsync(
-                        (response, error) -> {
-                          // a member that rejects this one as fenced fences it, as for any other
-                          // request, and an answer of a member that cannot take part is no answer
-                          // any member may relay the answer of the leader, also an incarnation
-                          // that this member does not know yet
-                          final var checked = context.responseError(through, response, error);
-                          final var failure =
-                              checked instanceof RaftContext.UnexpectedIncarnationException
-                                  ? null
-                                  : checked;
-                          if (failure != null) {
-                            future.completeExceptionally(failure);
-                          } else if (response.status() == RaftResponse.Status.OK) {
-                            future.complete(response.configuration());
-                          } else if (response.error().type() == RaftError.Type.NO_LEADER) {
-                            future.completeExceptionally(
-                                new RaftException.NoLeader(
-                                    "%s knows no leader: %s", through, response.error().message()));
-                          } else {
-                            future.completeExceptionally(response.error().createException());
-                          }
-                        },
-                        context.getThreadContext());
-              } catch (final Exception e) {
-                future.completeExceptionally(e);
-              }
-            });
-    return future;
+    if (!context.getCluster().isStarted()) {
+      return CompletableFuture.failedFuture(
+          new IllegalStateException("The server has not started"));
+    }
+    // Track the reply as well as dispatch: shutdown can discard either Raft-thread task.
+    return trackRead(
+        readOnRaftThread(
+                () -> {
+                  final var request =
+                      ReadConfigurationRequest.builder()
+                          .withFrom(context.getCluster().getLocalMember().memberId())
+                          .build();
+                  request.stampIncarnation(context.getLocalIncarnation());
+                  return context
+                      .getProtocol()
+                      .readConfiguration(through, request)
+                      .thenApplyAsync(
+                          response -> readResponse(through, response), context.getThreadContext());
+                })
+            .thenCompose(reply -> reply));
+  }
+
+  private RaftConfigurationView readResponse(
+      final MemberId through, final ReadConfigurationResponse response) {
+    final var failure = context.responseError(through, response, null);
+    // A lagging reader may not know a replacement relay yet. Trust its successful read, but
+    // never act on a fencing rejection from an unexpected incarnation.
+    if (failure != null
+        && !(failure instanceof RaftContext.UnexpectedIncarnationException
+            && response.status() == RaftResponse.Status.OK)) {
+      throw new CompletionException(failure);
+    }
+    if (response.status() == RaftResponse.Status.OK) {
+      return response.configuration();
+    }
+    if (response.error().type() == RaftError.Type.NO_LEADER) {
+      throw new RaftException.NoLeader(
+          "%s knows no leader: %s", through, response.error().message());
+    }
+    throw response.error().createException();
   }
 
   @Override

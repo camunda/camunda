@@ -888,7 +888,13 @@ final class LeaderAppender {
     } else {
       handleAppendResponseError(member, sizedRequest, response);
     }
-    recordHeartbeat(member, timestamp);
+    // An OK response in this term acknowledges leadership even when the follower's log needs
+    // repair (succeeded=false). An RPC error, in contrast, never confirms the term.
+    recordHeartbeat(
+        member,
+        timestamp,
+        response.status() == RaftResponse.Status.OK
+            && response.term() == sizedRequest.request().term());
   }
 
   /**
@@ -1098,7 +1104,7 @@ final class LeaderAppender {
 
     // In the event of a configure response error, simply do nothing and await the next heartbeat.
     // This prevents infinite loops when cluster configurations fail.
-    recordHeartbeat(member, timestamp);
+    recordHeartbeat(member, timestamp, false);
   }
 
   private void handleInstallResponse(
@@ -1112,7 +1118,7 @@ final class LeaderAppender {
     } else {
       handleInstallResponseError(member, request, response);
     }
-    recordHeartbeat(member, timestamp);
+    recordHeartbeat(member, timestamp, false);
   }
 
   public void close() {
@@ -1213,11 +1219,16 @@ final class LeaderAppender {
   }
 
   /** Records a completed heartbeat to the given member. */
-  private void recordHeartbeat(final RaftMemberContext member, final long timestamp) {
+  private void recordHeartbeat(
+      final RaftMemberContext member, final long timestamp, final boolean confirmedLeadership) {
     raft.checkThread();
 
-    // Update the member's heartbeat time. This will be used when calculating the quorum heartbeat
-    // time.
+    // A rejection or a configuration/snapshot response establishes contact, but cannot confirm
+    // the leader's term for a system partition read.
+    if (raft.isSystemPartition() && !confirmedLeadership) {
+      failHeartbeat();
+      return;
+    }
     member.setHeartbeatTime(timestamp);
 
     // Compute the quorum heartbeat time.

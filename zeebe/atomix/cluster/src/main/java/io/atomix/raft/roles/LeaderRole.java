@@ -80,6 +80,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /** Leader state. */
 public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
@@ -507,20 +508,35 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       final ReadConfigurationRequest request) {
     raft.checkThread();
     logRequest(request);
-    // a leader that a quorum no longer follows answers with a configuration that may be stale, so
-    // it answers only once a quorum confirmed it is still the leader of its term
+    if (commitInitialEntriesFuture.state() != Future.State.SUCCESS) {
+      return CompletableFuture.completedFuture(noLeaderForRead());
+    }
+    // A sole voter already has a quorum. Waiting for a passive replica would block recovery.
+    if (raft.getCluster().isSingleMemberCluster()) {
+      return CompletableFuture.completedFuture(currentConfigurationResponse());
+    }
     final long term = raft.getTerm();
+    final var configuration = raft.getCluster().getConfiguration();
     return appender
         .appendEntries()
+        .orTimeout(raft.getElectionTimeout().toMillis(), TimeUnit.MILLISECONDS)
         .handle(
             (ignored, error) ->
-                error != null || !raft.isLeader() || raft.getTerm() != term
-                    ? ReadConfigurationResponse.builder()
-                        .withStatus(Status.ERROR)
-                        .withError(Type.NO_LEADER, "Expected to be the leader, but lost a quorum")
-                        .build()
+                error != null
+                        || !isRunning()
+                        || !raft.isLeader()
+                        || raft.getTerm() != term
+                        || raft.getCluster().getConfiguration() != configuration
+                    ? noLeaderForRead()
                     : currentConfigurationResponse())
         .thenApply(this::logResponse);
+  }
+
+  private ReadConfigurationResponse noLeaderForRead() {
+    return ReadConfigurationResponse.builder()
+        .withStatus(Status.ERROR)
+        .withError(Type.NO_LEADER, "Could not confirm leadership for this configuration")
+        .build();
   }
 
   private ReadConfigurationResponse currentConfigurationResponse() {

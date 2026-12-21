@@ -499,6 +499,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
           && current.force()
           && !(request instanceof ForceConfigureRequest)
           && !(request instanceof JoinRequest)
+          && !(request instanceof ReadConfigurationRequest)
           && current.newMembers().stream()
               .noneMatch(
                   member ->

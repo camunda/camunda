@@ -18,6 +18,7 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.impl.RaftContext.FencedException;
 import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.ReadConfigurationRequest;
 import io.atomix.raft.protocol.ReadConfigurationResponse;
@@ -344,6 +345,98 @@ final class RaftReadLeaderConfigurationTest {
   }
 
   @Test
+  void shouldNotConfirmLeadershipWithRejectedHeartbeats() {
+    // given neither voter accepts the leader's appends, but both reply
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    protocols
+        .get(idOf(leader))
+        .interceptResponse(
+            AppendResponse.class,
+            ignored ->
+                CompletableFuture.completedFuture(
+                    AppendResponse.builder()
+                        .withStatus(Status.ERROR)
+                        .withError(RaftError.Type.ILLEGAL_MEMBER_STATE)
+                        .build()));
+
+    // when the leader is asked for an authoritative read
+    final var answer = askerOf(ID9, 0L).readConfiguration(idOf(leader), request(ID9)).join();
+
+    // then contact alone is insufficient
+    assertThat(answer.status()).isEqualTo(Status.ERROR);
+    assertThat(answer.error().type()).isEqualTo(RaftError.Type.NO_LEADER);
+  }
+
+  @Test
+  void shouldReadWithOnlyOneVoterAndAnUnreachablePassiveReplica() {
+    // given the leader is the entire voting quorum
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var passive = idOf(followersOf(cluster, leader).getFirst());
+    final var target =
+        List.of(member(idOf(leader), Type.ACTIVE, 0), member(passive, Type.PASSIVE, 0));
+    assertThat(sendReconfigure(leader, target, List.of(), 2).join().status()).isEqualTo(Status.OK);
+    protocolFactory.partition(passive);
+
+    // when no remote member can confirm leadership
+    final var answer = askerOf(ID9, 0L).readConfiguration(idOf(leader), request(ID9)).join();
+
+    // then a passive replica cannot prevent a read
+    assertThat(answer.status()).isEqualTo(Status.OK);
+    assertThat(answer.configuration()).isEqualTo(leader.configuration().join());
+  }
+
+  @Test
+  void shouldFailLeaderReadsOutsideTheServerLifetime() {
+    // given a fresh replica with no incarnation yet
+    final var reader = createServer(ID9, true, ID1);
+
+    // when a read is attempted before startup or after shutdown
+    final var before = reader.readLeaderConfiguration(ID1);
+    startWithoutConfiguration(reader);
+    reader.shutdown().join();
+    final var after = reader.readLeaderConfiguration(ID1);
+
+    // then neither read goes to the wire or waits for a stopped executor
+    for (final var result : List.of(before, after)) {
+      assertThat(result)
+          .failsWithin(Duration.ofSeconds(2))
+          .withThrowableThat()
+          .withRootCauseInstanceOf(IllegalStateException.class);
+    }
+  }
+
+  @Test
+  void shouldFailAnOutstandingReadWhenTheReaderShutsDown() throws Exception {
+    // given a relay that has received the request but has not responded
+    final var reader = createServer(ID9, true, ID1);
+    startWithoutConfiguration(reader);
+    final var received = new CompletableFuture<Void>();
+    final var reply = new CompletableFuture<ReadConfigurationResponse>();
+    protocolFactory
+        .newServerProtocol(ID1)
+        .registerReadConfigurationHandler(
+            request -> {
+              received.complete(null);
+              return reply;
+            });
+    final var read = reader.readLeaderConfiguration(ID1);
+    received.get(5, TimeUnit.SECONDS);
+
+    // when shutdown closes the reader's executor
+    reader.shutdown().join();
+    reply.complete(
+        ReadConfigurationResponse.builder()
+            .withStatus(Status.ERROR)
+            .withError(RaftError.Type.NO_LEADER)
+            .build());
+
+    // then the caller is not left waiting for a callback that cannot run
+    assertThat(read).isCompletedExceptionally();
+  }
+
+  @Test
   void shouldNotAnswerWithTheStaleConfigurationOfADeposedLeader() {
     // given a leader that is cut off from the other voters, which elect a new leader that commits
     // a change of the configuration
@@ -528,25 +621,9 @@ final class RaftReadLeaderConfigurationTest {
   }
 
   private RaftServer awaitLeader(final List<RaftServer> candidates) {
-    final var leader = new AtomicReference<RaftServer>();
-    Awaitility.await("a leader is elected")
-        .atMost(Duration.ofSeconds(30))
-        .until(
-            () -> {
-              candidates.stream()
-                  .filter(server -> server.getRole() == Role.LEADER)
-                  .findAny()
-                  .ifPresent(leader::set);
-              return leader.get() != null;
-            });
-    Awaitility.await("the leader is ready")
-        .atMost(Duration.ofSeconds(20))
-        .until(
-            () ->
-                leader.get().getContext().getRaftRole() instanceof LeaderRole
-                    && leader.get().isLeader());
-    appendEntry(leader.get()).orTimeout(10, TimeUnit.SECONDS).join();
-    return leader.get();
+    final var leader = RaftTestLeader.await(candidates);
+    appendEntry(leader).orTimeout(10, TimeUnit.SECONDS).join();
+    return leader;
   }
 
   private CompletableFuture<ReconfigureResponse> sendReconfigure(
