@@ -1477,6 +1477,19 @@ jobs:
           maven-extra-args: -T1C -PskipFrontendBuild
       - name: Create build output log file
         run: echo "BUILD_OUTPUT_FILE_PATH=$(mktemp)" >> "$GITHUB_ENV"
+      # A slow mcr.microsoft.com pull inside Testcontainers eats the 20 min job budget before any
+      # test runs (INC-9839). Best-effort pre-pull, bounded to ~6.5 min worst case. If it fails,
+      # Testcontainers pulls the image itself as before. Keep the tag in sync with
+      # MSSQLReplicationClusterContainer.
+      - name: Pre-pull MSSQL image
+        continue-on-error: true
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          max_attempts: 2
+          retry_wait_seconds: 30
+          timeout_minutes: 3
+          shell: bash
+          command: docker pull mcr.microsoft.com/mssql/server:2025-CU5-ubuntu-22.04
       # Run the async-replication integration tests (tag "async-repl"), split out of the
       # general RDBMS ITs job so it only runs when replication-related code actually changes.
       - name: Maven Test Build Async Replication
@@ -1649,6 +1662,20 @@ jobs:
           push: true
       - name: Create build output log file
         run: echo "BUILD_OUTPUT_FILE_PATH=$(mktemp)" >> "$GITHUB_ENV"
+      # A slow mcr.microsoft.com pull inside Testcontainers eats the failsafe fork budget
+      # (failsafe.timeout=1200) and kills the fork with no failed test (INC-9839). Best-effort
+      # pre-pull, bounded to ~6.5 min worst case so the fork timeout still fires before the job
+      # timeout. If it fails, Testcontainers pulls the image itself as before.
+      - name: Pre-pull Azurite image
+        if: matrix.group == 'root'
+        continue-on-error: true
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          max_attempts: 2
+          retry_wait_seconds: 30
+          timeout_minutes: 3
+          shell: bash
+          command: docker pull mcr.microsoft.com/azure-storage/azurite
       - name: Maven Test Build Integration
         env:
           GH_TOKEN: ${{ github.token }}
