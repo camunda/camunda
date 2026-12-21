@@ -167,7 +167,7 @@ public class PostImporterQueueFromIncidentHandlerTest {
                     .withKey(recordKey));
 
     // when
-    final PostImporterQueueEntity postImporterQueueEntity = new PostImporterQueueEntity();
+    final var postImporterQueueEntity = new PostImporterQueueEntity();
     underTest.updateEntity(incidentRecord, postImporterQueueEntity);
 
     // then
@@ -200,7 +200,7 @@ public class PostImporterQueueFromIncidentHandlerTest {
             r -> r.withIntent(IncidentIntent.CREATED).withValue(incidentRecordValue));
 
     // when
-    final PostImporterQueueEntity postImporterQueueEntity = new PostImporterQueueEntity();
+    final var postImporterQueueEntity = new PostImporterQueueEntity();
     underTest.updateEntity(incidentRecord, postImporterQueueEntity);
 
     // then
@@ -225,7 +225,7 @@ public class PostImporterQueueFromIncidentHandlerTest {
                     .withKey(recordKey));
 
     // when
-    final PostImporterQueueEntity postImporterQueueEntity = new PostImporterQueueEntity();
+    final var postImporterQueueEntity = new PostImporterQueueEntity();
     underTest.updateEntity(incidentRecord, postImporterQueueEntity);
 
     // then

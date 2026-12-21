@@ -44,7 +44,7 @@ public final class LogCorrupter {
   }
 
   private static boolean corruptRecord(final byte[] bytes, final long targetIndex) {
-    final JournalRecordReaderUtil reader = new JournalRecordReaderUtil(new SBESerializer());
+    final var reader = new JournalRecordReaderUtil(new SBESerializer());
     final ByteBuffer buffer = ByteBuffer.wrap(bytes);
     buffer.position(SegmentDescriptorSerializer.currentEncodingLength());
 

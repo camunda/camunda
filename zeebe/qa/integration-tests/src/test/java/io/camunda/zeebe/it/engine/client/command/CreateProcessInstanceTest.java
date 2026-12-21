@@ -125,7 +125,7 @@ public final class CreateProcessInstanceTest {
   public void shouldCreateWithVariables(final boolean useRest, final TestInfo testInfo) {
     // given
     deployProcesses(testInfo, useRest);
-    final Map<String, Object> variables = Map.of("foo", 123);
+    final var variables = Map.of("foo", 123);
 
     // when
     final ProcessInstanceEvent event =
@@ -160,7 +160,7 @@ public final class CreateProcessInstanceTest {
   public void shouldCreateWithTags(final boolean useRest, final TestInfo testInfo) {
     // given
     deployProcesses(testInfo, useRest);
-    final Set<String> tags = Set.of("foo", "bar");
+    final var tags = Set.of("foo", "bar");
 
     // when
     final ProcessInstanceEvent event =

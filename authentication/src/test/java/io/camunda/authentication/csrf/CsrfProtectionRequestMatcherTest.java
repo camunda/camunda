@@ -190,7 +190,7 @@ class CsrfProtectionRequestMatcherTest {
   }
 
   private MockHttpServletRequest prepareMockRequest() {
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     request.setMethod("POST"); // POST by default will apply CSRF
     request.setServletPath("/v2/operate/processes");
     return request;

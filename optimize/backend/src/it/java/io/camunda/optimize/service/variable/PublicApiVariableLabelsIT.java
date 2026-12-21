@@ -59,7 +59,7 @@ public class PublicApiVariableLabelsIT extends AbstractCCSMIT {
   @Test
   public void shouldReturn400WithFieldNameWhenDefinitionKeyIsNull() {
     // given
-    final DefinitionVariableLabelsDto request = new DefinitionVariableLabelsDto(null, List.of());
+    final var request = new DefinitionVariableLabelsDto(null, List.of());
 
     // when
     final Response response =
@@ -79,7 +79,7 @@ public class PublicApiVariableLabelsIT extends AbstractCCSMIT {
   @Test
   public void shouldReturn400WithFieldNameWhenDefinitionKeyIsBlank() {
     // given
-    final DefinitionVariableLabelsDto request = new DefinitionVariableLabelsDto("  ", List.of());
+    final var request = new DefinitionVariableLabelsDto("  ", List.of());
 
     // when
     final Response response =
@@ -113,9 +113,8 @@ public class PublicApiVariableLabelsIT extends AbstractCCSMIT {
                     .build()));
     databaseIntegrationTestExtension.refreshAllOptimizeIndices();
 
-    final LabelDto label = new LabelDto("book availability", "bookAvailable", VariableType.BOOLEAN);
-    final DefinitionVariableLabelsDto request =
-        new DefinitionVariableLabelsDto(definitionKey, List.of(label));
+    final var label = new LabelDto("book availability", "bookAvailable", VariableType.BOOLEAN);
+    final var request = new DefinitionVariableLabelsDto(definitionKey, List.of(label));
 
     // when
     final Response response =
@@ -132,8 +131,7 @@ public class PublicApiVariableLabelsIT extends AbstractCCSMIT {
   @Test
   public void shouldReturn404WhenDefinitionKeyIsValidButDefinitionDoesNotExist() {
     // given
-    final DefinitionVariableLabelsDto request =
-        new DefinitionVariableLabelsDto("nonexistent-process", List.of());
+    final var request = new DefinitionVariableLabelsDto("nonexistent-process", List.of());
 
     // when — validation passes, service throws NotFoundException
     final Response response =

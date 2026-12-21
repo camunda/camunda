@@ -77,7 +77,7 @@ public class DurationAggregationUtil {
   public static Map<AggregationDto, Double>
       calculateExpectedValueGivenDurationsWithoutPercentileInterpolation(
           final Number... setDuration) {
-    final TDigest tDigest = TDigest.createAvlTreeDigest(100);
+    final var tDigest = TDigest.createAvlTreeDigest(100);
     Arrays.stream(setDuration).forEach(duration -> tDigest.add((double) duration));
     return calculateExpectedValueGivenDurationsUsingPercentilesFunction(
         q -> Precision.round(tDigest.quantile(q), 0), setDuration);
@@ -94,7 +94,7 @@ public class DurationAggregationUtil {
   private static Map<AggregationDto, Double>
       calculateExpectedValueGivenDurationsUsingPercentilesFunction(
           final Function<Double, Double> percentileFunction, final Number... setDuration) {
-    final DescriptiveStatistics statistics = new DescriptiveStatistics();
+    final var statistics = new DescriptiveStatistics();
     Stream.of(setDuration).map(Number::longValue).forEach(statistics::addValue);
 
     return ImmutableMap.of(

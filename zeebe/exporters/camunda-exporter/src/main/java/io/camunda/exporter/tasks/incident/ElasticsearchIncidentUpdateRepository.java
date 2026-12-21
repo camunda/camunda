@@ -100,7 +100,7 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
   public CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition) {
     final var query = createPendingIncidentsBatchQuery(fromPosition);
 
-    final CountRequest countRequest =
+    final var countRequest =
         new CountRequest.Builder()
             .index(pendingUpdateAlias)
             .query(query)

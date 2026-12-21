@@ -55,7 +55,7 @@ public final class ThreadsCfg {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ThreadsCfg that = (ThreadsCfg) o;
+    final var that = (ThreadsCfg) o;
     return managementThreads == that.managementThreads
         && grpcMinThreads == that.grpcMinThreads
         && grpcMaxThreads == that.grpcMaxThreads;

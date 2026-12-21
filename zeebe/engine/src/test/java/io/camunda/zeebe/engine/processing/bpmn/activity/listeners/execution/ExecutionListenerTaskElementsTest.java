@@ -633,7 +633,7 @@ public class ExecutionListenerTaskElementsTest {
       final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).create();
 
       // when: fail start EL
-      final Duration backOff = Duration.ofMinutes(30);
+      final var backOff = Duration.ofMinutes(30);
       final Record<JobRecordValue> failedStartElJobRecord =
           ENGINE
               .job()

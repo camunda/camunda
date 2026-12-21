@@ -34,7 +34,7 @@ public class CamundaClientSpringEventTest {
   @Test
   void shouldDefaultCreatedEventClientNameWhenUnnamed() {
     // when
-    final CamundaClientCreatedSpringEvent event = new CamundaClientCreatedSpringEvent(this, client);
+    final var event = new CamundaClientCreatedSpringEvent(this, client);
 
     // then
     assertThat(event.getClientName()).isEqualTo(CamundaClientCreatedEvent.DEFAULT_CLIENT_NAME);
@@ -43,7 +43,7 @@ public class CamundaClientSpringEventTest {
   @Test
   void shouldDefaultClosingEventClientNameWhenUnnamed() {
     // when
-    final CamundaClientClosingSpringEvent event = new CamundaClientClosingSpringEvent(this, client);
+    final var event = new CamundaClientClosingSpringEvent(this, client);
 
     // then
     assertThat(event.getClientName()).isEqualTo(CamundaClientCreatedEvent.DEFAULT_CLIENT_NAME);
@@ -52,8 +52,7 @@ public class CamundaClientSpringEventTest {
   @Test
   void shouldKeepExplicitClientName() {
     // when
-    final CamundaClientCreatedSpringEvent event =
-        new CamundaClientCreatedSpringEvent(this, client, "finance");
+    final var event = new CamundaClientCreatedSpringEvent(this, client, "finance");
 
     // then
     assertThat(event.getClientName()).isEqualTo("finance");

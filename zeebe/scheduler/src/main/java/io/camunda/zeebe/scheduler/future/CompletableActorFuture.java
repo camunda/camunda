@@ -299,7 +299,7 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
     // use the AtomicBoolean executedOnce. Since this method is not usually called from any actor,
     // this extra overhead would be acceptable.
 
-    final AtomicBoolean executedOnce = new AtomicBoolean(false);
+    final var executedOnce = new AtomicBoolean(false);
     final BiConsumer<V, @Nullable Throwable> checkedConsumer =
         (res, error) ->
             executor.execute(
@@ -487,7 +487,7 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
 
   /** future is reusable after close */
   public boolean close() {
-    final int prevState = (int) STATE.getAndSet(this, CLOSED);
+    final var prevState = (int) STATE.getAndSet(this, CLOSED);
 
     if (prevState != CLOSED) {
       value = null;

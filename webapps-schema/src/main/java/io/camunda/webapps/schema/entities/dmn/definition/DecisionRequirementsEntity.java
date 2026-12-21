@@ -113,7 +113,7 @@ public class DecisionRequirementsEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionRequirementsEntity that = (DecisionRequirementsEntity) o;
+    final var that = (DecisionRequirementsEntity) o;
     return Objects.equals(id, that.id)
         && key == that.key
         && version == that.version

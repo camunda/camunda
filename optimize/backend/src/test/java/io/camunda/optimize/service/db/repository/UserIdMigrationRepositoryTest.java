@@ -34,9 +34,9 @@ class UserIdMigrationRepositoryTest {
   @Test
   void shouldMaskTheUserIdsInTheWholeCauseChainAndKeepTheStackTraces() {
     // given
-    final IllegalStateException root =
+    final var root =
         new IllegalStateException("shard failed for term [samlp|Okta|user@example.com]");
-    final RuntimeException failure = new RuntimeException("task failed for user@example.com", root);
+    final var failure = new RuntimeException("task failed for user@example.com", root);
 
     // when
     final Throwable sanitized =

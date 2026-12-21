@@ -174,7 +174,7 @@ final class CheckpointRecordsProcessorTest {
         new CheckpointRecord()
             .setCheckpointId(checkpointId)
             .setCheckpointType(CheckpointType.MANUAL_BACKUP);
-    final MockTypedCheckpointRecord record =
+    final var record =
         new MockTypedCheckpointRecord(
             checkpointPosition, 0, CheckpointIntent.CREATE, RecordType.COMMAND, value);
     final var backupDescriptor = BackupDescriptorImpl.from(record, -1, dynamicPartitionCount.get());
@@ -194,7 +194,7 @@ final class CheckpointRecordsProcessorTest {
     assertThat(followupEvent.type()).isEqualTo(RecordType.EVENT);
     assertThat(followupEvent.value()).isNotNull();
 
-    final CheckpointRecord followupRecord = (CheckpointRecord) followupEvent.value();
+    final var followupRecord = (CheckpointRecord) followupEvent.value();
     assertThat(followupRecord.getCheckpointId()).isEqualTo(checkpointId);
     assertThat(followupRecord.getCheckpointPosition()).isEqualTo(checkpointPosition);
     assertThat(followupRecord.getCheckpointTimestamp())
@@ -217,7 +217,7 @@ final class CheckpointRecordsProcessorTest {
         new CheckpointRecord()
             .setCheckpointId(checkpointId)
             .setCheckpointType(CheckpointType.MANUAL_BACKUP);
-    final MockTypedCheckpointRecord record =
+    final var record =
         new MockTypedCheckpointRecord(
             checkpointPosition + 10, 0, CheckpointIntent.CREATE, RecordType.COMMAND, value);
     final var backupDescriptor = BackupDescriptorImpl.from(record, -1, dynamicPartitionCount.get());
@@ -254,7 +254,7 @@ final class CheckpointRecordsProcessorTest {
         new CheckpointRecord()
             .setCheckpointId(lowerCheckpointId)
             .setCheckpointType(CheckpointType.MANUAL_BACKUP);
-    final MockTypedCheckpointRecord record =
+    final var record =
         new MockTypedCheckpointRecord(
             checkpointPosition + 10, 0, CheckpointIntent.CREATE, RecordType.COMMAND, value);
     final var backupDescriptor = BackupDescriptorImpl.from(record, -1, dynamicPartitionCount.get());
@@ -274,7 +274,7 @@ final class CheckpointRecordsProcessorTest {
     assertThat(followupEvent.type()).isEqualTo(RecordType.EVENT);
 
     // followup event contains latest checkpoint info
-    final CheckpointRecord followupRecord = (CheckpointRecord) followupEvent.value();
+    final var followupRecord = (CheckpointRecord) followupEvent.value();
     assertThat(followupRecord.getCheckpointId()).isEqualTo(checkpointId);
     assertThat(followupRecord.getCheckpointPosition()).isEqualTo(checkpointPosition);
 
@@ -293,7 +293,7 @@ final class CheckpointRecordsProcessorTest {
             .setCheckpointId(checkpointId)
             .setCheckpointPosition(checkpointPosition)
             .setCheckpointType(CheckpointType.MARKER);
-    final MockTypedCheckpointRecord record =
+    final var record =
         new MockTypedCheckpointRecord(
             checkpointPosition + 1,
             checkpointPosition,
@@ -390,7 +390,7 @@ final class CheckpointRecordsProcessorTest {
     state.setLatestCheckpointInfo(
         checkpointId, checkpointPosition, timestamp, CheckpointType.MARKER);
     final CheckpointRecord value = new CheckpointRecord().setCheckpointId(1);
-    final MockTypedCheckpointRecord record =
+    final var record =
         new MockTypedCheckpointRecord(21, 20, CheckpointIntent.IGNORED, RecordType.EVENT, value);
 
     // when
@@ -407,7 +407,7 @@ final class CheckpointRecordsProcessorTest {
   @Test
   void shouldNotifyListenerWhenNewCheckpointCreated() {
     // given
-    final AtomicLong checkpoint = new AtomicLong();
+    final var checkpoint = new AtomicLong();
     final AtomicReference<CheckpointType> checkpointType = new AtomicReference<>();
     processor.addCheckpointListener(
         (checkpointId, type) -> {
@@ -421,7 +421,7 @@ final class CheckpointRecordsProcessorTest {
         new CheckpointRecord()
             .setCheckpointId(checkpointId)
             .setCheckpointType(CheckpointType.MANUAL_BACKUP);
-    final MockTypedCheckpointRecord record =
+    final var record =
         new MockTypedCheckpointRecord(
             checkpointPosition, 0, CheckpointIntent.CREATE, RecordType.COMMAND, value);
 
@@ -436,7 +436,7 @@ final class CheckpointRecordsProcessorTest {
   @Test
   void shouldNotifyListenerWhenReplayed() {
     // given
-    final AtomicLong checkpoint = new AtomicLong();
+    final var checkpoint = new AtomicLong();
     final AtomicReference<CheckpointType> checkpointType = new AtomicReference<>();
     processor.addCheckpointListener(
         (checkpointId, type) -> {
@@ -451,7 +451,7 @@ final class CheckpointRecordsProcessorTest {
             .setCheckpointId(checkpointId)
             .setCheckpointPosition(checkpointPosition)
             .setCheckpointType(CheckpointType.MANUAL_BACKUP);
-    final MockTypedCheckpointRecord record =
+    final var record =
         new MockTypedCheckpointRecord(
             checkpointPosition + 1,
             checkpointPosition,
@@ -480,7 +480,7 @@ final class CheckpointRecordsProcessorTest {
         checkpointId, checkpointPosition, Instant.now().toEpochMilli(), CheckpointType.MARKER);
 
     // when
-    final AtomicLong checkpoint = new AtomicLong();
+    final var checkpoint = new AtomicLong();
     final AtomicReference<CheckpointType> checkpointType = new AtomicReference<>();
     processor.addCheckpointListener(
         (id, type) -> {
@@ -504,7 +504,7 @@ final class CheckpointRecordsProcessorTest {
 
     doAnswer(
             invocation -> {
-              final Runnable callback = (Runnable) invocation.getArguments()[1];
+              final var callback = (Runnable) invocation.getArguments()[1];
               callback.run();
               return null;
             })
@@ -512,7 +512,7 @@ final class CheckpointRecordsProcessorTest {
         .runDelayed(any(), any(Runnable.class));
 
     // when
-    final AtomicLong checkpoint = new AtomicLong();
+    final var checkpoint = new AtomicLong();
     final AtomicReference<CheckpointType> checkpointType = new AtomicReference<>();
     processor.addCheckpointListener(
         (id, type) -> {
@@ -1130,7 +1130,7 @@ final class CheckpointRecordsProcessorTest {
         new CheckpointRecord()
             .setCheckpointId(checkpointId)
             .setCheckpointType(CheckpointType.MANUAL_BACKUP);
-    final MockTypedCheckpointRecord record =
+    final var record =
         new MockTypedCheckpointRecord(
             checkpointPosition, 0, CheckpointIntent.CREATE, RecordType.COMMAND, value, 1, 1);
     final var backupDescriptor = BackupDescriptorImpl.from(record, -1, dynamicPartitionCount.get());
@@ -1177,7 +1177,7 @@ final class CheckpointRecordsProcessorTest {
         new CheckpointRecord()
             .setCheckpointId(firstCheckpointId)
             .setCheckpointType(CheckpointType.MANUAL_BACKUP);
-    final MockTypedCheckpointRecord firstRecord =
+    final var firstRecord =
         new MockTypedCheckpointRecord(
             firstCheckpointPosition, 0, CheckpointIntent.CREATE, RecordType.COMMAND, firstValue);
     var backupDescriptor = BackupDescriptorImpl.from(firstRecord, -1, firstPartitionCount);
@@ -1198,7 +1198,7 @@ final class CheckpointRecordsProcessorTest {
         new CheckpointRecord()
             .setCheckpointId(secondCheckpointId)
             .setCheckpointType(CheckpointType.MANUAL_BACKUP);
-    final MockTypedCheckpointRecord secondRecord =
+    final var secondRecord =
         new MockTypedCheckpointRecord(
             secondCheckpointPosition, 0, CheckpointIntent.CREATE, RecordType.COMMAND, secondValue);
     backupDescriptor = BackupDescriptorImpl.from(secondRecord, -1, secondPartitionCount);
@@ -1451,7 +1451,7 @@ final class CheckpointRecordsProcessorTest {
   @Test
   void shouldDeleteNonExistingBackup() {
     // when
-    final MockProcessingResult processingResult =
+    final var processingResult =
         (MockProcessingResult)
             processor.process(
                 new MockTypedCheckpointRecord(

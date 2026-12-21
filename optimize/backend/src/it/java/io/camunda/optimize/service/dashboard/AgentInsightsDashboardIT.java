@@ -332,7 +332,7 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
 
   /** The agent {@code <key>:agent}, the agent id of the test runs. */
   private void persistAgentDefinition(final String key) {
-    final AgentDefinitionDto agentDefinition = new AgentDefinitionDto();
+    final var agentDefinition = new AgentDefinitionDto();
     agentDefinition.setAgentId(key + ":agent");
     agentDefinition.setTenantId(ZEEBE_DEFAULT_TENANT_ID);
     agentDefinition.setProcessDefinitionKey(key);
@@ -377,7 +377,7 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private static AgentRunDto runningRun(final String processKey, final long unit) {
-    final AgentRunDto run = new AgentRunDto();
+    final var run = new AgentRunDto();
     run.setAgentInstanceId(UUID.randomUUID().toString());
     run.setAgentId(processKey + ":agent");
     run.setProcessDefinitionKey(processKey);

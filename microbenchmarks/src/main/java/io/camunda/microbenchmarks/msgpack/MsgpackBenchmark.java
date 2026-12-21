@@ -53,7 +53,7 @@ public class MsgpackBenchmark {
 
   @Benchmark
   public void deserializeWithConstructor(final BenchmarkState state) {
-    final Pojo result = new Pojo();
+    final var result = new Pojo();
     final int i = state.nextIndex();
     result.wrap(state.writeBuffers[i]);
   }
@@ -99,7 +99,7 @@ public class MsgpackBenchmark {
     }
 
     Pojo createPojo(final int seed) {
-      final Pojo pojo = new Pojo();
+      final var pojo = new Pojo();
       pojo.setEnum(enumValues[seed % enumValues.length]);
       pojo.setLong(123_456_789L + seed);
       pojo.setInt(42 + seed);

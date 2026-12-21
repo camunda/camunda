@@ -120,7 +120,7 @@ public final class StaticExpression implements Expression, EvaluationResult {
 
   @Override
   public DirectBuffer toBuffer() {
-    final MsgPackWriter writer = new MsgPackWriter();
+    final var writer = new MsgPackWriter();
     final MutableDirectBuffer writeBuffer = new ExpandableArrayBuffer();
     final DirectBuffer resultView = new UnsafeBuffer();
 
@@ -130,7 +130,7 @@ public final class StaticExpression implements Expression, EvaluationResult {
       case NULL -> writer.writeNil();
       case BOOLEAN -> writer.writeBoolean((Boolean) result);
       case NUMBER -> {
-        final BigDecimal number = (BigDecimal) result;
+        final var number = (BigDecimal) result;
         if (number.scale() <= 0
             && number.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) <= 0
             && number.compareTo(BigDecimal.valueOf(Long.MIN_VALUE)) >= 0) {
@@ -140,7 +140,7 @@ public final class StaticExpression implements Expression, EvaluationResult {
         }
       }
       case STRING -> {
-        final String stringValue = (String) result;
+        final var stringValue = (String) result;
         final DirectBuffer stringWrapper = new UnsafeBuffer();
         stringWrapper.wrap(stringValue.getBytes());
         writer.writeString(stringWrapper);

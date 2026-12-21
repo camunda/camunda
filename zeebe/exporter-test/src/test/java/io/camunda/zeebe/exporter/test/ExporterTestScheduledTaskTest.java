@@ -20,10 +20,9 @@ final class ExporterTestScheduledTaskTest {
   @Test
   void shouldRun() {
     // given
-    final MutableBoolean wasRan = new MutableBoolean();
+    final var wasRan = new MutableBoolean();
     final Runnable task = () -> wasRan.set(true);
-    final ExporterTestScheduledTask scheduledTask =
-        new ExporterTestScheduledTask(Duration.ZERO, task);
+    final var scheduledTask = new ExporterTestScheduledTask(Duration.ZERO, task);
 
     // when
     scheduledTask.run();
@@ -36,10 +35,9 @@ final class ExporterTestScheduledTaskTest {
   @Test
   void shouldCancel() {
     // given
-    final MutableBoolean wasRan = new MutableBoolean();
+    final var wasRan = new MutableBoolean();
     final Runnable task = () -> wasRan.set(true);
-    final ExporterTestScheduledTask scheduledTask =
-        new ExporterTestScheduledTask(Duration.ZERO, task);
+    final var scheduledTask = new ExporterTestScheduledTask(Duration.ZERO, task);
 
     // when
     scheduledTask.cancel();
@@ -56,10 +54,9 @@ final class ExporterTestScheduledTaskTest {
   @Test
   void shouldNotCancelAfterRun() {
     // given
-    final MutableBoolean wasRan = new MutableBoolean();
+    final var wasRan = new MutableBoolean();
     final Runnable task = () -> wasRan.set(true);
-    final ExporterTestScheduledTask scheduledTask =
-        new ExporterTestScheduledTask(Duration.ZERO, task);
+    final var scheduledTask = new ExporterTestScheduledTask(Duration.ZERO, task);
 
     // when
     scheduledTask.run();

@@ -164,7 +164,7 @@ final class BackupStoreCfgTest {
   @Test
   void shouldSetPartialS3Config() {
     // given
-    final S3BackupStoreConfig expectedConfig = new S3BackupStoreConfig();
+    final var expectedConfig = new S3BackupStoreConfig();
     expectedConfig.setBucketName("bucket");
     expectedConfig.setEndpoint("endpoint");
     expectedConfig.setRegion("region-1");

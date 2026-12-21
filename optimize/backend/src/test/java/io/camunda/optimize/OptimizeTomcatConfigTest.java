@@ -56,7 +56,7 @@ public class OptimizeTomcatConfigTest {
 
     // verify HTTPS connector customizer is added with correct port
     verify(factory).addConnectorCustomizers(connectorCustomizerCaptor.capture());
-    final Connector httpsConnector = new Connector();
+    final var httpsConnector = new Connector();
     final TomcatConnectorCustomizer connectorCustomizer = connectorCustomizerCaptor.getValue();
     connectorCustomizer.customize(httpsConnector);
     assertThat(httpsConnector.getPort()).isEqualTo(8091);
@@ -87,7 +87,7 @@ public class OptimizeTomcatConfigTest {
     verify(factory, never()).addAdditionalConnectors(any());
     // verify HTTPS connector customizer is added with correct port
     verify(factory).addConnectorCustomizers(connectorCustomizerCaptor.capture());
-    final Connector httpsConnector = new Connector();
+    final var httpsConnector = new Connector();
     final TomcatConnectorCustomizer connectorCustomizer = connectorCustomizerCaptor.getValue();
     connectorCustomizer.customize(httpsConnector);
     assertThat(httpsConnector.getPort()).isEqualTo(8091);
@@ -103,7 +103,7 @@ public class OptimizeTomcatConfigTest {
     when(environment.getProperty(EnvironmentPropertiesConstants.HTTPS_PORT_KEY)).thenReturn("8091");
 
     // when
-    final Connector httpsConnector = new Connector();
+    final var httpsConnector = new Connector();
     optimizeTomcatConfig.configureHttpsConnector(httpsConnector);
 
     // then
@@ -118,7 +118,7 @@ public class OptimizeTomcatConfigTest {
     when(environment.getProperty(EnvironmentPropertiesConstants.HTTPS_PORT_KEY)).thenReturn("8091");
 
     // when
-    final Connector httpsConnector = new Connector();
+    final var httpsConnector = new Connector();
     optimizeTomcatConfig.configureHttpsConnector(httpsConnector);
 
     // then - hostname on the SSLHostConfig should not be set to the container host

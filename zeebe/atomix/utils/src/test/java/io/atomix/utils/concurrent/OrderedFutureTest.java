@@ -30,7 +30,7 @@ public class OrderedFutureTest {
   @Test
   public void testOrderedCompletion() throws Throwable {
     final CompletableFuture<String> future = new OrderedFuture<>();
-    final AtomicInteger order = new AtomicInteger();
+    final var order = new AtomicInteger();
     future.whenComplete((r, e) -> assertThat(order.incrementAndGet()).isEqualTo(1));
     future.whenComplete((r, e) -> assertThat(order.incrementAndGet()).isEqualTo(2));
     future.handle(
@@ -62,7 +62,7 @@ public class OrderedFutureTest {
   /** Tests ordered failure of future callbacks. */
   public void testOrderedFailure() throws Throwable {
     final CompletableFuture<String> future = new OrderedFuture<>();
-    final AtomicInteger order = new AtomicInteger();
+    final var order = new AtomicInteger();
     future.whenComplete((r, e) -> assertThat(order.incrementAndGet()).isEqualTo(1));
     future.whenComplete((r, e) -> assertThat(order.incrementAndGet()).isEqualTo(2));
     future.handle(
@@ -85,7 +85,7 @@ public class OrderedFutureTest {
     final CompletableFuture<String> future = new OrderedFuture<>();
     future.whenComplete((result, error) -> assertThat(result).isEqualTo("foo"));
     future.complete("foo");
-    final AtomicInteger count = new AtomicInteger();
+    final var count = new AtomicInteger();
     future.whenComplete(
         (result, error) -> {
           assertThat(result).isEqualTo("foo");

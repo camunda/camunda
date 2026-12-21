@@ -126,7 +126,7 @@ public final class DefaultOAuthCredentialsProvider implements OAuthCredentialsPr
     scheduler =
         Executors.newSingleThreadScheduledExecutor(
             r -> {
-              final Thread t = new Thread(r, "app-integrations-oauth-token-refresher");
+              final var t = new Thread(r, "app-integrations-oauth-token-refresher");
               t.setDaemon(true);
               return t;
             });
@@ -235,7 +235,7 @@ public final class DefaultOAuthCredentialsProvider implements OAuthCredentialsPr
   }
 
   private CachedToken doFetchToken() throws IOException {
-    final HttpPost post = new HttpPost(authorizationServerUrl);
+    final var post = new HttpPost(authorizationServerUrl);
     post.setHeader("Content-Type", CONTENT_TYPE_FORM);
     post.setHeader("Accept", "application/json");
     post.setEntity(new StringEntity(buildFormBody(), StandardCharsets.UTF_8));
@@ -287,7 +287,7 @@ public final class DefaultOAuthCredentialsProvider implements OAuthCredentialsPr
     if (resource != null && !resource.isBlank()) {
       params.put("resource", resource);
     }
-    final StringBuilder sb = new StringBuilder();
+    final var sb = new StringBuilder();
     boolean first = true;
     for (final Map.Entry<String, String> e : params.entrySet()) {
       if (!first) {

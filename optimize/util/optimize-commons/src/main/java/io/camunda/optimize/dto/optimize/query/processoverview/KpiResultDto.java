@@ -147,7 +147,7 @@ public class KpiResultDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final KpiResultDto that = (KpiResultDto) o;
+    final var that = (KpiResultDto) o;
     return isBelow == that.isBelow
         && Objects.equals(reportId, that.reportId)
         && Objects.equals(collectionId, that.collectionId)

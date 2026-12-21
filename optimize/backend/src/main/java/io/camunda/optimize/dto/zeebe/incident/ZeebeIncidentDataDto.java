@@ -177,7 +177,7 @@ public class ZeebeIncidentDataDto implements IncidentRecordValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeIncidentDataDto that = (ZeebeIncidentDataDto) o;
+    final var that = (ZeebeIncidentDataDto) o;
     return elementInstanceKey == that.elementInstanceKey
         && processInstanceKey == that.processInstanceKey
         && processDefinitionKey == that.processDefinitionKey

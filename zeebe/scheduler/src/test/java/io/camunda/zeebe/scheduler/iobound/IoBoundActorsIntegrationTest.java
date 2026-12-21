@@ -31,9 +31,8 @@ public final class IoBoundActorsIntegrationTest {
         actorScheduler.getBuilder().getIoBoundActorThreads();
 
     // given
-    final AtomicReference<ActorThreadGroup> threadGroupRef =
-        new AtomicReference<ActorThreadGroup>();
-    final Actor actor =
+    final var threadGroupRef = new AtomicReference<ActorThreadGroup>();
+    final var actor =
         new Actor() {
           @Override
           protected void onActorStarting() {
@@ -54,9 +53,9 @@ public final class IoBoundActorsIntegrationTest {
         actorScheduler.getBuilder().getIoBoundActorThreads();
 
     // given
-    final AtomicBoolean isOnWrongThreadGroup = new AtomicBoolean();
-    final CallableActor callableActor = new CallableActor(isOnWrongThreadGroup);
-    final Actor ioBoundActor =
+    final var isOnWrongThreadGroup = new AtomicBoolean();
+    final var callableActor = new CallableActor(isOnWrongThreadGroup);
+    final var ioBoundActor =
         new Actor() {
           @Override
           protected void onActorStarting() {
@@ -86,9 +85,9 @@ public final class IoBoundActorsIntegrationTest {
         actorScheduler.getBuilder().getIoBoundActorThreads();
 
     // given
-    final AtomicBoolean isOnWrongThreadGroup = new AtomicBoolean();
-    final CallableActor callableActor = new CallableActor(isOnWrongThreadGroup);
-    final Actor ioBoundActor =
+    final var isOnWrongThreadGroup = new AtomicBoolean();
+    final var callableActor = new CallableActor(isOnWrongThreadGroup);
+    final var ioBoundActor =
         new Actor() {
           @Override
           protected void onActorStarting() {

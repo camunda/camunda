@@ -62,7 +62,7 @@ class DashboardRestServiceAgentInsightsTest {
   void shouldReturnDashboardWhenPhase2IsEnabled() {
     // given
     phase2Configuration.setEnabled(true);
-    final AuthorizedDashboardDefinitionResponseDto dashboard =
+    final var dashboard =
         new AuthorizedDashboardDefinitionResponseDto(
             RoleType.VIEWER, new DashboardDefinitionRestDto());
     when(dashboardService.getAgentInsightsDashboard()).thenReturn(dashboard);

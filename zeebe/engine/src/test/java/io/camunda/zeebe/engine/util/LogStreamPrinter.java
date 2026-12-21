@@ -26,7 +26,7 @@ public final class LogStreamPrinter {
   private static final Logger LOGGER = LoggerFactory.getLogger("io.camunda.zeebe.broker.test");
 
   public static void printRecords(final TestLogStream logStream) {
-    final StringBuilder sb = new StringBuilder();
+    final var sb = new StringBuilder();
     sb.append("Records on partition ");
     sb.append(logStream.getPartitionId());
     sb.append(":\n");
@@ -53,7 +53,7 @@ public final class LogStreamPrinter {
     sb.append(HEADER_INDENTATION);
     writeRecordHeader(event, sb);
     sb.append("\n");
-    final RecordMetadata metadata = new RecordMetadata();
+    final var metadata = new RecordMetadata();
     event.readMetadata(metadata);
     sb.append(ENTRY_INDENTATION);
     writeMetadata(metadata, sb);

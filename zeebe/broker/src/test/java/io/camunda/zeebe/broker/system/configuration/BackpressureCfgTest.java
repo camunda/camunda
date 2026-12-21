@@ -102,7 +102,7 @@ public final class BackpressureCfgTest {
   @Test
   public void shouldUseConfiguredBackpressureAlgorithms() {
 
-    final LimitCfg backpressure = new LimitCfg();
+    final var backpressure = new LimitCfg();
 
     // when
     backpressure.setAlgorithm("gradient");

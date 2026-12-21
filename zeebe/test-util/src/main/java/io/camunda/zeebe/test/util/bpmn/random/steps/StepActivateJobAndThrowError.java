@@ -72,7 +72,7 @@ public class StepActivateJobAndThrowError extends AbstractExecutionStep {
       return false;
     }
 
-    final StepActivateJobAndThrowError that = (StepActivateJobAndThrowError) o;
+    final var that = (StepActivateJobAndThrowError) o;
 
     if (!jobType.equals(that.jobType)) {
       return false;

@@ -48,7 +48,7 @@ public class OsanoConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final OsanoConfiguration that = (OsanoConfiguration) o;
+    final var that = (OsanoConfiguration) o;
     return Objects.equals(scriptUrl, that.scriptUrl);
   }
 

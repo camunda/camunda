@@ -285,7 +285,7 @@ public class DbVariableState implements MutableVariableState {
     writer.wrap(documentResultBuffer, 0);
     writer.reserveMapHeader();
 
-    final MutableInteger variableCount = new MutableInteger();
+    final var variableCount = new MutableInteger();
     visitVariablesLocal(
         scopeKey,
         name -> true,

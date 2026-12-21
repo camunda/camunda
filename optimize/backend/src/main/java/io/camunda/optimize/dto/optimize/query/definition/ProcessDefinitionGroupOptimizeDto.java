@@ -59,7 +59,7 @@ public class ProcessDefinitionGroupOptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessDefinitionGroupOptimizeDto that = (ProcessDefinitionGroupOptimizeDto) o;
+    final var that = (ProcessDefinitionGroupOptimizeDto) o;
     return Objects.equals(key, that.key) && Objects.equals(versions, that.versions);
   }
 

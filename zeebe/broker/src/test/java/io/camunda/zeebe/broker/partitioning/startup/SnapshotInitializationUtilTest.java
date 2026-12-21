@@ -183,7 +183,7 @@ class SnapshotInitializationUtilTest {
   @Test
   void shouldPropagateSnapshotTransferFailure() {
     // given
-    final RuntimeException transferError = new RuntimeException("Transfer failed");
+    final var transferError = new RuntimeException("Transfer failed");
     when(snapshotTransfer.getLatestSnapshot(Protocol.DEPLOYMENT_PARTITION))
         .thenReturn(CompletableActorFuture.completedExceptionally(transferError));
 
@@ -248,7 +248,7 @@ class SnapshotInitializationUtilTest {
   @Test
   void shouldBeIdempotentOnFetchFailure() {
     // given
-    final RuntimeException transferError = new RuntimeException("Transfer failed");
+    final var transferError = new RuntimeException("Transfer failed");
     doReturn(CompletableActorFuture.completedExceptionally(transferError))
         // second attempt succeeds
         .doAnswer(ignore -> transferSnapshot(senderBootstrapSnapshot))

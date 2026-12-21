@@ -59,7 +59,7 @@ public class ReportSortingDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ReportSortingDto that = (ReportSortingDto) o;
+    final var that = (ReportSortingDto) o;
     return Objects.equals(by, that.by) && Objects.equals(order, that.order);
   }
 

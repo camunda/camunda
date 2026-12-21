@@ -841,7 +841,7 @@ public class RequestMapper {
   }
 
   private static JobResult getJobResult(final JobResultUserTask result) {
-    final JobResult jobResult = new JobResult();
+    final var jobResult = new JobResult();
     jobResult.setType(JobResultType.from(result.getType()));
     jobResult.setDenied(result.getDenied() != null ? result.getDenied() : false);
     jobResult.setDenied(getBooleanOrDefault(result, JobResultUserTask::getDenied, false));
@@ -852,7 +852,7 @@ public class RequestMapper {
       return jobResult;
     }
 
-    final JobResultCorrections corrections = new JobResultCorrections();
+    final var corrections = new JobResultCorrections();
     final List<String> correctedAttributes = new ArrayList<>();
 
     if (jobResultCorrections.getAssignee() != null) {
@@ -886,7 +886,7 @@ public class RequestMapper {
   }
 
   private static JobResult getJobResult(final JobResultAdHocSubProcess result) {
-    final JobResult jobResult = new JobResult();
+    final var jobResult = new JobResult();
     jobResult
         .setType(JobResultType.from(result.getType()))
         .setCompletionConditionFulfilled(result.getIsCompletionConditionFulfilled())

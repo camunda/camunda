@@ -34,8 +34,7 @@ public class MultiDbConfiguratorTest {
   public void shouldConfigureWithElasticsearch() {
     // given
     final var testSimpleCamundaApplication = new TestCamundaApplication();
-    final MultiDbConfigurator multiDbConfigurator =
-        new MultiDbConfigurator(testSimpleCamundaApplication);
+    final var multiDbConfigurator = new MultiDbConfigurator(testSimpleCamundaApplication);
 
     // when
     multiDbConfigurator.configureElasticsearchSupport(EXPECTED_URL, EXPECTED_PREFIX);
@@ -83,8 +82,7 @@ public class MultiDbConfiguratorTest {
   public void shouldConfigureElasticsearchWithRetention() {
     // given
     final var testSimpleCamundaApplication = new TestCamundaApplication();
-    final MultiDbConfigurator multiDbConfigurator =
-        new MultiDbConfigurator(testSimpleCamundaApplication);
+    final var multiDbConfigurator = new MultiDbConfigurator(testSimpleCamundaApplication);
 
     // when
     multiDbConfigurator.configureElasticsearchSupport(EXPECTED_URL, EXPECTED_PREFIX, true);
@@ -103,8 +101,7 @@ public class MultiDbConfiguratorTest {
   public void shouldConfigureWithOldElasticsearchExporter() {
     // given
     final var testSimpleCamundaApplication = new TestCamundaApplication();
-    final MultiDbConfigurator multiDbConfigurator =
-        new MultiDbConfigurator(testSimpleCamundaApplication);
+    final var multiDbConfigurator = new MultiDbConfigurator(testSimpleCamundaApplication);
 
     // when
     multiDbConfigurator.configureElasticsearchSupportIncludingOldExporter(
@@ -142,8 +139,7 @@ public class MultiDbConfiguratorTest {
   public void shouldConfigureWithOpensearch() {
     // given
     final var testSimpleCamundaApplication = new TestCamundaApplication();
-    final MultiDbConfigurator multiDbConfigurator =
-        new MultiDbConfigurator(testSimpleCamundaApplication);
+    final var multiDbConfigurator = new MultiDbConfigurator(testSimpleCamundaApplication);
 
     // when
     multiDbConfigurator.configureOpenSearchSupport(
@@ -167,8 +163,7 @@ public class MultiDbConfiguratorTest {
   public void shouldConfigureWithOpenSearchWithRetention() {
     // given
     final var testSimpleCamundaApplication = new TestCamundaApplication();
-    final MultiDbConfigurator multiDbConfigurator =
-        new MultiDbConfigurator(testSimpleCamundaApplication);
+    final var multiDbConfigurator = new MultiDbConfigurator(testSimpleCamundaApplication);
 
     // when
     multiDbConfigurator.configureOpenSearchSupport(
@@ -188,8 +183,7 @@ public class MultiDbConfiguratorTest {
   public void shouldConfigureWithOpensearchIncludingOldExporter() {
     // given
     final var testSimpleCamundaApplication = new TestCamundaApplication();
-    final MultiDbConfigurator multiDbConfigurator =
-        new MultiDbConfigurator(testSimpleCamundaApplication);
+    final var multiDbConfigurator = new MultiDbConfigurator(testSimpleCamundaApplication);
 
     // when
     multiDbConfigurator.configureOpenSearchSupportIncludingOldExporter(

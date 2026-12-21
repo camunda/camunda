@@ -148,7 +148,7 @@ public class ClusterVariablesAnnotationProcessor extends AbstractCamundaAnnotati
     }
     for (final Resource resource : allResources) {
       try (final InputStream inputStream = resource.getInputStream()) {
-        final String json = new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
+        final var json = new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
         final List<ClusterVariableEntry> loaded = parseVariables(json);
         LOGGER.debug(
             "Loaded {} variable(s) from resource '{}'", loaded.size(), resource.getFilename());
@@ -185,7 +185,7 @@ public class ClusterVariablesAnnotationProcessor extends AbstractCamundaAnnotati
         .fromJsonAsMap(json)
         .forEach(
             (name, value) -> {
-              final ClusterVariableEntry entry = new ClusterVariableEntry();
+              final var entry = new ClusterVariableEntry();
               entry.setName(name);
               entry.setValue(value);
               variables.add(entry);

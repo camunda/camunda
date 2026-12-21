@@ -31,7 +31,7 @@ public class InMemoryDocumentStoreTest {
   @Test
   public void createDocumentKeyExistsShouldFail() {
     // given
-    final InMemoryDocumentStore store = new InMemoryDocumentStore();
+    final var store = new InMemoryDocumentStore();
     final String key = "key";
     final var content = "content".getBytes();
 
@@ -64,7 +64,7 @@ public class InMemoryDocumentStoreTest {
   @Test
   public void createDocumentShouldSucceed() {
     // given
-    final InMemoryDocumentStore store = new InMemoryDocumentStore();
+    final var store = new InMemoryDocumentStore();
     final String key = "key";
     final var metadata =
         new DocumentMetadataModel(
@@ -92,7 +92,7 @@ public class InMemoryDocumentStoreTest {
   @Test
   public void deleteDocumentShouldSucceedOnlyIfDocumentExists() {
     // given
-    final InMemoryDocumentStore store = new InMemoryDocumentStore();
+    final var store = new InMemoryDocumentStore();
     final String id = "key";
 
     // when
@@ -131,7 +131,7 @@ public class InMemoryDocumentStoreTest {
   @Test
   public void getDocumentShouldSucceedOnlyIfDocumentExists() throws IOException {
     // given
-    final InMemoryDocumentStore store = new InMemoryDocumentStore();
+    final var store = new InMemoryDocumentStore();
     final String id = "key";
 
     // when
@@ -176,7 +176,7 @@ public class InMemoryDocumentStoreTest {
   @Test
   public void createLinkShouldFail() {
     // given
-    final InMemoryDocumentStore store = new InMemoryDocumentStore();
+    final var store = new InMemoryDocumentStore();
     final String id = "key";
 
     // when
@@ -192,7 +192,7 @@ public class InMemoryDocumentStoreTest {
   @MethodSource("metadataSingleParamProvider")
   public void shouldHandleMetadataParamsCorrectly(final DocumentMetadataModel metadata) {
     // given
-    final InMemoryDocumentStore store = new InMemoryDocumentStore();
+    final var store = new InMemoryDocumentStore();
     final String id = "key";
 
     // when

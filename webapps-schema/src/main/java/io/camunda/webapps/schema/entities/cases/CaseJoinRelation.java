@@ -64,7 +64,7 @@ public class CaseJoinRelation {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CaseJoinRelation that = (CaseJoinRelation) o;
+    final var that = (CaseJoinRelation) o;
     return Objects.equals(name, that.name) && Objects.equals(parent, that.parent);
   }
 }

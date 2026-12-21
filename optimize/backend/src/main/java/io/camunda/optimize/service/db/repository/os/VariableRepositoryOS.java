@@ -154,7 +154,7 @@ public class VariableRepositoryOS implements VariableRepository {
         processInstanceIds.stream()
             .map(
                 processInstanceId -> {
-                  final UpdateOperation<Void> updateOperation =
+                  final var updateOperation =
                       new UpdateOperation.Builder<Void>()
                           .index(
                               indexNameService.getOptimizeIndexAliasForIndex(
@@ -351,7 +351,7 @@ public class VariableRepositoryOS implements VariableRepository {
         variableNameRequest.getFilter().stream()
             .filter(filter -> filter.getAppliedTo().contains(APPLIED_TO_ALL_DEFINITIONS))
             .toList();
-    final FilterContext filterContext =
+    final var filterContext =
         FilterContext.builder().timezone(variableNameRequest.getTimezone()).build();
     final List<Query> filterQueries =
         processQueryFilterEnhancer.filterQueries(processFilterDtos, filterContext);
@@ -379,7 +379,7 @@ public class VariableRepositoryOS implements VariableRepository {
   public List<String> getVariableValues(
       final ProcessVariableValuesQueryDto requestDto,
       final List<ProcessVariableSourceDto> processVariableSources) {
-    final BoolQuery.Builder query = new BoolQuery.Builder();
+    final var query = new BoolQuery.Builder();
     processVariableSources.forEach(
         source -> {
           query.should(
@@ -468,13 +468,13 @@ public class VariableRepositoryOS implements VariableRepository {
                     new CompositeTermsAggregationSource.Builder().field(INDEX_AGGREGATION).build())
                 .build()));
 
-    final CompositeAggregation varNameAndTypeAgg =
+    final var varNameAndTypeAgg =
         new CompositeAggregation.Builder()
             .sources(variableNameAndTypeTerms)
             .size(configurationService.getOpenSearchConfiguration().getAggregationBucketLimit())
             .build();
 
-    final NestedAggregation nestedAgg = new NestedAggregation.Builder().path(VARIABLES).build();
+    final var nestedAgg = new NestedAggregation.Builder().path(VARIABLES).build();
 
     final Aggregation userTasksAgg =
         AggregationDSL.withSubaggregations(
@@ -559,7 +559,7 @@ public class VariableRepositoryOS implements VariableRepository {
       final String variablePath,
       final VariableType variableType,
       final ContainerBuilder filterForVariableWithGivenIdAndPrefix) {
-    final TermsAggregation collectAllVariableValues =
+    final var collectAllVariableValues =
         new TermsAggregation.Builder()
             .field(getVariableValueFieldForType(variablePath, variableType))
             .size(MAX_RESPONSE_SIZE_LIMIT)
@@ -570,7 +570,7 @@ public class VariableRepositoryOS implements VariableRepository {
         Map.of(VALUE_AGGREGATION, collectAllVariableValues.toAggregation()));
 
     final NestedAggregation.Builder nestedAgg = new NestedAggregation.Builder().path(variablePath);
-    final Aggregation finalAgg =
+    final var finalAgg =
         new Aggregation.Builder()
             .nested(nestedAgg.build())
             .aggregations(
@@ -687,7 +687,7 @@ public class VariableRepositoryOS implements VariableRepository {
 
   private BulkOperation createInsertExternalVariableOperation(
       final ExternalProcessVariableDto externalVariable) {
-    final IndexOperation<ExternalProcessVariableDto> indexOp =
+    final var indexOp =
         new IndexOperation.Builder<ExternalProcessVariableDto>()
             .index(
                 indexNameService.getOptimizeIndexAliasForIndex(

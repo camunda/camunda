@@ -48,8 +48,7 @@ class CompatibilityJobWorkerVariablesIT {
             .send()
             .join();
 
-    final Map<String, Object> inputVariables =
-        Map.of("count", 2, "payload", Map.of("name", "test"));
+    final var inputVariables = Map.of("count", 2, "payload", Map.of("name", "test"));
 
     // when
     final ProcessInstanceEvent processInstance =

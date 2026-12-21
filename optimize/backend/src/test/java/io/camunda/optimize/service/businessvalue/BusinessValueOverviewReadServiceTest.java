@@ -601,7 +601,7 @@ class BusinessValueOverviewReadServiceTest {
     // Every row stale is the load pattern that motivated the flag — post-deploy or missed
     // scheduler tick, the whole page is stale at once. One recompute must cover it, not N.
     // given
-    final List<BusinessValueOverviewDto> staleRows =
+    final var staleRows =
         List.of(
             stamp(
                 row(TENANT_A, "proc-a", cyc(6_000L, 8_000L, true), autoNull(), 1, 1),
@@ -640,7 +640,7 @@ class BusinessValueOverviewReadServiceTest {
     stubCurrentDefinitions(new DefKey(TENANT_A, "proc-hot"));
 
     // when
-    final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+    final var release = new java.util.concurrent.CountDownLatch(1);
     org.mockito.Mockito.doAnswer(
             invocation -> {
               release.await();

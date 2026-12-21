@@ -46,7 +46,7 @@ public record MetadataValueFilter(String key, List<UntypedOperation> valueOperat
     public List<MetadataValueFilter> buildList() {
       final List<MetadataValueFilter> metadataValueFilters = new ArrayList<>();
       for (final UntypedOperation untypedOperation : valueOperations) {
-        final MetadataValueFilter metadataValueFilter =
+        final var metadataValueFilter =
             new MetadataValueFilter.Builder().key(key).valueOperation(untypedOperation).build();
         metadataValueFilters.add(metadataValueFilter);
       }

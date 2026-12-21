@@ -64,7 +64,7 @@ public final class DateOfArchivedDocumentsUtil {
       final String endDate, final String rolloverInterval, final String dateFormat) {
     final Temp rollover = parseTemporalAmount(rolloverInterval);
     final LocalDateTime archiveDate = parseFlexibleDateTime(endDate, dateFormat);
-    final ZoneId utc = ZoneId.of("UTC");
+    final var utc = ZoneId.of("UTC");
 
     final LocalDateTime bucketStart;
     switch (rollover.chronoUnit()) {
@@ -104,7 +104,7 @@ public final class DateOfArchivedDocumentsUtil {
       if (isDateOnly(pattern)) {
         return LocalDate.parse(dateStr, DATE_ONLY_FORMATTER).atStartOfDay();
       } else {
-        final DateTimeFormatter formatter = DateTimeFormatter.ofPattern(pattern);
+        final var formatter = DateTimeFormatter.ofPattern(pattern);
         return LocalDateTime.parse(dateStr, formatter);
       }
     } catch (final Exception exception) {

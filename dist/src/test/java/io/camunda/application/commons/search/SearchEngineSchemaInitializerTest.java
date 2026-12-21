@@ -337,7 +337,7 @@ class SearchEngineSchemaInitializerTest {
           .getPropertySources()
           .addFirst(new MapPropertySource("test", Map.copyOf(declaredTenants)));
     }
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.elasticsearch);
     camunda.getData().getSecondaryStorage().getElasticsearch().setUrl(UNREACHABLE_URL);
     defaultTenant.accept(camunda);

@@ -102,8 +102,7 @@ public class ReportWriterES implements ReportWriter {
 
     LOG.debug("Writing new combined report to Elasticsearch");
     final String id = IdGenerator.getNextId();
-    final CombinedReportDefinitionRequestDto reportDefinitionDto =
-        new CombinedReportDefinitionRequestDto();
+    final var reportDefinitionDto = new CombinedReportDefinitionRequestDto();
     reportDefinitionDto.setId(id);
     final OffsetDateTime now = LocalDateUtil.getCurrentDateTime();
     reportDefinitionDto.setCreated(now);
@@ -168,8 +167,7 @@ public class ReportWriterES implements ReportWriter {
       throw new OptimizeRuntimeException("reportName is null");
     }
 
-    final SingleProcessReportDefinitionRequestDto reportDefinitionDto =
-        new SingleProcessReportDefinitionRequestDto();
+    final var reportDefinitionDto = new SingleProcessReportDefinitionRequestDto();
     reportDefinitionDto.setId(reportId);
     final OffsetDateTime now = LocalDateUtil.getCurrentDateTime();
     reportDefinitionDto.setCreated(now);
@@ -229,8 +227,7 @@ public class ReportWriterES implements ReportWriter {
     }
 
     final String id = IdGenerator.getNextId();
-    final SingleDecisionReportDefinitionRequestDto reportDefinitionDto =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var reportDefinitionDto = new SingleDecisionReportDefinitionRequestDto();
     reportDefinitionDto.setId(id);
     final OffsetDateTime now = LocalDateUtil.getCurrentDateTime();
     reportDefinitionDto.setCreated(now);
@@ -289,7 +286,7 @@ public class ReportWriterES implements ReportWriter {
     final String updateItem = String.format("reports with definitionKey [%s]", definitionKey);
     LOG.debug("Updating definition XML in {} in Elasticsearch", updateItem);
 
-    final Script updateDefinitionXmlScript =
+    final var updateDefinitionXmlScript =
         Script.of(
             s ->
                 s.lang(ScriptLanguage.Painless)
@@ -320,7 +317,7 @@ public class ReportWriterES implements ReportWriter {
     final Map<String, JsonData> scriptParams = new HashMap<>();
     scriptParams.put("key", JsonData.of(processDefinitionKey));
     scriptParams.put("tenantId", JsonData.of(tenantId));
-    final Script clearDefinitionXmlScript =
+    final var clearDefinitionXmlScript =
         Script.of(
             s ->
                 s.lang(ScriptLanguage.Painless)
@@ -366,7 +363,7 @@ public class ReportWriterES implements ReportWriter {
     final String updateItemName = String.format("report with ID [%s]", reportId);
     LOG.info("Removing {} from combined report.", updateItemName);
 
-    final Script removeReportIdFromCombinedReportsScript =
+    final var removeReportIdFromCombinedReportsScript =
         Script.of(
             s ->
                 s.lang(ScriptLanguage.Painless)

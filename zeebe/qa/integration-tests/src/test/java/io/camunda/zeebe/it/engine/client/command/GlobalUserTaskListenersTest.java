@@ -291,7 +291,7 @@ public class GlobalUserTaskListenersTest {
     restartBroker();
 
     // setup workers for listeners (worker for old listener is paused to simulate long-running task)
-    final CountDownLatch workerLatch = new CountDownLatch(1);
+    final var workerLatch = new CountDownLatch(1);
     camundaClient
         .newWorker()
         .jobType("oldCreating")
@@ -693,7 +693,7 @@ public class GlobalUserTaskListenersTest {
   }
 
   private void configureGlobalListeners(final List<GlobalListenerCfg> listenerCfgs) {
-    final GlobalListenersCfg globalListenersCfg = new GlobalListenersCfg();
+    final var globalListenersCfg = new GlobalListenersCfg();
     globalListenersCfg.setUserTask(listenerCfgs);
     ZEEBE.unifiedConfig().getCluster().setGlobalListeners(globalListenersCfg);
   }
@@ -739,7 +739,7 @@ public class GlobalUserTaskListenersTest {
 
   private GlobalListenerCfg createListenerConfig(
       final String type, final List<String> eventTypes, final boolean afterNonGlobal) {
-    final GlobalListenerCfg listenerCfg = new GlobalListenerCfg();
+    final var listenerCfg = new GlobalListenerCfg();
     listenerCfg.setId(type);
     listenerCfg.setType(type);
     listenerCfg.setEventTypes(eventTypes);

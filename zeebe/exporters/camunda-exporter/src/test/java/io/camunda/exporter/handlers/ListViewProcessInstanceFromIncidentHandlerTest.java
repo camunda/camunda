@@ -222,7 +222,7 @@ public class ListViewProcessInstanceFromIncidentHandlerTest {
                             .build()));
 
     // when
-    final ProcessInstanceForListViewEntity entity = new ProcessInstanceForListViewEntity();
+    final var entity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(incidentRecord, entity);
 
     // then
@@ -244,7 +244,7 @@ public class ListViewProcessInstanceFromIncidentHandlerTest {
                             .build()));
 
     // when
-    final ProcessInstanceForListViewEntity entity = new ProcessInstanceForListViewEntity();
+    final var entity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(incidentRecord, entity);
 
     // then

@@ -120,7 +120,7 @@ public class NettyUnicastService implements ManagedUnicastService {
       return;
     }
 
-    final Message message = new Message(advertisedAddress, subject, payload);
+    final var message = new Message(advertisedAddress, subject, payload);
     final byte[] bytes = SERIALIZER.encode(message);
     final ByteBuf buf = channel.alloc().buffer(Integer.BYTES + Integer.BYTES + bytes.length);
     buf.writeInt(preamble);

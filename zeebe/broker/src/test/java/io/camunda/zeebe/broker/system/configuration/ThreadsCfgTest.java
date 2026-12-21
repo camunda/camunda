@@ -19,7 +19,7 @@ final class ThreadsCfgTest {
   @Test
   void shouldLeaveCpuThreadCountUnsetByDefault() {
     // given
-    final ThreadsCfg cfg = new ThreadsCfg();
+    final var cfg = new ThreadsCfg();
 
     // when
     final var cpuThreadCount = cfg.getCpuThreadCount();
@@ -31,7 +31,7 @@ final class ThreadsCfgTest {
   @Test
   void shouldLeaveIoThreadCountUnsetByDefault() {
     // given
-    final ThreadsCfg cfg = new ThreadsCfg();
+    final var cfg = new ThreadsCfg();
 
     // when
     final var ioThreadCount = cfg.getIoThreadCount();
@@ -43,7 +43,7 @@ final class ThreadsCfgTest {
   @Test
   void shouldSetCpuThreadCount() {
     // given
-    final ThreadsCfg cfg = new ThreadsCfg();
+    final var cfg = new ThreadsCfg();
     cfg.setCpuThreadCount(3);
 
     // when
@@ -81,7 +81,7 @@ final class ThreadsCfgTest {
   @Test
   void shouldSetIoThreadCount() {
     // given
-    final ThreadsCfg cfg = new ThreadsCfg();
+    final var cfg = new ThreadsCfg();
     cfg.setIoThreadCount(3);
 
     // when

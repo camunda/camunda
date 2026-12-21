@@ -349,8 +349,8 @@ public class ExecutionListenerMultiInstanceActivitiesTest {
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).create();
 
     // when
-    final List<Integer> firstItems = List.of(1, 2);
-    final List<Integer> secondItems = List.of(10, 20, 30);
+    final var firstItems = List.of(1, 2);
+    final var secondItems = List.of(10, 20, 30);
 
     ENGINE
         .job()
@@ -447,8 +447,8 @@ public class ExecutionListenerMultiInstanceActivitiesTest {
     final String outerBeforeAll = "outer-before-all";
     final String innerBeforeAll = "inner-before-all";
     final String innerTask = "inner-task";
-    final List<Integer> outerItems = List.of(10, 20);
-    final List<Integer> innerItems = List.of(1, 2);
+    final var outerItems = List.of(10, 20);
+    final var innerItems = List.of(1, 2);
 
     final BpmnModelInstance process =
         Bpmn.createExecutableProcess(PROCESS_ID)

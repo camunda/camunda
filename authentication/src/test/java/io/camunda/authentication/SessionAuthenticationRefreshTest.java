@@ -216,7 +216,7 @@ public class SessionAuthenticationRefreshTest {
 
     private ConcurrentRequestsResult sendMultipleConcurrentRequests(final Cookie sessionCookie)
         throws InterruptedException {
-      final AtomicInteger successfulRequests = new AtomicInteger(0);
+      final var successfulRequests = new AtomicInteger(0);
       final var lastRefreshTimes =
           java.util.Collections.synchronizedList(new java.util.ArrayList<Instant>());
       final Runnable requestTask =

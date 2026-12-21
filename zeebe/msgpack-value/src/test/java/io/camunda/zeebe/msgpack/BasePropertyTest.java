@@ -31,7 +31,7 @@ final class BasePropertyTest {
   @Test
   void shouldNotMaskNonSanitizedValuesInToString() {
     // given
-    final TestProperty property = new TestProperty("non-sanitized-value");
+    final var property = new TestProperty("non-sanitized-value");
 
     // when
     final String result = property.toString();

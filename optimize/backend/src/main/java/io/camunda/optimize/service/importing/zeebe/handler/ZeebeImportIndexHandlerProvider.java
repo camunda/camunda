@@ -56,7 +56,7 @@ public class ZeebeImportIndexHandlerProvider {
 
     POSITION_BASED_HANDLER_CLASSES.forEach(
         clazz -> {
-          final PositionBasedImportIndexHandler importIndexHandlerInstance =
+          final var importIndexHandlerInstance =
               (PositionBasedImportIndexHandler)
                   getImportIndexHandlerInstance(zeebeDataSourceDto, clazz);
           positionBasedHandlersByName.put(clazz.getSimpleName(), importIndexHandlerInstance);

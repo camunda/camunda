@@ -20,7 +20,7 @@ public class CountProgressDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CountProgressDto that = (CountProgressDto) o;
+    final var that = (CountProgressDto) o;
     return Objects.equals(baseline, that.baseline)
         && Objects.equals(target, that.target)
         && Objects.equals(isBelow, that.isBelow);

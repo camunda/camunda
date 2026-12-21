@@ -121,9 +121,9 @@ final class BackupSegmentCompatibilityTest {
               fetches.incrementAndGet();
               final var chunk = new byte[(int) length];
               if (offset + length > syntheticBodyLen) {
-                final int srcStart = (int) Math.max(0, offset - syntheticBodyLen);
-                final int dstStart = (int) Math.max(0, syntheticBodyLen - offset);
-                final int copyLen = (int) (offset + length - Math.max(offset, syntheticBodyLen));
+                final var srcStart = (int) Math.max(0, offset - syntheticBodyLen);
+                final var dstStart = (int) Math.max(0, syntheticBodyLen - offset);
+                final var copyLen = (int) (offset + length - Math.max(offset, syntheticBodyLen));
                 System.arraycopy(trailer, srcStart, chunk, dstStart, copyLen);
               }
               return chunk;

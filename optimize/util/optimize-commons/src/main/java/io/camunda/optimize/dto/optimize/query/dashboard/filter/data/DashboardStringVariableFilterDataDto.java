@@ -54,7 +54,7 @@ public class DashboardStringVariableFilterDataDto extends DashboardVariableFilte
     if (!super.equals(o)) {
       return false;
     }
-    final DashboardStringVariableFilterDataDto that = (DashboardStringVariableFilterDataDto) o;
+    final var that = (DashboardStringVariableFilterDataDto) o;
     return Objects.equals(defaultValues, that.defaultValues);
   }
 

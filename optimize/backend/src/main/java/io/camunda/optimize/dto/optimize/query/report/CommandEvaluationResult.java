@@ -202,7 +202,7 @@ public abstract class CommandEvaluationResult<T> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CommandEvaluationResult<?> that = (CommandEvaluationResult<?>) o;
+    final var that = (CommandEvaluationResult<?>) o;
     return instanceCount == that.instanceCount
         && instanceCountWithoutFilters == that.instanceCountWithoutFilters
         && Objects.equals(measures, that.measures)

@@ -118,7 +118,7 @@ public class OpenSearchSnapshotInfo {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final OpenSearchSnapshotInfo that = (OpenSearchSnapshotInfo) o;
+    final var that = (OpenSearchSnapshotInfo) o;
     return Objects.equals(snapshot, that.snapshot)
         && Objects.equals(uuid, that.uuid)
         && Objects.equals(state, that.state)

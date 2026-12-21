@@ -239,7 +239,7 @@ final class BpmnProcessFilterTest {
 
   @SuppressWarnings("unchecked")
   private static <T extends RecordValue> Record<T> recordWithValue(final T value) {
-    final Record<T> record = (Record<T>) mock(Record.class);
+    final var record = (Record<T>) mock(Record.class);
     when(record.getValue()).thenReturn(value);
     return record;
   }

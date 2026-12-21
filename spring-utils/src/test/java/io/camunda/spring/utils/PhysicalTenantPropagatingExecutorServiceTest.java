@@ -81,7 +81,7 @@ class PhysicalTenantPropagatingExecutorServiceTest {
 
     // when an inline (same-thread) executor causes the nested task to run inline, simulating
     // CallerRunsPolicy: the inner task propagates a different tenant onto the same thread
-    final PhysicalTenantPropagatingExecutorService inlineExecutor =
+    final var inlineExecutor =
         new PhysicalTenantPropagatingExecutorService(newCallerRunsInlineExecutor());
 
     // simulate submitting the inner task from a request scope so wrap() captures a tenant
@@ -100,7 +100,7 @@ class PhysicalTenantPropagatingExecutorServiceTest {
     PhysicalTenantContext.setPropagatedPhysicalTenant("outer-callable");
 
     // when an inline executor runs a Callable that binds a nested tenant on the same thread
-    final PhysicalTenantPropagatingExecutorService inlineExecutor =
+    final var inlineExecutor =
         new PhysicalTenantPropagatingExecutorService(newCallerRunsInlineExecutor());
 
     bindRequestWithPhysicalTenant("inner-callable");

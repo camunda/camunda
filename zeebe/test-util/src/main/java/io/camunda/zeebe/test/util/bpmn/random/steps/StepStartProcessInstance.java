@@ -82,7 +82,7 @@ public final class StepStartProcessInstance extends AbstractExecutionStep
       return false;
     }
 
-    final StepStartProcessInstance that = (StepStartProcessInstance) o;
+    final var that = (StepStartProcessInstance) o;
 
     return processId.equals(that.processId);
   }

@@ -30,8 +30,8 @@ class BatchOperationDbReaderTest {
 
   @Test
   void shouldReturnEmptyResultWhenAuthorizedResourceIdsIsNull() {
-    final BatchOperationQuery query = BatchOperationQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = BatchOperationQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(RequiredAuthorization.of(a -> a.batchOperation().read())),
             TenantCheck.disabled());
@@ -44,8 +44,8 @@ class BatchOperationDbReaderTest {
   void shouldQueryWithoutTenantAccessSinceBatchOperationsCarryNoTenant() {
     // given
     when(batchOperationMapper.count(any())).thenReturn(1L);
-    final BatchOperationQuery query = BatchOperationQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = BatchOperationQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     // when
@@ -60,8 +60,8 @@ class BatchOperationDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(batchOperationMapper.count(any())).thenReturn(21L);
 
-    final BatchOperationQuery query = BatchOperationQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = BatchOperationQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = batchOperationDbReader.search(query, resourceAccessChecks);

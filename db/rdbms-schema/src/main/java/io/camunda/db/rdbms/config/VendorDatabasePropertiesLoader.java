@@ -15,7 +15,7 @@ public final class VendorDatabasePropertiesLoader {
   private VendorDatabasePropertiesLoader() {}
 
   public static VendorDatabaseProperties load(final String databaseId) throws IOException {
-    final Properties properties = new Properties();
+    final var properties = new Properties();
     final var file = "db/vendor-properties/" + databaseId + ".properties";
     try (final var propertiesInputStream =
         VendorDatabasePropertiesLoader.class.getClassLoader().getResourceAsStream(file)) {

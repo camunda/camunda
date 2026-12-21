@@ -105,7 +105,7 @@ class ElasticsearchExporterClient implements AutoCloseable {
       flushLatencyMeasurement = metrics.startFlushLatencyMeasurement();
     }
 
-    final BulkIndexAction action =
+    final var action =
         new BulkIndexAction(
             indexRouter.indexFor(record),
             indexRouter.idFor(record),

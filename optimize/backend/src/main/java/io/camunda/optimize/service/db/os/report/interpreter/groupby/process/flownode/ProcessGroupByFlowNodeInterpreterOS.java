@@ -73,7 +73,7 @@ public class ProcessGroupByFlowNodeInterpreterOS extends AbstractGroupByFlowNode
       final Query query,
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
     final int size = configurationService.getOpenSearchConfiguration().getAggregationBucketLimit();
-    final Aggregation aggregation =
+    final var aggregation =
         new Aggregation.Builder()
             .terms(termAggregation(FLOW_NODE_INSTANCES + "." + FLOW_NODE_ID, size))
             .aggregations(distributedByInterpreter.createAggregations(context, query))

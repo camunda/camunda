@@ -94,8 +94,8 @@ public final class PreviousMinorReader {
    * It reads the recovered copy, then writes to it and reads again.
    */
   private static void recoverReadAndExtend(final String[] args) throws Exception {
-    final File snapshotDir = new File(args[1]);
-    final File runtimeDir = new File(args[2]);
+    final var snapshotDir = new File(args[1]);
+    final var runtimeDir = new File(args[2]);
     final long seed = Long.parseLong(args[3]);
     final long entriesPerFamily = Long.parseLong(args[4]);
     final long[] families =
@@ -457,7 +457,7 @@ public final class PreviousMinorReader {
   public static byte[] value(
       final long seed, final long family, final long index, final int length) {
     final byte[] value = new byte[length];
-    final Random random = new Random(Objects.hash(seed, family, index));
+    final var random = new Random(Objects.hash(seed, family, index));
     if (family == ZbColumnFamilies.VARIABLES.getValue()) {
       final byte[] pattern = new byte[8];
       random.nextBytes(pattern);

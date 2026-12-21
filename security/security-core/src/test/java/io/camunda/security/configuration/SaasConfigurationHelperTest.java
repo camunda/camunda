@@ -35,7 +35,7 @@ class SaasConfigurationHelperTest {
   @Test
   void shouldReturnNullOrganizationIdWhenOrganizationIdNotSet() {
     // given
-    final SaasConfiguration saas = new SaasConfiguration();
+    final var saas = new SaasConfiguration();
 
     // when / then
     assertThat(SaasConfigurationHelper.organizationId(saas)).isNull();
@@ -44,7 +44,7 @@ class SaasConfigurationHelperTest {
   @Test
   void shouldReturnNullClusterIdWhenClusterIdNotSet() {
     // given
-    final SaasConfiguration saas = new SaasConfiguration();
+    final var saas = new SaasConfiguration();
 
     // when / then
     assertThat(SaasConfigurationHelper.clusterId(saas)).isNull();
@@ -53,7 +53,7 @@ class SaasConfigurationHelperTest {
   @Test
   void shouldReturnNotSaasWhenClusterIdNotSet() {
     // given
-    final SaasConfiguration saas = new SaasConfiguration();
+    final var saas = new SaasConfiguration();
 
     // when / then
     assertThat(SaasConfigurationHelper.isSaas(saas)).isFalse();
@@ -62,7 +62,7 @@ class SaasConfigurationHelperTest {
   @Test
   void shouldReturnOrganizationId() {
     // given
-    final SaasConfiguration saas = new SaasConfiguration();
+    final var saas = new SaasConfiguration();
     saas.setOrganizationId("org-123");
 
     // when / then
@@ -72,7 +72,7 @@ class SaasConfigurationHelperTest {
   @Test
   void shouldReturnClusterId() {
     // given
-    final SaasConfiguration saas = new SaasConfiguration();
+    final var saas = new SaasConfiguration();
     saas.setClusterId("cluster-456");
 
     // when / then
@@ -82,7 +82,7 @@ class SaasConfigurationHelperTest {
   @Test
   void shouldReturnIsSaasWhenClusterIdPresent() {
     // given
-    final SaasConfiguration saas = new SaasConfiguration();
+    final var saas = new SaasConfiguration();
     saas.setClusterId("cluster-456");
 
     // when / then
@@ -92,7 +92,7 @@ class SaasConfigurationHelperTest {
   @Test
   void shouldReturnNotSaasWhenClusterIdAbsent() {
     // given
-    final SaasConfiguration saas = new SaasConfiguration();
+    final var saas = new SaasConfiguration();
 
     // when / then
     assertThat(SaasConfigurationHelper.isSaas(saas)).isFalse();

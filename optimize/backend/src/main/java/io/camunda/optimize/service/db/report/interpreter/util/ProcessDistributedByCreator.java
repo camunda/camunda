@@ -46,18 +46,18 @@ public final class ProcessDistributedByCreator {
 
   public static VariableDistributedByDto createDistributedByVariable(
       final String variableName, final VariableType variableType) {
-    final VariableDistributedByValueDto distributedByValueDto = new VariableDistributedByValueDto();
+    final var distributedByValueDto = new VariableDistributedByValueDto();
     distributedByValueDto.setName(variableName);
     distributedByValueDto.setType(variableType);
-    final VariableDistributedByDto distributedByDto = new VariableDistributedByDto();
+    final var distributedByDto = new VariableDistributedByDto();
     distributedByDto.setValue(distributedByValueDto);
     return distributedByDto;
   }
 
   public static StartDateDistributedByDto createDistributedByStartDateDto(
       final AggregateByDateUnit dateInterval) {
-    final StartDateDistributedByDto distributedBy = new StartDateDistributedByDto();
-    final DateDistributedByValueDto distributedByValueDto = new DateDistributedByValueDto();
+    final var distributedBy = new StartDateDistributedByDto();
+    final var distributedByValueDto = new DateDistributedByValueDto();
     distributedByValueDto.setUnit(dateInterval);
     distributedBy.setValue(distributedByValueDto);
     return distributedBy;
@@ -65,8 +65,8 @@ public final class ProcessDistributedByCreator {
 
   public static EndDateDistributedByDto createDistributedByEndDateDto(
       final AggregateByDateUnit dateInterval) {
-    final EndDateDistributedByDto distributedBy = new EndDateDistributedByDto();
-    final DateDistributedByValueDto distributedByValueDto = new DateDistributedByValueDto();
+    final var distributedBy = new EndDateDistributedByDto();
+    final var distributedByValueDto = new DateDistributedByValueDto();
     distributedByValueDto.setUnit(dateInterval);
     distributedBy.setValue(distributedByValueDto);
     return distributedBy;

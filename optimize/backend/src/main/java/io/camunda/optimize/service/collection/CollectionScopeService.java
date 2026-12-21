@@ -290,7 +290,7 @@ public class CollectionScopeService {
 
   private List<SingleReportDefinitionDto<?>> getAllReportsAffectedByScopeDeletion(
       final String collectionId, final String scopeEntryId) {
-    final CollectionScopeEntryDto scopeEntry = new CollectionScopeEntryDto(scopeEntryId);
+    final var scopeEntry = new CollectionScopeEntryDto(scopeEntryId);
     final List<ReportDefinitionDto> reportsInCollection =
         reportReader.getReportsForCollectionOmitXml(collectionId);
     return reportsInCollection.stream()

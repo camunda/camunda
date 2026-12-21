@@ -80,7 +80,7 @@ final class ExporterDeleteEndpointIT {
     cluster.brokers().values().forEach(b -> b.withRecordingExporter(false));
     final var restartedCluster = cluster.start().awaitCompleteTopology();
 
-    final ExportersActuator exportersActuator = ExportersActuator.of(restartedCluster.anyGateway());
+    final var exportersActuator = ExportersActuator.of(restartedCluster.anyGateway());
 
     // exporter shows up as CONFIG_NOT_FOUND
     assertThat(exportersActuator.getExporters())

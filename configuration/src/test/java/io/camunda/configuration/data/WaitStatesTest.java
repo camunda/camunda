@@ -32,7 +32,7 @@ class WaitStatesTest {
   @Test
   void shouldConvertToWaitStateConfiguration() {
     // given
-    final WaitStates waitStates = new WaitStates();
+    final var waitStates = new WaitStates();
 
     // when
     final WaitStateConfiguration config = waitStates.toConfiguration();
@@ -46,7 +46,7 @@ class WaitStatesTest {
   @Test
   void shouldPropagateDisabledToConfiguration() {
     // given
-    final WaitStates waitStates = new WaitStates();
+    final var waitStates = new WaitStates();
     waitStates.setEnabled(false);
 
     // when

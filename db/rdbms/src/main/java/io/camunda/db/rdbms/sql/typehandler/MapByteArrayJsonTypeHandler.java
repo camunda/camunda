@@ -80,7 +80,7 @@ public final class MapByteArrayJsonTypeHandler extends BaseTypeHandler<Map<Strin
 
     try {
       // Deserialize from JSON
-      final String json = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+      final var json = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
       final Map<String, String> base64Map = OBJECT_MAPPER.readValue(json, MAP_TYPE_REF);
 
       // Convert Base64 strings back to byte arrays

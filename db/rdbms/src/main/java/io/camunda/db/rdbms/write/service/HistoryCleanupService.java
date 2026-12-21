@@ -427,11 +427,11 @@ public class HistoryCleanupService {
       return proposedDuration;
     }
 
-    final long usageLimitedMs =
+    final var usageLimitedMs =
         (long)
             (lastCleanupDuration.toMillis() * (1.0 / maxHistoryCleanupUsage)
                 - lastCleanupDuration.toMillis());
-    final Duration usageLimitedInterval = Duration.ofMillis(usageLimitedMs);
+    final var usageLimitedInterval = Duration.ofMillis(usageLimitedMs);
 
     if (usageLimitedInterval.compareTo(proposedDuration) > 0) {
       LOG.debug(

@@ -87,7 +87,7 @@ class ProcessExecutionPlanTest {
 
   private static ProcessReportDataDto agentRunTokensByEndDate(
       final ProcessReportDistributedByDto<?> distributedBy) {
-    final EndDateGroupByDto byEndDate = new EndDateGroupByDto();
+    final var byEndDate = new EndDateGroupByDto();
     byEndDate.setValue(new DateGroupByValueDto(AggregateByDateUnit.DAY));
     return ProcessReportDataDto.builder()
         .view(new ProcessViewDto(ProcessViewEntity.AGENT_RUN, ViewProperty.TOTAL_TOKENS))

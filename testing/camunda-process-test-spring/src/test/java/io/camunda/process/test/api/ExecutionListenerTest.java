@@ -155,8 +155,7 @@ public class ExecutionListenerTest {
         .when(applicationContext.getBean(TestCaseRunnerProxy.class))
         .thenReturn(testCaseRunnerProxy);
     // don't delete the data, the mocked runtime has no cluster to delete from
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
     runtimeConfiguration.setDataDeletionMode(DataDeletionMode.NONE);
     lenient()
         .when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
@@ -173,7 +172,7 @@ public class ExecutionListenerTest {
   @Test
   void shouldWireCamundaClient() {
     // given
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -202,11 +201,11 @@ public class ExecutionListenerTest {
   @Test
   void shouldWireProcessTestContext() {
     // given
-    final URI connectorsRestApiAddress = URI.create("http://my-host:300");
+    final var connectorsRestApiAddress = URI.create("http://my-host:300");
     when(camundaContainerRuntime.getConnectorsRestApiAddress())
         .thenReturn(connectorsRestApiAddress);
 
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -237,7 +236,7 @@ public class ExecutionListenerTest {
   @Test
   void shouldWireTestCaseRunner() {
     // given
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -255,7 +254,7 @@ public class ExecutionListenerTest {
   @Test
   void shouldConfigureJsonMapper() {
     // given
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -278,7 +277,7 @@ public class ExecutionListenerTest {
   @Test
   void shouldStartAndCloseRuntime() throws Exception {
     // given
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -295,7 +294,7 @@ public class ExecutionListenerTest {
   @Test
   void shouldCloseCamundaClient() throws Exception {
     // given
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -325,8 +324,8 @@ public class ExecutionListenerTest {
   @Test
   void shouldPrintResultIfTestFailed() throws Exception {
     // given
-    final StringBuilder outputBuilder = new StringBuilder();
-    final CamundaProcessTestExecutionListener listener =
+    final var outputBuilder = new StringBuilder();
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append);
 
@@ -351,8 +350,8 @@ public class ExecutionListenerTest {
   @Test
   void shouldNotPrintResultIfTestSuccessful() throws Exception {
     // given
-    final StringBuilder outputBuilder = new StringBuilder();
-    final CamundaProcessTestExecutionListener listener =
+    final var outputBuilder = new StringBuilder();
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append);
 
@@ -380,7 +379,7 @@ public class ExecutionListenerTest {
   @Test
   void shouldCollectProcessCoverage() throws Exception {
     // given
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -414,11 +413,10 @@ public class ExecutionListenerTest {
   void shouldConfigureCoverageReport() {
     // given
     final String reportDirectory = "custom/report";
-    final List<String> excludedProcesses = List.of("process1", "process2");
-    final List<String> excludedDecisions = List.of("decision1", "decision2");
+    final var excludedProcesses = List.of("process1", "process2");
+    final var excludedDecisions = List.of("decision1", "decision2");
 
-    final CamundaProcessTestRuntimeConfiguration configuration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var configuration = new CamundaProcessTestRuntimeConfiguration();
     configuration.getCoverage().setReportDirectory(reportDirectory);
     configuration.getCoverage().setExcludedProcesses(excludedProcesses);
     configuration.getCoverage().setExcludedDecisions(excludedDecisions);
@@ -426,7 +424,7 @@ public class ExecutionListenerTest {
     when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
         .thenReturn(configuration);
 
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -446,7 +444,7 @@ public class ExecutionListenerTest {
     when(applicationContext.getBeansOfType(CamundaProcessTestContainerProvider.class))
         .thenReturn(Map.of("mock1", containerProvider, "mock2", anotherContainerProvider));
 
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -462,7 +460,7 @@ public class ExecutionListenerTest {
   @Test
   void shouldNotInitializeJudgeConfigWhenNothingConfigured() {
     // given
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -476,7 +474,7 @@ public class ExecutionListenerTest {
   @Test
   void shouldResetClockByDefault() throws Exception {
     // given
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -493,15 +491,14 @@ public class ExecutionListenerTest {
   @Test
   void shouldNotResetClockIfDisabled() throws Exception {
     // given
-    final CamundaProcessTestRuntimeConfiguration configuration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var configuration = new CamundaProcessTestRuntimeConfiguration();
     configuration.setDataDeletionMode(DataDeletionMode.NONE);
     configuration.setClockResetEnabled(false);
 
     when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
         .thenReturn(configuration);
 
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -518,14 +515,13 @@ public class ExecutionListenerTest {
   @Test
   void shouldDeleteDataWithConfiguredDataDeletionMode() throws Exception {
     // given
-    final CamundaProcessTestRuntimeConfiguration configuration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var configuration = new CamundaProcessTestRuntimeConfiguration();
     configuration.setDataDeletionMode(DataDeletionMode.CLUSTER_PURGE);
 
     when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
         .thenReturn(configuration);
 
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -542,7 +538,7 @@ public class ExecutionListenerTest {
   @Test
   void shouldNotDeleteDataIfDataDeletionModeIsNone() throws Exception {
     // given
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -559,15 +555,14 @@ public class ExecutionListenerTest {
   @Test
   void shouldConfigureQueryPageLimit() {
     // given
-    final CamundaProcessTestRuntimeConfiguration configuration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var configuration = new CamundaProcessTestRuntimeConfiguration();
     configuration.setDataDeletionMode(DataDeletionMode.NONE);
     configuration.setQueryPageLimit(123);
 
     when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
         .thenReturn(configuration);
 
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -587,15 +582,14 @@ public class ExecutionListenerTest {
         .when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class))
         .thenReturn(Map.of("embeddingModel", embeddingModel));
 
-    final CamundaProcessTestRuntimeConfiguration configuration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var configuration = new CamundaProcessTestRuntimeConfiguration();
     configuration.setDataDeletionMode(DataDeletionMode.NONE);
     configuration.getSimilarity().setThreshold(0.7);
 
     when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
         .thenReturn(configuration);
 
-    final CamundaProcessTestExecutionListener listener =
+    final var listener =
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -635,18 +629,17 @@ public class ExecutionListenerTest {
     @Test
     void shouldSetAssertionTimeoutFromConfig() {
       // given
-      final Duration assertionTimeout = Duration.ofMinutes(5);
-      final Duration assertionInterval = Duration.ofMillis(123);
+      final var assertionTimeout = Duration.ofMinutes(5);
+      final var assertionInterval = Duration.ofMillis(123);
 
-      final CamundaProcessTestRuntimeConfiguration configuration =
-          new CamundaProcessTestRuntimeConfiguration();
+      final var configuration = new CamundaProcessTestRuntimeConfiguration();
       configuration.getAssertion().setTimeout(assertionTimeout);
       configuration.getAssertion().setInterval(assertionInterval);
 
       when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
           .thenReturn(configuration);
 
-      final CamundaProcessTestExecutionListener listener =
+      final var listener =
           new CamundaProcessTestExecutionListener(
               camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 
@@ -663,13 +656,13 @@ public class ExecutionListenerTest {
     @Test
     void shouldNotOverrideAssertionTimeoutIfNotSetInConfig() {
       // given
-      final Duration assertionTimeout = Duration.ofMinutes(1);
-      final Duration assertionInterval = Duration.ofMillis(50);
+      final var assertionTimeout = Duration.ofMinutes(1);
+      final var assertionInterval = Duration.ofMillis(50);
 
       CamundaAssert.setAssertionTimeout(assertionTimeout);
       CamundaAssert.setAssertionInterval(assertionInterval);
 
-      final CamundaProcessTestExecutionListener listener =
+      final var listener =
           new CamundaProcessTestExecutionListener(
               camundaRuntimeBuilder, processCoverageBuilder, NOOP);
 

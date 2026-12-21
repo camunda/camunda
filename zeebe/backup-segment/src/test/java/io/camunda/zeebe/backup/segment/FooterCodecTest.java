@@ -160,7 +160,7 @@ final class FooterCodecTest {
     // given
     final var encoded = FooterCodec.encode(noRecordFooter());
     ByteBuffer.wrap(encoded, 48, 8).order(ByteOrder.LITTLE_ENDIAN).putLong(12345L);
-    final int recomputedCrc = (int) Crc32c.of(encoded, 0, 70);
+    final var recomputedCrc = (int) Crc32c.of(encoded, 0, 70);
     ByteBuffer.wrap(encoded, 70, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(recomputedCrc);
 
     // when / then

@@ -25,7 +25,7 @@ public final class RunnableActionsTest {
   @Test
   public void shouldInvokeRunFromWithinActor() {
     // given
-    final Runner runner =
+    final var runner =
         new Runner() {
           @Override
           protected void onActorStarted() {
@@ -45,7 +45,7 @@ public final class RunnableActionsTest {
   @Test
   public void shouldInvokeRunFromNonActorThread() {
     // given
-    final Runner runner = new Runner();
+    final var runner = new Runner();
     scheduler.submitActor(runner);
 
     // when
@@ -59,8 +59,8 @@ public final class RunnableActionsTest {
   @Test
   public void shouldInvokeSubmitFromNonActorThread() {
     // given
-    final AtomicBoolean toggle = new AtomicBoolean(false);
-    final Submitter submitter = new Submitter();
+    final var toggle = new AtomicBoolean(false);
+    final var submitter = new Submitter();
     scheduler.submitActor(submitter);
 
     // when
@@ -74,8 +74,8 @@ public final class RunnableActionsTest {
   @Test
   public void shouldInvokeRunFromAnotherActor() {
     // given
-    final Runner runner = new Runner();
-    final Actor invoker =
+    final var runner = new Runner();
+    final var invoker =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -97,10 +97,10 @@ public final class RunnableActionsTest {
   public void shouldSubmitRunnableToCorrectActorTask() {
     // given
     final List<Actor> actorContext = new ArrayList<>();
-    final Runner runner =
+    final var runner =
         new Runner(() -> actorContext.add(ActorThread.current().getCurrentTask().getActor()));
 
-    final Actor invoker =
+    final var invoker =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -121,12 +121,12 @@ public final class RunnableActionsTest {
   @Test
   public void shouldSubmitFromAnotherActor() {
     // given
-    final AtomicInteger invocations = new AtomicInteger();
-    final AtomicBoolean exceptionOnSubmit = new AtomicBoolean(false);
+    final var invocations = new AtomicInteger();
+    final var exceptionOnSubmit = new AtomicBoolean(false);
 
-    final Submitter submitter = new Submitter();
+    final var submitter = new Submitter();
 
-    final Actor actor =
+    final var actor =
         new Actor() {
           @Override
           protected void onActorStarted() {

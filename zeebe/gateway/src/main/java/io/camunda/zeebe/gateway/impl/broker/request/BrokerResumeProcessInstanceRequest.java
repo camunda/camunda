@@ -34,7 +34,7 @@ public class BrokerResumeProcessInstanceRequest
 
   @Override
   protected ProcessInstanceRecord toResponseDto(final DirectBuffer buffer) {
-    final ProcessInstanceRecord responseDto = new ProcessInstanceRecord();
+    final var responseDto = new ProcessInstanceRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

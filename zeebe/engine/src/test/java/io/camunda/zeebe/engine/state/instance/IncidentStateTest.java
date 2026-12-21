@@ -177,7 +177,7 @@ public final class IncidentStateTest {
   public IncidentRecord createJobIncident() {
     jobState.create(1234, new JobRecord().setType("test"));
 
-    final IncidentRecord expectedRecord = new IncidentRecord();
+    final var expectedRecord = new IncidentRecord();
     expectedRecord.setJobKey(1234);
     expectedRecord.setErrorMessage("Error because of error");
     expectedRecord.setErrorType(ErrorType.EXTRACT_VALUE_ERROR);
@@ -189,7 +189,7 @@ public final class IncidentStateTest {
         new ElementInstance(
             1234, ProcessInstanceIntent.ELEMENT_ACTIVATED, new ProcessInstanceRecord()));
 
-    final IncidentRecord expectedRecord = new IncidentRecord();
+    final var expectedRecord = new IncidentRecord();
     expectedRecord.setElementInstanceKey(1234);
     expectedRecord.setBpmnProcessId(wrapString("process"));
     expectedRecord.setElementId(wrapString("process"));

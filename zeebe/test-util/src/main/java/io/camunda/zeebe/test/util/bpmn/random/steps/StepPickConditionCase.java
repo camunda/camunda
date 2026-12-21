@@ -60,7 +60,7 @@ public final class StepPickConditionCase extends AbstractExecutionStep {
       return false;
     }
 
-    final StepPickConditionCase that = (StepPickConditionCase) o;
+    final var that = (StepPickConditionCase) o;
 
     if (!forkingGatewayId.equals(that.forkingGatewayId)) {
       return false;

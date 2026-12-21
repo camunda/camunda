@@ -33,7 +33,7 @@ public class BrokerCreateAgentInstanceRequest extends BrokerExecuteCommand<Agent
 
   @Override
   protected AgentInstanceRecord toResponseDto(final DirectBuffer buffer) {
-    final AgentInstanceRecord responseDto = new AgentInstanceRecord();
+    final var responseDto = new AgentInstanceRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

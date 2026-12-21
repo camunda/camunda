@@ -41,7 +41,7 @@ public final class HasAgentInstancesFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final HasAgentInstancesFilterDto filter = new HasAgentInstancesFilterDto();
+    final var filter = new HasAgentInstancesFilterDto();
     filter.setFilterLevel(filterLevel);
     Optional.ofNullable(appliedTo).ifPresent(value -> filter.setAppliedTo(appliedTo));
     filterBuilder.addFilter(filter);

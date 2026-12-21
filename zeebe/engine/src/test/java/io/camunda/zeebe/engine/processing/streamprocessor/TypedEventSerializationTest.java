@@ -29,7 +29,7 @@ import org.junit.Test;
 public final class TypedEventSerializationTest {
 
   private static Tuple<TypedRecord, CopiedRecord> createRecordTuple() {
-    final RecordMetadata recordMetadata = new RecordMetadata();
+    final var recordMetadata = new RecordMetadata();
 
     final DeploymentIntent intent = DeploymentIntent.CREATE;
     final int protocolVersion = 1;
@@ -56,7 +56,7 @@ public final class TypedEventSerializationTest {
     final String bpmnProcessId = "testProcess";
     final long processDefinitionKey = 123;
     final int processVersion = 12;
-    final DeploymentRecord record = new DeploymentRecord();
+    final var record = new DeploymentRecord();
     record.resources().add().setResourceName(wrapString(resourceName)).setResource(resource);
     record
         .processesMetadata()
@@ -78,7 +78,7 @@ public final class TypedEventSerializationTest {
     when(loggedEvent.getSourceEventPosition()).thenReturn(sourcePosition);
     when(loggedEvent.getTimestamp()).thenReturn(timestamp);
 
-    final TypedRecordImpl typedEvent = new TypedRecordImpl(0);
+    final var typedEvent = new TypedRecordImpl(0);
     typedEvent.wrap(loggedEvent, recordMetadata, record);
 
     final CopiedRecord copiedRecord =

@@ -24,7 +24,7 @@ import java.util.Properties;
 
 public class CamundaClientLegacyPropertiesMappingsLoader {
   public static List<CamundaClientLegacyPropertiesMapping> load() {
-    final Properties properties = new Properties();
+    final var properties = new Properties();
     try (final InputStream inputStream =
         CamundaClientLegacyPropertiesMappingsLoader.class
             .getClassLoader()
@@ -36,12 +36,11 @@ public class CamundaClientLegacyPropertiesMappingsLoader {
     final List<CamundaClientLegacyPropertiesMapping> mappings = new ArrayList<>();
     properties.forEach(
         (key, value) -> {
-          final String propertyName = (String) key;
-          final String legacyPropertyNamesString = (String) value;
+          final var propertyName = (String) key;
+          final var legacyPropertyNamesString = (String) value;
           final List<String> legacyPropertyNames =
               Arrays.stream(legacyPropertyNamesString.split(",")).map(String::trim).toList();
-          final CamundaClientLegacyPropertiesMapping propertyMapping =
-              new CamundaClientLegacyPropertiesMapping();
+          final var propertyMapping = new CamundaClientLegacyPropertiesMapping();
           propertyMapping.setPropertyName(propertyName);
           propertyMapping.setLegacyPropertyNames(legacyPropertyNames);
           mappings.add(propertyMapping);

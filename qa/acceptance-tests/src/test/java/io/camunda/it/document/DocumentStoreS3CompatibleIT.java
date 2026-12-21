@@ -168,7 +168,7 @@ final class DocumentStoreS3CompatibleIT {
             .join();
 
     // then — the presigned URL points at the configured S3 endpoint, not real AWS
-    final URI linkUri = URI.create(link.getUrl());
+    final var linkUri = URI.create(link.getUrl());
     final URI endpoint = LOCALSTACK.getEndpoint();
     assertThat(linkUri.getHost()).isEqualTo(endpoint.getHost());
     assertThat(linkUri.getPort()).isEqualTo(endpoint.getPort());

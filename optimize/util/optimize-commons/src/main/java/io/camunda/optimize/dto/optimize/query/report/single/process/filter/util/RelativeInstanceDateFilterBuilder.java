@@ -28,15 +28,13 @@ public final class RelativeInstanceDateFilterBuilder {
   }
 
   static RelativeInstanceDateFilterBuilder startDate(final ProcessFilterBuilder filterBuilder) {
-    final RelativeInstanceDateFilterBuilder builder =
-        new RelativeInstanceDateFilterBuilder(filterBuilder);
+    final var builder = new RelativeInstanceDateFilterBuilder(filterBuilder);
     builder.type = "startDate";
     return builder;
   }
 
   static RelativeInstanceDateFilterBuilder endDate(final ProcessFilterBuilder filterBuilder) {
-    final RelativeInstanceDateFilterBuilder builder =
-        new RelativeInstanceDateFilterBuilder(filterBuilder);
+    final var builder = new RelativeInstanceDateFilterBuilder(filterBuilder);
     builder.type = "endDate";
     return builder;
   }

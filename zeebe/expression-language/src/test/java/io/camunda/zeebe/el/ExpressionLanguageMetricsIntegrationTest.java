@@ -32,8 +32,7 @@ public class ExpressionLanguageMetricsIntegrationTest {
   @BeforeEach
   void setUp() {
     meterRegistry = new SimpleMeterRegistry();
-    final ExpressionLanguageMetricsImpl expressionLanguageMetrics =
-        new ExpressionLanguageMetricsImpl(meterRegistry);
+    final var expressionLanguageMetrics = new ExpressionLanguageMetricsImpl(meterRegistry);
     expressionLanguage =
         ExpressionLanguageFactory.createExpressionLanguage(
             new TestFeelEngineClock(), expressionLanguageMetrics);

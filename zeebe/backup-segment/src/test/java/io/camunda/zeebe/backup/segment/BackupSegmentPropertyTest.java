@@ -123,7 +123,7 @@ final class BackupSegmentPropertyTest {
         TestJournals.write(
             TestJournals.journal(counts, 1, 1), BackupSegmentLevel.BROKER, maxFrameBytes);
     final var fullFooter = BackupSegmentFooter.decode(object);
-    final int fullBodyLength = (int) fullFooter.bodyLength();
+    final var fullBodyLength = (int) fullFooter.bodyLength();
 
     // when / then
     for (int len = 0; len < fullBodyLength; len++) {
@@ -152,7 +152,7 @@ final class BackupSegmentPropertyTest {
     final var journal = TestJournals.journal(counts, 1, 1);
     final var object = TestJournals.write(journal, BackupSegmentLevel.BROKER, maxFrameBytes);
     final var footer = BackupSegmentFooter.decode(object);
-    final int bodyLength = (int) footer.bodyLength();
+    final var bodyLength = (int) footer.bodyLength();
     final var damaged = object.clone();
     damaged[positionSeed % bodyLength] ^= (byte) (1 << bit);
 
@@ -174,7 +174,7 @@ final class BackupSegmentPropertyTest {
     final var object =
         TestJournals.write(
             TestJournals.journal(counts, 1, 1), BackupSegmentLevel.BROKER, maxFrameBytes);
-    final int bodyLength = (int) BackupSegmentFooter.decode(object).bodyLength();
+    final var bodyLength = (int) BackupSegmentFooter.decode(object).bodyLength();
 
     // when / then
     for (int i = bodyLength; i < object.length; i++) {

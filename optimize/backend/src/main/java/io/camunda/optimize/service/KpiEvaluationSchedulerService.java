@@ -77,8 +77,7 @@ public class KpiEvaluationSchedulerService extends AbstractScheduledService {
       for (final KpiResultDto kpi : kpiResultDtos) {
         reportIdToKpiValue.put(kpi.getReportId(), kpi.getValue());
       }
-      final LastKpiEvaluationResultsDto lastKpiEvaluationResultsDto =
-          new LastKpiEvaluationResultsDto(reportIdToKpiValue);
+      final var lastKpiEvaluationResultsDto = new LastKpiEvaluationResultsDto(reportIdToKpiValue);
       definitionKeyToKpis.put(processDefinitionKey, lastKpiEvaluationResultsDto);
     }
     processOverviewWriter.updateKpisForProcessDefinitions(definitionKeyToKpis);

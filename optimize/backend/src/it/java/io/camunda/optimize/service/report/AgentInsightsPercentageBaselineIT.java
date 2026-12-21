@@ -72,7 +72,7 @@ class AgentInsightsPercentageBaselineIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private String createIncidentRateReport() {
-    final ProcessReportDataDto data =
+    final var data =
         ProcessReportDataDto.builder()
             .definitions(new ArrayList<>())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.PERCENTAGE))

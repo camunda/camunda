@@ -121,7 +121,7 @@ public class UpgradeStepLogEntryDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UpgradeStepLogEntryDto that = (UpgradeStepLogEntryDto) o;
+    final var that = (UpgradeStepLogEntryDto) o;
     return Objects.equals(indexName, that.indexName)
         && Objects.equals(optimizeVersion, that.optimizeVersion)
         && stepType == that.stepType

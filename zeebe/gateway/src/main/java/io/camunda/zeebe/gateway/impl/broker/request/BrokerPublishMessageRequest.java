@@ -63,7 +63,7 @@ public final class BrokerPublishMessageRequest extends BrokerExecuteCommand<Mess
 
   @Override
   protected MessageRecord toResponseDto(final DirectBuffer buffer) {
-    final MessageRecord responseDto = new MessageRecord();
+    final var responseDto = new MessageRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

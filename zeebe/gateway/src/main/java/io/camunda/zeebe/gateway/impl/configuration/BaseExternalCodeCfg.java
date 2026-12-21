@@ -96,7 +96,7 @@ public class BaseExternalCodeCfg {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BaseExternalCodeCfg that = (BaseExternalCodeCfg) o;
+    final var that = (BaseExternalCodeCfg) o;
     return Objects.equals(jarPath, that.jarPath) && Objects.equals(className, that.className);
   }
 }

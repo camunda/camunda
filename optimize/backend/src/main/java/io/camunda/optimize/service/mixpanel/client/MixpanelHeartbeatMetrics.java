@@ -101,7 +101,7 @@ public class MixpanelHeartbeatMetrics {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MixpanelHeartbeatMetrics that = (MixpanelHeartbeatMetrics) o;
+    final var that = (MixpanelHeartbeatMetrics) o;
     return processReportCount == that.processReportCount
         && decisionReportCount == that.decisionReportCount
         && dashboardCount == that.dashboardCount

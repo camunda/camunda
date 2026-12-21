@@ -31,7 +31,7 @@ public final class InstancesContainingUserTasksFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final UserTaskFlowNodesOnlyFilterDto filter = new UserTaskFlowNodesOnlyFilterDto();
+    final var filter = new UserTaskFlowNodesOnlyFilterDto();
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);
     return filterBuilder;

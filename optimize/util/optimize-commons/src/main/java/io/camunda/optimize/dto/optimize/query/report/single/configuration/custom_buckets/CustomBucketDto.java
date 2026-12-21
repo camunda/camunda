@@ -149,7 +149,7 @@ public class CustomBucketDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CustomBucketDto that = (CustomBucketDto) o;
+    final var that = (CustomBucketDto) o;
     return active == that.active
         && Objects.equals(bucketSize, that.bucketSize)
         && bucketSizeUnit == that.bucketSizeUnit

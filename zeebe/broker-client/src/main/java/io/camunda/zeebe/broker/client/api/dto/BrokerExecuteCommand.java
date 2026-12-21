@@ -100,7 +100,7 @@ public abstract class BrokerExecuteCommand<T> extends BrokerRequest<T> {
   @Override
   protected BrokerResponse<T> readResponse() {
     if (isRejection()) {
-      final BrokerRejection brokerRejection =
+      final var brokerRejection =
           new BrokerRejection(
               request.getIntent(),
               request.getKey(),

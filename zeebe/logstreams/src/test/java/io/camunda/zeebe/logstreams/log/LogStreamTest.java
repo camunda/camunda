@@ -86,7 +86,7 @@ public final class LogStreamTest {
   @Test
   public void shouldNotifyWhenNewRecordsAreAvailable() throws InterruptedException {
     // given
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
     logStream.registerRecordAvailableListener(latch::countDown);
 
     // when
@@ -101,8 +101,8 @@ public final class LogStreamTest {
     // given a listener for each visibility, and a storage that does not commit on its own
     final var logStorage = logStreamRule.getLogStorage();
     logStorage.deferCommits();
-    final CountDownLatch appendedListener = new CountDownLatch(1);
-    final CountDownLatch committedListener = new CountDownLatch(1);
+    final var appendedListener = new CountDownLatch(1);
+    final var committedListener = new CountDownLatch(1);
     logStream.registerAppendedRecordAvailableListener(appendedListener::countDown);
     logStream.registerRecordAvailableListener(committedListener::countDown);
 
@@ -124,10 +124,10 @@ public final class LogStreamTest {
   public void shouldNotifyMultipleListenersWhenNewRecordsAreAvailable()
       throws InterruptedException {
     // given
-    final CountDownLatch firstListener = new CountDownLatch(1);
+    final var firstListener = new CountDownLatch(1);
     logStream.registerRecordAvailableListener(firstListener::countDown);
 
-    final CountDownLatch secondListener = new CountDownLatch(1);
+    final var secondListener = new CountDownLatch(1);
     logStream.registerRecordAvailableListener(secondListener::countDown);
 
     // when

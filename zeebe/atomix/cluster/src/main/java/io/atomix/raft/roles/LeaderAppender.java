@@ -479,7 +479,7 @@ final class LeaderAppender {
       // the number of bytes remaining in the buffer.
       final DefaultRaftMember leader = raft.getLeader();
 
-      final InstallRequest request =
+      final var request =
           InstallRequest.builder()
               .withCurrentTerm(raft.getTerm())
               .withLeader(leader.memberId())

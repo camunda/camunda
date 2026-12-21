@@ -257,13 +257,13 @@ public class MyBatisConfiguration {
     // a second time. SqlSessionFactoryBean would only call setDatabaseId on this same object.
     configuration.setDatabaseId(databaseProperties.databaseId());
 
-    final SqlSessionFactoryBean factoryBean = new SqlSessionFactoryBean();
+    final var factoryBean = new SqlSessionFactoryBean();
     factoryBean.setConfiguration(configuration);
     factoryBean.setDataSource(dataSource);
     factoryBean.addMapperLocations(
         new PathMatchingResourcePatternResolver().getResources("classpath*:mapper/*.xml"));
 
-    final Properties p = new Properties();
+    final var p = new Properties();
     p.put("prefix", StringUtils.trimToEmpty(prefix));
     p.putAll(databaseProperties.properties());
     factoryBean.setConfigurationProperties(p);

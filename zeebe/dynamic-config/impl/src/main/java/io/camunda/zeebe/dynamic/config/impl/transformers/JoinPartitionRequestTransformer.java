@@ -56,7 +56,7 @@ public final class JoinPartitionRequestTransformer implements ConfigurationChang
 
     // A two-phase join: the member joins as a learner and is promoted to a voting member once it
     // has caught up on the partition's log.
-    final List<PartitionGroupOperation> operations =
+    final var operations =
         List.<PartitionGroupOperation>of(
             new PartitionJoinOperation(memberId, partitionId, priority, true),
             new PartitionPromoteOperation(memberId, partitionId));

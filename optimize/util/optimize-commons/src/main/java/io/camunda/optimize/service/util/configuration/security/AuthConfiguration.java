@@ -99,7 +99,7 @@ public class AuthConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AuthConfiguration that = (AuthConfiguration) o;
+    final var that = (AuthConfiguration) o;
     return Objects.equals(cloudAuthConfiguration, that.cloudAuthConfiguration)
         && Objects.equals(ccsmAuthConfiguration, that.ccsmAuthConfiguration)
         && Objects.equals(tokenLifeTime, that.tokenLifeTime)

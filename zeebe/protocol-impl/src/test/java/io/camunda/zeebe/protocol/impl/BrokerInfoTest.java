@@ -36,7 +36,7 @@ final class BrokerInfoTest {
         new BrokerInfo().setBrokerId(1, null).setClusterSize(1).setPartitionGroup("tenant1");
     tenant1Broker.setLeaderForPartition(1, 5L);
 
-    final Properties props = new Properties();
+    final var props = new Properties();
     defaultBroker.writeIntoProperties(props);
     tenant1Broker.writeIntoProperties(props);
 
@@ -62,7 +62,7 @@ final class BrokerInfoTest {
     final BrokerInfo tenant1Broker =
         new BrokerInfo().setBrokerId(1, null).setClusterSize(1).setPartitionGroup("tenant1");
 
-    final Properties props = new Properties();
+    final var props = new Properties();
     defaultBroker.writeIntoProperties(props);
     tenant1Broker.writeIntoProperties(props);
     props.setProperty("otherProperty", "value");
@@ -80,7 +80,7 @@ final class BrokerInfoTest {
   @Test
   void shouldReturnEmptyListWhenNoBrokerInfoInProperties() {
     // given
-    final Properties props = new Properties();
+    final var props = new Properties();
     props.setProperty("otherProperty", "value");
 
     // when / then
@@ -137,7 +137,7 @@ final class BrokerInfoTest {
         new BrokerInfo().setBrokerId(1, null).setClusterSize(1).setPartitionGroup("tenant1");
 
     // when
-    final Properties props = new Properties();
+    final var props = new Properties();
     brokerInfo.writeIntoProperties(props);
 
     // then -- written under the namespaced key, not the legacy key
@@ -153,7 +153,7 @@ final class BrokerInfoTest {
     // partitionGroup not set → defaults to "default"
 
     // when
-    final Properties props = new Properties();
+    final var props = new Properties();
     brokerInfo.writeIntoProperties(props);
 
     // then -- written under the legacy key for backward compatibility
@@ -199,7 +199,7 @@ final class BrokerInfoTest {
     final MutableDirectBuffer buffer = new UnsafeBuffer(new byte[1024]);
     int offset = 0;
 
-    final MessageHeaderEncoder headerEncoder = new MessageHeaderEncoder();
+    final var headerEncoder = new MessageHeaderEncoder();
     headerEncoder.wrap(buffer, offset);
     headerEncoder
         .blockLength(BrokerInfoEncoder.BLOCK_LENGTH)
@@ -208,7 +208,7 @@ final class BrokerInfoTest {
         .version(8);
     offset += MessageHeaderEncoder.ENCODED_LENGTH;
 
-    final BrokerInfoEncoder bodyEncoder = new BrokerInfoEncoder();
+    final var bodyEncoder = new BrokerInfoEncoder();
     bodyEncoder
         .wrap(buffer, offset)
         .nodeId(nodeId)
@@ -227,7 +227,7 @@ final class BrokerInfoTest {
     final int totalLength = MessageHeaderEncoder.ENCODED_LENGTH + bodyEncoder.encodedLength();
 
     // when
-    final BrokerInfo decoded = new BrokerInfo();
+    final var decoded = new BrokerInfo();
     assertThatNoException().isThrownBy(() -> decoded.wrap(buffer, 0, totalLength));
 
     // then -- zone decoded correctly, partitionGroup falls back to default
@@ -295,7 +295,7 @@ final class BrokerInfoTest {
   @Test
   void shouldEncodeDecodeNullValues() {
     // given
-    final BrokerInfo brokerInfo = new BrokerInfo();
+    final var brokerInfo = new BrokerInfo();
 
     // when
     final var decoded = encodeDecode(brokerInfo);
@@ -331,7 +331,7 @@ final class BrokerInfoTest {
     int offset = 0;
 
     // write header with version=7
-    final MessageHeaderEncoder headerEncoder = new MessageHeaderEncoder();
+    final var headerEncoder = new MessageHeaderEncoder();
     headerEncoder.wrap(buffer, offset);
     headerEncoder
         .blockLength(BrokerInfoEncoder.BLOCK_LENGTH)
@@ -341,7 +341,7 @@ final class BrokerInfoTest {
     offset += MessageHeaderEncoder.ENCODED_LENGTH;
 
     // write body with all v7 fields
-    final BrokerInfoEncoder bodyEncoder = new BrokerInfoEncoder();
+    final var bodyEncoder = new BrokerInfoEncoder();
     bodyEncoder
         .wrap(buffer, offset)
         .nodeId(nodeId)
@@ -360,7 +360,7 @@ final class BrokerInfoTest {
     final int totalLength = MessageHeaderEncoder.ENCODED_LENGTH + bodyEncoder.encodedLength();
 
     // when -- decode with BrokerInfo directly
-    final BrokerInfo decoded = new BrokerInfo();
+    final var decoded = new BrokerInfo();
     assertThatNoException().isThrownBy(() -> decoded.wrap(buffer, 0, totalLength));
 
     // then -- all v7 fields decode correctly, zone is null
@@ -384,7 +384,7 @@ final class BrokerInfoTest {
     int offset = 0;
 
     // write header manually with version=7 (not 8)
-    final MessageHeaderEncoder headerEncoder = new MessageHeaderEncoder();
+    final var headerEncoder = new MessageHeaderEncoder();
     headerEncoder.wrap(buffer, offset);
     headerEncoder
         .blockLength(BrokerInfoEncoder.BLOCK_LENGTH)
@@ -394,7 +394,7 @@ final class BrokerInfoTest {
     offset += MessageHeaderEncoder.ENCODED_LENGTH;
 
     // write body using BrokerInfoEncoder.wrap (not wrapAndApplyHeader)
-    final BrokerInfoEncoder bodyEncoder = new BrokerInfoEncoder();
+    final var bodyEncoder = new BrokerInfoEncoder();
     bodyEncoder
         .wrap(buffer, offset)
         .nodeId(nodeId)
@@ -418,7 +418,7 @@ final class BrokerInfoTest {
     final int totalLength = MessageHeaderEncoder.ENCODED_LENGTH + bodyEncoder.encodedLength();
 
     // when — decode the v7 payload with the current BrokerInfo
-    final BrokerInfo decoded = new BrokerInfo();
+    final var decoded = new BrokerInfo();
     assertThatNoException().isThrownBy(() -> decoded.wrap(buffer, 0, totalLength));
 
     // then — all fields decode correctly, zone is null
@@ -433,7 +433,7 @@ final class BrokerInfoTest {
 
   private BrokerInfo encodeDecode(final BrokerInfo brokerInfo) {
     // encode
-    final UnsafeBuffer buffer = new UnsafeBuffer(new byte[brokerInfo.getLength()]);
+    final var buffer = new UnsafeBuffer(new byte[brokerInfo.getLength()]);
     brokerInfo.write(buffer, 0);
 
     final var decoded = new BrokerInfo();

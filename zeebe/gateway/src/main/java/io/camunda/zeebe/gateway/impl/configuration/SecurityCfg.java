@@ -67,7 +67,7 @@ public final class SecurityCfg {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SecurityCfg that = (SecurityCfg) o;
+    final var that = (SecurityCfg) o;
     return enabled == that.enabled
         && Objects.equals(certificateChainPath, that.certificateChainPath)
         && Objects.equals(privateKeyPath, that.privateKeyPath)

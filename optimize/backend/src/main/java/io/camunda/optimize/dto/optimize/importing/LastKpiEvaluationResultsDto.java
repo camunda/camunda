@@ -32,7 +32,7 @@ public class LastKpiEvaluationResultsDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final LastKpiEvaluationResultsDto that = (LastKpiEvaluationResultsDto) o;
+    final var that = (LastKpiEvaluationResultsDto) o;
     return Objects.equals(reportIdToValue, that.reportIdToValue);
   }
 

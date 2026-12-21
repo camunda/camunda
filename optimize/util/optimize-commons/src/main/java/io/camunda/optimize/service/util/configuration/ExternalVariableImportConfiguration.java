@@ -49,7 +49,7 @@ public class ExternalVariableImportConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExternalVariableImportConfiguration that = (ExternalVariableImportConfiguration) o;
+    final var that = (ExternalVariableImportConfiguration) o;
     return enabled == that.enabled && maxPageSize == that.maxPageSize;
   }
 

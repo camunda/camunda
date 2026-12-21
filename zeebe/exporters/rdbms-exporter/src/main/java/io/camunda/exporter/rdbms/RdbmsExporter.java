@@ -386,7 +386,7 @@ public final class RdbmsExporter {
    * single exported record. Adding the time spent in this job to the delay compensates for that.
    */
   private void scheduleIntervalFlush(final long workStartNanos) {
-    final Duration workDuration = Duration.ofNanos(nanoClock.getAsLong() - workStartNanos);
+    final var workDuration = Duration.ofNanos(nanoClock.getAsLong() - workStartNanos);
     currentFlushTask =
         controller.scheduleCancellableTask(
             flushInterval.plus(workDuration), this::flushAndReschedule);

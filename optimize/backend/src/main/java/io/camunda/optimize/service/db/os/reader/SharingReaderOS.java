@@ -164,7 +164,7 @@ public class SharingReaderOS implements SharingReader {
 
   private SearchResponse<DashboardShareRestDto> performSearchShareForDashboardIdRequest(
       final String dashboardId) {
-    final BoolQuery boolQuery =
+    final var boolQuery =
         new BoolQuery.Builder()
             .must(QueryDSL.term(DashboardShareIndex.DASHBOARD_ID, dashboardId))
             .build();

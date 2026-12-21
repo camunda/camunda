@@ -131,7 +131,7 @@ final class BackupSegmentFramesTest {
     // given - append 2 truncated bytes of a bogus next zstd frame header inside bodyLength
     final var journal = TestJournals.journal(List.of(1), 1, 1);
     final var valid = TestJournals.write(journal, BackupSegmentLevel.BROKER, 1_000);
-    final int validBodyLen = (int) BackupSegmentFooter.decode(valid).bodyLength();
+    final var validBodyLen = (int) BackupSegmentFooter.decode(valid).bodyLength();
     final var withTruncatedTrailer = new ByteArrayOutputStream();
     withTruncatedTrailer.write(valid, 0, validBodyLen);
     withTruncatedTrailer.write(new byte[] {0x28, (byte) 0xB5});
@@ -448,8 +448,8 @@ final class BackupSegmentFramesTest {
     final var second = TestJournals.journal(List.of(1), 2, 2);
     final var obj1 = TestJournals.write(first, BackupSegmentLevel.BROKER, 100);
     final var obj2 = TestJournals.write(second, BackupSegmentLevel.BROKER, 100);
-    final int body1Len = (int) BackupSegmentFooter.decode(obj1).bodyLength();
-    final int body2Len = (int) BackupSegmentFooter.decode(obj2).bodyLength();
+    final var body1Len = (int) BackupSegmentFooter.decode(obj1).bodyLength();
+    final var body2Len = (int) BackupSegmentFooter.decode(obj2).bodyLength();
     final var concatenated = new byte[body1Len + body2Len];
     System.arraycopy(obj1, 0, concatenated, 0, body1Len);
     System.arraycopy(obj2, 0, concatenated, body1Len, body2Len);
@@ -469,7 +469,7 @@ final class BackupSegmentFramesTest {
   void shouldReturnNullAfterIdempotentCloseOnRecordCursor() throws IOException {
     // given
     final var closeCount = new AtomicInteger();
-    final BackupSegmentEntryCursor spy =
+    final var spy =
         new BackupSegmentEntryCursor() {
           @Override
           public BackupSegmentEntry next() {

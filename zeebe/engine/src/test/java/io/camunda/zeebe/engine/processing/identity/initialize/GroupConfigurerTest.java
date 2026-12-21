@@ -106,7 +106,7 @@ class GroupConfigurerTest {
   @Test
   void shouldAggregateToViolations() {
     // given:
-    final List<ConfiguredGroup> groups = List.of(VALID_GROUP, MISSING_GROUP_ID, MISSING_GROUP_ID);
+    final var groups = List.of(VALID_GROUP, MISSING_GROUP_ID, MISSING_GROUP_ID);
 
     // when:
     final Either<List<String>, List<GroupRecord>> result = CONFIGURER.configureEntities(groups);
@@ -120,7 +120,7 @@ class GroupConfigurerTest {
   @Test
   void shouldAggregateToTenantRecords() {
     // given:
-    final List<ConfiguredGroup> tenants = List.of(VALID_GROUP, VALID_GROUP);
+    final var tenants = List.of(VALID_GROUP, VALID_GROUP);
 
     // when:
     final Either<List<String>, List<GroupRecord>> result = CONFIGURER.configureEntities(tenants);

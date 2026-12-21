@@ -89,7 +89,7 @@ public final class BackupSegment {
       throw new BackupSegmentException.Corrupt(
           "Metadata block exceeds maximum size: " + metadataLength);
     }
-    final int metaLen = (int) metadataLength;
+    final var metaLen = (int) metadataLength;
     final byte[] metadataSource;
     final int metadataOffset;
     if (metadataLength + BackupSegmentFooter.LENGTH <= guess) {
@@ -99,7 +99,7 @@ public final class BackupSegment {
       metadataSource = fetchExact(fetcher, footer.bodyLength(), metadataLength);
       metadataOffset = 0;
     }
-    final int actualMetadataCrc = (int) Crc32c.of(metadataSource, metadataOffset, metaLen);
+    final var actualMetadataCrc = (int) Crc32c.of(metadataSource, metadataOffset, metaLen);
     if (actualMetadataCrc != footer.metadataCrc32c()) {
       throw new BackupSegmentException.Corrupt(
           "Metadata CRC32C mismatch: expected %08x, but computed %08x"

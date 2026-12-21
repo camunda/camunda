@@ -283,7 +283,7 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
         completedRun(processKey, 16L, "openai", null),
         completedRun(processKey, 32L, null, null),
         withModel(runningRun(processKey, 100L), "openai", "gpt-4o"));
-    final List<ViewProperty> properties =
+    final var properties =
         List.of(INPUT_TOKENS, OUTPUT_TOKENS, TOTAL_TOKENS, CACHE_READ_TOKENS, CACHE_WRITE_TOKENS);
     final String reportId =
         createAgentRunReport(properties, new AgentModelGroupByDto(), new NoneDistributedByDto());
@@ -428,7 +428,7 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
     final String processKey = uniqueKey();
     persistProcessDefinition(processKey, ZEEBE_DEFAULT_TENANT_ID);
     final String reportId = createAgentRunReport(List.of(FREQUENCY), completedRunsOnly());
-    final AdditionalProcessReportEvaluationFilterDto variableFilter =
+    final var variableFilter =
         new AdditionalProcessReportEvaluationFilterDto(
             ProcessFilterBuilder.filter()
                 .variable()
@@ -460,7 +460,7 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
     // given
     final String reportId = createAgentRunReport(List.of(FREQUENCY), completedRunsOnly());
     final ReportService reportService = embeddedOptimizeExtension.getBean(ReportService.class);
-    final SingleProcessReportDefinitionRequestDto update =
+    final var update =
         new SingleProcessReportDefinitionRequestDto(
             agentRunReportData(List.of(TOTAL_TOKENS), List.of()));
     update.setName("Edited agent runs");
@@ -508,7 +508,7 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private String createTokensByModelOverTimeReport() {
-    final EndDateGroupByDto byDay = new EndDateGroupByDto();
+    final var byDay = new EndDateGroupByDto();
     byDay.setValue(new DateGroupByValueDto(AggregateByDateUnit.DAY));
     return createAgentRunReport(List.of(TOTAL_TOKENS), byDay, new AgentModelDistributedByDto());
   }
@@ -554,7 +554,7 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
 
   private static ProcessReportDataDto agentRunReportData(
       final List<ViewProperty> properties, final List<ProcessFilterDto<?>> filters) {
-    final ProcessReportDataDto data =
+    final var data =
         ProcessReportDataDto.builder()
             .definitions(new ArrayList<>())
             .view(new ProcessViewDto(ProcessViewEntity.AGENT_RUN, properties))
@@ -603,7 +603,7 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
   /** A process definition with one agent, {@code <key>:agent}, the agent id of the test runs. */
   private void persistAgenticProcess(final String key, final String tenantId) {
     persistProcessDefinition(key, tenantId);
-    final AgentDefinitionDto agentDefinition = new AgentDefinitionDto();
+    final var agentDefinition = new AgentDefinitionDto();
     agentDefinition.setAgentId(key + ":agent");
     agentDefinition.setTenantId(tenantId);
     agentDefinition.setProcessDefinitionKey(key);
@@ -681,7 +681,7 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private static AgentRunDto runningRun(final String processKey, final long unit) {
-    final AgentRunDto run = new AgentRunDto();
+    final var run = new AgentRunDto();
     run.setAgentInstanceId(UUID.randomUUID().toString());
     run.setAgentId(processKey + ":agent");
     run.setProcessDefinitionKey(processKey);
@@ -714,7 +714,7 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
 
   private static AdditionalProcessReportEvaluationFilterDto endedInLast(
       final long value, final DateUnit unit) {
-    final InstanceEndDateFilterDto filter = new InstanceEndDateFilterDto();
+    final var filter = new InstanceEndDateFilterDto();
     filter.setData(new RollingDateFilterDataDto(new RollingDateFilterStartDto(value, unit)));
     filter.setFilterLevel(FilterApplicationLevel.INSTANCE);
     return new AdditionalProcessReportEvaluationFilterDto(List.of(filter));

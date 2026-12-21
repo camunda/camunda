@@ -61,7 +61,7 @@ public class ElementTreePathBuilder {
 
     if (processInstanceRecordValue != null) {
       Objects.requireNonNull(flowScopeKey, "flowScopeKey cannot be null");
-      final ElementProperties elementProperties =
+      final var elementProperties =
           new ElementProperties(elementInstanceKey, flowScopeKey, processInstanceRecordValue);
       buildElementTreePathProperties(elementProperties);
     } else {
@@ -73,7 +73,7 @@ public class ElementTreePathBuilder {
   private void buildElementTreePathProperties(final long elementInstanceKey) {
     final var instance = tryGetElementInstance(elementInstanceKey);
     final long parentElementInstanceKey = instance.getParentKey();
-    final ElementProperties elementProperties =
+    final var elementProperties =
         new ElementProperties(elementInstanceKey, parentElementInstanceKey, instance.getValue());
     buildElementTreePathProperties(elementProperties);
   }

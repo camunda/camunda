@@ -169,8 +169,8 @@ public class DbMigrationState implements MutableMigrationState {
             processSubscriptionSentTimeCompositeKey,
             DbNil.INSTANCE);
 
-    final DbLong temporaryVariablesKeyInstance = new DbLong();
-    final TemporaryVariables temporaryVariablesValue = new TemporaryVariables();
+    final var temporaryVariablesKeyInstance = new DbLong();
+    final var temporaryVariablesValue = new TemporaryVariables();
     temporaryVariableColumnFamily =
         zeebeDb.createColumnFamily(
             ZbColumnFamilies.TEMPORARY_VARIABLE_STORE,
@@ -342,8 +342,7 @@ public class DbMigrationState implements MutableMigrationState {
 
             final var record = processMessageSubscription.getRecord();
 
-            final ProcessMessageSubscriptionRecord exclusiveCopy =
-                new ProcessMessageSubscriptionRecord();
+            final var exclusiveCopy = new ProcessMessageSubscriptionRecord();
             exclusiveCopy.wrap(record);
 
             // The transient state is discarded after the migration; recovery rebuilds it.

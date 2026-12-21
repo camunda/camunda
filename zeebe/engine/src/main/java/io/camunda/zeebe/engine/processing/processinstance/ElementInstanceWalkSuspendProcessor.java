@@ -273,7 +273,7 @@ public final class ElementInstanceWalkSuspendProcessor
       return NO_KEY;
     }
 
-    final MutableLong foundChildKey = new MutableLong(NO_KEY);
+    final var foundChildKey = new MutableLong(NO_KEY);
     elementInstanceState.forEachChild(
         parent.getKey(),
         afterKey + 1,

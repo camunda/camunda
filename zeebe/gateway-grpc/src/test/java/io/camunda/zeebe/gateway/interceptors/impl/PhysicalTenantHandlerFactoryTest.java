@@ -68,8 +68,7 @@ final class PhysicalTenantHandlerFactoryTest {
   @Test
   void shouldReturnEmptyRegistryWhenAuthDisabled() {
     // given
-    final Map<String, EngineSecurityConfig> configs =
-        Map.of("default", securityConfig(AuthenticationMethod.OIDC));
+    final var configs = Map.of("default", securityConfig(AuthenticationMethod.OIDC));
 
     // when
     final var registry =
@@ -88,8 +87,7 @@ final class PhysicalTenantHandlerFactoryTest {
   @Test
   void shouldFailFastWhenHandlerBuildFails() {
     // given
-    final Map<String, EngineSecurityConfig> configs =
-        Map.of("tenant-a", securityConfig(AuthenticationMethod.OIDC));
+    final var configs = Map.of("tenant-a", securityConfig(AuthenticationMethod.OIDC));
     final Function<AuthenticationConfiguration, JwtDecoder> failingDecoderFactory =
         authConfig -> {
           throw new IllegalStateException("boom");

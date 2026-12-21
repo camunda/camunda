@@ -251,7 +251,7 @@ public final class BpmnJobBehavior {
     }
     final List<LinkedResourceProps> linkedResourceProps = new ArrayList<>();
     for (final LinkedResource linkedResource : linkedResources) {
-      final LinkedResourceProps resourceProps = new LinkedResourceProps();
+      final var resourceProps = new LinkedResourceProps();
       final Either<Failure, String> keyEitherFailure =
           resolveLinkedResourceKey(linkedResource, context, scopeKey);
       if (keyEitherFailure.isRight()) {

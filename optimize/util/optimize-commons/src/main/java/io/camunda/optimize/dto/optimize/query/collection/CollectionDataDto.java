@@ -63,7 +63,7 @@ public class CollectionDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CollectionDataDto that = (CollectionDataDto) o;
+    final var that = (CollectionDataDto) o;
     return Objects.equals(configuration, that.configuration)
         && Objects.equals(roles, that.roles)
         && Objects.equals(scope, that.scope);

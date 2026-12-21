@@ -54,8 +54,8 @@ public class RaftTimeoutNowTest {
     final long term = leader.getContext().getTerm();
 
     final var targetProtocol = (TestRaftServerProtocol) target.getContext().getProtocol();
-    final LongAdder pollCount = new LongAdder();
-    final LongAdder voteCount = new LongAdder();
+    final var pollCount = new LongAdder();
+    final var voteCount = new LongAdder();
     targetProtocol.interceptRequest(
         PollRequest.class,
         request -> {

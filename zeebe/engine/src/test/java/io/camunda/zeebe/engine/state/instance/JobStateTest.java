@@ -1071,7 +1071,7 @@ public final class JobStateTest {
   }
 
   private JobRecord newJobRecord(final String tenantId) {
-    final JobRecord jobRecord = new JobRecord();
+    final var jobRecord = new JobRecord();
 
     jobRecord.setRetries(2).setDeadline(256L).setType("test").setTenantId(tenantId);
 

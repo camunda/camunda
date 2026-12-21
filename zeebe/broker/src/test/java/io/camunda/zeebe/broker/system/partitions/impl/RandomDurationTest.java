@@ -17,8 +17,8 @@ public class RandomDurationTest {
   @Test
   public void shouldGetRandomDuration() {
     // given
-    final Duration minDuration = Duration.ofMinutes(1);
-    final Duration maxDuration = Duration.ofMinutes(10);
+    final var minDuration = Duration.ofMinutes(1);
+    final var maxDuration = Duration.ofMinutes(10);
 
     // when
     final var randomDuration =
@@ -31,8 +31,8 @@ public class RandomDurationTest {
   @Test
   public void shouldGetRandomDurationOnNegativeMin() {
     // given
-    final Duration minDuration = Duration.ofMinutes(-1);
-    final Duration maxDuration = Duration.ofMinutes(10);
+    final var minDuration = Duration.ofMinutes(-1);
+    final var maxDuration = Duration.ofMinutes(10);
 
     // when
     final var randomDuration =
@@ -45,8 +45,8 @@ public class RandomDurationTest {
   @Test
   public void shouldGetRandomDurationOnNegativeDurations() {
     // given
-    final Duration minDuration = Duration.ofMinutes(-10);
-    final Duration maxDuration = Duration.ofMinutes(-1);
+    final var minDuration = Duration.ofMinutes(-10);
+    final var maxDuration = Duration.ofMinutes(-1);
 
     // when
     final var randomDuration =
@@ -59,8 +59,8 @@ public class RandomDurationTest {
   @Test
   public void shouldGetMinDurationWhenMaxDurationIsSmaller() {
     // given
-    final Duration minDuration = Duration.ofMinutes(10);
-    final Duration maxDuration = Duration.ofMinutes(1);
+    final var minDuration = Duration.ofMinutes(10);
+    final var maxDuration = Duration.ofMinutes(1);
 
     // when
     final var randomDuration =
@@ -73,8 +73,8 @@ public class RandomDurationTest {
   @Test
   public void shouldGetMinDurationWhenDiffIsOnlySeconds() {
     // given
-    final Duration minDuration = Duration.ofMinutes(1);
-    final Duration maxDuration = Duration.ofSeconds(90);
+    final var minDuration = Duration.ofMinutes(1);
+    final var maxDuration = Duration.ofSeconds(90);
 
     // when
     final var randomDuration =
@@ -87,7 +87,7 @@ public class RandomDurationTest {
   @Test
   public void shouldGetMinDurationWhenMaxDurationIsEquals() {
     // given
-    final Duration minDuration = Duration.ofMinutes(1);
+    final var minDuration = Duration.ofMinutes(1);
 
     // when
     final var randomDuration =

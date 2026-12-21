@@ -49,7 +49,7 @@ public class CacheConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CacheConfiguration that = (CacheConfiguration) o;
+    final var that = (CacheConfiguration) o;
     return Objects.equals(defaultTtlMillis, that.defaultTtlMillis)
         && Objects.equals(maxSize, that.maxSize);
   }

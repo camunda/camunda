@@ -41,7 +41,7 @@ class OptimizeSecurityConfigCompatibilityPostProcessorTest {
       new OptimizeSecurityConfigCompatibilityPostProcessor();
 
   private static StandardEnvironment environmentWith(final Map<String, Object> legacy) {
-    final StandardEnvironment env = new StandardEnvironment();
+    final var env = new StandardEnvironment();
     env.getPropertySources().addFirst(new MapPropertySource("test-legacy", legacy));
     return env;
   }
@@ -115,7 +115,7 @@ class OptimizeSecurityConfigCompatibilityPostProcessorTest {
     legacy.put("CAMUNDA_OPTIMIZE_IDENTITY_ISSUER_URL", "http://localhost:18080/realm");
 
     final StandardEnvironment env = environmentWith(legacy);
-    final SpringApplication notOptimize = new SpringApplication(StandardEnvironment.class);
+    final var notOptimize = new SpringApplication(StandardEnvironment.class);
 
     processor.postProcessEnvironment(env, notOptimize);
 
@@ -1130,7 +1130,7 @@ class OptimizeSecurityConfigCompatibilityPostProcessorTest {
     // loaded the operator's file and the keys are readable as ordinary properties. Loaded through
     // spring.config.additional-location here rather than stubbed, because the whole bug was an
     // assumption about which sources are visible at this point.
-    final StandardEnvironment env = new StandardEnvironment();
+    final var env = new StandardEnvironment();
     env.getPropertySources()
         .addFirst(
             new MapPropertySource(

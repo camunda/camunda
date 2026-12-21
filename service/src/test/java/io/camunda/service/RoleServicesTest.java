@@ -103,7 +103,7 @@ public class RoleServicesTest {
     final var result = mock(SearchQueryResult.class);
     when(client.searchRoles(any())).thenReturn(result);
 
-    final RoleFilter filter = new RoleFilter.Builder().build();
+    final var filter = new RoleFilter.Builder().build();
     final var searchQuery = SearchQueryBuilders.roleSearchQuery((b) -> b.filter(filter));
 
     // when

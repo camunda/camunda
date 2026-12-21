@@ -21,7 +21,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldReturnZeroSize() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when
     final int size = queue.size();
@@ -33,7 +33,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldBeEmpty() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when
     final boolean isEmpty = queue.isEmpty();
@@ -45,7 +45,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldNotContainAnyElement() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when
@@ -58,7 +58,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldReturnEmptyIterator() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when
     final Iterator<ActorJob> iterator = queue.iterator();
@@ -70,7 +70,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldReturnEmptyDescendingIterator() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when
     final Iterator<ActorJob> iterator = queue.descendingIterator();
@@ -82,7 +82,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldReturnEmptyObjectArray() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when
     final Object[] array = queue.toArray();
@@ -94,7 +94,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldReturnEmptyTypedArray() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob[] inputArray = new ActorJob[0];
 
     // when
@@ -107,7 +107,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldSetFirstElementToNullInTypedArray() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob[] inputArray = new ActorJob[3];
     inputArray[0] = mock(ActorJob.class);
     inputArray[1] = mock(ActorJob.class);
@@ -125,7 +125,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldClearWithoutException() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then - should not throw
     queue.clear();
@@ -134,7 +134,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldReturnTrueForContainsAllWithEmptyCollection() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when
     final boolean containsAll = queue.containsAll(Collections.emptyList());
@@ -146,7 +146,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldReturnFalseForContainsAllWithNonEmptyCollection() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when
@@ -159,7 +159,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldFailFutureOnOffer() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when
@@ -173,7 +173,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForAdd() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -183,7 +183,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForRemove() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -193,7 +193,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForRemoveHead() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.remove()).isInstanceOf(UnsupportedOperationException.class);
@@ -202,7 +202,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForPoll() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.poll()).isInstanceOf(UnsupportedOperationException.class);
@@ -211,7 +211,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForPeek() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.peek()).isInstanceOf(UnsupportedOperationException.class);
@@ -220,7 +220,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForElement() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.element()).isInstanceOf(UnsupportedOperationException.class);
@@ -229,7 +229,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForAddAll() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -240,7 +240,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForRemoveAll() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -251,7 +251,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForRetainAll() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -262,7 +262,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForAddFirst() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -272,7 +272,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForAddLast() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -282,7 +282,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForOfferFirst() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -293,7 +293,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForOfferLast() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -304,7 +304,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForRemoveFirst() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.removeFirst()).isInstanceOf(UnsupportedOperationException.class);
@@ -313,7 +313,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForRemoveLast() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.removeLast()).isInstanceOf(UnsupportedOperationException.class);
@@ -322,7 +322,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForPollFirst() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.pollFirst()).isInstanceOf(UnsupportedOperationException.class);
@@ -331,7 +331,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForPollLast() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.pollLast()).isInstanceOf(UnsupportedOperationException.class);
@@ -340,7 +340,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForGetFirst() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.getFirst()).isInstanceOf(UnsupportedOperationException.class);
@@ -349,7 +349,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForGetLast() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.getLast()).isInstanceOf(UnsupportedOperationException.class);
@@ -358,7 +358,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForPeekFirst() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.peekFirst()).isInstanceOf(UnsupportedOperationException.class);
@@ -367,7 +367,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForPeekLast() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.peekLast()).isInstanceOf(UnsupportedOperationException.class);
@@ -376,7 +376,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForRemoveFirstOccurrence() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -387,7 +387,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForRemoveLastOccurrence() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -398,7 +398,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForPush() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
     final ActorJob job = mock(ActorJob.class);
 
     // when/then
@@ -408,7 +408,7 @@ public final class ClosedQueueTest {
   @Test
   void shouldThrowUnsupportedOperationForPop() {
     // given
-    final ClosedQueue queue = new ClosedQueue();
+    final var queue = new ClosedQueue();
 
     // when/then
     assertThatThrownBy(() -> queue.pop()).isInstanceOf(UnsupportedOperationException.class);

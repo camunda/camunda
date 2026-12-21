@@ -43,7 +43,7 @@ public class ExecutedFlowNodeQueryFilterOS implements QueryFilterOS<ExecutedFlow
   }
 
   private Query createFilterQuery(final ExecutedFlowNodeFilterDataDto flowNodeFilter) {
-    final BoolQuery.Builder boolQueryBuilder = new BoolQuery.Builder();
+    final var boolQueryBuilder = new BoolQuery.Builder();
     if (MembershipFilterOperator.IN == flowNodeFilter.getOperator()) {
       for (final String value : flowNodeFilter.getValues()) {
         boolQueryBuilder.should(

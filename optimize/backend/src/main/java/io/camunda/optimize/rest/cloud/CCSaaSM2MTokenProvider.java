@@ -40,7 +40,7 @@ public class CCSaaSM2MTokenProvider extends AbstractCCSaaSClient {
   }
 
   public TokenResponseDto retrieveM2MToken(final String audience) {
-    final TokenRequestDto tokenRequestDto =
+    final var tokenRequestDto =
         TokenRequestDto.builder()
             .grantType(TOKEN_REQUEST_GRANT_TYPE)
             .audience(audience)
@@ -49,8 +49,8 @@ public class CCSaaSM2MTokenProvider extends AbstractCCSaaSClient {
             .build();
     LOG.info("Requesting M2M token");
     try {
-      final HttpPost request = new HttpPost(getTokenProviderUrl());
-      final StringEntity notificationRequestBody =
+      final var request = new HttpPost(getTokenProviderUrl());
+      final var notificationRequestBody =
           new StringEntity(
               objectMapper.writeValueAsString(tokenRequestDto), ContentType.APPLICATION_JSON);
       request.setHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);

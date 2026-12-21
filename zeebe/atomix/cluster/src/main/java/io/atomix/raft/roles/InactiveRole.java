@@ -82,7 +82,7 @@ public class InactiveRole extends AbstractRole {
     } else {
       configurationTerm = request.term();
     }
-    final Configuration configuration =
+    final var configuration =
         new Configuration(
             request.index(),
             configurationTerm,

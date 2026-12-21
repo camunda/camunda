@@ -88,7 +88,7 @@ public class JobRegistryDispatcherConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final JobRegistryDispatcherConfiguration that = (JobRegistryDispatcherConfiguration) o;
+    final var that = (JobRegistryDispatcherConfiguration) o;
     return enabled == that.enabled
         && intervalSeconds == that.intervalSeconds
         && batchSize == that.batchSize

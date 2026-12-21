@@ -95,7 +95,7 @@ public class BatchOperationCreatedExportHandler
         return ActorInfo.NULL_VALUES;
       }
 
-      final AuditLogActor auditLogActor = AuditLogActor.of(record);
+      final var auditLogActor = AuditLogActor.of(record);
       if (auditLogActor == null) {
         return ActorInfo.NULL_VALUES;
       }

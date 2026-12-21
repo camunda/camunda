@@ -50,7 +50,7 @@ public class SystemConfigurationIT {
   @Test
   void shouldReturn401WithoutAuthentication() throws IOException, InterruptedException {
     // given
-    final HttpRequest request = HttpRequest.newBuilder().uri(configUri()).GET().build();
+    final var request = HttpRequest.newBuilder().uri(configUri()).GET().build();
 
     // when
     final HttpResponse<String> response =
@@ -64,7 +64,7 @@ public class SystemConfigurationIT {
   void shouldReturnAllConfigurationSectionsWithSelfManagedDefaults()
       throws IOException, InterruptedException {
     // given
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(configUri())
             .header("Authorization", basicAuth(DEFAULT_USER_USERNAME, DEFAULT_USER_PASSWORD))

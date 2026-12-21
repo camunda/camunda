@@ -419,7 +419,7 @@ public final class CamundaBackgroundTaskManagerFactory {
 
   private ReschedulingTask buildIncidentMarkerTask() {
 
-    final IncidentNotifier incidentNotifier =
+    final var incidentNotifier =
         new IncidentNotifier(processCache, config.getNotifier(), executor, objectMapper);
 
     final var postExport = config.getPostExport();

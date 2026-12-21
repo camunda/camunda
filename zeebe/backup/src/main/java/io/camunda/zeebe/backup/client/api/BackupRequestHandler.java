@@ -255,7 +255,7 @@ public final class BackupRequestHandler implements BackupApi {
               .formatted(x, y));
     }
 
-    final List<BackupStatusCode> comparingOrder =
+    final var comparingOrder =
         List.of(
             BackupStatusCode.SBE_UNKNOWN,
             BackupStatusCode.DOES_NOT_EXIST,
@@ -380,7 +380,7 @@ public final class BackupRequestHandler implements BackupApi {
 
   private CheckpointStateResponse aggregateCheckpointResponses(
       final Set<CheckpointStateResponse> responses) {
-    final CheckpointStateResponse response = new CheckpointStateResponse();
+    final var response = new CheckpointStateResponse();
 
     final var checkpointStates =
         responses.stream()

@@ -42,7 +42,7 @@ final class HealthCheckTest {
     when(camundaClient.newStatusRequest()).thenReturn(statusRequestStep1);
     when(statusRequestStep1.execute()).thenReturn(statusResponse);
     when(statusResponse.getStatus()).thenReturn(StatusResponse.Status.UP);
-    final HealthCheck healthCheck = new HealthCheck(camundaClient);
+    final var healthCheck = new HealthCheck(camundaClient);
 
     // when
     final StatusResponse.Status result = healthCheck.health();
@@ -57,7 +57,7 @@ final class HealthCheckTest {
     when(camundaClient.newStatusRequest()).thenReturn(statusRequestStep1);
     when(statusRequestStep1.execute()).thenReturn(statusResponse);
     when(statusResponse.getStatus()).thenReturn(StatusResponse.Status.DOWN);
-    final HealthCheck healthCheck = new HealthCheck(camundaClient);
+    final var healthCheck = new HealthCheck(camundaClient);
 
     // when
     final StatusResponse.Status result = healthCheck.health();
@@ -69,12 +69,12 @@ final class HealthCheckTest {
   @Test
   void shouldPropagateExceptionWhenStatusRequestFailsWithConnectivityIssue() {
     // given
-    final ClientStatusException failure =
+    final var failure =
         new ClientStatusException(
             Status.UNAVAILABLE.withDescription("unreachable"), new RuntimeException());
     when(camundaClient.newStatusRequest()).thenReturn(statusRequestStep1);
     when(statusRequestStep1.execute()).thenThrow(failure);
-    final HealthCheck healthCheck = new HealthCheck(camundaClient);
+    final var healthCheck = new HealthCheck(camundaClient);
 
     // when then
     assertThatThrownBy(healthCheck::health).isSameAs(failure);

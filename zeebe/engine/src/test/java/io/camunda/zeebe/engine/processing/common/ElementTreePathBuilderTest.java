@@ -64,7 +64,7 @@ public class ElementTreePathBuilderTest {
   public void shouldBuildSimpleElementInstanceTreePathWithNotExistingElementInstanceNorParent() {
     // given
     final var parentProcessInstanceRecord = createProcessInstanceRecord();
-    final ElementInstance parentInstance =
+    final var parentInstance =
         new ElementInstance(
             100, ProcessInstanceIntent.ELEMENT_ACTIVATING, parentProcessInstanceRecord);
 
@@ -146,7 +146,7 @@ public class ElementTreePathBuilderTest {
 
     final var subProcess2InstanceRecord = createProcessInstanceRecord();
     subProcess2InstanceRecord.setElementId("subProcess2");
-    final ElementInstance subProcess2 =
+    final var subProcess2 =
         new ElementInstance(
             102,
             parentInstance,
@@ -221,7 +221,7 @@ public class ElementTreePathBuilderTest {
   private ElementInstance createElementInstanceForRecord(
       final long key, final ProcessInstanceRecord instanceRecord, final String elementId) {
     instanceRecord.setElementId(elementId);
-    final ElementInstance callActivityElementInstance =
+    final var callActivityElementInstance =
         new ElementInstance(key, ProcessInstanceIntent.ELEMENT_ACTIVATING, instanceRecord);
     elementInstanceMap.put(key, callActivityElementInstance);
     return callActivityElementInstance;
@@ -233,7 +233,7 @@ public class ElementTreePathBuilderTest {
       final ProcessInstanceRecord instanceRecord,
       final String elementId) {
     instanceRecord.setElementId(elementId);
-    final ElementInstance callActivityElementInstance =
+    final var callActivityElementInstance =
         new ElementInstance(key, parent, ProcessInstanceIntent.ELEMENT_ACTIVATING, instanceRecord);
     elementInstanceMap.put(key, callActivityElementInstance);
     return callActivityElementInstance;
@@ -244,7 +244,7 @@ public class ElementTreePathBuilderTest {
   }
 
   private ProcessInstanceRecord createProcessInstanceRecord(final long processDefinitionKey) {
-    final ProcessInstanceRecord processInstanceRecord = new ProcessInstanceRecord();
+    final var processInstanceRecord = new ProcessInstanceRecord();
     processInstanceRecord.setElementId("startEvent");
     processInstanceRecord.setBpmnProcessId(wrapString("process1"));
     processInstanceRecord.setProcessInstanceKey(1000L);

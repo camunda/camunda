@@ -65,7 +65,7 @@ public class BranchAnalysisResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BranchAnalysisResponseDto that = (BranchAnalysisResponseDto) o;
+    final var that = (BranchAnalysisResponseDto) o;
     return Objects.equals(endEvent, that.endEvent)
         && Objects.equals(total, that.total)
         && Objects.equals(followingNodes, that.followingNodes);

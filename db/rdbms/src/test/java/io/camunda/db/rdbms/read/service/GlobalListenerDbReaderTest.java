@@ -31,8 +31,8 @@ class GlobalListenerDbReaderTest {
 
   @Test
   void shouldReturnEmptyResultWhenAuthorizedResourceIdsIsNull() {
-    final GlobalListenerQuery query = GlobalListenerQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = GlobalListenerQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(
@@ -45,8 +45,8 @@ class GlobalListenerDbReaderTest {
 
   @Test
   void shouldReturnEmptyResultWhenAuthorizedTenantIdsIsNull() {
-    final GlobalListenerQuery query = GlobalListenerQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = GlobalListenerQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = globalListenerDbReader.search(query, resourceAccessChecks).items();
@@ -57,8 +57,8 @@ class GlobalListenerDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(globalListenerMapper.count(any())).thenReturn(21L);
 
-    final GlobalListenerQuery query = GlobalListenerQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = GlobalListenerQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = globalListenerDbReader.search(query, resourceAccessChecks);

@@ -419,7 +419,7 @@ final class BackupSegmentWriterTest {
 
     // then
     final var footer = BackupSegmentFooter.decode(object);
-    final int bodyLen = (int) footer.bodyLength();
+    final var bodyLen = (int) footer.bodyLength();
     final int metaLen = object.length - BackupSegmentFooter.LENGTH - bodyLen;
     assertThat(footer.level()).isEqualTo(BackupSegmentLevel.ROLLUP);
     assertThat(footer.indices()).isEqualTo(new IndexRange(10, 14));
@@ -447,7 +447,7 @@ final class BackupSegmentWriterTest {
 
     final var decoded = new ArrayList<BackupSegmentEntry>();
     for (int i = 0; i < frames.size(); i++) {
-      final int start = (int) frames.get(i).offset();
+      final var start = (int) frames.get(i).offset();
       final int end = i + 1 < frames.size() ? (int) frames.get(i + 1).offset() : bodyLen;
       final var frameBytes = Arrays.copyOfRange(object, start, end);
 

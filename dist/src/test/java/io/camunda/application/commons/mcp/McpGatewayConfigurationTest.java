@@ -88,7 +88,7 @@ class McpGatewayConfigurationTest {
     // given
     final OncePerRequestFilter filter =
         new McpGatewayConfiguration().mcpContentCachingFilter().getFilter();
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     request.setServletPath(servletPath);
     final List<ServletRequest> captured = new ArrayList<>();
 
@@ -116,7 +116,7 @@ class McpGatewayConfigurationTest {
     // given
     final OncePerRequestFilter filter =
         new McpGatewayConfiguration().mcpContentCachingFilter().getFilter();
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     request.setServletPath(servletPath);
     final List<ServletRequest> captured = new ArrayList<>();
 

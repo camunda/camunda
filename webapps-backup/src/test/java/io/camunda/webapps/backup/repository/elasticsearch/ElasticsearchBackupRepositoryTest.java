@@ -267,9 +267,9 @@ public class ElasticsearchBackupRepositoryTest {
     final boolean[] onFailureCalled = {false};
 
     final String loggerName = ElasticsearchBackupRepository.class.getName();
-    final ListAppender appender = new ListAppender("test-list-appender");
+    final var appender = new ListAppender("test-list-appender");
     appender.start();
-    final LoggerContext ctx = (LoggerContext) LogManager.getContext(false);
+    final var ctx = (LoggerContext) LogManager.getContext(false);
     final var loggerConfig =
         new org.apache.logging.log4j.core.config.LoggerConfig(loggerName, Level.ALL, true);
     loggerConfig.addAppender(appender, null, null);

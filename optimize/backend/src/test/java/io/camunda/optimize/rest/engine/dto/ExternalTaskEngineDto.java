@@ -41,7 +41,7 @@ public class ExternalTaskEngineDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExternalTaskEngineDto that = (ExternalTaskEngineDto) o;
+    final var that = (ExternalTaskEngineDto) o;
     return Objects.equals(id, that.id) && Objects.equals(processInstanceId, that.processInstanceId);
   }
 

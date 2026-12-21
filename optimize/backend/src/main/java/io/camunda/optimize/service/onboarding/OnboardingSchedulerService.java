@@ -249,7 +249,7 @@ public class OnboardingSchedulerService extends AbstractScheduledService
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final OnboardingSchedulerService that = (OnboardingSchedulerService) o;
+    final var that = (OnboardingSchedulerService) o;
     return intervalToCheckForOnboardingDataInSeconds
             == that.intervalToCheckForOnboardingDataInSeconds
         && Objects.equals(processDefinitionReader, that.processDefinitionReader)

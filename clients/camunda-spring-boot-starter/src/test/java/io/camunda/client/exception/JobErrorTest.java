@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 public class JobErrorTest {
   @Test
   void shouldUseRequiredArgsCtor() {
-    final JobError jobError = new JobError("message1337");
+    final var jobError = new JobError("message1337");
     assertThat(JobHandlingUtil.createErrorMessage(jobError)).contains("message1337");
   }
 }

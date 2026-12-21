@@ -83,7 +83,7 @@ final class GenericExporterIsolationValidation implements CrossTenantValidation 
 
     final List<ExporterConfigMerger> loadedMergers = mergers.get();
 
-    final ExporterCollisionTracker tracker = new ExporterCollisionTracker();
+    final var tracker = new ExporterCollisionTracker();
     resolvedByTenant.forEach(
         (tenantId, camunda) ->
             camunda

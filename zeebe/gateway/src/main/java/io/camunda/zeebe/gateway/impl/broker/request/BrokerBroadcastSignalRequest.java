@@ -39,7 +39,7 @@ public final class BrokerBroadcastSignalRequest extends BrokerExecuteCommand<Sig
 
   @Override
   protected SignalRecord toResponseDto(final DirectBuffer buffer) {
-    final SignalRecord responseDto = new SignalRecord();
+    final var responseDto = new SignalRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

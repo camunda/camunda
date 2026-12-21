@@ -22,7 +22,7 @@ class ModesAndProfilesProcessorTest {
   @Test
   void shouldSetInsecureSecurityPropertiesUnderTheCorrectKeysWhenInsecureModeIsEnabled() {
     // given a StandaloneCamunda app launched with --camunda.mode=all-in-one --camunda.insecure=true
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.mode", "all-in-one");
     environment.setProperty("camunda.insecure", "true");
 
@@ -45,7 +45,7 @@ class ModesAndProfilesProcessorTest {
   @Test
   void shouldNotSetInsecureSecurityPropertiesWhenInsecureFlagIsAbsent() {
     // given a StandaloneCamunda app launched with --camunda.mode=all-in-one but no insecure flag
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.mode", "all-in-one");
 
     // when the listener prepares the environment
@@ -63,7 +63,7 @@ class ModesAndProfilesProcessorTest {
   @ValueSource(strings = {"all-in-one", "gateway"})
   void shouldActivateTheAdminProfileWhenAdminIsEnabled(final String mode) {
     // given a StandaloneCamunda app launched with a mode that starts the webapps
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.mode", mode);
 
     // when the listener prepares the environment
@@ -78,7 +78,7 @@ class ModesAndProfilesProcessorTest {
   @ValueSource(strings = {"all-in-one", "gateway"})
   void shouldActivateTheAdminProfileWhenOnlyAdminIsEnabled(final String mode) {
     // given Operate and Tasklist are disabled
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.mode", mode);
     environment.setProperty("camunda.webapps.operate.enabled", "false");
     environment.setProperty("camunda.webapps.tasklist.enabled", "false");
@@ -97,7 +97,7 @@ class ModesAndProfilesProcessorTest {
   @ValueSource(strings = {"camunda.webapps.admin.enabled", "camunda.webapps.identity.enabled"})
   void shouldNotActivateTheAdminProfileWhenAdminIsDisabled(final String property) {
     // given Admin is disabled
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.mode", "all-in-one");
     environment.setProperty(property, "false");
 

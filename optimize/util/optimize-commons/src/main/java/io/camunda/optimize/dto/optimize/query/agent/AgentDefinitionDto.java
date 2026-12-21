@@ -89,7 +89,7 @@ public class AgentDefinitionDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AgentDefinitionDto that = (AgentDefinitionDto) o;
+    final var that = (AgentDefinitionDto) o;
     return Objects.equals(agentId, that.agentId)
         && Objects.equals(tenantId, that.tenantId)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)

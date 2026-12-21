@@ -74,7 +74,7 @@ public record SnapshotChunkRecord(
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SnapshotChunkRecord that = (SnapshotChunkRecord) o;
+    final var that = (SnapshotChunkRecord) o;
     return checksum == that.checksum
         && totalCount == that.totalCount
         && totalFileSize == that.totalFileSize

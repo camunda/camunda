@@ -145,7 +145,7 @@ public class MinMaxStatsServiceOS extends AbstractMinMaxStatsService {
 
   private Pair<String, Aggregation> buildStatsAggregation(
       final Script script, final Query filterQuery, final String nestedPath) {
-    final Pair<String, Aggregation> basicAggregation =
+    final var basicAggregation =
         Pair.of(
             STATS_AGGREGATION_FIRST_FIELD,
             new StatsAggregation.Builder().script(script).build().toAggregation());
@@ -166,7 +166,7 @@ public class MinMaxStatsServiceOS extends AbstractMinMaxStatsService {
     final Pair<String, Aggregation> statsAggregation =
         buildStatsAggregation(script, filterQueryToWrapStatsWith, pathForNestedStatsAgg);
 
-    final SearchRequest searchRequest =
+    final var searchRequest =
         new SearchRequest.Builder()
             .index(osClient.applyIndexPrefixes(indexNames))
             .query(query)
@@ -280,7 +280,7 @@ public class MinMaxStatsServiceOS extends AbstractMinMaxStatsService {
                   .build());
     }
 
-    final SearchRequest searchRequest =
+    final var searchRequest =
         new SearchRequest.Builder()
             .index(osClient.applyIndexPrefixes(indexNames))
             .query(query)

@@ -185,7 +185,7 @@ final class ClusterAdminMultiBrokerModeChangeIT {
     // The cluster-admin API is cluster-wide, so it is always addressed at the gateway root — never
     // under a /physical-tenants/<id> prefix.
     final URI uri = cluster.availableGateway().restAddress().resolve("cluster/v2/mode?" + query);
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder(uri)
             .header("Authorization", basicAuth(CLUSTER_ADMIN_USER, CLUSTER_ADMIN_PASSWORD))
             .method("PATCH", BodyPublishers.noBody())

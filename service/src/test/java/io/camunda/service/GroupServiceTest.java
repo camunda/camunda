@@ -101,7 +101,7 @@ public class GroupServiceTest {
     final var result = mock(SearchQueryResult.class);
     when(client.searchGroups(any())).thenReturn(result);
 
-    final GroupFilter filter = new GroupFilter.Builder().build();
+    final var filter = new GroupFilter.Builder().build();
     final var searchQuery = SearchQueryBuilders.groupSearchQuery((b) -> b.filter(filter));
 
     // when

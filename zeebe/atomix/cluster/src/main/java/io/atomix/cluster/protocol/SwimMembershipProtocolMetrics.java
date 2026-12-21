@@ -34,7 +34,7 @@ final class SwimMembershipProtocolMetrics {
     // do a get first to see if we may have to allocate
     final var counter = incarnationNumbers.get(member);
     if (counter == null) {
-      final AtomicLong finalCounter = new AtomicLong(0L);
+      final var finalCounter = new AtomicLong(0L);
       // try setting the counter to the one just allocated
       final var inside = incarnationNumbers.computeIfAbsent(member, unused -> finalCounter);
       // we won the race: use reference equality to check if it's the same instance

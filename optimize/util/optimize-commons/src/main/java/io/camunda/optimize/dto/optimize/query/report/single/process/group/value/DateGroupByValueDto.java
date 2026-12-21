@@ -28,7 +28,7 @@ public class DateGroupByValueDto implements ProcessGroupByValueDto {
     if (!(o instanceof DateGroupByValueDto)) {
       return false;
     }
-    final DateGroupByValueDto that = (DateGroupByValueDto) o;
+    final var that = (DateGroupByValueDto) o;
     return Objects.equals(unit, that.unit);
   }
 
@@ -49,7 +49,7 @@ public class DateGroupByValueDto implements ProcessGroupByValueDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DateGroupByValueDto that = (DateGroupByValueDto) o;
+    final var that = (DateGroupByValueDto) o;
     return unit == that.unit;
   }
 

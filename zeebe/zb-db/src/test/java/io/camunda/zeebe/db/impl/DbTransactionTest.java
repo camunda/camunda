@@ -262,7 +262,7 @@ public final class DbTransactionTest {
   @Test
   public void shouldGetValueInTransaction() {
     // given
-    final AtomicLong actualValue = new AtomicLong(0);
+    final var actualValue = new AtomicLong(0);
     oneKey.wrapLong(1);
     oneValue.wrapLong(-1);
 
@@ -373,7 +373,7 @@ public final class DbTransactionTest {
   @Test
   public void shouldEndInSameTransaction() {
     // given
-    final AtomicLong actualValue = new AtomicLong(0);
+    final var actualValue = new AtomicLong(0);
     oneKey.wrapLong(1);
     oneValue.wrapLong(-1);
     oneColumnFamily.insert(oneKey, oneValue);

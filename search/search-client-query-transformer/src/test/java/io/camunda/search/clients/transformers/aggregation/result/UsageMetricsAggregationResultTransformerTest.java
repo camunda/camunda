@@ -50,7 +50,7 @@ class UsageMetricsAggregationResultTransformerTest {
   @Test
   void shouldReturnTotalsWithoutTenants() {
     // given
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_TERMS_EVENT_TYPE,
             eventTypesAggregation(5L, 2L),
@@ -74,7 +74,7 @@ class UsageMetricsAggregationResultTransformerTest {
   @Test
   void shouldReturnTotalsAndPerTenantBreakdownWhenTenantsRequested() {
     // given
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_TERMS_TENANT_ID,
             new AggregationResult(

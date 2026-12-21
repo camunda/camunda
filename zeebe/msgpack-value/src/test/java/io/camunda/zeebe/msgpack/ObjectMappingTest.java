@@ -61,7 +61,7 @@ public final class ObjectMappingTest {
   @Test
   public void shouldSerializePOJO() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
     pojo.setEnum(POJOEnum.BAR);
     pojo.setLong(456456L);
     pojo.setInt(123);
@@ -74,7 +74,7 @@ public final class ObjectMappingTest {
     final int writeLength = pojo.getLength();
 
     // when
-    final UnsafeBuffer resultBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var resultBuffer = new UnsafeBuffer(new byte[writeLength]);
     pojo.write(resultBuffer, 0);
 
     // then
@@ -89,17 +89,17 @@ public final class ObjectMappingTest {
             entry("stringProp", "foo"),
             entry("binaryProp", BUF2.byteArray()));
 
-    final Map<String, Object> packedProp = (Map<String, Object>) msgPackMap.get("packedProp");
+    final var packedProp = (Map<String, Object>) msgPackMap.get("packedProp");
     assertThat(packedProp).containsExactly(entry("foo", 123123L));
 
-    final Map<String, Object> objectProp = (Map<String, Object>) msgPackMap.get("objectProp");
+    final var objectProp = (Map<String, Object>) msgPackMap.get("objectProp");
     assertThat(objectProp).containsExactly(entry("foo", 24L));
   }
 
   @Test
   public void shouldDeserializePOJO() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -144,7 +144,7 @@ public final class ObjectMappingTest {
   @Test
   public void shouldNotDeserializePOJOWithWrongValueType() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -167,7 +167,7 @@ public final class ObjectMappingTest {
   @Test
   public void shouldNotDeserializePOJOWithWrongKeyType() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -190,7 +190,7 @@ public final class ObjectMappingTest {
   @Test
   public void shouldNotDeserializePOJOFromNonMap() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -211,7 +211,7 @@ public final class ObjectMappingTest {
   @Test
   public void shouldFailDeserializationWithMissingRequiredValues() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
 
     final DirectBuffer buf1 = encodeMsgPack((w) -> w.writeMapHeader(0));
 
@@ -228,7 +228,7 @@ public final class ObjectMappingTest {
   @Test
   public void shouldFailDeserializationWithOversizedIntegerValue() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -250,7 +250,7 @@ public final class ObjectMappingTest {
   @Test
   public void shouldFailDeserializationWithUndersizedIntegerValue() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -287,9 +287,9 @@ public final class ObjectMappingTest {
   @Test
   public void shouldFailSerializationWithMissingRequiredValues() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
 
-    final UnsafeBuffer buf = new UnsafeBuffer(new byte[1024]);
+    final var buf = new UnsafeBuffer(new byte[1024]);
 
     // then
     exception.expect(MsgpackPropertyException.class);
@@ -303,7 +303,7 @@ public final class ObjectMappingTest {
   @Test
   public void shouldFailLengthEstimationWithMissingRequiredValues() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
 
     // then
     exception.expect(MsgpackPropertyException.class);
@@ -317,7 +317,7 @@ public final class ObjectMappingTest {
   @Test
   public void shouldDeserializeWithReusedPOJO() {
     // given
-    final POJO pojo = new POJO();
+    final var pojo = new POJO();
 
     final DirectBuffer buf1 =
         encodeMsgPack(

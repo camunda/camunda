@@ -151,7 +151,7 @@ public class OpenSearchCompositeAggregationScroller {
       }
 
       if (agg.isNested()) {
-        final Aggregation newNestedAgg =
+        final var newNestedAgg =
             new Builder()
                 .nested(new NestedAggregation.Builder().path(agg.nested().path()).build())
                 .aggregations(
@@ -164,7 +164,7 @@ public class OpenSearchCompositeAggregationScroller {
         if (isFromNested) {
           newAggregations.put(aggPath, newAgg.toAggregation());
         } else {
-          final Aggregation upgradeAgg =
+          final var upgradeAgg =
               Aggregation.of(
                   a -> {
                     if (agg.aggregations() != null) {

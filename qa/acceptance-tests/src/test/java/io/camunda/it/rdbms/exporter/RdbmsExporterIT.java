@@ -346,8 +346,7 @@ class RdbmsExporterIT {
 
     // then
     final var variable = rdbmsService.getVariableReader().findOne(variableCreatedRecord.getKey());
-    final VariableRecordValue variableRecordValue =
-        (VariableRecordValue) variableCreatedRecord.getValue();
+    final var variableRecordValue = (VariableRecordValue) variableCreatedRecord.getValue();
     assertThat(variable).isNotNull();
     assertThat(variable.value()).isEqualTo(variableRecordValue.getValue());
     assertThat(variable.processInstanceKey())
@@ -458,7 +457,7 @@ class RdbmsExporterIT {
     // when
     exporter.export(clusterVariableCreatedRecord);
 
-    final ClusterVariableRecordValue clusterVariableRecordValue =
+    final var clusterVariableRecordValue =
         (ClusterVariableRecordValue) clusterVariableCreatedRecord.getValue();
 
     // then
@@ -485,7 +484,7 @@ class RdbmsExporterIT {
     // when
     exporter.export(clusterVariableCreatedRecord);
 
-    final ClusterVariableRecordValue clusterVariableRecordValue =
+    final var clusterVariableRecordValue =
         (ClusterVariableRecordValue) clusterVariableCreatedRecord.getValue();
 
     // then
@@ -510,7 +509,7 @@ class RdbmsExporterIT {
     // given
     final var processInstanceRecord = FIXTURES.getProcessInstanceStartedRecord();
     final var variableCreated = FIXTURES.getVariableCreatedRecord();
-    final List<Record<RecordValue>> recordList = List.of(processInstanceRecord, variableCreated);
+    final var recordList = List.of(processInstanceRecord, variableCreated);
 
     // when
     recordList.forEach(record -> exporter.export(record));
@@ -523,8 +522,7 @@ class RdbmsExporterIT {
     verifyRootProcessInstanceKey(processInstance.get(), processInstanceRecord);
 
     final var variable = rdbmsService.getVariableReader().findOne(variableCreated.getKey());
-    final VariableRecordValue variableRecordValue =
-        (VariableRecordValue) variableCreated.getValue();
+    final var variableRecordValue = (VariableRecordValue) variableCreated.getValue();
     assertThat(variable).isNotNull();
     assertThat(variable.value()).isEqualTo(variableRecordValue.getValue());
   }
@@ -597,7 +595,7 @@ class RdbmsExporterIT {
     exporter.export(userTaskRecord);
 
     // then
-    final UserTaskRecordValue recordValue = (UserTaskRecordValue) userTaskRecord.getValue();
+    final var recordValue = (UserTaskRecordValue) userTaskRecord.getValue();
     final var key = recordValue.getUserTaskKey();
     final var userTask = rdbmsService.getUserTaskReader().findOne(key);
     assertThat(userTask).isNotEmpty();
@@ -611,7 +609,7 @@ class RdbmsExporterIT {
     // given - a case with two stages, A leads to B, and the case gets its business id late
     final long caseKey = nextKey();
     final long processInstanceKey = nextKey();
-    final List<Record<RecordValue>> records =
+    final var records =
         List.of(
             FIXTURES.getCaseRecord(
                 CaseIntent.CREATED, caseKey, processInstanceKey, "", CaseLifecycleState.ACTIVE),
@@ -705,7 +703,7 @@ class RdbmsExporterIT {
   @Test
   public void shouldExportDecisionEvaluation() {
     // given
-    final ImmutableEvaluatedDecisionValue evaluatedDecisionValue =
+    final var evaluatedDecisionValue =
         ImmutableEvaluatedDecisionValue.builder()
             .withDecisionEvaluationInstanceKey("1234")
             .withDecisionId("decision-id")

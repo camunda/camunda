@@ -54,8 +54,8 @@ class AgentModelAggregationESTest {
   @Test
   void shouldReadOneBucketPerProviderAndModel() {
     // given
-    final Map<String, Aggregate> openAiView = Map.of(VIEW_AGGREGATION, sum(3));
-    final Map<String, Aggregate> response =
+    final var openAiView = Map.of(VIEW_AGGREGATION, sum(3));
+    final var response =
         Map.of(
             PROVIDER_AGGREGATION,
             terms(

@@ -54,7 +54,7 @@ public final class StepPickDefaultCase extends AbstractExecutionStep {
       return false;
     }
 
-    final StepPickDefaultCase that = (StepPickDefaultCase) o;
+    final var that = (StepPickDefaultCase) o;
 
     return forkingGatewayId.equals(that.forkingGatewayId);
   }

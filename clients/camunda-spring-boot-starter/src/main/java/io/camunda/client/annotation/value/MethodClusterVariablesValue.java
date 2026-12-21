@@ -47,7 +47,7 @@ public final class MethodClusterVariablesValue implements ClusterVariablesValue 
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MethodClusterVariablesValue that = (MethodClusterVariablesValue) o;
+    final var that = (MethodClusterVariablesValue) o;
     return Objects.equals(variableSupplier, that.variableSupplier)
         && Objects.equals(tenantId, that.tenantId);
   }

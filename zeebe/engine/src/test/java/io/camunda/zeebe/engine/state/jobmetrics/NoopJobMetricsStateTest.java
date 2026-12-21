@@ -37,7 +37,7 @@ class NoopJobMetricsStateTest {
     state.incrementMetric(jobRecord, JobMetricsExportState.FAILED);
 
     // then - forEach should not be called since no metrics are stored
-    final AtomicInteger callCount = new AtomicInteger(0);
+    final var callCount = new AtomicInteger(0);
     state.forEach(
         (jobTypeIndex, tenantIdIndex, workerNameIndex, metrics) -> {
           callCount.incrementAndGet();
@@ -99,7 +99,7 @@ class NoopJobMetricsStateTest {
     // given - no metrics stored due to noop
 
     // when
-    final AtomicInteger callCount = new AtomicInteger(0);
+    final var callCount = new AtomicInteger(0);
     state.forEach(
         (jobTypeIndex, tenantIdIndex, workerNameIndex, metrics) -> {
           callCount.incrementAndGet();

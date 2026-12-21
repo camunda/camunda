@@ -2163,7 +2163,7 @@ public final class ProcessStateTest {
             .endEvent()
             .done();
 
-    final DeploymentRecord deploymentRecord = new DeploymentRecord();
+    final var deploymentRecord = new DeploymentRecord();
     final String resourceName = "process.bpmn";
     final var resource = wrapString(Bpmn.convertToString(modelInstance));
     final var checksum = wrapString("checksum");
@@ -2229,7 +2229,7 @@ public final class ProcessStateTest {
             .serviceTask("test", task -> task.zeebeJobType("type"))
             .endEvent("endEvent")
             .done();
-    final ProcessRecord processRecord = new ProcessRecord();
+    final var processRecord = new ProcessRecord();
     final String resourceName = "process.bpmn";
     final var resource = wrapString(Bpmn.convertToString(modelInstance));
     final var checksum = wrapString("checksum");

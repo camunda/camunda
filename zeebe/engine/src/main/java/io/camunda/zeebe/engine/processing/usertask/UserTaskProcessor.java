@@ -111,7 +111,7 @@ public class UserTaskProcessor
 
   @Override
   public void processRecord(final TypedRecord<UserTaskRecord> command) {
-    final UserTaskIntent intent = (UserTaskIntent) command.getIntent();
+    final var intent = (UserTaskIntent) command.getIntent();
     switch (intent) {
       case CREATE, ASSIGN, CLAIM, UPDATE, COMPLETE, CANCEL ->
           processOperationCommand(command, intent);

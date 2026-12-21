@@ -32,7 +32,7 @@ public final class MessageTransformer implements ModelElementTransformer<Message
     final String id = element.getId();
     final ExpressionLanguage expressionLanguage = context.getExpressionLanguage();
 
-    final ExecutableMessage executableElement = new ExecutableMessage(id);
+    final var executableElement = new ExecutableMessage(id);
     final ExtensionElements extensionElements = element.getExtensionElements();
 
     if (extensionElements != null) {

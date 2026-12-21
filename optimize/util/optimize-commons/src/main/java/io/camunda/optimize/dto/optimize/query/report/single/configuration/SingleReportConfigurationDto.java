@@ -154,7 +154,7 @@ public class SingleReportConfigurationDto implements Combinable {
     if (!(o instanceof SingleReportConfigurationDto)) {
       return false;
     }
-    final SingleReportConfigurationDto that = (SingleReportConfigurationDto) o;
+    final var that = (SingleReportConfigurationDto) o;
     final int aggregationTypesAmount = getAggregationTypes().size();
     final int userTaskDurationTimesAmount = getUserTaskDurationTimes().size();
     return aggregationTypesAmount <= 1
@@ -418,7 +418,7 @@ public class SingleReportConfigurationDto implements Combinable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SingleReportConfigurationDto that = (SingleReportConfigurationDto) o;
+    final var that = (SingleReportConfigurationDto) o;
     return Objects.equals(color, that.color)
         && Objects.equals(aggregationTypes, that.aggregationTypes)
         && Objects.equals(userTaskDurationTimes, that.userTaskDurationTimes)

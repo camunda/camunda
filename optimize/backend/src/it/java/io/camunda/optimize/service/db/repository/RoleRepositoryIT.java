@@ -47,7 +47,7 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldKeepMembersWhenReplacingRole() {
     // given
     final String roleId = uniqueId("role");
-    final RoleMemberDto member = new RoleMemberDto(EntityType.USER, uniqueId("user"));
+    final var member = new RoleMemberDto(EntityType.USER, uniqueId("user"));
     roleRepository.upsert(new RoleDto(roleId, "Analysts", null));
     roleRepository.addMember(roleId, member);
 
@@ -63,7 +63,7 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // given one role with a member, and a member left without its role
     final String existing = uniqueId("role");
     final String missing = uniqueId("role");
-    final RoleMemberDto member = new RoleMemberDto(EntityType.USER, uniqueId("user"));
+    final var member = new RoleMemberDto(EntityType.USER, uniqueId("user"));
     roleRepository.upsert(new RoleDto(existing, "Analysts", null));
     roleRepository.addMember(existing, member);
     roleRepository.addMember(missing, new RoleMemberDto(EntityType.USER, uniqueId("user")));
@@ -109,8 +109,8 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldAddMembersOnce() {
     // given
     final String roleId = uniqueId("role");
-    final RoleMemberDto user = new RoleMemberDto(EntityType.USER, uniqueId("user"));
-    final RoleMemberDto group = new RoleMemberDto(EntityType.GROUP, uniqueId("group"));
+    final var user = new RoleMemberDto(EntityType.USER, uniqueId("user"));
+    final var group = new RoleMemberDto(EntityType.GROUP, uniqueId("group"));
     roleRepository.upsert(new RoleDto(roleId, "Analysts", null));
 
     // when
@@ -129,8 +129,8 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldRemoveOnlyTheGivenMember() {
     // given
     final String roleId = uniqueId("role");
-    final RoleMemberDto removed = new RoleMemberDto(EntityType.USER, uniqueId("user"));
-    final RoleMemberDto kept = new RoleMemberDto(EntityType.CLIENT, uniqueId("client"));
+    final var removed = new RoleMemberDto(EntityType.USER, uniqueId("user"));
+    final var kept = new RoleMemberDto(EntityType.CLIENT, uniqueId("client"));
     roleRepository.upsert(new RoleDto(roleId, "Analysts", null));
     roleRepository.addMember(roleId, removed);
     roleRepository.addMember(roleId, kept);
@@ -192,9 +192,9 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     final String secondRoleId = uniqueId("role");
     final String clientRoleId = uniqueId("role");
     final String group = uniqueId("group");
-    final RoleMemberDto other = new RoleMemberDto(EntityType.GROUP, uniqueId("group"));
+    final var other = new RoleMemberDto(EntityType.GROUP, uniqueId("group"));
     // same id, other member type: must not be removed with the group
-    final RoleMemberDto client = new RoleMemberDto(EntityType.CLIENT, group);
+    final var client = new RoleMemberDto(EntityType.CLIENT, group);
     roleRepository.upsert(new RoleDto(firstRoleId, "Analysts", null));
     roleRepository.upsert(new RoleDto(secondRoleId, "Admins", null));
     roleRepository.upsert(new RoleDto(clientRoleId, "Viewers", null));
@@ -217,8 +217,8 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // given role "<p>" with user "x-user-y" and role "<p>-user-x" with user "y"
     final String roleId = uniqueId("role");
     final String otherRoleId = roleId + "-user-x";
-    final RoleMemberDto member = new RoleMemberDto(EntityType.USER, "x-user-y");
-    final RoleMemberDto otherMember = new RoleMemberDto(EntityType.USER, "y");
+    final var member = new RoleMemberDto(EntityType.USER, "x-user-y");
+    final var otherMember = new RoleMemberDto(EntityType.USER, "y");
     roleRepository.upsert(new RoleDto(roleId, "Analysts", null));
     roleRepository.upsert(new RoleDto(otherRoleId, "Admins", null));
     roleRepository.addMember(roleId, member);

@@ -39,14 +39,14 @@ public class ClockActuatorClient {
   private void sendRequest(
       final String method, final String endpoint, final PinRequestDto requestDto)
       throws IOException, InterruptedException {
-    final URI uri = URI.create(String.format("http://%s/%s", monitoringAddress, endpoint));
+    final var uri = URI.create(String.format("http://%s/%s", monitoringAddress, endpoint));
     final BodyPublisher body;
     if (requestDto == null) {
       body = BodyPublishers.noBody();
     } else {
       body = BodyPublishers.ofByteArray(objectWriter.writeValueAsBytes(requestDto));
     }
-    final HttpRequest httpRequest =
+    final var httpRequest =
         HttpRequest.newBuilder(uri)
             .method(method, body)
             .header("Content-Type", "application/json")

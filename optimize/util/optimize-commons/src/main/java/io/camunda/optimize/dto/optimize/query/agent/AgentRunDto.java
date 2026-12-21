@@ -395,7 +395,7 @@ public class AgentRunDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AgentRunDto that = (AgentRunDto) o;
+    final var that = (AgentRunDto) o;
     return Objects.equals(agentInstanceId, that.agentInstanceId)
         && Objects.equals(agentId, that.agentId)
         && Objects.equals(agentType, that.agentType)
@@ -655,7 +655,7 @@ public class AgentRunDto implements OptimizeDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final ToolCallsDto that = (ToolCallsDto) o;
+      final var that = (ToolCallsDto) o;
       return Objects.equals(toolFlowNodeId, that.toolFlowNodeId)
           && Objects.equals(toolName, that.toolName)
           && Objects.equals(count, that.count);
@@ -767,7 +767,7 @@ public class AgentRunDto implements OptimizeDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final FailureReasonDto that = (FailureReasonDto) o;
+      final var that = (FailureReasonDto) o;
       return Objects.equals(kind, that.kind)
           && Objects.equals(limit, that.limit)
           && Objects.equals(flowNodeId, that.flowNodeId)

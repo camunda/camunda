@@ -104,8 +104,7 @@ public class ProcessOverviewService {
         .map(
             entry -> {
               final String procDefKey = entry.getKey();
-              final Optional<ProcessOverviewDto> overviewForKey =
-                  Optional.ofNullable(processOverviewByKey.get(procDefKey));
+              final var overviewForKey = Optional.ofNullable(processOverviewByKey.get(procDefKey));
               return new ProcessOverviewResponseDto(
                   entry.getValue(),
                   procDefKey,

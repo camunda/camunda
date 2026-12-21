@@ -155,7 +155,7 @@ final class RingBuffer {
     final long scanStart = Math.max(lastProcessedIndex + 1, scanEnd - buffer.length());
 
     for (long idx = scanStart; idx < scanEnd; idx++) {
-      final int slot = (int) (idx & mask);
+      final var slot = (int) (idx & mask);
       final var entry = buffer.get(slot);
       if (entry == null || entry.position != idx) {
         continue; // slot empty or entry displaced by a newer put

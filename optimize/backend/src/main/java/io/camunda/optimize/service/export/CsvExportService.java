@@ -39,7 +39,7 @@ public class CsvExportService {
       final String userId, final String reportId, final ZoneId timezone) {
     LOG.debug("Exporting report with id [{}] as csv.", reportId);
     try {
-      final ReportEvaluationInfo evaluationInfo =
+      final var evaluationInfo =
           ReportEvaluationInfo.builder(reportId)
               .userId(userId)
               .timezone(timezone)
@@ -72,7 +72,7 @@ public class CsvExportService {
       final String userId, final ReportDefinitionDto<?> reportDefinition, final ZoneId timezone) {
     LOG.debug("Exporting provided report definition as csv.");
     try {
-      final ReportEvaluationInfo evaluationInfo =
+      final var evaluationInfo =
           ReportEvaluationInfo.builder(reportDefinition)
               .userId(userId)
               .timezone(timezone)

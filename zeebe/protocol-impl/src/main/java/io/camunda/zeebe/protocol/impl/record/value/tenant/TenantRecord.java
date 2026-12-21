@@ -49,7 +49,7 @@ public final class TenantRecord extends UnifiedRecordValue implements TenantReco
   }
 
   public TenantRecord copy() {
-    final TenantRecord copy = new TenantRecord();
+    final var copy = new TenantRecord();
     copy.copyFrom(this);
     return copy;
   }

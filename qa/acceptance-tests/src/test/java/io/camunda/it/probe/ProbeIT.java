@@ -311,7 +311,7 @@ final class ProbeIT {
   void shouldRejectAPollWithInvalidProbeIds(final String description, final List<String> probeIds)
       throws Exception {
     // given - AT19
-    final Map<String, Object> request =
+    final var request =
         Map.of("probeIds", probeIds, "maxProbesToActivate", 1, "requestTimeout", 1_000);
 
     // when

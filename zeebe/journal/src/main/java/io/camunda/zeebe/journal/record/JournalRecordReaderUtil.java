@@ -41,7 +41,7 @@ public final class JournalRecordReaderUtil {
 
     final int startPosition = buffer.position();
 
-    final UnsafeBuffer directBuffer = new UnsafeBuffer(buffer.slice());
+    final var directBuffer = new UnsafeBuffer(buffer.slice());
 
     final RecordMetadata metadata = serializer.readMetadata(directBuffer, 0);
 

@@ -250,7 +250,7 @@ public class ProcessStateMultiTenantTest {
             .endEvent()
             .done();
 
-    final DeploymentRecord deploymentRecord = new DeploymentRecord();
+    final var deploymentRecord = new DeploymentRecord();
     final String resourceName = "process.bpmn";
     final var resource = wrapString(Bpmn.convertToString(modelInstance));
     final var checksum = wrapString("checksum" + tenantId);
@@ -296,7 +296,7 @@ public class ProcessStateMultiTenantTest {
             .endEvent()
             .done();
 
-    final ProcessRecord processRecord = new ProcessRecord();
+    final var processRecord = new ProcessRecord();
     final String resourceName = "process.bpmn";
     final var resource = wrapString(Bpmn.convertToString(modelInstance));
     final var checksum = wrapString("checksum" + tenantId);

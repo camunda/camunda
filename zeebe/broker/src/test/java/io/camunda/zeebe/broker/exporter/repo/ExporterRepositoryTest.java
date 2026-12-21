@@ -95,9 +95,9 @@ final class ExporterRepositoryTest {
   void shouldLoadInternalExporterUsingExporterFactory()
       throws ExporterLoadException, ExternalJarLoadException {
     // GIVEN we have factories
-    final List<ExporterDescriptor> exporterDescriptors =
+    final var exporterDescriptors =
         List.of(new ExporterDescriptor(TestExporterFactory.EXPORTER_ID, new TestExporterFactory()));
-    final ExporterRepository repository = new ExporterRepository(exporterDescriptors);
+    final var repository = new ExporterRepository(exporterDescriptors);
 
     // AND our config
     final var config = new ExporterCfg();

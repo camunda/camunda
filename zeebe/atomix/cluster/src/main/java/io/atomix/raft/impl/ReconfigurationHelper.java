@@ -507,7 +507,7 @@ public final class ReconfigurationHelper {
             },
             otherMembers);
 
-    final ForceConfigureRequest request =
+    final var request =
         ForceConfigureRequest.builder()
             .withTerm(configuration.term())
             .withIndex(configuration.index())

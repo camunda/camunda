@@ -139,7 +139,7 @@ public class ScheduledExecutionStep {
       return false;
     }
 
-    final ScheduledExecutionStep that = (ScheduledExecutionStep) o;
+    final var that = (ScheduledExecutionStep) o;
 
     if (!step.equals(that.step)) {
       return false;

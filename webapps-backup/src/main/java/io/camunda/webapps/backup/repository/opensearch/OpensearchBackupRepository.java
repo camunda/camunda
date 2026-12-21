@@ -498,7 +498,7 @@ public class OpensearchBackupRepository implements BackupRepository {
 
   private GetBackupStateResponseDto toGetBackupStateResponseDto(
       final Long backupId, final List<OpenSearchSnapshotInfo> snapshots) {
-    final GetBackupStateResponseDto response = new GetBackupStateResponseDto(backupId);
+    final var response = new GetBackupStateResponseDto(backupId);
     final Metadata metadata = extractMetadata(snapshots.getFirst());
     final Integer expectedSnapshotsCount = metadata.partCount();
 
@@ -517,7 +517,7 @@ public class OpensearchBackupRepository implements BackupRepository {
       final List<OpenSearchSnapshotInfo> snapshots) {
     final List<GetBackupStateResponseDetailDto> details = new ArrayList<>();
     for (final OpenSearchSnapshotInfo snapshot : snapshots) {
-      final GetBackupStateResponseDetailDto detail = new GetBackupStateResponseDetailDto();
+      final var detail = new GetBackupStateResponseDetailDto();
       detail.setSnapshotName(snapshot.getSnapshot());
       if (snapshot.getStartTimeInMillis() != null && snapshot.getStartTimeInMillis() > 0) {
         detail.setStartTime(

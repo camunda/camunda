@@ -46,7 +46,7 @@ public class ReminderHandlingListener implements JobListener {
   @Override
   public void jobWasExecuted(
       final JobExecutionContext context, final JobExecutionException jobException) {
-    final AlertJobResult result = (AlertJobResult) context.getResult();
+    final var result = (AlertJobResult) context.getResult();
     if (result != null && result.isStatusChanged()) {
       // create reminders if needed
       if (result.getAlert().isTriggered() && result.getAlert().getReminder() != null) {

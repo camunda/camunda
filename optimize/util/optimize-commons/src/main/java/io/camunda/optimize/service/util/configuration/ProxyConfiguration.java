@@ -135,7 +135,7 @@ public class ProxyConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProxyConfiguration that = (ProxyConfiguration) o;
+    final var that = (ProxyConfiguration) o;
     return enabled == that.enabled
         && sslEnabled == that.sslEnabled
         && Objects.equals(host, that.host)

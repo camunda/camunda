@@ -72,10 +72,10 @@ final class JobActivatableReplayVersionDispatchTest {
     eventAppliers = new EventAppliers();
     eventAppliers.registerEventAppliers(processingState);
 
-    final DbLong jobKey = new DbLong();
+    final var jobKey = new DbLong();
     final DbForeignKey<DbLong> fkJob = new DbForeignKey<>(jobKey, ZbColumnFamilies.JOBS);
-    final DbString jobTypeKey = new DbString();
-    final DbString tenantIdKey = new DbString();
+    final var jobTypeKey = new DbString();
+    final var tenantIdKey = new DbString();
 
     final var typeJobKey = new DbCompositeKey<>(jobTypeKey, fkJob);
     final var tenantAwareTypeJobKey =
@@ -87,7 +87,7 @@ final class JobActivatableReplayVersionDispatchTest {
             tenantAwareTypeJobKey,
             DbNil.INSTANCE);
 
-    final DbInt invertedPriorityKey = new DbInt();
+    final var invertedPriorityKey = new DbInt();
     final var invertedPriorityJobKey = new DbCompositeKey<>(invertedPriorityKey, fkJob);
     final var typePriorityJobKey = new DbCompositeKey<>(jobTypeKey, invertedPriorityJobKey);
     final var tenantAwarePriorityKey =

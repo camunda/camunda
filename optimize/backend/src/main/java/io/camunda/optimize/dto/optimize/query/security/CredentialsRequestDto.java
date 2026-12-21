@@ -50,7 +50,7 @@ public class CredentialsRequestDto implements Serializable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CredentialsRequestDto that = (CredentialsRequestDto) o;
+    final var that = (CredentialsRequestDto) o;
     return Objects.equals(username, that.username) && Objects.equals(password, that.password);
   }
 

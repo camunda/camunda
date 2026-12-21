@@ -123,7 +123,7 @@ public class ZeebeAgentDefinitionImportService
 
   private DatabaseImportJob<AgentDefinitionDto> createDatabaseImportJob(
       final List<AgentDefinitionDto> agentDefinitions, final Runnable importCompleteCallback) {
-    final AgentDefinitionDatabaseImportJob agentDefinitionImportJob =
+    final var agentDefinitionImportJob =
         new AgentDefinitionDatabaseImportJob(
             agentDefinitionWriter,
             configurationService,
@@ -147,7 +147,7 @@ public class ZeebeAgentDefinitionImportService
         versions.stream()
             .max(Comparator.comparingInt(ZeebeAgentDefinitionDataDto::getProcessDefinitionVersion))
             .orElseThrow();
-    final AgentDefinitionDto dto = new AgentDefinitionDto();
+    final var dto = new AgentDefinitionDto();
     dto.setAgentId(AgentIds.agentId(latest.getBpmnProcessId(), latest.getElementId()));
     dto.setTenantId(latest.getTenantId());
     dto.setProcessDefinitionKey(latest.getBpmnProcessId());

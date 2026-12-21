@@ -27,7 +27,7 @@ public final class FailJobTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final FailJobStub stub = new FailJobStub();
+    final var stub = new FailJobStub();
     stub.registerWith(brokerClient);
 
     final int retries = 123;
@@ -35,7 +35,7 @@ public final class FailJobTest extends GatewayTest {
 
     final String variables = JsonUtil.toJson(Collections.singletonMap("foo", "bar"));
 
-    final FailJobRequest request =
+    final var request =
         FailJobRequest.newBuilder()
             .setJobKey(stub.getKey())
             .setRetries(retries)

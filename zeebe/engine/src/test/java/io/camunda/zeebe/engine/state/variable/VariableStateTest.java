@@ -505,7 +505,7 @@ public final class VariableStateTest {
   }
 
   private ProcessInstanceRecord createProcessInstanceRecord(final long parentKey) {
-    final ProcessInstanceRecord processInstanceRecord = new ProcessInstanceRecord();
+    final var processInstanceRecord = new ProcessInstanceRecord();
 
     if (parentKey >= 0) {
       processInstanceRecord.setFlowScopeKey(parentKey);

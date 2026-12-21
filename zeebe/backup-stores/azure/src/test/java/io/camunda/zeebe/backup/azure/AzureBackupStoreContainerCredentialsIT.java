@@ -85,14 +85,14 @@ public class AzureBackupStoreContainerCredentialsIT {
         blobServiceClient.getBlobContainerClient(containerName);
     final String accountSasToken = createAccountSAS(blobServiceClient);
 
-    final AzureBackupConfig azureConfigWithAccountSasToken =
+    final var azureConfigWithAccountSasToken =
         new AzureBackupConfig.Builder()
             .withEndpoint(containerClient.getAccountUrl())
             .withContainerName(containerName)
             .withSasToken(new SasTokenConfig(accountSasToken, SasTokenType.ACCOUNT))
             .build();
 
-    final AzureBackupStore store = new AzureBackupStore(azureConfigWithAccountSasToken);
+    final var store = new AzureBackupStore(azureConfigWithAccountSasToken);
 
     // then should be able to upload using the account sas token.
     assertStoreCanUploadAndFetchStatus(backup, store);
@@ -114,7 +114,7 @@ public class AzureBackupStoreContainerCredentialsIT {
 
     blobServiceClient.createBlobContainer(containerName);
 
-    final AzureBackupConfig azureConfigWithAccountSasToken =
+    final var azureConfigWithAccountSasToken =
         new AzureBackupConfig.Builder()
             .withEndpoint(containerClient.getAccountUrl())
             .withContainerName(containerName)
@@ -122,7 +122,7 @@ public class AzureBackupStoreContainerCredentialsIT {
             .withCreateContainer(false)
             .build();
 
-    final AzureBackupStore store = new AzureBackupStore(azureConfigWithAccountSasToken);
+    final var store = new AzureBackupStore(azureConfigWithAccountSasToken);
 
     // then should be able to upload using the service sas token.
     assertStoreCanUploadAndFetchStatus(backup, store);
@@ -179,7 +179,7 @@ public class AzureBackupStoreContainerCredentialsIT {
     final AccountSasResourceType resourceTypes =
         new AccountSasResourceType().setService(true).setContainer(true).setObject(true);
 
-    final AccountSasSignatureValues accountSasValues =
+    final var accountSasValues =
         new AccountSasSignatureValues(expiryTime, accountSasPermission, services, resourceTypes);
 
     return blobServiceClient.generateAccountSas(accountSasValues);

@@ -86,7 +86,7 @@ public final class BpmnModelUtil {
   public static List<FlowNodeDataDto> extractFlowNodeData(final BpmnModelInstance model) {
     final List<FlowNodeDataDto> result = new ArrayList<>();
     for (final FlowNode node : model.getModelElementsByType(FlowNode.class)) {
-      final FlowNodeDataDto flowNode =
+      final var flowNode =
           new FlowNodeDataDto(node.getId(), node.getName(), node.getElementType().getTypeName());
       result.add(flowNode);
     }

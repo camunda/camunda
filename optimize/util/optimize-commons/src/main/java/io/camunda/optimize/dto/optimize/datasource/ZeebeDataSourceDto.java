@@ -48,7 +48,7 @@ public class ZeebeDataSourceDto extends DataSourceDto {
     if (!super.equals(o)) {
       return false;
     }
-    final ZeebeDataSourceDto that = (ZeebeDataSourceDto) o;
+    final var that = (ZeebeDataSourceDto) o;
     return partitionId == that.partitionId;
   }
 

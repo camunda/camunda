@@ -89,7 +89,7 @@ public class EmailAuthenticationConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EmailAuthenticationConfiguration that = (EmailAuthenticationConfiguration) o;
+    final var that = (EmailAuthenticationConfiguration) o;
     return Objects.equals(enabled, that.enabled)
         && Objects.equals(username, that.username)
         && Objects.equals(password, that.password)

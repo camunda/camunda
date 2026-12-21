@@ -75,9 +75,9 @@ final class ZeebeRocksDbTest {
     final ZeebeDb<DefaultColumnFamily> db =
         dbFactory.createDb(Files.createDirectory(tempDir.resolve("db")).toFile());
 
-    final DbString key = new DbString();
+    final var key = new DbString();
     key.wrapString("foo");
-    final DbString value = new DbString();
+    final var value = new DbString();
     value.wrapString("bar");
     final ColumnFamily<DbString, DbString> columnFamily =
         db.createColumnFamily(DefaultColumnFamily.DEFAULT, db.createContext(), key, value);
@@ -98,9 +98,9 @@ final class ZeebeRocksDbTest {
     final ZeebeDbFactory<DefaultColumnFamily> dbFactory = DefaultZeebeDbFactory.getDefaultFactory();
     ZeebeDb<DefaultColumnFamily> db = dbFactory.createDb(pathName, false);
 
-    final DbString key = new DbString();
+    final var key = new DbString();
     key.wrapString("foo");
-    final DbString value = new DbString();
+    final var value = new DbString();
     value.wrapString("bar");
     ColumnFamily<DbString, DbString> columnFamily =
         db.createColumnFamily(DefaultColumnFamily.DEFAULT, db.createContext(), key, value);
@@ -125,9 +125,9 @@ final class ZeebeRocksDbTest {
     ZeebeDb<DefaultColumnFamily> db =
         dbFactory.createDb(Files.createDirectory(tempDir.resolve("db")).toFile());
 
-    final DbString key = new DbString();
+    final var key = new DbString();
     key.wrapString("foo");
-    final DbString value = new DbString();
+    final var value = new DbString();
     value.wrapString("bar");
     ColumnFamily<DbString, DbString> columnFamily =
         db.createColumnFamily(DefaultColumnFamily.DEFAULT, db.createContext(), key, value);

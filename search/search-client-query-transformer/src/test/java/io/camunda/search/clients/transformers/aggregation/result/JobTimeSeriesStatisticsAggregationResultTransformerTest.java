@@ -31,7 +31,7 @@ public class JobTimeSeriesStatisticsAggregationResultTransformerTest {
   @Test
   public void shouldReturnEmptyListWhenAggregationsEmpty() {
     // given
-    final Map<String, AggregationResult> input = Map.<String, AggregationResult>of();
+    final var input = Map.<String, AggregationResult>of();
 
     // when
     final var result = transformer.apply(input);
@@ -53,7 +53,7 @@ public class JobTimeSeriesStatisticsAggregationResultTransformerTest {
     final long failedTimestamp = 1706800300000L;
     final String endCursor = "cursor123";
 
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_TIME,
             byTimeBucket(
@@ -102,7 +102,7 @@ public class JobTimeSeriesStatisticsAggregationResultTransformerTest {
     final long t2 = 1706800060000L;
     final long t3 = 1706800120000L;
 
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_TIME,
             byTimeBucket(
@@ -129,7 +129,7 @@ public class JobTimeSeriesStatisticsAggregationResultTransformerTest {
   public void shouldHandleZeroCountsAndNullTimestamps() {
     // given
     final long bucketKey = 1706800000000L;
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_TIME,
             byTimeBucket(
@@ -154,7 +154,7 @@ public class JobTimeSeriesStatisticsAggregationResultTransformerTest {
   @Test
   public void shouldHandleMissingSubAggregations() {
     // given — bucket exists but has no sub-aggregations
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_TIME,
             byTimeBucket(Map.of("1706800000000", new AggregationResult(10L, Map.of())), null));
@@ -170,8 +170,7 @@ public class JobTimeSeriesStatisticsAggregationResultTransformerTest {
   @Test
   public void shouldHandleNullByTimeAggregation() {
     // given
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_BY_TIME, new AggregationResult(0L, Map.of()));
+    final var input = Map.of(AGGREGATION_BY_TIME, new AggregationResult(0L, Map.of()));
 
     // when
     final var result = transformer.apply(input);
@@ -195,7 +194,7 @@ public class JobTimeSeriesStatisticsAggregationResultTransformerTest {
       final Long completedTimestamp,
       final long failedCount,
       final Long failedTimestamp) {
-    final Map<String, AggregationResult> subAggs =
+    final var subAggs =
         Map.of(
             AGGREGATION_CREATED, statusBucket(createdCount, createdTimestamp),
             AGGREGATION_COMPLETED, statusBucket(completedCount, completedTimestamp),
@@ -204,7 +203,7 @@ public class JobTimeSeriesStatisticsAggregationResultTransformerTest {
   }
 
   private static AggregationResult statusBucket(final long count, final Long lastUpdatedAtMillis) {
-    final Map<String, AggregationResult> subAggs =
+    final var subAggs =
         Map.of(
             AGGREGATION_COUNT,
             new AggregationResult(count, Map.of()),

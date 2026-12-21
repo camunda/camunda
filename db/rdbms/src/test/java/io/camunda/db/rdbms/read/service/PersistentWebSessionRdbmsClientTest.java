@@ -42,8 +42,7 @@ class PersistentWebSessionRdbmsClientTest {
     final String sessionId = "test-session-id";
     final Map<String, byte[]> attributes = new HashMap<>();
     attributes.put("key", "value".getBytes());
-    final PersistentWebSessionEntity entity =
-        new PersistentWebSessionEntity(sessionId, 1000L, 2000L, 3600L, attributes);
+    final var entity = new PersistentWebSessionEntity(sessionId, 1000L, 2000L, 3600L, attributes);
     when(mapper.findById(sessionId)).thenReturn(entity);
 
     // when
@@ -64,8 +63,7 @@ class PersistentWebSessionRdbmsClientTest {
     // given
     final String sessionId = "test-session-id";
     final Map<String, byte[]> attributes = new HashMap<>();
-    final PersistentWebSessionEntity entity =
-        new PersistentWebSessionEntity(sessionId, 1000L, 2000L, 3600L, attributes);
+    final var entity = new PersistentWebSessionEntity(sessionId, 1000L, 2000L, 3600L, attributes);
 
     // when
     client.upsertPersistentWebSession(entity);
@@ -90,7 +88,7 @@ class PersistentWebSessionRdbmsClientTest {
   void shouldGetAllPersistentWebSessions() {
     // given
     final Map<String, byte[]> attributes = new HashMap<>();
-    final List<PersistentWebSessionEntity> entities =
+    final var entities =
         List.of(
             new PersistentWebSessionEntity("session1", 1000L, 2000L, 3600L, attributes),
             new PersistentWebSessionEntity("session2", 1500L, 2500L, 3600L, attributes));

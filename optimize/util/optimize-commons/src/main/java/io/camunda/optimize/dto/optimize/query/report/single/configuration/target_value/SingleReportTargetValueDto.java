@@ -77,7 +77,7 @@ public class SingleReportTargetValueDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SingleReportTargetValueDto that = (SingleReportTargetValueDto) o;
+    final var that = (SingleReportTargetValueDto) o;
     return Objects.equals(countChart, that.countChart)
         && Objects.equals(durationProgress, that.durationProgress)
         && Objects.equals(active, that.active)

@@ -128,7 +128,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
     // given
     final TargetIndexLocator indexLocator = mock(TargetIndexLocator.class);
 
-    final ImmutableMessageStartEventSubscriptionRecordValue value =
+    final var value =
         ImmutableMessageStartEventSubscriptionRecordValue.builder()
             .withStorageOrdinal(2)
             .withProcessInstanceKey(-1L)
@@ -162,7 +162,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
     final TargetIndex index = TargetIndex.mainIndex(indexName);
     when(indexLocator.locateOrdinalIndex(eq(indexName), any())).thenReturn(index);
 
-    final ImmutableMessageStartEventSubscriptionRecordValue value =
+    final var value =
         ImmutableMessageStartEventSubscriptionRecordValue.builder()
             .withStorageOrdinal(StorageOrdinalRelated.NOT_ORDINAL_CONTROLLED)
             .withProcessInstanceKey(-1L)
@@ -198,7 +198,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
     final String correlationKey = "correlationKey";
     final MessageStartEventSubscriptionIntent intent = MessageStartEventSubscriptionIntent.CREATED;
 
-    final ImmutableMessageStartEventSubscriptionRecordValue value =
+    final var value =
         ImmutableMessageStartEventSubscriptionRecordValue.builder()
             .withProcessDefinitionKey(processDefinitionKey)
             .withBpmnProcessId(bpmnProcessId)
@@ -256,7 +256,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
                 new CachedProcessEntity(
                     processName, 3, "v3", List.of(), Map.of(), false, Map.of())));
 
-    final ImmutableMessageStartEventSubscriptionRecordValue value =
+    final var value =
         ImmutableMessageStartEventSubscriptionRecordValue.builder()
             .withProcessDefinitionKey(processDefinitionKey)
             .withBpmnProcessId("proc")
@@ -273,7 +273,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
             ValueType.MESSAGE_START_EVENT_SUBSCRIPTION,
             r -> r.withIntent(MessageStartEventSubscriptionIntent.CREATED).withValue(value));
 
-    final MessageSubscriptionEntity entity = new MessageSubscriptionEntity();
+    final var entity = new MessageSubscriptionEntity();
 
     // when
     underTest.updateEntity(record, entity);
@@ -288,7 +288,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
     // given
     final long processDefinitionKey = 100L;
     final String startEventId = "StartEvent_1";
-    final Map<String, String> extProps =
+    final var extProps =
         Map.of("io.camunda.tool:name", "myTool", "inbound.type", "io.camunda:http-webhook:1");
     Mockito.when(processCache.get(processDefinitionKey))
         .thenReturn(
@@ -302,7 +302,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
                     false,
                     Map.of(startEventId, extProps))));
 
-    final ImmutableMessageStartEventSubscriptionRecordValue value =
+    final var value =
         ImmutableMessageStartEventSubscriptionRecordValue.builder()
             .withProcessDefinitionKey(processDefinitionKey)
             .withBpmnProcessId("proc")
@@ -319,7 +319,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
             ValueType.MESSAGE_START_EVENT_SUBSCRIPTION,
             r -> r.withIntent(MessageStartEventSubscriptionIntent.CREATED).withValue(value));
 
-    final MessageSubscriptionEntity entity = new MessageSubscriptionEntity();
+    final var entity = new MessageSubscriptionEntity();
 
     // when
     underTest.updateEntity(record, entity);
@@ -335,7 +335,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
     // given
     Mockito.when(processCache.get(Mockito.anyLong())).thenReturn(Optional.empty());
 
-    final ImmutableMessageStartEventSubscriptionRecordValue value =
+    final var value =
         ImmutableMessageStartEventSubscriptionRecordValue.builder()
             .withProcessDefinitionKey(999L)
             .withBpmnProcessId("proc")
@@ -352,7 +352,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
             ValueType.MESSAGE_START_EVENT_SUBSCRIPTION,
             r -> r.withIntent(MessageStartEventSubscriptionIntent.CREATED).withValue(value));
 
-    final MessageSubscriptionEntity entity = new MessageSubscriptionEntity();
+    final var entity = new MessageSubscriptionEntity();
 
     // when - then (no exception)
     underTest.updateEntity(record, entity);
@@ -370,7 +370,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionHandlerTest {
     final long position = 456L;
     final long key = 333L;
 
-    final MessageSubscriptionMetadataEntity metadata = new MessageSubscriptionMetadataEntity();
+    final var metadata = new MessageSubscriptionMetadataEntity();
     metadata.setMessageName("messageName");
     metadata.setCorrelationKey("correlationKey");
     final MessageSubscriptionEntity inputEntity =

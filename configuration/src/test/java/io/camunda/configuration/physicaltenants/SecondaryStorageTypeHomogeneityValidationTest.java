@@ -123,7 +123,7 @@ class SecondaryStorageTypeHomogeneityValidationTest {
   // --- helpers ---------------------------------------------------------------------------------
 
   private static Camunda type(final SecondaryStorageType type) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(type);
     return camunda;
   }

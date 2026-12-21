@@ -290,7 +290,7 @@ public class FlowNodeInstanceForListViewEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FlowNodeInstanceForListViewEntity that = (FlowNodeInstanceForListViewEntity) o;
+    final var that = (FlowNodeInstanceForListViewEntity) o;
     return Objects.equals(id, that.id)
         && key == that.key
         && partitionId == that.partitionId

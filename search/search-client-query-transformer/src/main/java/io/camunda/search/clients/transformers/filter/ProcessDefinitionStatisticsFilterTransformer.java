@@ -159,8 +159,7 @@ public class ProcessDefinitionStatisticsFilterTransformer
   private SearchQuery getProcessVariablesQuery(final List<VariableValueFilter> variableFilters) {
     if (variableFilters != null && !variableFilters.isEmpty()) {
       final var transformer = getVariableValueFilterTransformer();
-      final VariableValueFilterTransformer variableTransformer =
-          (VariableValueFilterTransformer) transformer;
+      final var variableTransformer = (VariableValueFilterTransformer) transformer;
       final var queries =
           variableFilters.stream()
               .map(v -> variableTransformer.toSearchQuery(v, VAR_NAME, VAR_VALUE))

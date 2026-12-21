@@ -196,7 +196,7 @@ public class SchemaUpgradeClientESReindexTest {
     mockListTaskInfoResponseContainingSourceAndTarget(taskId, node, index1, index2);
 
     // the task status response contains an error when checking for status
-    final TaskResponse taskResponseWithError =
+    final var taskResponseWithError =
         new TaskResponse(
             true,
             new TaskResponse.Task(taskId, new TaskResponse.Status(1L, 0L, 0L, 0L)),

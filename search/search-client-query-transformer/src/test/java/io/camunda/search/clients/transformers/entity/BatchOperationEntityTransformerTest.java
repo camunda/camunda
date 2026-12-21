@@ -26,7 +26,7 @@ class BatchOperationEntityTransformerTest {
   @Test
   void shouldTransformEntityToSearchEntity() {
     // given
-    final BatchOperationEntity entity = new BatchOperationEntity();
+    final var entity = new BatchOperationEntity();
     entity.setId("1");
     entity.setType(OperationType.CANCEL_PROCESS_INSTANCE);
     entity.setState(BatchOperationState.ACTIVE);
@@ -88,7 +88,7 @@ class BatchOperationEntityTransformerTest {
   void shouldTransformEntityWithoutTypeToSearchEntity() {
     // given — a document whose type was never recorded, e.g. written before the exporter fix
     // in #49765; such documents are not repaired retroactively
-    final BatchOperationEntity entity = new BatchOperationEntity();
+    final var entity = new BatchOperationEntity();
     entity.setId("1");
     entity.setType(null);
     entity.setState(BatchOperationState.ACTIVE);
@@ -109,7 +109,7 @@ class BatchOperationEntityTransformerTest {
   @Test
   void shouldTransformLegacyEntityWithoutTypeToSearchEntity() {
     // given — legacy Operate batch operations carry a UUID id and may have no type at all
-    final BatchOperationEntity entity = new BatchOperationEntity();
+    final var entity = new BatchOperationEntity();
     final String uuid = UUID.randomUUID().toString();
     entity.setId(uuid);
     entity.setType(null);
@@ -130,7 +130,7 @@ class BatchOperationEntityTransformerTest {
   @Test
   void shouldTransformCreatedLegacyEntityToSearchEntity() {
     // given
-    final BatchOperationEntity entity = new BatchOperationEntity();
+    final var entity = new BatchOperationEntity();
     final String uuid = UUID.randomUUID().toString();
     entity.setId(uuid);
     entity.setType(OperationType.CANCEL_PROCESS_INSTANCE);
@@ -150,7 +150,7 @@ class BatchOperationEntityTransformerTest {
   @Test
   void shouldTransformActiveLegacyEntityToSearchEntity() {
     // given
-    final BatchOperationEntity entity = new BatchOperationEntity();
+    final var entity = new BatchOperationEntity();
     final String uuid = UUID.randomUUID().toString();
     entity.setId(uuid);
     entity.setType(OperationType.CANCEL_PROCESS_INSTANCE);
@@ -170,7 +170,7 @@ class BatchOperationEntityTransformerTest {
   @Test
   void shouldTransformCompletedLegacyEntityToSearchEntity() {
     // given
-    final BatchOperationEntity entity = new BatchOperationEntity();
+    final var entity = new BatchOperationEntity();
     final String uuid = UUID.randomUUID().toString();
     entity.setId(uuid);
     entity.setType(OperationType.CANCEL_PROCESS_INSTANCE);

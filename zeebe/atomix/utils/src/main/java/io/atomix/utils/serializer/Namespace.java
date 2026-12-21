@@ -341,7 +341,7 @@ public class Namespace {
       }
 
       if (obj instanceof RegistrationBlock) {
-        final RegistrationBlock that = (RegistrationBlock) obj;
+        final var that = (RegistrationBlock) obj;
         return Objects.equals(types, that.types);
       }
       return false;

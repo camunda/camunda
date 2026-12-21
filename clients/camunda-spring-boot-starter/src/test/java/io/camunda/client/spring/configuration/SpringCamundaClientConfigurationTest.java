@@ -86,7 +86,7 @@ public class SpringCamundaClientConfigurationTest {
 
   @Test
   void shouldPrintToString() {
-    final SpringCamundaClientConfiguration camundaClientConfiguration =
+    final var camundaClientConfiguration =
         new SpringCamundaClientConfiguration(properties(), null, null, null, null, null, null);
     final String toStringOutput = camundaClientConfiguration.toString();
     assertThat(toStringOutput).matches("SpringCamundaClientConfiguration\\{.*}");

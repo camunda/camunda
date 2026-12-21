@@ -319,7 +319,7 @@ class RetentionPolicyIsolationValidationTest {
       final boolean retentionEnabled,
       final String policyName,
       final String usageMetricsPolicyName) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final var ss = camunda.getData().getSecondaryStorage();
     ss.setType(type);
     ss.getRetention().setEnabled(retentionEnabled);
@@ -336,7 +336,7 @@ class RetentionPolicyIsolationValidationTest {
   }
 
   private static Camunda rdbmsRetentionEnabled() {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final var ss = camunda.getData().getSecondaryStorage();
     ss.setType(SecondaryStorageType.rdbms);
     ss.getRdbms().setUrl("jdbc:postgresql://db:5432/camunda");
@@ -345,7 +345,7 @@ class RetentionPolicyIsolationValidationTest {
   }
 
   private static Camunda noneRetentionEnabled() {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final var ss = camunda.getData().getSecondaryStorage();
     ss.setType(SecondaryStorageType.none);
     ss.getRetention().setEnabled(true);

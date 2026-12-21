@@ -34,10 +34,10 @@ public final class CreateProcessInstanceWithResultTest extends GatewayTest {
   @Test
   public void shouldMapToBrokerRequestWithDefaultTenant() {
     // given
-    final CreateProcessInstanceWithResultStub stub = new CreateProcessInstanceWithResultStub();
+    final var stub = new CreateProcessInstanceWithResultStub();
     stub.registerWith(brokerClient);
 
-    final CreateProcessInstanceWithResultRequest request =
+    final var request =
         CreateProcessInstanceWithResultRequest.newBuilder()
             .setRequest(
                 CreateProcessInstanceRequest.newBuilder()
@@ -68,10 +68,10 @@ public final class CreateProcessInstanceWithResultTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithDefaultTenant() {
     // given
-    final CreateProcessInstanceWithResultStub stub = new CreateProcessInstanceWithResultStub();
+    final var stub = new CreateProcessInstanceWithResultStub();
     stub.registerWith(brokerClient);
 
-    final CreateProcessInstanceWithResultRequest request =
+    final var request =
         CreateProcessInstanceWithResultRequest.newBuilder()
             .setRequest(
                 CreateProcessInstanceRequest.newBuilder()
@@ -96,11 +96,11 @@ public final class CreateProcessInstanceWithResultTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithBusinessId() {
     // given
-    final CreateProcessInstanceWithResultStub stub = new CreateProcessInstanceWithResultStub();
+    final var stub = new CreateProcessInstanceWithResultStub();
     stub.registerWith(brokerClient);
     final String businessId = "order-12345";
 
-    final CreateProcessInstanceWithResultRequest request =
+    final var request =
         CreateProcessInstanceWithResultRequest.newBuilder()
             .setRequest(
                 CreateProcessInstanceRequest.newBuilder()
@@ -126,10 +126,10 @@ public final class CreateProcessInstanceWithResultTest extends GatewayTest {
   @Test
   public void shouldMapVersionTagToBrokerRequest() {
     // given
-    final CreateProcessInstanceWithResultStub stub = new CreateProcessInstanceWithResultStub();
+    final var stub = new CreateProcessInstanceWithResultStub();
     stub.registerWith(brokerClient);
 
-    final CreateProcessInstanceWithResultRequest request =
+    final var request =
         CreateProcessInstanceWithResultRequest.newBuilder()
             .setRequest(
                 CreateProcessInstanceRequest.newBuilder()
@@ -167,7 +167,7 @@ public final class CreateProcessInstanceWithResultTest extends GatewayTest {
                     RejectionType.ALREADY_EXISTS,
                     rejectionReason)));
 
-    final CreateProcessInstanceWithResultRequest request =
+    final var request =
         CreateProcessInstanceWithResultRequest.newBuilder()
             .setRequest(
                 CreateProcessInstanceRequest.newBuilder()

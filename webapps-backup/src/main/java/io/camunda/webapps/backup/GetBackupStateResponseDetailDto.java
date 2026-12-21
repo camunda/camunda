@@ -71,7 +71,7 @@ public class GetBackupStateResponseDetailDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final GetBackupStateResponseDetailDto that = (GetBackupStateResponseDetailDto) o;
+    final var that = (GetBackupStateResponseDetailDto) o;
     return Objects.equals(snapshotName, that.snapshotName)
         && Objects.equals(state, that.state)
         && Objects.equals(startTime, that.startTime)

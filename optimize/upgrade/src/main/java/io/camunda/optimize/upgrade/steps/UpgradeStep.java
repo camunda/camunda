@@ -68,7 +68,7 @@ public abstract class UpgradeStep {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UpgradeStep that = (UpgradeStep) o;
+    final var that = (UpgradeStep) o;
     return skipIndexConversion == that.skipIndexConversion && Objects.equals(index, that.index);
   }
 

@@ -72,7 +72,7 @@ public class UserServiceTest {
     final var result = mock(SearchQueryResult.class);
     when(client.searchUsers(any())).thenReturn(result);
 
-    final UserFilter filter = new UserFilter.Builder().build();
+    final var filter = new UserFilter.Builder().build();
     final var searchQuery = SearchQueryBuilders.userSearchQuery((b) -> b.filter(filter));
 
     // when

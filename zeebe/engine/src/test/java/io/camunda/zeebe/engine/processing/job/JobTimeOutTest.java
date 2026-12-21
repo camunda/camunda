@@ -107,7 +107,7 @@ public final class JobTimeOutTest {
   public void shouldTimeOutAfterReplay() {
     // given
     final long jobKey = ENGINE.createJob(jobType, PROCESS_ID).getKey();
-    final Duration timeout = Duration.ofSeconds(10);
+    final var timeout = Duration.ofSeconds(10);
 
     ENGINE.jobs().withType(jobType).withTimeout(timeout.toMillis()).activate();
     ENGINE.increaseTime(timeout.plus(EngineConfiguration.DEFAULT_JOBS_TIMEOUT_POLLING_INTERVAL));

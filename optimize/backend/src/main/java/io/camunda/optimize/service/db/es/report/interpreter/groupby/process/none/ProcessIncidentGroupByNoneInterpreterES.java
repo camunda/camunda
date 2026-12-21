@@ -96,7 +96,7 @@ public class ProcessIncidentGroupByNoneInterpreterES extends AbstractProcessGrou
               final List<CompositeCommandResult.DistributedByResult> distributions =
                   getDistributedByInterpreter()
                       .retrieveResult(response, nestedIncidents.aggregations(), context);
-              final CompositeCommandResult.GroupByResult groupByResult =
+              final var groupByResult =
                   CompositeCommandResult.GroupByResult.createGroupByNone(distributions);
               compositeCommandResult.setGroup(groupByResult);
             });

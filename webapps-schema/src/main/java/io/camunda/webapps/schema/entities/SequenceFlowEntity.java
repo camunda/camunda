@@ -115,7 +115,7 @@ public class SequenceFlowEntity implements ExporterEntity<SequenceFlowEntity>, T
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SequenceFlowEntity that = (SequenceFlowEntity) o;
+    final var that = (SequenceFlowEntity) o;
     return Objects.equals(id, that.id)
         && Objects.equals(processInstanceKey, that.processInstanceKey)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)

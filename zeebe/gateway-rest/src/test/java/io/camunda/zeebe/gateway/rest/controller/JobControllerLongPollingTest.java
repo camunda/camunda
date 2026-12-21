@@ -86,7 +86,7 @@ public class JobControllerLongPollingTest extends RestControllerTest {
   @Test
   void shouldActivateJobsImmediatelyIfAvailable() {
     // given
-    final ActivateJobsStub stub = new ActivateJobsStub();
+    final var stub = new ActivateJobsStub();
     stub.addAvailableJobs("TEST-immediate", 2);
     stub.registerWith(stubbedBrokerClient);
 
@@ -127,7 +127,7 @@ public class JobControllerLongPollingTest extends RestControllerTest {
   @Test
   void shouldReturnNoJobsImmediatelyIfNoneAvailable() {
     // given
-    final ActivateJobsStub stub = new ActivateJobsStub();
+    final var stub = new ActivateJobsStub();
     stub.registerWith(stubbedBrokerClient);
 
     final var request =
@@ -168,7 +168,7 @@ public class JobControllerLongPollingTest extends RestControllerTest {
   @Test
   void shouldActivateJobsRoundRobin() {
     // given
-    final ActivateJobsStub stub = new ActivateJobsStub();
+    final var stub = new ActivateJobsStub();
     stub.registerWith(stubbedBrokerClient);
 
     final var request =
@@ -239,7 +239,7 @@ public class JobControllerLongPollingTest extends RestControllerTest {
   @Test
   void shouldSendRejectionWithoutRetrying() {
     // given
-    final AtomicInteger callCounter = new AtomicInteger();
+    final var callCounter = new AtomicInteger();
     stubbedBrokerClient.registerHandler(
         BrokerActivateJobsRequest.class,
         request -> {
@@ -292,7 +292,7 @@ public class JobControllerLongPollingTest extends RestControllerTest {
   void shouldAllowActivateJobWithAuthorizedTenantWhenMultiTenancyEnabled() {
     // given
     when(multiTenancyCfg.isChecksEnabled()).thenReturn(true);
-    final ActivateJobsStub stub = new ActivateJobsStub();
+    final var stub = new ActivateJobsStub();
     stub.registerWith(stubbedBrokerClient);
 
     when(authenticationProvider.getCamundaAuthentication())
@@ -339,7 +339,7 @@ public class JobControllerLongPollingTest extends RestControllerTest {
   void shouldAllowActivateJobWithDefaultTenantWhenMultiTenancyDisabled() {
     // given
     when(multiTenancyCfg.isChecksEnabled()).thenReturn(false);
-    final ActivateJobsStub stub = new ActivateJobsStub();
+    final var stub = new ActivateJobsStub();
     stub.registerWith(stubbedBrokerClient);
 
     final var request =

@@ -54,7 +54,7 @@ public class EntityData {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EntityData that = (EntityData) o;
+    final var that = (EntityData) o;
     return Objects.equals(subEntityCounts, that.subEntityCounts)
         && Objects.equals(roleCounts, that.roleCounts);
   }

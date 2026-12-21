@@ -216,7 +216,7 @@ public final class FailJobTest {
     final long jobKey = batchRecord.getValue().getJobKeys().get(0);
 
     // when
-    final Duration backOff = Duration.ofDays(1);
+    final var backOff = Duration.ofDays(1);
     final Record<JobRecordValue> failRecord =
         ENGINE
             .job()
@@ -249,7 +249,7 @@ public final class FailJobTest {
     // given
     final Record<JobRecordValue> job = ENGINE.createJob(jobType, PROCESS_ID);
     final long jobKey = job.getKey();
-    final Duration backOff = Duration.ofDays(1);
+    final var backOff = Duration.ofDays(1);
     final Record<JobRecordValue> failRecord =
         ENGINE
             .job()
@@ -550,7 +550,7 @@ public final class FailJobTest {
     final String jobLeaseToken = job.getJobLeaseToken();
     assertThat(jobLeaseToken).describedAs("A leased job has a non-empty lease token").isNotEmpty();
 
-    final Duration backOff = Duration.ofDays(1);
+    final var backOff = Duration.ofDays(1);
     final Record<JobRecordValue> failRecord =
         ENGINE
             .job()

@@ -43,7 +43,7 @@ public class ShareSearchRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ShareSearchRequestDto that = (ShareSearchRequestDto) o;
+    final var that = (ShareSearchRequestDto) o;
     return Objects.equals(reports, that.reports) && Objects.equals(dashboards, that.dashboards);
   }
 

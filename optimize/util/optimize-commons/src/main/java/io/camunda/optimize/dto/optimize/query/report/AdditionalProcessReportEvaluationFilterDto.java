@@ -59,8 +59,7 @@ public class AdditionalProcessReportEvaluationFilterDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AdditionalProcessReportEvaluationFilterDto that =
-        (AdditionalProcessReportEvaluationFilterDto) o;
+    final var that = (AdditionalProcessReportEvaluationFilterDto) o;
     return Objects.equals(filter, that.filter)
         && Objects.equals(definitions, that.definitions)
         && Objects.equals(groupByDateUnit, that.groupByDateUnit);

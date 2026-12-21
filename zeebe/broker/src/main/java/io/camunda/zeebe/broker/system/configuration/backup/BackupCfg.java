@@ -100,7 +100,7 @@ public class BackupCfg implements ConfigurationEntry {
 
   @Override
   public String toString() {
-    final StringBuilder sb = new StringBuilder("BackupStoreCfg{");
+    final var sb = new StringBuilder("BackupStoreCfg{");
     sb.append("store=").append(store);
     switch (store) {
       case S3 -> sb.append(", s3=").append(s3);

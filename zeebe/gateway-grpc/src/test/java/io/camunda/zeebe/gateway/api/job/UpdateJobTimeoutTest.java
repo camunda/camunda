@@ -23,12 +23,12 @@ public class UpdateJobTimeoutTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final UpdateJobTimeoutStub stub = new UpdateJobTimeoutStub();
+    final var stub = new UpdateJobTimeoutStub();
     stub.registerWith(brokerClient);
 
     final long timeout = 100000;
 
-    final UpdateJobTimeoutRequest request =
+    final var request =
         UpdateJobTimeoutRequest.newBuilder().setJobKey(stub.getKey()).setTimeout(timeout).build();
 
     // when

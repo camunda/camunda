@@ -44,8 +44,7 @@ class UsageMetricsTUAggregationResultTransformerTest {
   @Test
   void shouldReturnZeroTuWhenAssigneeHashAggregationMissing() {
     // given
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_TERMS_TENANT_ID, new AggregationResult(0L, Map.of()));
+    final var input = Map.of(AGGREGATION_TERMS_TENANT_ID, new AggregationResult(0L, Map.of()));
 
     // when
     final var result = transformer.apply(input).result();
@@ -58,8 +57,7 @@ class UsageMetricsTUAggregationResultTransformerTest {
   @Test
   void shouldReturnTotalTuWithoutTenants() {
     // given
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_TERMS_ASSIGNEE_HASH, new AggregationResult(7L, Map.of()));
+    final var input = Map.of(AGGREGATION_TERMS_ASSIGNEE_HASH, new AggregationResult(7L, Map.of()));
 
     // when
     final var result = transformer.apply(input).result();
@@ -72,7 +70,7 @@ class UsageMetricsTUAggregationResultTransformerTest {
   @Test
   void shouldReturnTuPerTenantWhenTenantAggregationPresent() {
     // given
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_TERMS_ASSIGNEE_HASH,
             new AggregationResult(7L, Map.of()),

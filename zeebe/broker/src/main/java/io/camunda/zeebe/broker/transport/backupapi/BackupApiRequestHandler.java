@@ -218,7 +218,7 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
     final var response = new CheckpointStateResponse();
 
     if (checkpointState.getLatestBackupId() != CheckpointState.NO_CHECKPOINT) {
-      final PartitionCheckpointState backupState =
+      final var backupState =
           new PartitionCheckpointState(
               partitionId.number(),
               checkpointState.getLatestBackupId(),
@@ -229,7 +229,7 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
       response.getBackupStates().add(backupState);
     }
     if (checkpointState.getLatestCheckpointId() != CheckpointState.NO_CHECKPOINT) {
-      final PartitionCheckpointState cpState =
+      final var cpState =
           new PartitionCheckpointState(
               partitionId.number(),
               checkpointState.getLatestCheckpointId(),

@@ -179,7 +179,7 @@ class AuthorizationConfigurerTest {
   @Test
   void shouldAggregateToViolations() {
     // given:
-    final List<ConfiguredAuthorization> auths =
+    final var auths =
         List.of(
             VALID_WILDCARD_AUTH,
             INVALID_WILDCARD_AUTH_MISSING_OWNER_TYPE,
@@ -197,8 +197,7 @@ class AuthorizationConfigurerTest {
   @Test
   void shouldAggregateToAuthorizationRecords() {
     // given:
-    final List<ConfiguredAuthorization> auths =
-        List.of(VALID_WILDCARD_AUTH, VALID_ID_BASED_AUTH, VALID_PROPERTY_BASED_AUTH);
+    final var auths = List.of(VALID_WILDCARD_AUTH, VALID_ID_BASED_AUTH, VALID_PROPERTY_BASED_AUTH);
 
     // when:
     final Either<List<String>, List<AuthorizationRecord>> result =

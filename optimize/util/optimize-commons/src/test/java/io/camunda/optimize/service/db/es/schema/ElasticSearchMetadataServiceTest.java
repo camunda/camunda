@@ -28,10 +28,9 @@ class ElasticSearchMetadataServiceTest {
   @Test
   void shouldReportUnavailableDatabaseAsMetadataReadFailure() throws IOException {
     // given
-    final IOException unavailable = new IOException("Connection refused");
+    final var unavailable = new IOException("Connection refused");
     given(esClient.exists(METADATA_INDEX_NAME)).willThrow(unavailable);
-    final ElasticSearchMetadataService underTest =
-        new ElasticSearchMetadataService(new ObjectMapper());
+    final var underTest = new ElasticSearchMetadataService(new ObjectMapper());
 
     // when / then
     assertThatThrownBy(() -> underTest.readMetadata(esClient))

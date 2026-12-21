@@ -54,13 +54,13 @@ public final class ReportEvaluationInfo {
   }
 
   public static ReportEvaluationInfoBuilder builder(final ReportDefinitionDto<?> report) {
-    final ReportEvaluationInfo reportEvaluationInfo = new ReportEvaluationInfo();
+    final var reportEvaluationInfo = new ReportEvaluationInfo();
     reportEvaluationInfo.setReport(report);
     return new ReportEvaluationInfoBuilder(reportEvaluationInfo);
   }
 
   public static ReportEvaluationInfoBuilder builder(final String reportId) {
-    final ReportEvaluationInfo reportEvaluationInfo = new ReportEvaluationInfo();
+    final var reportEvaluationInfo = new ReportEvaluationInfo();
     reportEvaluationInfo.setReportId(reportId);
     return new ReportEvaluationInfoBuilder(reportEvaluationInfo);
   }

@@ -225,7 +225,7 @@ public final class EmbeddedBrokerRule extends ExternalResource {
             PhysicalTenantIds.DEFAULT);
 
     final var additionalListeners = new ArrayList<>(Arrays.asList(listeners));
-    final CountDownLatch latch = new CountDownLatch(brokerCfg.getCluster().getPartitionsCount());
+    final var latch = new CountDownLatch(brokerCfg.getCluster().getPartitionsCount());
     additionalListeners.add(new LeaderPartitionListener(latch));
 
     broker = new Broker(systemContext, springBrokerBridge, additionalListeners);

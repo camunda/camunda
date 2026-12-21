@@ -184,7 +184,7 @@ public class InstallRequest extends AbstractRaftRequest {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final InstallRequest that = (InstallRequest) o;
+    final var that = (InstallRequest) o;
     return currentTerm == that.currentTerm
         && index == that.index
         && term == that.term

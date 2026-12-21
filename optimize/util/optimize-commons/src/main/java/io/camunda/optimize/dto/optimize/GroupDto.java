@@ -72,7 +72,7 @@ public class GroupDto extends IdentityWithMetadataResponseDto {
     if (!super.equals(o)) {
       return false;
     }
-    final GroupDto groupDto = (GroupDto) o;
+    final var groupDto = (GroupDto) o;
     return Objects.equals(memberCount, groupDto.memberCount);
   }
 

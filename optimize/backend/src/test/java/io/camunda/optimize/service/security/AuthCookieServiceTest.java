@@ -72,16 +72,16 @@ public class AuthCookieServiceTest {
   public void createAuthorizationTokenCookies(
       final String tokenValue, final List<String> expectedCookieValues) {
     // given
-    final CookieConfiguration cookieConfig = new CookieConfiguration();
+    final var cookieConfig = new CookieConfiguration();
     cookieConfig.setMaxSize(2);
-    final CloudAuthConfiguration cloudAuthConfig = new CloudAuthConfiguration();
+    final var cloudAuthConfig = new CloudAuthConfiguration();
     cloudAuthConfig.setClientId("clusterId");
-    final AuthConfiguration authConfig = new AuthConfiguration();
+    final var authConfig = new AuthConfiguration();
     authConfig.setCookieConfiguration(cookieConfig);
     when(configurationService.getAuthConfiguration()).thenReturn(authConfig);
     authConfig.setCloudAuthConfiguration(cloudAuthConfig);
     when(configurationService.getAuthConfiguration()).thenReturn(authConfig);
-    final AuthCookieService authCookieService = new AuthCookieService(configurationService);
+    final var authCookieService = new AuthCookieService(configurationService);
 
     // when
     final List<Cookie> cookies =
@@ -123,16 +123,16 @@ public class AuthCookieServiceTest {
   public void createServiceTokenCookies(
       final String serviceTokenValue, final List<String> expectedCookieValues) {
     // given
-    final CookieConfiguration cookieConfig = new CookieConfiguration();
+    final var cookieConfig = new CookieConfiguration();
     cookieConfig.setMaxSize(2);
-    final CloudAuthConfiguration cloudAuthConfig = new CloudAuthConfiguration();
+    final var cloudAuthConfig = new CloudAuthConfiguration();
     cloudAuthConfig.setClientId("clusterId");
-    final AuthConfiguration authConfig = new AuthConfiguration();
+    final var authConfig = new AuthConfiguration();
     authConfig.setCookieConfiguration(cookieConfig);
     authConfig.setCloudAuthConfiguration(cloudAuthConfig);
     when(configurationService.getAuthConfiguration()).thenReturn(authConfig);
     when(oAuth2AccessToken.getTokenValue()).thenReturn(serviceTokenValue);
-    final AuthCookieService authCookieService = new AuthCookieService(configurationService);
+    final var authCookieService = new AuthCookieService(configurationService);
 
     // when
     final List<Cookie> cookies =

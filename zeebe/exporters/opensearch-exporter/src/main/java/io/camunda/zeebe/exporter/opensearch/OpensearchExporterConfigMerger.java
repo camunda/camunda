@@ -45,7 +45,7 @@ public final class OpensearchExporterConfigMerger implements ExporterConfigMerge
     // an OpenSearch exporter occupies an index write target (cluster + index prefix) and, when
     // retention is enabled and self-managed, a cluster-global ISM policy; read those from the
     // normalized args and fall back to the config class's own defaults
-    final OpensearchExporterConfiguration defaults = new OpensearchExporterConfiguration();
+    final var defaults = new OpensearchExporterConfiguration();
     final Map<String, Object> normalized =
         ExporterConfigMergeSupport.normalize(OpensearchExporterConfiguration.class, args);
     final List<String> urls = splitUrls(stringOrDefault(normalized.get("url"), defaults.url));

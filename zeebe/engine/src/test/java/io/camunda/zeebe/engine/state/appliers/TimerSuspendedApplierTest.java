@@ -144,7 +144,7 @@ public class TimerSuspendedApplierTest {
                 ELEMENT_INSTANCE_KEY,
                 ProcessInstanceIntent.ELEMENT_ACTIVATED,
                 new ProcessInstanceRecord()));
-    final TimerInstance timer = new TimerInstance();
+    final var timer = new TimerInstance();
     timer.setElementInstanceKey(ELEMENT_INSTANCE_KEY);
     timer.setKey(TIMER_KEY);
     timer.setDueDate(DUE_DATE);

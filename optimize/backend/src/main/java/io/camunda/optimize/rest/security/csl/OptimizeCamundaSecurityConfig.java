@@ -110,7 +110,7 @@ public class OptimizeCamundaSecurityConfig {
    */
   @Bean
   public WebSecurityCustomizer encodedSlashFirewallCustomizer() {
-    final StrictHttpFirewall firewall = new StrictHttpFirewall();
+    final var firewall = new StrictHttpFirewall();
     firewall.setAllowUrlEncodedSlash(true);
     return web -> web.httpFirewall(firewall);
   }

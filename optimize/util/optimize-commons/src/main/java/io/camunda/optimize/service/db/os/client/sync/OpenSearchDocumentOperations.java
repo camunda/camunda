@@ -123,7 +123,7 @@ public class OpenSearchDocumentOperations extends OpenSearchRetryOperation {
     if (errorCause == null) {
       return "";
     }
-    final StringBuilder details = new StringBuilder();
+    final var details = new StringBuilder();
     details.append("type=").append(errorCause.type());
     if (errorCause.reason() != null) {
       details.append(", reason=").append(errorCause.reason());
@@ -387,7 +387,7 @@ public class OpenSearchDocumentOperations extends OpenSearchRetryOperation {
       final boolean refresh,
       final boolean failOnVersionConflicts,
       final String... indexes) {
-    final List<String> listIndexes = List.of(indexes);
+    final var listIndexes = List.of(indexes);
     final Refresh refreshPolicy = refresh ? Refresh.True : Refresh.False;
     final DeleteByQueryRequest.Builder requestBuilder =
         applyIndexPrefix(deleteByQueryRequestBuilder(listIndexes))

@@ -233,8 +233,8 @@ class BackupApiRequestHandlerTest {
             .setPartitionId(1)
             .setBackupId(checkpointId);
 
-    final Instant createdAt = Instant.ofEpochMilli(1000);
-    final Instant lastModified = Instant.ofEpochMilli(2000);
+    final var createdAt = Instant.ofEpochMilli(1000);
+    final var lastModified = Instant.ofEpochMilli(2000);
     final BackupStatus status =
         new BackupStatusImpl(
             new BackupIdentifierImpl(1, brokerZone(), 1, checkpointId),
@@ -250,7 +250,7 @@ class BackupApiRequestHandlerTest {
         .thenReturn(CompletableActorFuture.completed(status));
 
     // when
-    final BackupStatusResponse statusResponse = new BackupStatusResponse();
+    final var statusResponse = new BackupStatusResponse();
     serverOutput.setResponseObject(statusResponse);
     handleRequest(request);
 
@@ -294,7 +294,7 @@ class BackupApiRequestHandlerTest {
         .thenReturn(CompletableActorFuture.completed(status));
 
     // when
-    final BackupStatusResponse statusResponse = new BackupStatusResponse();
+    final var statusResponse = new BackupStatusResponse();
     serverOutput.setResponseObject(statusResponse);
     handleRequest(request);
 
@@ -347,8 +347,8 @@ class BackupApiRequestHandlerTest {
     // given
     final var request = new BackupRequest().setType(BackupRequestType.LIST).setPartitionId(1);
 
-    final Instant createdAt = Instant.ofEpochMilli(1000);
-    final Instant lastModified = Instant.ofEpochMilli(2000);
+    final var createdAt = Instant.ofEpochMilli(1000);
+    final var lastModified = Instant.ofEpochMilli(2000);
     final BackupStatus status =
         new BackupStatusImpl(
             new BackupIdentifierImpl(1, brokerZone(), 1, 2),
@@ -364,7 +364,7 @@ class BackupApiRequestHandlerTest {
         .thenReturn(CompletableActorFuture.completed(List.of(status)));
 
     // when
-    final BackupListResponse listResponse = new BackupListResponse(List.of());
+    final var listResponse = new BackupListResponse(List.of());
     serverOutput.setResponseObject(listResponse);
     handleRequest(request);
 
@@ -398,7 +398,7 @@ class BackupApiRequestHandlerTest {
     when(backupManager.listBackups("")).thenReturn(CompletableActorFuture.completed(statuses));
 
     // when
-    final BackupListResponse listResponse = new BackupListResponse(List.of());
+    final var listResponse = new BackupListResponse(List.of());
     serverOutput.setResponseObject(listResponse);
     handleRequest(request);
 
@@ -437,7 +437,7 @@ class BackupApiRequestHandlerTest {
         .thenReturn(CompletableActorFuture.completed(null));
 
     // when
-    final BackupStatusResponse statusResponse = new BackupStatusResponse();
+    final var statusResponse = new BackupStatusResponse();
     serverOutput.setResponseObject(statusResponse);
     handleRequest(request);
 

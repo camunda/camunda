@@ -22,7 +22,7 @@ class SegmentStrippingResolverTest {
   @Test
   void shouldStripLeadingSegmentsAndResolve() throws IOException {
     // given
-    final SegmentStrippingResolver resolver = new SegmentStrippingResolver(2);
+    final var resolver = new SegmentStrippingResolver(2);
 
     // when
     final Resource result = resolver.getResource("tenant/webapp/leaf.txt", location);
@@ -35,7 +35,7 @@ class SegmentStrippingResolverTest {
   @Test
   void shouldReturnNullWhenFewerSegmentsThanSkipCount() throws IOException {
     // given
-    final SegmentStrippingResolver resolver = new SegmentStrippingResolver(2);
+    final var resolver = new SegmentStrippingResolver(2);
 
     // when
     final Resource result = resolver.getResource("leaf.txt", location);
@@ -47,7 +47,7 @@ class SegmentStrippingResolverTest {
   @Test
   void shouldResolveDirectlyWhenSkipIsZero() throws IOException {
     // given
-    final SegmentStrippingResolver resolver = new SegmentStrippingResolver(0);
+    final var resolver = new SegmentStrippingResolver(0);
 
     // when
     final Resource result = resolver.getResource("leaf.txt", location);

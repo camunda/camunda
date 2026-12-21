@@ -232,7 +232,7 @@ public final class ActivatableJobsPushWithLeaseTest {
     final JobRecordValue job = batchRecord.getValue().getJobs().getFirst();
     final long jobKey = batchRecord.getValue().getJobKeys().getFirst();
     final String jobLeaseToken = job.getJobLeaseToken();
-    final Duration backOff = Duration.ofDays(1);
+    final var backOff = Duration.ofDays(1);
     ENGINE
         .job()
         .withKey(jobKey)

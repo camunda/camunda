@@ -81,7 +81,7 @@ public class OpenSearchIndexOperations extends OpenSearchRetryOperation {
 
   public void refresh(final String unprefixedIndexPattern) {
     final String indexPattern = applyIndexPrefix(unprefixedIndexPattern);
-    final RefreshRequest refreshRequest = new RefreshRequest.Builder().index(indexPattern).build();
+    final var refreshRequest = new RefreshRequest.Builder().index(indexPattern).build();
     try {
       final RefreshResponse refresh = openSearchClient.indices().refresh(refreshRequest);
       if (!refresh.shards().failures().isEmpty()) {
@@ -94,7 +94,7 @@ public class OpenSearchIndexOperations extends OpenSearchRetryOperation {
 
   public void refresh(final String... unprefixedIndexPatterns) {
     final List<String> indexPatterns = applyIndexPrefix(unprefixedIndexPatterns);
-    final RefreshRequest refreshRequest = new RefreshRequest.Builder().index(indexPatterns).build();
+    final var refreshRequest = new RefreshRequest.Builder().index(indexPatterns).build();
     try {
       final RefreshResponse refresh = openSearchClient.indices().refresh(refreshRequest);
       if (!refresh.shards().failures().isEmpty()) {

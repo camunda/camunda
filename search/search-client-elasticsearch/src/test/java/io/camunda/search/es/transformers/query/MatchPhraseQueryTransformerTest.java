@@ -37,7 +37,7 @@ public class MatchPhraseQueryTransformerTest {
     final Query result = transformer.apply(query);
 
     // then
-    final MatchPhraseQuery matchPhrase = (MatchPhraseQuery) result._get();
+    final var matchPhrase = (MatchPhraseQuery) result._get();
     assertThat(matchPhrase.field()).isEqualTo("foo");
     assertThat(matchPhrase.query()).isEqualTo("bar");
   }

@@ -205,7 +205,7 @@ public class ProcessDefinitionDeletionJobHandler implements JobHandler {
   }
 
   private <T> T withRetry(final String description, final Supplier<T> operation) {
-    final BackoffCalculator backoffCalculator =
+    final var backoffCalculator =
         new BackoffCalculator(MAX_BACKOFF_SECONDS, INITIAL_BACKOFF_MILLIS);
     for (int attempt = 1; ; attempt++) {
       try {

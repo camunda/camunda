@@ -349,7 +349,7 @@ public class FlowNodeInstanceFromProcessInstanceHandlerTest {
                     .withValue(processInstanceRecordValue));
 
     // when
-    final FlowNodeInstanceEntity flowNodeInstanceEntity = new FlowNodeInstanceEntity();
+    final var flowNodeInstanceEntity = new FlowNodeInstanceEntity();
     underTest.updateEntity(processInstanceRecord, flowNodeInstanceEntity);
 
     // then
@@ -396,7 +396,7 @@ public class FlowNodeInstanceFromProcessInstanceHandlerTest {
                     .withValue(processInstanceRecordValue));
 
     // when
-    final FlowNodeInstanceEntity flowNodeInstanceEntity = new FlowNodeInstanceEntity();
+    final var flowNodeInstanceEntity = new FlowNodeInstanceEntity();
     underTest.updateEntity(processInstanceRecord, flowNodeInstanceEntity);
 
     // then
@@ -430,7 +430,7 @@ public class FlowNodeInstanceFromProcessInstanceHandlerTest {
                     .withTimestamp(timestamp));
 
     // when
-    final FlowNodeInstanceEntity flowNodeInstanceEntity = new FlowNodeInstanceEntity();
+    final var flowNodeInstanceEntity = new FlowNodeInstanceEntity();
     underTest.updateEntity(processInstanceRecord, flowNodeInstanceEntity);
 
     // then
@@ -459,7 +459,7 @@ public class FlowNodeInstanceFromProcessInstanceHandlerTest {
                     .withValue(processInstanceRecordValue));
 
     // when
-    final FlowNodeInstanceEntity flowNodeInstanceEntity = new FlowNodeInstanceEntity();
+    final var flowNodeInstanceEntity = new FlowNodeInstanceEntity();
     underTest.updateEntity(processInstanceRecord, flowNodeInstanceEntity);
 
     // then
@@ -489,7 +489,7 @@ public class FlowNodeInstanceFromProcessInstanceHandlerTest {
         processInstanceRecordValue.getProcessInstanceKey() + "/" + processInstanceRecord.getKey();
 
     // when
-    final FlowNodeInstanceEntity flowNodeInstanceEntity = new FlowNodeInstanceEntity();
+    final var flowNodeInstanceEntity = new FlowNodeInstanceEntity();
     underTest.updateEntity(processInstanceRecord, flowNodeInstanceEntity);
 
     // then
@@ -561,7 +561,7 @@ public class FlowNodeInstanceFromProcessInstanceHandlerTest {
                     .withValue(processInstanceRecordValue));
 
     // when
-    final FlowNodeInstanceEntity entity = new FlowNodeInstanceEntity();
+    final var entity = new FlowNodeInstanceEntity();
 
     underTest.updateEntity(processInstanceRecord, entity);
 

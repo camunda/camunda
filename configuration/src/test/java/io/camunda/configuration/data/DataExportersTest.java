@@ -259,7 +259,7 @@ class DataExportersTest {
       assertThat(args).containsKey("connect");
 
       @SuppressWarnings("unchecked")
-      final Map<String, Object> connect = (Map<String, Object>) args.get("connect");
+      final var connect = (Map<String, Object>) args.get("connect");
       assertThat(connect)
           .containsEntry("clustername", "my-custom-cluster") // unified (overlay) wins
           .containsEntry("type", "elasticsearch"); // autoconfig-derived key survives the merge

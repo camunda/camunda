@@ -279,12 +279,12 @@ final class GlobalListenersInitializerIT {
   }
 
   private GlobalListenersCfg createGlobalListenersCfg(final String... listenerIds) {
-    final GlobalListenersCfg globalListenersCfg = new GlobalListenersCfg();
+    final var globalListenersCfg = new GlobalListenersCfg();
     globalListenersCfg.setUserTask(
         Arrays.stream(listenerIds)
             .map(
                 id -> {
-                  final GlobalListenerCfg listenerCfg = new GlobalListenerCfg();
+                  final var listenerCfg = new GlobalListenerCfg();
                   listenerCfg.setId(id);
                   listenerCfg.setType(id);
                   listenerCfg.setEventTypes(List.of("all"));

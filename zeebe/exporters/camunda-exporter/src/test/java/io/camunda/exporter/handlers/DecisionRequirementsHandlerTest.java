@@ -122,7 +122,7 @@ final class DecisionRequirementsHandlerTest {
             ValueType.DECISION_REQUIREMENTS,
             r -> r.withIntent(DecisionRequirementsIntent.CREATED).withValue(recordValue));
 
-    final DecisionRequirementsEntity entity = new DecisionRequirementsEntity();
+    final var entity = new DecisionRequirementsEntity();
 
     // when
     underTest.updateEntity(decisionRequirementsRecord, entity);
@@ -143,7 +143,7 @@ final class DecisionRequirementsHandlerTest {
   @Test
   void shouldAddEntityOnFlush() {
     // given
-    final DecisionRequirementsEntity inputEntity = new DecisionRequirementsEntity();
+    final var inputEntity = new DecisionRequirementsEntity();
     final TargetIndex index = TargetIndex.mainIndex("test-index");
     final BatchRequest mockRequest = mock(BatchRequest.class);
 
@@ -174,7 +174,7 @@ final class DecisionRequirementsHandlerTest {
             r -> r.withIntent(DecisionRequirementsIntent.CREATED).withValue(recordValue));
 
     // when
-    final DecisionRequirementsEntity entity = new DecisionRequirementsEntity();
+    final var entity = new DecisionRequirementsEntity();
     underTest.updateEntity(decisionRequirementsRecord, entity);
 
     // then

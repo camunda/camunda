@@ -35,7 +35,7 @@ class OptimizeCloudComponentAccessPolicyTest {
   void shouldAllowSessionForConfiguredOrganizationWithAllowedRole() {
     // given
     final OptimizeCloudComponentAccessPolicy policy = policyFor("org-1");
-    final CamundaAuthentication authentication =
+    final var authentication =
         CamundaAuthentication.of(
             builder -> builder.user("kermit").claims(orgClaims("org-1", "analyst")));
 
@@ -50,7 +50,7 @@ class OptimizeCloudComponentAccessPolicyTest {
   void shouldDenySessionWithoutAnAllowedRole() {
     // given
     final OptimizeCloudComponentAccessPolicy policy = policyFor("org-1");
-    final CamundaAuthentication authentication =
+    final var authentication =
         CamundaAuthentication.of(builder -> builder.user("kermit").claims(orgClaims("org-1", "")));
 
     // when
@@ -64,8 +64,7 @@ class OptimizeCloudComponentAccessPolicyTest {
   void shouldDenySessionWithoutTheOrganizationsClaim() {
     // given
     final OptimizeCloudComponentAccessPolicy policy = policyFor("org-1");
-    final CamundaAuthentication authentication =
-        CamundaAuthentication.of(builder -> builder.user("kermit"));
+    final var authentication = CamundaAuthentication.of(builder -> builder.user("kermit"));
 
     // when
     final Either<String, Void> access = policy.checkAccess(authentication);

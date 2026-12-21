@@ -171,7 +171,7 @@ public class CCSMAuthenticationCookieFilter extends AbstractPreAuthenticatedProc
               final int maxCookieLength =
                   configurationService.getAuthConfiguration().getCookieConfiguration().getMaxSize();
               final String tokenValue = accessToken.getToken().getToken();
-              final int numberOfCookies =
+              final var numberOfCookies =
                   (int) Math.ceil((double) tokenValue.length() / maxCookieLength);
               for (int i = 0; i < numberOfCookies; i++) {
                 request.setAttribute(

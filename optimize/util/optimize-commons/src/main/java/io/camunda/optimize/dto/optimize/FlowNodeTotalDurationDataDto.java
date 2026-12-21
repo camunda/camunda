@@ -46,7 +46,7 @@ public class FlowNodeTotalDurationDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FlowNodeTotalDurationDataDto that = (FlowNodeTotalDurationDataDto) o;
+    final var that = (FlowNodeTotalDurationDataDto) o;
     return value == that.value && Objects.equals(name, that.name);
   }
 

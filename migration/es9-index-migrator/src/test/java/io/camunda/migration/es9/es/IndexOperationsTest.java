@@ -86,7 +86,7 @@ final class IndexOperationsTest {
   void shouldSendEveryMetaEntry() throws IOException {
     // given
     final var mapper = new JacksonJsonpMapper();
-    final Map<String, JsonData> meta =
+    final var meta =
         Map.of("owner", JsonData.of("zeebe", mapper), "n", JsonData.of(Map.of("a", 1), mapper));
 
     // when

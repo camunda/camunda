@@ -42,9 +42,8 @@ public class ExecutionPlanInterpreterFacade {
     if (context.getPlan() instanceof DecisionExecutionPlan) {
       if (context.getReportData() instanceof DecisionReportDataDto) {
         @SuppressWarnings(SuppressionConstants.UNCHECKED_CAST)
-        final ExecutionContext<DecisionReportDataDto, DecisionExecutionPlan>
-            decisionExecutionContext =
-                (ExecutionContext<DecisionReportDataDto, DecisionExecutionPlan>) context;
+        final var decisionExecutionContext =
+            (ExecutionContext<DecisionReportDataDto, DecisionExecutionPlan>) context;
         return decisionExecutionPlanInterpreterFacade.interpret(decisionExecutionContext);
       }
     }
@@ -52,7 +51,7 @@ public class ExecutionPlanInterpreterFacade {
     if (context.getPlan() instanceof ProcessExecutionPlan) {
       if (context.getReportData() instanceof ProcessReportDataDto) {
         @SuppressWarnings(SuppressionConstants.UNCHECKED_CAST)
-        final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> processExecutionContext =
+        final var processExecutionContext =
             (ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan>) context;
         return processExecutionPlanInterpreterFacade.interpret(processExecutionContext);
       }
@@ -66,7 +65,7 @@ public class ExecutionPlanInterpreterFacade {
     if (context.getPlan() instanceof ProcessExecutionPlan) {
       if (context.getReportData() instanceof ProcessReportDataDto) {
         @SuppressWarnings(SuppressionConstants.UNCHECKED_CAST)
-        final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> processExecutionContext =
+        final var processExecutionContext =
             (ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan>) context;
         return processExecutionPlanInterpreterFacade.getGroupByMinMaxStats(processExecutionContext);
       }

@@ -9,7 +9,6 @@ package io.camunda.db.rdbms.read.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.db.rdbms.write.domain.AuditLogDbModel;
 import io.camunda.db.rdbms.write.domain.AuditLogDbModel.Builder;
 import io.camunda.search.entities.AuditLogEntity;
 import io.camunda.search.entities.AuditLogEntity.AuditLogActorType;
@@ -27,7 +26,7 @@ public class AuditLogEntityMapperTest {
   @Test
   public void testToEntity() {
     // Given
-    final AuditLogDbModel auditLogDbModel =
+    final var auditLogDbModel =
         new Builder()
             .auditLogKey("audit-key-test")
             .entityKey("1")
@@ -71,7 +70,7 @@ public class AuditLogEntityMapperTest {
   @Test
   public void testToEntityWithNullValues() {
     // Given
-    final AuditLogDbModel auditLogDbModel =
+    final var auditLogDbModel =
         new Builder()
             .auditLogKey("audit-key-null-test")
             .entityKey("1")

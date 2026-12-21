@@ -34,7 +34,7 @@ public class LicenseConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final LicenseConfiguration that = (LicenseConfiguration) o;
+    final var that = (LicenseConfiguration) o;
     return enterprise == that.enterprise;
   }
 

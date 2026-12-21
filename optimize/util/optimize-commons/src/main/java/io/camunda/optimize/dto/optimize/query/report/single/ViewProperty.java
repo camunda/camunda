@@ -77,7 +77,7 @@ public class ViewProperty implements Combinable {
     if (!(o instanceof ViewProperty)) {
       return false;
     }
-    final ViewProperty other = (ViewProperty) o;
+    final var other = (ViewProperty) o;
     return Combinable.isCombinable(viewPropertyDto, other.viewPropertyDto);
   }
 
@@ -112,7 +112,7 @@ public class ViewProperty implements Combinable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ViewProperty that = (ViewProperty) o;
+    final var that = (ViewProperty) o;
     return Objects.equals(viewPropertyDto, that.viewPropertyDto);
   }
 

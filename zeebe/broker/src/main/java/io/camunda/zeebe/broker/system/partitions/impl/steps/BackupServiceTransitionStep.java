@@ -162,7 +162,7 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
         new DbCheckpointMetadataState(zeebeDb, zeebeDb.createContext());
     final var streamingSupport = createStreamingBackupSupport(context);
 
-    final BackupService backupManager =
+    final var backupManager =
         new BackupService(
             context.getMemberId(),
             context.partitionId(),
@@ -410,7 +410,7 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
   private static void installCheckpointProcessor(
       final PartitionTransitionContext context, final BackupManager backupManager) {
     final var backupCfg = context.getBrokerCfg().getData().getBackup();
-    final CheckpointRecordsProcessor checkpointRecordsProcessor =
+    final var checkpointRecordsProcessor =
         new CheckpointRecordsProcessor(
             backupManager,
             context.getPartitionTransitionMeterRegistry(),

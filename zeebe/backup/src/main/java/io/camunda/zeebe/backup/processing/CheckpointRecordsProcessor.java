@@ -255,7 +255,7 @@ public final class CheckpointRecordsProcessor
               .formatted(record.getIntent()));
     }
 
-    final CheckpointIntent intent = (CheckpointIntent) record.getIntent();
+    final var intent = (CheckpointIntent) record.getIntent();
     switch (intent) {
       case CREATED ->
           checkpointCreatedEventApplier.apply(

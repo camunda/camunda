@@ -364,7 +364,7 @@ public final class ProcessDefinitionStatisticsFilterTransformerTest
                                   (parentQuery) -> {
                                     assertThat(parentQuery.parentType())
                                         .isEqualTo("processInstance");
-                                    final SearchTermsQuery searchTermsQuery =
+                                    final var searchTermsQuery =
                                         (SearchTermsQuery) parentQuery.query().queryOption();
                                     assertThat(
                                             searchTermsQuery.values().stream()

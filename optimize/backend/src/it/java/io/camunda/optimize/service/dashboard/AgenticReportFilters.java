@@ -34,8 +34,7 @@ final class AgenticReportFilters {
 
   static AdditionalProcessReportEvaluationFilterDto withDefinitions(
       final List<ReportDataDefinitionDto> definitions) {
-    final AdditionalProcessReportEvaluationFilterDto dto =
-        new AdditionalProcessReportEvaluationFilterDto(List.of());
+    final var dto = new AdditionalProcessReportEvaluationFilterDto(List.of());
     dto.setDefinitions(definitions);
     return dto;
   }
@@ -49,7 +48,7 @@ final class AgenticReportFilters {
 
   private static ProcessFilterDto<?> rollingEndDateFilterDto(
       final long value, final DateUnit unit) {
-    final InstanceEndDateFilterDto filter = new InstanceEndDateFilterDto();
+    final var filter = new InstanceEndDateFilterDto();
     filter.setData(new RollingDateFilterDataDto(new RollingDateFilterStartDto(value, unit)));
     filter.setFilterLevel(FilterApplicationLevel.INSTANCE);
     return filter;

@@ -107,8 +107,7 @@ public class DashboardRestMapper {
         .forEach(
             tile -> {
               if (tile.getType() == DashboardTileType.TEXT) {
-                final Map<String, Object> textTileConfiguration =
-                    (Map<String, Object>) tile.getConfiguration();
+                final var textTileConfiguration = (Map<String, Object>) tile.getConfiguration();
                 InstantPreviewDashboardService.findAndConvertTileContent(
                     textTileConfiguration, TYPE_TEXT_VALUE, this::localizeTextFromTile, locale);
               }
@@ -117,7 +116,7 @@ public class DashboardRestMapper {
 
   private void localizeTextFromTile(
       final Map<String, Object> textTileConfiguration, final String locale) {
-    final String textContent = (String) textTileConfiguration.get(TEXT_FIELD);
+    final var textContent = (String) textTileConfiguration.get(TEXT_FIELD);
     Optional.ofNullable(
             localizationService.getLocalizationForInstantPreviewDashboardCode(locale, textContent))
         .ifPresent(localizedText -> textTileConfiguration.put(TEXT_FIELD, localizedText));

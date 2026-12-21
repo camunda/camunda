@@ -91,7 +91,7 @@ public final class AsyncDocumentPipeline<DocType, SearchAfterFieldType> {
   }
 
   CompletableFuture<Integer> processNextBatch() {
-    final Stopwatch stopwatch = Stopwatch.createStarted();
+    final var stopwatch = Stopwatch.createStarted();
     final var batchSizeForBatch = currentBatchSize.current();
     return getNextBatch(batchSizeForBatch)
         .thenComposeAsync(

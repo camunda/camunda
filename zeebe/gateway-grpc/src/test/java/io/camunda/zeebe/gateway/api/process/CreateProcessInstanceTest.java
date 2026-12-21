@@ -30,10 +30,10 @@ public final class CreateProcessInstanceTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final CreateProcessInstanceStub stub = new CreateProcessInstanceStub();
+    final var stub = new CreateProcessInstanceStub();
     stub.registerWith(brokerClient);
 
-    final CreateProcessInstanceRequest request =
+    final var request =
         CreateProcessInstanceRequest.newBuilder()
             .setProcessDefinitionKey(stub.getProcessDefinitionKey())
             .addAllTags(stub.getTags())
@@ -65,11 +65,11 @@ public final class CreateProcessInstanceTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithBusinessId() {
     // given
-    final CreateProcessInstanceStub stub = new CreateProcessInstanceStub();
+    final var stub = new CreateProcessInstanceStub();
     stub.registerWith(brokerClient);
     final String businessId = "order-12345";
 
-    final CreateProcessInstanceRequest request =
+    final var request =
         CreateProcessInstanceRequest.newBuilder()
             .setProcessDefinitionKey(stub.getProcessDefinitionKey())
             .setBusinessId(businessId)
@@ -91,10 +91,10 @@ public final class CreateProcessInstanceTest extends GatewayTest {
   @Test
   public void shouldMapVersionTagToBrokerRequest() {
     // given
-    final CreateProcessInstanceStub stub = new CreateProcessInstanceStub();
+    final var stub = new CreateProcessInstanceStub();
     stub.registerWith(brokerClient);
 
-    final CreateProcessInstanceRequest request =
+    final var request =
         CreateProcessInstanceRequest.newBuilder()
             .setBpmnProcessId(stub.getProcessId())
             .setVersionTag("v1.2")
@@ -113,10 +113,10 @@ public final class CreateProcessInstanceTest extends GatewayTest {
   @Test
   public void shouldForwardExplicitVersionUnchangedWithVersionTag() {
     // given
-    final CreateProcessInstanceStub stub = new CreateProcessInstanceStub();
+    final var stub = new CreateProcessInstanceStub();
     stub.registerWith(brokerClient);
 
-    final CreateProcessInstanceRequest request =
+    final var request =
         CreateProcessInstanceRequest.newBuilder()
             .setBpmnProcessId(stub.getProcessId())
             .setVersion(3)
@@ -135,7 +135,7 @@ public final class CreateProcessInstanceTest extends GatewayTest {
   @Test
   public void shouldRejectBlankVersionTag() {
     // given
-    final CreateProcessInstanceRequest request =
+    final var request =
         CreateProcessInstanceRequest.newBuilder()
             .setBpmnProcessId("process")
             .setVersionTag("  ")
@@ -151,10 +151,10 @@ public final class CreateProcessInstanceTest extends GatewayTest {
   @Test
   public void shouldLeaveVersionTagEmptyWhenNotSet() {
     // given
-    final CreateProcessInstanceStub stub = new CreateProcessInstanceStub();
+    final var stub = new CreateProcessInstanceStub();
     stub.registerWith(brokerClient);
 
-    final CreateProcessInstanceRequest request =
+    final var request =
         CreateProcessInstanceRequest.newBuilder()
             .setProcessDefinitionKey(stub.getProcessDefinitionKey())
             .build();
@@ -176,7 +176,7 @@ public final class CreateProcessInstanceTest extends GatewayTest {
     final var rejectionReason =
         "Expected to create instance of process with business id '%s', but an instance with this business id already exists for process definition '%s'"
             .formatted(businessId, processDefinitionId);
-    final CreateProcessInstanceStub stub = new CreateProcessInstanceStub();
+    final var stub = new CreateProcessInstanceStub();
     stub.respondWith(
             new BrokerRejectionResponse<>(
                 new BrokerRejection(
@@ -186,7 +186,7 @@ public final class CreateProcessInstanceTest extends GatewayTest {
                     rejectionReason)))
         .registerWith(brokerClient);
 
-    final CreateProcessInstanceRequest request =
+    final var request =
         CreateProcessInstanceRequest.newBuilder()
             .setProcessDefinitionKey(stub.getProcessDefinitionKey())
             .setBusinessId(businessId)

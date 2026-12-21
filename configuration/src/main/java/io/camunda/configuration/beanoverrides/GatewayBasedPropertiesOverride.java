@@ -61,7 +61,7 @@ public class GatewayBasedPropertiesOverride {
   @Bean
   @Primary
   public GatewayBasedProperties gatewayBasedProperties() {
-    final GatewayBasedProperties override = new GatewayBasedProperties();
+    final var override = new GatewayBasedProperties();
     BeanUtils.copyProperties(legacyGatewayBasedProperties, override);
 
     // from camunda.cluster.* sections

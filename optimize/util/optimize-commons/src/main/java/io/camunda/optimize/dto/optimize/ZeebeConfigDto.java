@@ -52,7 +52,7 @@ public class ZeebeConfigDto implements SchedulerConfig {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeConfigDto that = (ZeebeConfigDto) o;
+    final var that = (ZeebeConfigDto) o;
     return partitionCount == that.partitionCount && Objects.equals(name, that.name);
   }
 

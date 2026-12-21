@@ -843,7 +843,7 @@ public enum ProcessExecutionPlan implements ExecutionPlan {
   }
 
   private String buildCommandKey() {
-    final ProcessReportDataDto processReportDataDto =
+    final var processReportDataDto =
         ProcessReportDataDto.builder()
             .groupBy(groupBy.getDto())
             .distributedBy(distributedBy.getDto())

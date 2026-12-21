@@ -72,7 +72,7 @@ public class RawDataFlowNodeDataDto implements RawDataInstanceDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final RawDataFlowNodeDataDto that = (RawDataFlowNodeDataDto) o;
+    final var that = (RawDataFlowNodeDataDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(startDate, that.startDate)

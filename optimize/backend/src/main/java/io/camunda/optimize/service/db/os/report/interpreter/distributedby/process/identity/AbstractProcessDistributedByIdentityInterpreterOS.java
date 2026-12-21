@@ -60,7 +60,7 @@ public abstract class AbstractProcessDistributedByIdentityInterpreterOS
   public Map<String, Aggregation> createAggregations(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context,
       final Query baseQuery) {
-    final TermsAggregation termsAggregation =
+    final var termsAggregation =
         new TermsAggregation.Builder()
             .size(
                 getConfigurationService().getOpenSearchConfiguration().getAggregationBucketLimit())
@@ -70,7 +70,7 @@ public abstract class AbstractProcessDistributedByIdentityInterpreterOS
                 FieldValue.of(
                     ProcessDistributedByIdentityInterpreter.DISTRIBUTE_BY_IDENTITY_MISSING_KEY))
             .build();
-    final Aggregation identityTermsAggregation =
+    final var identityTermsAggregation =
         new Aggregation.Builder()
             .terms(termsAggregation)
             .aggregations(getViewInterpreter().createAggregations(context))
@@ -81,7 +81,7 @@ public abstract class AbstractProcessDistributedByIdentityInterpreterOS
     // that we only fetch
     // assignees related to this definition version we filter for userTasks that only
     // occur in the latest version.
-    final Aggregation filteredUserTasksAggregation =
+    final var filteredUserTasksAggregation =
         new Aggregation.Builder()
             .filter(
                 createInclusiveFlowNodeIdFilterQuery(

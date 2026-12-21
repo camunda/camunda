@@ -125,7 +125,7 @@ public final class DeploymentRecord extends UnifiedRecordValue implements Deploy
         new ArrayList<>();
 
     for (final DeploymentResource resource : resourcesProp) {
-      final DeploymentResource copiedResource = new DeploymentResource();
+      final var copiedResource = new DeploymentResource();
       final var copyBuffer = BufferUtil.createCopy(resource);
       copiedResource.wrap(copyBuffer);
       resources.add(copiedResource);
@@ -139,7 +139,7 @@ public final class DeploymentRecord extends UnifiedRecordValue implements Deploy
     final List<ProcessMetadataValue> processesMeta = new ArrayList<>();
 
     for (final ProcessMetadata processRecord : processesMetadataProp) {
-      final ProcessMetadata copiedProcessRecord = new ProcessMetadata();
+      final var copiedProcessRecord = new ProcessMetadata();
       final var copyBuffer = BufferUtil.createCopy(processRecord);
       copiedProcessRecord.wrap(copyBuffer);
       processesMeta.add(copiedProcessRecord);

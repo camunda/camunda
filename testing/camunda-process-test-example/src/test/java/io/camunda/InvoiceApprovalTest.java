@@ -76,7 +76,7 @@ public class InvoiceApprovalTest {
   @DisplayName("Happy path through the process")
   @Test
   public void happyPath() throws Exception {
-    final HashMap<String, Object> variables = new HashMap<String, Object>();
+    final var variables = new HashMap<String, Object>();
     variables.put("approver", "Zee");
     variables.put("invoice", objectMapper.readTree(invoiceJson));
 
@@ -135,7 +135,7 @@ public class InvoiceApprovalTest {
   @DisplayName("Path when invoice was rejected")
   @Test
   public void testRejectionPath() throws Exception {
-    final HashMap<String, Object> variables = new HashMap<String, Object>();
+    final var variables = new HashMap<String, Object>();
     variables.put("approver", "Zee");
     variables.put("invoice", objectMapper.readTree(invoiceJson));
 
@@ -176,7 +176,7 @@ public class InvoiceApprovalTest {
   @DisplayName("Path when there is a timeout on the approval")
   @Test
   public void testApprovalTimeout() throws Exception {
-    final HashMap<String, Object> variables = new HashMap<String, Object>();
+    final var variables = new HashMap<String, Object>();
     variables.put("approver", "Zee");
     variables.put("invoice", objectMapper.readTree(invoiceJson));
 
@@ -209,7 +209,7 @@ public class InvoiceApprovalTest {
   @DisplayName("Path when the archive system raises an error")
   @Test
   public void testArchiveSystemError() throws Exception {
-    final HashMap<String, Object> variables = new HashMap<String, Object>();
+    final var variables = new HashMap<String, Object>();
     variables.put("approver", "Zee");
     variables.put("invoice", objectMapper.readTree(invoiceJson));
 

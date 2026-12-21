@@ -137,7 +137,7 @@ public class IncidentHandlerTest {
                     .withPosition(1L)
                     .withTimestamp(System.currentTimeMillis()));
 
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
     underTest.updateEntity(incidentRecord, incidentEntity);
 
     final TargetIndex index = TargetIndex.mainIndex("test-index");
@@ -188,7 +188,7 @@ public class IncidentHandlerTest {
                     .withTimestamp(System.currentTimeMillis()));
 
     // when
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
     underTest.updateEntity(incidentRecord, incidentEntity);
 
     // then
@@ -210,7 +210,7 @@ public class IncidentHandlerTest {
             r -> r.withIntent(IncidentIntent.CREATED).withValue(incidentRecordValue));
 
     // when
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
     underTest.updateEntity(incidentRecord, incidentEntity);
 
     // then
@@ -225,7 +225,7 @@ public class IncidentHandlerTest {
         factory.generateRecord(ValueType.INCIDENT, r -> r.withIntent(IncidentIntent.CREATED));
 
     // when
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
     underTest.updateEntity(incidentRecord, incidentEntity);
 
     // then
@@ -247,7 +247,7 @@ public class IncidentHandlerTest {
             r -> r.withIntent(IncidentIntent.CREATED).withValue(incidentRecordValue));
 
     // when
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
     underTest.updateEntity(incidentRecord, incidentEntity);
 
     // then
@@ -274,7 +274,7 @@ public class IncidentHandlerTest {
                     .withPosition(100)
                     .withTimestamp(System.currentTimeMillis()));
 
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
     underTest.updateEntity(incidentRecord, incidentEntity);
 
     final IncidentRecordValue migratedIncidentRecordValue =
@@ -318,7 +318,7 @@ public class IncidentHandlerTest {
             r -> r.withIntent(ProcessIntent.CREATED).withValue(incidentRecordValue));
 
     // when
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
     underTest.updateEntity(incidentRecord, incidentEntity);
 
     // then
@@ -376,7 +376,7 @@ public class IncidentHandlerTest {
             null, 1, null, List.of("0", callActivityId2), Map.of("FI1", "FN1"), false, Map.of()));
 
     // when
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
     underTest.updateEntity(incidentRecord, incidentEntity);
 
     // then
@@ -423,7 +423,7 @@ public class IncidentHandlerTest {
             null, 1, null, List.of(callActivityId), Map.of("FI1", "FN1"), false, Map.of()));
 
     // when
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
     underTest.updateEntity(incidentRecord, incidentEntity);
 
     // then
@@ -448,7 +448,7 @@ public class IncidentHandlerTest {
             r -> r.withIntent(ProcessIntent.CREATED).withValue(incidentRecordValue));
 
     // when
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
     underTest.updateEntity(incidentRecord, incidentEntity);
 
     // then
@@ -495,7 +495,7 @@ public class IncidentHandlerTest {
                     .withValue(incidentRecordValue)
                     .withKey(expectedId));
 
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
 
     // when
     underTest.updateEntity(incidentRecord, incidentEntity);
@@ -527,7 +527,7 @@ public class IncidentHandlerTest {
                     .withValue(incidentRecordValue)
                     .withKey(expectedId));
 
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
 
     // when
     underTest.updateEntity(incidentRecord, incidentEntity);
@@ -558,7 +558,7 @@ public class IncidentHandlerTest {
                     .withValue(incidentRecordValue)
                     .withKey(expectedId));
 
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
 
     // when
     underTest.updateEntity(incidentRecord, incidentEntity);
@@ -587,7 +587,7 @@ public class IncidentHandlerTest {
                     .withValue(incidentRecordValue)
                     .withKey(expectedId));
 
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
 
     // when
     underTest.updateEntity(incidentRecord, incidentEntity);
@@ -615,7 +615,7 @@ public class IncidentHandlerTest {
                     .withValue(incidentRecordValue)
                     .withKey(expectedId));
 
-    final IncidentEntity incidentEntity = new IncidentEntity();
+    final var incidentEntity = new IncidentEntity();
 
     // when
     underTest.updateEntity(incidentRecord, incidentEntity);

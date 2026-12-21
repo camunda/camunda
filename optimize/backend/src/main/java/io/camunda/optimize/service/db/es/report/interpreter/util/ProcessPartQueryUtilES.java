@@ -118,7 +118,7 @@ public final class ProcessPartQueryUtilES extends AbstractProcessPartQueryUtil {
   }
 
   private static Script createMapScript() {
-    final StringSubstitutor substitutor =
+    final var substitutor =
         new StringSubstitutor(
             ImmutableMap.<String, String>builder()
                 .put(

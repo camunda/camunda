@@ -49,7 +49,7 @@ final class ContainerStateExtension implements AfterTestExecutionCallback, Param
       final ParameterContext parameterContext, final ExtensionContext extensionContext)
       throws ParameterResolutionException {
     final Store store = extensionContext.getStore(NAMESPACE);
-    final ContainerState state = new ContainerState();
+    final var state = new ContainerState();
     store.put(extensionContext.getUniqueId(), state);
 
     return state;

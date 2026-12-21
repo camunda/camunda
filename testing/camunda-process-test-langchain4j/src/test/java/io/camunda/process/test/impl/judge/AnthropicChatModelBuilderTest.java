@@ -39,7 +39,7 @@ class AnthropicChatModelBuilderTest {
   @Test
   void shouldBuildChatModel() {
     // given
-    final AnthropicConfig config = new AnthropicConfig(MODEL, API_KEY);
+    final var config = new AnthropicConfig(MODEL, API_KEY);
 
     // when
     final ChatModel chatModel = AnthropicChatModelBuilder.build(config);
@@ -51,7 +51,7 @@ class AnthropicChatModelBuilderTest {
   @Test
   void shouldSetRequiredFieldsOnBuilder() {
     // given
-    final AnthropicConfig config = new AnthropicConfig(MODEL, API_KEY);
+    final var config = new AnthropicConfig(MODEL, API_KEY);
     final AnthropicChatModel.AnthropicChatModelBuilder mockBuilder =
         mock(AnthropicChatModel.AnthropicChatModelBuilder.class);
 
@@ -66,7 +66,7 @@ class AnthropicChatModelBuilderTest {
   @Test
   void shouldApplyTimeoutToBuilder() {
     // given
-    final AnthropicConfig config = new AnthropicConfig(MODEL, API_KEY);
+    final var config = new AnthropicConfig(MODEL, API_KEY);
     config.setTimeout(Duration.ofSeconds(30));
     final AnthropicChatModel.AnthropicChatModelBuilder mockBuilder =
         mock(AnthropicChatModel.AnthropicChatModelBuilder.class);
@@ -82,7 +82,7 @@ class AnthropicChatModelBuilderTest {
   @Test
   void shouldApplyTemperatureToBuilder() {
     // given
-    final AnthropicConfig config = new AnthropicConfig(MODEL, API_KEY);
+    final var config = new AnthropicConfig(MODEL, API_KEY);
     config.setTemperature(0.7);
     final AnthropicChatModel.AnthropicChatModelBuilder mockBuilder =
         mock(AnthropicChatModel.AnthropicChatModelBuilder.class);
@@ -100,7 +100,7 @@ class AnthropicChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldThrowWhenApiKeyMissingOrBlank(final String apiKey) {
     // given
-    final AnthropicConfig config = new AnthropicConfig(MODEL, apiKey);
+    final var config = new AnthropicConfig(MODEL, apiKey);
 
     // when / then
     assertThatThrownBy(() -> AnthropicChatModelBuilder.build(config))
@@ -114,7 +114,7 @@ class AnthropicChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldThrowWhenModelMissingOrBlank(final String model) {
     // given
-    final AnthropicConfig config = new AnthropicConfig(model, API_KEY);
+    final var config = new AnthropicConfig(model, API_KEY);
 
     // when / then
     assertThatThrownBy(() -> AnthropicChatModelBuilder.build(config))

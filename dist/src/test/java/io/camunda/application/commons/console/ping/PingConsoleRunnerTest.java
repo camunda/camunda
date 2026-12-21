@@ -78,8 +78,8 @@ public class PingConsoleRunnerTest {
   void shouldSendCorrectPayload() throws Exception {
     // given
     final String baseUrl = "http://localhost:" + wireMockServer.port();
-    final Duration pingPeriod = Duration.ofMillis(200);
-    final RetryConfiguration retryConfig = new RetryConfiguration();
+    final var pingPeriod = Duration.ofMillis(200);
+    final var retryConfig = new RetryConfiguration();
     final String expectedBody =
         """
       {
@@ -106,10 +106,10 @@ public class PingConsoleRunnerTest {
     when(environment.getActiveProfiles())
         .thenReturn(new String[] {"gateway", "broker", "identity"});
 
-    final M2MCredentials credentials =
+    final var credentials =
         new M2MCredentials(
             URI.create(baseUrl + "/token"), "test-client-id", "test-client-secret", null);
-    final ConsolePingConfiguration config =
+    final var config =
         new ConsolePingConfiguration(
             true,
             URI.create(baseUrl + "/ping"),
@@ -119,7 +119,7 @@ public class PingConsoleRunnerTest {
             null,
             credentials);
 
-    final PingConsoleRunner pingConsoleRunner =
+    final var pingConsoleRunner =
         new PingConsoleRunner(
             config, managementServices, applicationContext, BROKER_TOPOLOGY_MANAGER);
 
@@ -132,7 +132,7 @@ public class PingConsoleRunnerTest {
     final List<ServeEvent> pingEvents = pingServeEvents();
     final String actualBody = pingEvents.get(0).getRequest().getBodyAsString();
 
-    final ObjectMapper mapper = new ObjectMapper();
+    final var mapper = new ObjectMapper();
     final JsonNode expected = mapper.readTree(expectedBody);
     final JsonNode actual = mapper.readTree(actualBody);
 
@@ -153,10 +153,10 @@ public class PingConsoleRunnerTest {
     when(applicationContext.getEnvironment()).thenReturn(environment);
     when(environment.getActiveProfiles()).thenReturn(new String[] {"broker"});
 
-    final M2MCredentials credentials =
+    final var credentials =
         new M2MCredentials(
             URI.create(baseUrl + "/token"), "test-client-id", "test-client-secret", null);
-    final ConsolePingConfiguration config =
+    final var config =
         new ConsolePingConfiguration(
             true,
             URI.create(baseUrl + "/ping"),
@@ -166,7 +166,7 @@ public class PingConsoleRunnerTest {
             null,
             credentials);
 
-    final PingConsoleRunner pingConsoleRunner =
+    final var pingConsoleRunner =
         new PingConsoleRunner(
             config, managementServices, applicationContext, BROKER_TOPOLOGY_MANAGER);
 

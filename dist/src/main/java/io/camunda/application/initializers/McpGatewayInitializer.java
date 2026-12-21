@@ -48,8 +48,8 @@ public class McpGatewayInitializer
 
   private void addMcpPropertySource(final ConfigurableEnvironment env) {
     try {
-      final YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
-      final ClassPathResource resource = new ClassPathResource(MCP_CONFIG_FILE);
+      final var loader = new YamlPropertySourceLoader();
+      final var resource = new ClassPathResource(MCP_CONFIG_FILE);
       final List<PropertySource<?>> sources = loader.load("mcpConfig", resource);
 
       // add after system environment to ensure system properties and env vars can override values,

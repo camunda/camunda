@@ -59,23 +59,22 @@ public abstract class AbstractProcessVariableQueryFilterES extends AbstractVaria
 
     switch (dto.getType()) {
       case STRING:
-        final StringVariableFilterDataDto stringVarDto = (StringVariableFilterDataDto) dto;
+        final var stringVarDto = (StringVariableFilterDataDto) dto;
         queryBuilder = createStringQueryBuilder(stringVarDto);
         break;
       case INTEGER:
       case DOUBLE:
       case SHORT:
       case LONG:
-        final OperatorMultipleValuesVariableFilterDataDto numericVarDto =
-            (OperatorMultipleValuesVariableFilterDataDto) dto;
+        final var numericVarDto = (OperatorMultipleValuesVariableFilterDataDto) dto;
         queryBuilder = createNumericQueryBuilder(numericVarDto);
         break;
       case DATE:
-        final DateVariableFilterDataDto dateVarDto = (DateVariableFilterDataDto) dto;
+        final var dateVarDto = (DateVariableFilterDataDto) dto;
         queryBuilder = createDateQueryBuilder(dateVarDto, timezone);
         break;
       case BOOLEAN:
-        final BooleanVariableFilterDataDto booleanVarDto = (BooleanVariableFilterDataDto) dto;
+        final var booleanVarDto = (BooleanVariableFilterDataDto) dto;
         queryBuilder = createBooleanQueryBuilder(booleanVarDto);
         break;
       default:
@@ -94,7 +93,7 @@ public abstract class AbstractProcessVariableQueryFilterES extends AbstractVaria
         createContainsOneOfTheGivenStringsQueryBuilder(dto.getName(), dto.getData().getValues());
 
     if (NOT_CONTAINS.equals(dto.getData().getOperator())) {
-      final Query.Builder builder = new Query.Builder();
+      final var builder = new Query.Builder();
       builder.bool(b -> b.mustNot(containOneOfTheGivenStrings.build()));
       return builder;
     } else {
@@ -105,7 +104,7 @@ public abstract class AbstractProcessVariableQueryFilterES extends AbstractVaria
   @Override
   protected Query.Builder createContainsOneOfTheGivenStringsQueryBuilder(
       final String variableName, final List<String> values) {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     final BoolQuery.Builder variableFilterBuilder = new BoolQuery.Builder().minimumShouldMatch("1");
 
     values.stream()
@@ -131,8 +130,8 @@ public abstract class AbstractProcessVariableQueryFilterES extends AbstractVaria
   @Override
   protected Query.Builder createContainsGivenStringQuery(
       final String variableName, final String valueToContain) {
-    final Query.Builder queryBuilder = new Query.Builder();
-    final BoolQuery.Builder containsVariableString = new BoolQuery.Builder();
+    final var queryBuilder = new Query.Builder();
+    final var containsVariableString = new BoolQuery.Builder();
 
     containsVariableString
         .must(m -> m.term(t -> t.field(getNestedVariableNameField()).value(variableName)))
@@ -160,7 +159,7 @@ public abstract class AbstractProcessVariableQueryFilterES extends AbstractVaria
             dto.getName(), dto.getType(), dto.getData().getValues());
 
     if (NOT_IN.equals(dto.getData().getOperator())) {
-      final Query.Builder builder = new Query.Builder();
+      final var builder = new Query.Builder();
       builder.bool(b -> b.mustNot(variableFilterBuilder.build()));
       return builder;
     } else {
@@ -179,12 +178,12 @@ public abstract class AbstractProcessVariableQueryFilterES extends AbstractVaria
   @Override
   protected Query.Builder createNumericQueryBuilder(
       final OperatorMultipleValuesVariableFilterDataDto dto) {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     OperatorMultipleValuesVariableFilterDataDtoUtil.validateMultipleValuesFilterDataDto(dto);
 
     final String nestedVariableValueFieldLabel = getVariableValueFieldForType(dto.getType());
     final OperatorMultipleValuesFilterDataDto data = dto.getData();
-    final BoolQuery.Builder boolQueryBuilder = new BoolQuery.Builder();
+    final var boolQueryBuilder = new BoolQuery.Builder();
     boolQueryBuilder
         .must(m -> m.term(t -> t.field(getNestedVariableNameField()).value(dto.getName())))
         .must(m -> m.term(t -> t.field(getNestedVariableTypeField()).value(dto.getType().getId())));
@@ -215,7 +214,7 @@ public abstract class AbstractProcessVariableQueryFilterES extends AbstractVaria
   @Override
   protected Query.Builder createDateQueryBuilder(
       final DateVariableFilterDataDto dto, final ZoneId timezone) {
-    final Query.Builder dateFilterBuilder = new Query.Builder();
+    final var dateFilterBuilder = new Query.Builder();
     dateFilterBuilder.bool(
         bool -> {
           if (dto.getData().isIncludeUndefined()) {
@@ -232,7 +231,7 @@ public abstract class AbstractProcessVariableQueryFilterES extends AbstractVaria
                             .build()));
           }
 
-          final BoolQuery.Builder dateValueFilterQuery = new BoolQuery.Builder();
+          final var dateValueFilterQuery = new BoolQuery.Builder();
           dateValueFilterQuery
               .must(
                   m ->
@@ -268,7 +267,7 @@ public abstract class AbstractProcessVariableQueryFilterES extends AbstractVaria
   private static Query.Builder getBuilder(final String valueToContain) {
     final String lowerCaseValue = valueToContain.toLowerCase(Locale.ENGLISH);
 
-    final Query.Builder filter = new Query.Builder();
+    final var filter = new Query.Builder();
     if (lowerCaseValue.length() > MAX_GRAM) {
       /*
         using the slow wildcard query for uncommonly large filter strings (> 10 chars)
@@ -289,7 +288,7 @@ public abstract class AbstractProcessVariableQueryFilterES extends AbstractVaria
 
   private Query.Builder createEqualsOneOrMoreValuesFilterQuery(
       final String variableName, final VariableType variableType, final List<?> values) {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     final BoolQuery.Builder variableFilterBuilder = new BoolQuery.Builder().minimumShouldMatch("1");
     final String nestedVariableNameFieldLabel = getNestedVariableNameField();
     final String nestedVariableValueFieldLabel = getVariableValueFieldForType(variableType);

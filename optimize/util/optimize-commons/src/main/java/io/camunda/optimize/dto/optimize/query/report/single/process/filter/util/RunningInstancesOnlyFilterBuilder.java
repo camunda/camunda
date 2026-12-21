@@ -29,7 +29,7 @@ public final class RunningInstancesOnlyFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final RunningInstancesOnlyFilterDto filter = new RunningInstancesOnlyFilterDto();
+    final var filter = new RunningInstancesOnlyFilterDto();
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);
     return filterBuilder;

@@ -64,7 +64,7 @@ class PhysicalTenantExporterConfigurationsTest {
 
   private Camunda resolveTenantA() {
     environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(camunda));
     return PhysicalTenantResolver.of(environment, camunda).forPhysicalTenant(TENANT);
   }
@@ -424,10 +424,10 @@ class PhysicalTenantExporterConfigurationsTest {
   }
 
   private static Camunda camundaWithExporters(final String... exporterIds) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final Map<String, Exporter> exporters = new HashMap<>();
     for (final String id : exporterIds) {
-      final Exporter exporter = new Exporter();
+      final var exporter = new Exporter();
       exporter.setClassName("com.acme." + id);
       exporters.put(id, exporter);
     }

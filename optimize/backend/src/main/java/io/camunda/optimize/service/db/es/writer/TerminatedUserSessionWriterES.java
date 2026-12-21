@@ -54,7 +54,7 @@ public class TerminatedUserSessionWriterES extends TerminatedUserSessionWriter {
 
   @Override
   protected void performDeleteTerminatedUserSessionOlderThan(final OffsetDateTime timestamp) {
-    final Query filterQuery =
+    final var filterQuery =
         Query.of(
             b ->
                 b.bool(

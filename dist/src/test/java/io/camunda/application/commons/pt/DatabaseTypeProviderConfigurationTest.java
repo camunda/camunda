@@ -66,14 +66,14 @@ class DatabaseTypeProviderConfigurationTest {
     // given the default tenant on elasticsearch and a second, explicitly-declared tenant on
     // opensearch (both document-store types, so the cross-tenant homogeneity validation permits
     // the mix)
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.elasticsearch);
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     final String base = "camunda.physical-tenants." + TENANT_A + ".";
     environment.setProperty(base + "data.secondary-storage.type", "opensearch");
     environment.setProperty(
         base + "security.initialization.default-roles.admin.users[0]", TENANT_A + "-admin");
-    final PhysicalTenantResolver resolver = PhysicalTenantResolver.of(environment, camunda);
+    final var resolver = PhysicalTenantResolver.of(environment, camunda);
 
     // when
     final var databaseTypeProvider =
@@ -95,10 +95,9 @@ class DatabaseTypeProviderConfigurationTest {
 
   private static Function<String, DatabaseType> databaseTypeProviderFor(
       final SecondaryStorageType secondaryStorageType) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(secondaryStorageType);
-    final PhysicalTenantResolver resolver =
-        PhysicalTenantResolver.of(new MockEnvironment(), camunda);
+    final var resolver = PhysicalTenantResolver.of(new MockEnvironment(), camunda);
     return new DatabaseTypeProviderConfiguration().databaseTypeProvider(resolver);
   }
 }

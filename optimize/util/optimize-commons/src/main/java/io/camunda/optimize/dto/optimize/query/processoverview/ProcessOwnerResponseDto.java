@@ -47,7 +47,7 @@ public class ProcessOwnerResponseDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessOwnerResponseDto that = (ProcessOwnerResponseDto) o;
+    final var that = (ProcessOwnerResponseDto) o;
     return Objects.equals(id, that.id) && Objects.equals(name, that.name);
   }
 

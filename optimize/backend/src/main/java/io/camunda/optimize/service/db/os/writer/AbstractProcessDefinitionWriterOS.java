@@ -39,7 +39,7 @@ public abstract class AbstractProcessDefinitionWriterOS {
       final ProcessDefinitionOptimizeDto processDefinitionDto) {
     final Script updateScript = createUpdateScript(processDefinitionDto);
 
-    final UpdateOperation<ProcessDefinitionOptimizeDto> request =
+    final var request =
         new UpdateOperation.Builder<ProcessDefinitionOptimizeDto>()
             .id(processDefinitionDto.getId())
             .script(updateScript)

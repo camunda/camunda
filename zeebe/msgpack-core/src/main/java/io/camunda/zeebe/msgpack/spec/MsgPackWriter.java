@@ -319,7 +319,7 @@ public final class MsgPackWriter {
   public int writeFloat(final double value) {
     final int previousOffset = offset;
 
-    final float floatValue = (float) value;
+    final var floatValue = (float) value;
 
     if ((double) floatValue == value) {
       buffer.putByte(offset, FLOAT32);

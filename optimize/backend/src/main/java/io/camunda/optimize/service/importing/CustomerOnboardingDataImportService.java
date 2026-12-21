@@ -81,7 +81,7 @@ public class CustomerOnboardingDataImportService {
     try (final InputStream customerOnboardingDefinition =
         getClass().getClassLoader().getResourceAsStream(processDefinition)) {
       if (customerOnboardingDefinition != null) {
-        final String result =
+        final var result =
             new String(customerOnboardingDefinition.readAllBytes(), StandardCharsets.UTF_8);
         final ProcessDefinitionOptimizeDto processDefinitionDto =
             objectMapper.readValue(result, ProcessDefinitionOptimizeDto.class);
@@ -115,13 +115,13 @@ public class CustomerOnboardingDataImportService {
       try (final InputStream customerOnboardingProcessInstances =
           getClass().getClassLoader().getResourceAsStream(pathToProcessInstances)) {
         if (customerOnboardingProcessInstances != null) {
-          final String result =
+          final var result =
               new String(customerOnboardingProcessInstances.readAllBytes(), StandardCharsets.UTF_8);
           final List<ProcessInstanceDto> rawProcessInstanceDtos =
               objectMapper.readValue(result, new TypeReference<>() {});
           for (final ProcessInstanceDto processInstance : rawProcessInstanceDtos) {
             if (processInstance != null) {
-              final Optional<Long> processInstanceDuration =
+              final var processInstanceDuration =
                   Optional.ofNullable(processInstance.getDuration());
               if (processInstance.getProcessDefinitionKey() != null
                   && (processInstanceDuration.isEmpty() || processInstanceDuration.get() >= 0)) {

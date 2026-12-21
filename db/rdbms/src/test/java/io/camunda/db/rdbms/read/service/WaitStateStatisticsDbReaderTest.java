@@ -32,9 +32,8 @@ class WaitStateStatisticsDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final WaitStateStatisticsQuery query =
-        new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
@@ -48,9 +47,8 @@ class WaitStateStatisticsDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsEmpty() {
-    final WaitStateStatisticsQuery query =
-        new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var result = reader.aggregate(query, resourceAccessChecks);
@@ -61,8 +59,7 @@ class WaitStateStatisticsDbReaderTest {
 
   @Test
   void shouldPassAuthorizationFiltersToMapper() {
-    final WaitStateStatisticsQuery query =
-        new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
+    final var query = new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
     final var authorizedResourceIds = List.of("process-definition-1", "process-definition-2");
     final var authorizedTenantIds = List.of("tenant-1", "tenant-2");
     final var dbQuery =
@@ -72,7 +69,7 @@ class WaitStateStatisticsDbReaderTest {
             new WaitStateStatisticsEntity("task-a", 2L),
             new WaitStateStatisticsEntity("task-b", 1L));
     when(waitStateMapper.waitStateStatistics(dbQuery)).thenReturn(expected);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(
@@ -90,14 +87,13 @@ class WaitStateStatisticsDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenNotAuthorizedForResource() {
-    final WaitStateStatisticsQuery query =
-        new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
+    final var query = new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
     final var authorizedResourceIds = List.of("unauthorized-process-definition");
     final var authorizedTenantIds = List.of("tenant-1");
     final var dbQuery =
         new WaitStateStatisticsDbQuery(query.filter(), authorizedResourceIds, authorizedTenantIds);
     when(waitStateMapper.waitStateStatistics(dbQuery)).thenReturn(List.of());
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(
@@ -115,14 +111,13 @@ class WaitStateStatisticsDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenNotAuthorizedForTenant() {
-    final WaitStateStatisticsQuery query =
-        new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
+    final var query = new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
     final var authorizedResourceIds = List.of("process-definition-1");
     final var authorizedTenantIds = List.of("unauthorized-tenant");
     final var dbQuery =
         new WaitStateStatisticsDbQuery(query.filter(), authorizedResourceIds, authorizedTenantIds);
     when(waitStateMapper.waitStateStatistics(dbQuery)).thenReturn(List.of());
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(
@@ -140,8 +135,7 @@ class WaitStateStatisticsDbReaderTest {
 
   @Test
   void shouldReturnStatistics() {
-    final WaitStateStatisticsQuery query =
-        new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
+    final var query = new WaitStateStatisticsQuery(new WaitStateStatisticsFilter(123L));
     final var dbQuery = new WaitStateStatisticsDbQuery(query.filter(), List.of(), List.of());
     final var expected =
         List.of(

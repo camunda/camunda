@@ -33,27 +33,27 @@ class CamundaDocumentStoreConfigurationLoaderTest {
   @Test
   void shouldLoadStoresFromUnifiedConfiguration() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getDocument().setDefaultStoreId("aws1");
     camunda.getDocument().setThreadPoolSize(10);
 
-    final Document.AwsStore awsStore = new Document.AwsStore();
+    final var awsStore = new Document.AwsStore();
     awsStore.setBucketName("docs");
     awsStore.setBucketPath("prod/");
     awsStore.setBucketTtl(30L);
     camunda.getDocument().getAws().put("aws1", awsStore);
 
-    final Document.GcpStore gcpStore = new Document.GcpStore();
+    final var gcpStore = new Document.GcpStore();
     gcpStore.setBucketName("gcp-docs");
     gcpStore.setPrefix("temp/");
     camunda.getDocument().getGcp().put("gcp1", gcpStore);
 
-    final Document.AzureStore azureStore = new Document.AzureStore();
+    final var azureStore = new Document.AzureStore();
     azureStore.setContainerName("container");
     azureStore.setEndpoint("https://account.blob.core.windows.net");
     camunda.getDocument().getAzure().put("az1", azureStore);
 
-    final Document.LocalStore localStore = new Document.LocalStore();
+    final var localStore = new Document.LocalStore();
     localStore.setPath("/var/camunda/documents");
     camunda.getDocument().getLocal().put("local1", localStore);
 
@@ -150,8 +150,8 @@ class CamundaDocumentStoreConfigurationLoaderTest {
   @Test
   void shouldOmitNullUnifiedFieldsFromStoreProperties() {
     // given
-    final Camunda camunda = new Camunda();
-    final Document.AwsStore awsStore = new Document.AwsStore();
+    final var camunda = new Camunda();
+    final var awsStore = new Document.AwsStore();
     awsStore.setBucketName("my-bucket");
     camunda.getDocument().getAws().put("s3", awsStore);
 
@@ -176,10 +176,10 @@ class CamundaDocumentStoreConfigurationLoaderTest {
   @Test
   void shouldPreferUnifiedConfigurationOverLegacy() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getDocument().setDefaultStoreId("aws1");
     camunda.getDocument().setThreadPoolSize(12);
-    final Document.AwsStore awsStore = new Document.AwsStore();
+    final var awsStore = new Document.AwsStore();
     awsStore.setBucketName("new-bucket");
     camunda.getDocument().getAws().put("aws1", awsStore);
 
@@ -224,10 +224,10 @@ class CamundaDocumentStoreConfigurationLoaderTest {
   @Test
   void shouldPreferResolvedTenantValuesWithoutRootUnifiedProperties() {
     // given
-    final Camunda tenantConfig = new Camunda();
+    final var tenantConfig = new Camunda();
     tenantConfig.getDocument().setDefaultStoreId("aws");
     tenantConfig.getDocument().setThreadPoolSize(12);
-    final Document.AwsStore awsStore = new Document.AwsStore();
+    final var awsStore = new Document.AwsStore();
     awsStore.setBucketPath("documents/tenanta");
     tenantConfig.getDocument().getAws().put("aws", awsStore);
 

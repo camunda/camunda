@@ -117,7 +117,7 @@ class DecisionEvaluationAuditLogTransformerTest {
   @Test
   void shouldExtractDecisionEvaluationKeyFromSingleEvaluatedDecision() {
     // given
-    final ImmutableEvaluatedDecisionValue evaluatedDecision =
+    final var evaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionKey(999L)
@@ -149,7 +149,7 @@ class DecisionEvaluationAuditLogTransformerTest {
   @Test
   void shouldReadEvaluatedDecisionsOnce() {
     // given - getEvaluatedDecisions() copies every decision on each call in the broker
-    final ImmutableEvaluatedDecisionValue evaluatedDecision =
+    final var evaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionKey(999L)
@@ -180,21 +180,21 @@ class DecisionEvaluationAuditLogTransformerTest {
   @Test
   void shouldExtractDecisionEvaluationKeyFromFirstOfMultipleEvaluatedDecisions() {
     // given
-    final ImmutableEvaluatedDecisionValue firstDecision =
+    final var firstDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionKey(111L)
             .withDecisionEvaluationInstanceKey("111-1")
             .build();
 
-    final ImmutableEvaluatedDecisionValue secondDecision =
+    final var secondDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionKey(222L)
             .withDecisionEvaluationInstanceKey("222-1")
             .build();
 
-    final ImmutableEvaluatedDecisionValue thirdDecision =
+    final var thirdDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionKey(333L)
@@ -226,7 +226,7 @@ class DecisionEvaluationAuditLogTransformerTest {
   @Test
   void shouldHandleEmptyDecisionEvaluationInstanceKey() {
     // given
-    final ImmutableEvaluatedDecisionValue evaluatedDecision =
+    final var evaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionKey(999L)
@@ -258,14 +258,14 @@ class DecisionEvaluationAuditLogTransformerTest {
   @Test
   void shouldTakeFirstDecisionEvaluationWithNonEmptyInstanceKey() {
     // given
-    final ImmutableEvaluatedDecisionValue firstEvaluatedDecision =
+    final var firstEvaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionKey(777L)
             .withDecisionEvaluationInstanceKey("")
             .build();
 
-    final ImmutableEvaluatedDecisionValue secondEvaluatedDecision =
+    final var secondEvaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionKey(888L)

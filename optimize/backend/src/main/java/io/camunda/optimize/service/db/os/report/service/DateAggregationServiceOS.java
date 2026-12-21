@@ -339,7 +339,7 @@ public class DateAggregationServiceOS extends DateAggregationService {
       // the last bucket
       final ZonedDateTime end = isLast ? nextStart.plus(1, ChronoUnit.MILLIS) : nextStart;
 
-      final DateRangeExpression range =
+      final var range =
           new DateRangeExpression.Builder()
               .key(dateTimeFormatter.format(start))
               .from(fieldDateMath(dateTimeFormatter.format(start)))
@@ -351,7 +351,7 @@ public class DateAggregationServiceOS extends DateAggregationService {
     } while (start.isBefore(max));
 
     final String aggregationName = context.getDateAggregationName().orElse(DATE_AGGREGATION);
-    final Aggregation rangeAgg =
+    final var rangeAgg =
         new Aggregation.Builder()
             .aggregations(context.getSubAggregations())
             .dateRange(

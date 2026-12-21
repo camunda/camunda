@@ -146,7 +146,7 @@ class ProcessGroupByAgentFlowNodeInterpreterESTest {
   @SuppressWarnings("unchecked")
   void shouldExtractNestedFlowNodeBucketsAndDelegateMappingToHelper() {
     // given a nested sterms aggregation with two flow-node buckets, and a helper that maps them
-    final List<CompositeCommandResult.GroupByResult> mappedGroups =
+    final var mappedGroups =
         List.of(
             CompositeCommandResult.GroupByResult.createGroupByResult("task-a", "Task A", List.of()),
             CompositeCommandResult.GroupByResult.createGroupByResult(
@@ -163,7 +163,7 @@ class ProcessGroupByAgentFlowNodeInterpreterESTest {
         .thenReturn(Map.of(AGENT_INSTANCES_AGG, nestedStringTermsAggregate("task-a", "task-b")));
 
     // when
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.TOOL_CALLS);
     underTest.addQueryResult(result, response, context);
 
@@ -201,7 +201,7 @@ class ProcessGroupByAgentFlowNodeInterpreterESTest {
         .thenReturn(Map.of("someOtherAgg", Aggregate.of(a -> a.sum(s -> s.value(1.0)))));
 
     // when
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.TOOL_CALLS);
     underTest.addQueryResult(result, response, context);
 
@@ -231,7 +231,7 @@ class ProcessGroupByAgentFlowNodeInterpreterESTest {
                 FLOW_NODE_INSTANCES_AGG, nestedFlowNodeInstanceTermsAggregate("tool-a", "tool-b")));
 
     // when
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.TOOL_CALLS);
     underTest.addQueryResult(result, response, context);
 
@@ -263,7 +263,7 @@ class ProcessGroupByAgentFlowNodeInterpreterESTest {
     when(response.aggregations()).thenReturn(Map.of());
 
     // when
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.TOOL_CALLS);
     underTest.addQueryResult(result, response, context);
 

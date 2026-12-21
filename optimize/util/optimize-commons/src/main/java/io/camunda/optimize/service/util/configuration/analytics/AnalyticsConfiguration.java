@@ -74,7 +74,7 @@ public class AnalyticsConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AnalyticsConfiguration that = (AnalyticsConfiguration) o;
+    final var that = (AnalyticsConfiguration) o;
     return Objects.equals(mixpanel, that.mixpanel) && Objects.equals(osano, that.osano);
   }
 

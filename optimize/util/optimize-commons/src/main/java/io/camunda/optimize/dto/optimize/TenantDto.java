@@ -64,7 +64,7 @@ public class TenantDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TenantDto that = (TenantDto) o;
+    final var that = (TenantDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(engine, that.engine);

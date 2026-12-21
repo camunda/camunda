@@ -257,7 +257,7 @@ final class GeneratedOpsTest {
   void shouldOperateThroughTheOpsInstance() throws Exception {
     // given the ops instance, which code that is generic in the type uses
     @SuppressWarnings("unchecked")
-    final MsgpackOps<Recyclable> ops =
+    final var ops =
         (MsgpackOps<Recyclable>) compiled.load("sample.SampleOps").getField("INSTANCE").get(null);
     final var source = (Recyclable) read(message(0));
     final var target = (Recyclable) instance();

@@ -60,7 +60,7 @@ public class ConflictResponseDto extends ErrorResponseDto {
     if (!super.equals(o)) {
       return false;
     }
-    final ConflictResponseDto that = (ConflictResponseDto) o;
+    final var that = (ConflictResponseDto) o;
     return Objects.equals(conflictedItems, that.conflictedItems);
   }
 

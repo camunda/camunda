@@ -75,7 +75,7 @@ final class BackupUploadIT {
 
   public S3BackupStore buildBackupStore(
       final int parallelUploadsLimit, final Duration connectionAcquisitionTimeout) {
-    final S3BackupConfig backupConfig =
+    final var backupConfig =
         new Builder()
             .withBucketName(BUCKET_NAME)
             .withBasePath(RandomStringUtils.randomAlphabetic(10).toLowerCase())

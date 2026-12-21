@@ -89,7 +89,7 @@ public class PhysicalTenantWebSessionUnprotectedApiIT {
   void shouldRecognizeAndInvalidatePhysicalTenantScopedSessionOnUnprotectedApiChain()
       throws Exception {
     final String base = CAMUNDA.restAddress().toString().replaceAll("/+$", "");
-    final URI tenantRoot = URI.create(base + "/physical-tenants/" + TENANT_A + "/");
+    final var tenantRoot = URI.create(base + "/physical-tenants/" + TENANT_A + "/");
     try (final var loggedIn =
         new TestWebappClient(tenantRoot).logIn(DEFAULT_USER_USERNAME, DEFAULT_USER_PASSWORD)) {
       // given/when — a session created via the tenant-scoped /login

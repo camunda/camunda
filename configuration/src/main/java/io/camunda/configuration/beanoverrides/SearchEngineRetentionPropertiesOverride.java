@@ -47,7 +47,7 @@ public class SearchEngineRetentionPropertiesOverride {
   @Bean
   @Primary
   public SearchEngineRetentionProperties searchEngineRetentionProperties() {
-    final SearchEngineRetentionProperties override = new SearchEngineRetentionProperties();
+    final var override = new SearchEngineRetentionProperties();
     BeanUtils.copyProperties(legacySearchEngineRetentionProperties, override);
     applyTo(unifiedConfiguration.getCamunda(), override);
     return override;

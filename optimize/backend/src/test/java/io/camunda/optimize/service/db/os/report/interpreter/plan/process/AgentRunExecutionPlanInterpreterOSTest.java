@@ -35,7 +35,7 @@ class AgentRunExecutionPlanInterpreterOSTest {
   @Test
   void shouldScopeDefinitionOnAgentRunFieldsRatherThanProcessInstanceIndex() {
     // given
-    final AgentRunExecutionPlanInterpreterOS underTest =
+    final var underTest =
         new AgentRunExecutionPlanInterpreterOS(
             mock(ProcessDefinitionReader.class),
             null,
@@ -43,8 +43,7 @@ class AgentRunExecutionPlanInterpreterOSTest {
             null,
             null,
             mock(AgentDefinitionReader.class));
-    final ReportDataDefinitionDto definition =
-        new ReportDataDefinitionDto("invoice-process", List.of("tenant-a"));
+    final var definition = new ReportDataDefinitionDto("invoice-process", List.of("tenant-a"));
 
     try (final MockedStatic<DefinitionQueryUtilOS> util =
         mockStatic(DefinitionQueryUtilOS.class, CALLS_REAL_METHODS)) {

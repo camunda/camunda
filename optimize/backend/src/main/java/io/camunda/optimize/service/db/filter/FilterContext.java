@@ -33,7 +33,7 @@ public final class FilterContext {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FilterContext that = (FilterContext) o;
+    final var that = (FilterContext) o;
     return userTaskReport == that.userTaskReport && Objects.equals(timezone, that.timezone);
   }
 

@@ -447,7 +447,7 @@ final class OpensearchAuditLogArchiverRepositoryIT {
             .build();
       }
 
-      final URI uri = URI.create(SEARCH_DB.osUrl());
+      final var uri = URI.create(SEARCH_DB.osUrl());
       final SdkHttpClient httpClient =
           ApacheHttpClient.builder().socketTimeout(getAwsSocketTimeout()).build();
       final Region region = new DefaultAwsRegionProviderChain().getRegion();

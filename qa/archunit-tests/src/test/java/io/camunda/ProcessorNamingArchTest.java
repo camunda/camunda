@@ -182,7 +182,7 @@ public final class ProcessorNamingArchTest {
 
                   private static String toPascal(final String enumName) {
                     final String[] parts = enumName.toLowerCase(Locale.ROOT).split("_");
-                    final StringBuilder sb = new StringBuilder();
+                    final var sb = new StringBuilder();
                     for (final String p : parts) {
                       if (p.isEmpty()) {
                         continue;

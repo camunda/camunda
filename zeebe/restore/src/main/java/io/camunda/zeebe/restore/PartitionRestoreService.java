@@ -795,7 +795,7 @@ public class PartitionRestoreService {
   private PersistedSnapshot installSnapshot(
       final String snapshotId, final Map<String, Path> files) {
     @SuppressWarnings("resource")
-    final FileBasedSnapshotStore snapshotStore =
+    final var snapshotStore =
         new FileBasedSnapshotStore(
             brokerId,
             partition.id(),

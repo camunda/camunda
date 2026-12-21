@@ -35,7 +35,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetElectionTimeout() {
     // given
-    final Duration expected = Duration.ofSeconds(15);
+    final var expected = Duration.ofSeconds(15);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getCluster().setElectionTimeout(expected);
 
@@ -49,7 +49,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetHeartbeatInterval() {
     // given
-    final Duration expected = Duration.ofSeconds(10);
+    final var expected = Duration.ofSeconds(10);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getCluster().setHeartbeatInterval(expected);
 
@@ -63,7 +63,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetRaftRequestTimeout() {
     // given
-    final Duration expected = Duration.ofSeconds(17);
+    final var expected = Duration.ofSeconds(17);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getRaft().setRequestTimeout(expected);
 
@@ -105,8 +105,8 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldUseConfiguredRequestTimeoutOverElectionTimeout() {
     // given
-    final Duration electionTimeout = Duration.ofMillis(500);
-    final Duration requestTimeout = Duration.ofSeconds(3);
+    final var electionTimeout = Duration.ofMillis(500);
+    final var requestTimeout = Duration.ofSeconds(3);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getCluster().setElectionTimeout(electionTimeout);
     brokerCfg.getExperimental().getRaft().setRequestTimeout(requestTimeout);
@@ -121,7 +121,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetRaftSnapshotRequestTimeout() {
     // given
-    final Duration expected = Duration.ofSeconds(15);
+    final var expected = Duration.ofSeconds(15);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getRaft().setSnapshotRequestTimeout(expected);
 
@@ -150,7 +150,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetRaftConfigurationChangeTimeout() {
     // given
-    final Duration expected = Duration.ofSeconds(15);
+    final var expected = Duration.ofSeconds(15);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getRaft().setConfigurationChangeTimeout(expected);
 
@@ -164,7 +164,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetRaftMaxQuorumResponseTimeout() {
     // given
-    final Duration expected = Duration.ofSeconds(13);
+    final var expected = Duration.ofSeconds(13);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getRaft().setMaxQuorumResponseTimeout(expected);
 
@@ -192,7 +192,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetMaxAppendBatchSize() {
     // given
-    final DataSize expected = DataSize.ofMegabytes(123);
+    final var expected = DataSize.ofMegabytes(123);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().setMaxAppendBatchSize(expected);
 

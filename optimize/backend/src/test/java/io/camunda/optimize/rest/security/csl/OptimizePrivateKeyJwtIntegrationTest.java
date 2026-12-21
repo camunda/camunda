@@ -122,7 +122,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
     runner()
         .run(
             ctx -> {
-              final Browser browser = new Browser(securityFilter(ctx));
+              final var browser = new Browser(securityFilter(ctx));
 
               // when
               final MockHttpServletResponse callback = browser.login(3600);
@@ -142,7 +142,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
     runner()
         .run(
             ctx -> {
-              final Browser browser = new Browser(securityFilter(ctx));
+              final var browser = new Browser(securityFilter(ctx));
               browser.login(1);
 
               // when the token expires after 1 s, the next request refreshes it. CSL applies no
@@ -229,7 +229,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
   }
 
   private static String idToken(final String nonce) throws Exception {
-    final Date now = new Date();
+    final var now = new Date();
     final JWTClaimsSet.Builder claims =
         new JWTClaimsSet.Builder()
             .issuer(idp.issuerUri())
@@ -240,7 +240,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
     if (nonce != null) {
       claims.claim("nonce", nonce);
     }
-    final SignedJWT jwt =
+    final var jwt =
         new SignedJWT(
             new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(idp.kid()).build(), claims.build());
     jwt.sign(idp.signer());
@@ -349,8 +349,8 @@ class OptimizePrivateKeyJwtIntegrationTest {
     }
 
     MockHttpServletResponse get(final String uri) throws Exception {
-      final URI parsed = URI.create(uri);
-      final MockHttpServletRequest request = new MockHttpServletRequest("GET", parsed.getPath());
+      final var parsed = URI.create(uri);
+      final var request = new MockHttpServletRequest("GET", parsed.getPath());
       if (parsed.getQuery() != null) {
         request.setQueryString(parsed.getQuery());
         UriComponentsBuilder.fromUriString(uri)
@@ -364,7 +364,7 @@ class OptimizePrivateKeyJwtIntegrationTest {
       if (session != null) {
         request.setSession(session);
       }
-      final MockHttpServletResponse response = new MockHttpServletResponse();
+      final var response = new MockHttpServletResponse();
 
       securityFilter.doFilter(request, response, new MockFilterChain());
 

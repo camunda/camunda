@@ -34,7 +34,7 @@ public final class BrokerFetchResourceRequest extends BrokerExecuteCommand<Resou
 
   @Override
   protected ResourceRecord toResponseDto(final DirectBuffer buffer) {
-    final ResourceRecord responseDto = new ResourceRecord();
+    final var responseDto = new ResourceRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

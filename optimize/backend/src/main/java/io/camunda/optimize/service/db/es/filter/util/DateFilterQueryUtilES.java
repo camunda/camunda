@@ -78,7 +78,7 @@ public final class DateFilterQueryUtilES {
       return Optional.empty();
     }
 
-    final Builder db = new Builder();
+    final var db = new Builder();
     db.field(dateField);
     if (end != null) {
       final OffsetDateTime endDateWithCorrectTimezone =
@@ -91,7 +91,7 @@ public final class DateFilterQueryUtilES {
       db.gte(FORMATTER.format(startDateWithCorrectTimezone));
     }
     db.format(OPTIMIZE_DATE_FORMAT);
-    final RangeQuery.Builder builder = new RangeQuery.Builder();
+    final var builder = new RangeQuery.Builder();
     builder.date(db.build());
     return Optional.of(builder.build());
   }
@@ -102,7 +102,7 @@ public final class DateFilterQueryUtilES {
       return Optional.empty();
     }
 
-    final DateRangeQuery.Builder builder = new DateRangeQuery.Builder();
+    final var builder = new DateRangeQuery.Builder();
     builder.field(dateField);
     final OffsetDateTime now = LocalDateUtil.getCurrentTimeWithTimezone(timezone);
     builder.lte(FORMATTER.format(now));
@@ -120,7 +120,7 @@ public final class DateFilterQueryUtilES {
             startDto.getValue(), ChronoUnit.valueOf(startDto.getUnit().getId().toUpperCase()));
     builder.gte(FORMATTER.format(dateBeforeGivenFilter));
     builder.format(OPTIMIZE_DATE_FORMAT);
-    final RangeQuery.Builder queryDate = new RangeQuery.Builder();
+    final var queryDate = new RangeQuery.Builder();
     queryDate.date(builder.build());
     return Optional.of(queryDate);
   }
@@ -131,8 +131,8 @@ public final class DateFilterQueryUtilES {
       return Optional.empty();
     }
 
-    final RangeQuery.Builder queryDate = new RangeQuery.Builder();
-    final DateRangeQuery.Builder builder = new DateRangeQuery.Builder();
+    final var queryDate = new RangeQuery.Builder();
+    final var builder = new DateRangeQuery.Builder();
     builder.field(dateField);
     final OffsetDateTime now = LocalDateUtil.getCurrentTimeWithTimezone(timezone);
     if (startDto.getValue() == 0) {

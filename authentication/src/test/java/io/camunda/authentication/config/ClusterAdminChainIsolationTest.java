@@ -86,7 +86,7 @@ public class ClusterAdminChainIsolationTest extends AbstractWebSecurityConfigTes
     securityContext.setAuthentication(
         UsernamePasswordAuthenticationToken.authenticated(
             TestUserDetailsService.DEMO_USERNAME, null, List.of()));
-    final MockHttpSession session = new MockHttpSession();
+    final var session = new MockHttpSession();
     session.setAttribute(
         HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, securityContext);
 
@@ -185,7 +185,7 @@ public class ClusterAdminChainIsolationTest extends AbstractWebSecurityConfigTes
   }
 
   private static HttpHeaders basicAuth(final String username, final String password) {
-    final HttpHeaders headers = new HttpHeaders();
+    final var headers = new HttpHeaders();
     headers.add(
         HttpHeaders.AUTHORIZATION,
         "Basic "

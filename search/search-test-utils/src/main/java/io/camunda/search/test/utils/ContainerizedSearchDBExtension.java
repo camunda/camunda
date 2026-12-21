@@ -174,7 +174,7 @@ public class ContainerizedSearchDBExtension extends SearchDBExtension {
       try {
         if (containerAndClient == null) {
           final var container = containerSupplier.get();
-          final StartupLogRecorder logRecorder = new StartupLogRecorder();
+          final var logRecorder = new StartupLogRecorder();
           container.withLogConsumer(logRecorder);
           boolean startSucceeded = false;
           try {

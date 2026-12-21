@@ -232,7 +232,7 @@ public class CompatibilityTestExtension
 
     // Configure database connection using the configurator
     final String databaseUrl = getDatabaseUrl();
-    final CompatibilityTestDatabaseConfigurator dbConfigurator =
+    final var dbConfigurator =
         new CompatibilityTestDatabaseConfigurator(
             testPrefix, databaseType, databaseUrl, !"SNAPSHOT".equals(version));
 
@@ -506,7 +506,7 @@ public class CompatibilityTestExtension
           if (predicate.test(field)) {
             field.setAccessible(true);
             @SuppressWarnings("unchecked")
-            final T instance = (T) field.get(null);
+            final var instance = (T) field.get(null);
             instances.add(instance);
           }
         } catch (final Exception ex) {

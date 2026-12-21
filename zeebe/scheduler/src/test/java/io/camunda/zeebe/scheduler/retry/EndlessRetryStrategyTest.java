@@ -30,7 +30,7 @@ public final class EndlessRetryStrategyTest {
 
   @Before
   public void setUp() {
-    final ControllableActor actor = new ControllableActor();
+    final var actor = new ControllableActor();
     actorControl = actor.getActor();
     retryStrategy = new EndlessRetryStrategy(actorControl);
 
@@ -40,7 +40,7 @@ public final class EndlessRetryStrategyTest {
   @Test
   public void shouldRunUntilDone() throws Exception {
     // given
-    final AtomicInteger count = new AtomicInteger(0);
+    final var count = new AtomicInteger(0);
 
     // when
     actorControl.run(
@@ -59,7 +59,7 @@ public final class EndlessRetryStrategyTest {
   @Test
   public void shouldStopWhenAbortConditionReturnsTrue() throws Exception {
     // given
-    final AtomicInteger count = new AtomicInteger(0);
+    final var count = new AtomicInteger(0);
 
     // when
     actorControl.run(
@@ -79,7 +79,7 @@ public final class EndlessRetryStrategyTest {
   @Test
   public void shouldRetryOnExceptionAndAbortWhenConditionReturnsTrue() throws Exception {
     // given
-    final AtomicInteger count = new AtomicInteger(0);
+    final var count = new AtomicInteger(0);
 
     // when
     actorControl.run(
@@ -103,8 +103,8 @@ public final class EndlessRetryStrategyTest {
   @Test
   public void shouldRetryOnException() throws Exception {
     // given
-    final AtomicInteger count = new AtomicInteger(0);
-    final AtomicBoolean toggle = new AtomicBoolean(false);
+    final var count = new AtomicInteger(0);
+    final var toggle = new AtomicBoolean(false);
 
     // when
     actorControl.run(

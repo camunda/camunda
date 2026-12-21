@@ -177,7 +177,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
   private static Optional<Integer> taskProgress(final GetTasksResponse taskResponse) {
     try {
       final Status status = taskResponse.task().status();
-      final int progress =
+      final var progress =
           (int)
               Math.round(
                   (status.updated() + status.deleted() + status.created() + status.noops())
@@ -355,7 +355,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
 
   @Override
   public Set<String> getAllIndicesForAlias(final String aliasName) {
-    final GetAliasRequest aliasesRequest = new GetAliasRequest.Builder().name(aliasName).build();
+    final var aliasesRequest = new GetAliasRequest.Builder().name(aliasName).build();
     try {
       return openSearchClient.indices().getAlias(aliasesRequest).result().keySet();
     } catch (final OpenSearchException e) {
@@ -377,7 +377,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
 
   @Override
   public boolean triggerRollover(final String indexAliasName, final int maxIndexSizeGB) {
-    final RolloverRequest rolloverRequest =
+    final var rolloverRequest =
         new RolloverRequest.Builder()
             .alias(convertToPrefixedAliasName(indexAliasName))
             .conditions(new RolloverConditions.Builder().maxSize(maxIndexSizeGB + GB_UNIT).build())
@@ -416,7 +416,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
 
   @Override
   public long countWithoutPrefix(final String unprefixedIndex) {
-    final CountRequest request = new CountRequest.Builder().index(unprefixedIndex).build();
+    final var request = new CountRequest.Builder().index(unprefixedIndex).build();
     final int maxNumberOfRetries = 10;
     final int waitIntervalMillis = 3000;
     try {
@@ -680,7 +680,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
   }
 
   public final GetAliasResponse getAlias(final String indexNamePattern) throws IOException {
-    final GetAliasRequest getAliasesRequest =
+    final var getAliasesRequest =
         new GetAliasRequest.Builder().index(convertToPrefixedAliasName(indexNamePattern)).build();
     return getAlias(getAliasesRequest);
   }
@@ -1112,7 +1112,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
   }
 
   public void waitUntilTaskIsFinished(final String taskId, final String taskItemIdentifier) {
-    final BackoffCalculator backoffCalculator = new BackoffCalculator(1000, 10);
+    final var backoffCalculator = new BackoffCalculator(1000, 10);
     boolean finished = false;
     int progress = -1;
     while (!finished) {

@@ -114,7 +114,7 @@ class AuditLogPhysicalTenantTest {
   }
 
   private PhysicalTenantResolver newResolver() {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(camunda));
     return PhysicalTenantResolver.of(environment, camunda);
   }

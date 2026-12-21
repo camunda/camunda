@@ -22,7 +22,7 @@ public class RoutingStateConverterTest {
 
   @Test
   void shouldConvertAllPartitionsHandling() {
-    final ScaleRecord record = new ScaleRecord();
+    final var record = new ScaleRecord();
     record.setDesiredPartitionCount(3);
     record.setRedistributedPartitions(List.of(1, 2, 3));
     record.setMessageCorrelationPartitions(2);
@@ -39,7 +39,7 @@ public class RoutingStateConverterTest {
 
   @Test
   void shouldConvertActivePartitionsHandling() {
-    final ScaleRecord record = new ScaleRecord();
+    final var record = new ScaleRecord();
     record.setDesiredPartitionCount(5);
     record.setRedistributedPartitions(List.of(1, 2, 3));
     record.setMessageCorrelationPartitions(3);
@@ -47,8 +47,7 @@ public class RoutingStateConverterTest {
     final RoutingState state = RoutingStateConverter.fromScaleRecord(record);
 
     assertThat(state.requestHandling()).isInstanceOf(RequestHandling.ActivePartitions.class);
-    final RequestHandling.ActivePartitions active =
-        (RequestHandling.ActivePartitions) state.requestHandling();
+    final var active = (RequestHandling.ActivePartitions) state.requestHandling();
     assertThat(active.activePartitions().size()).isEqualTo(3);
     assertThat(active.inactivePartitions()).containsExactlyInAnyOrder(4, 5);
     assertThat(state.messageCorrelation()).isInstanceOf(MessageCorrelation.HashMod.class);

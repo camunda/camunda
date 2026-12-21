@@ -122,7 +122,7 @@ public class DefinitionReaderES implements DefinitionReader {
     if (type == null || key == null) {
       return Optional.empty();
     }
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b -> {
           b.must(m -> m.term(t -> t.field(DEFINITION_KEY).value(key)))
@@ -138,7 +138,7 @@ public class DefinitionReaderES implements DefinitionReader {
   public List<DefinitionWithTenantIdsDto> getFullyImportedDefinitionsWithTenantIds(
       final DefinitionType type, final Set<String> keys, final Set<String> tenantIds) {
 
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b -> {
           b.minimumShouldMatch("1")
@@ -213,12 +213,11 @@ public class DefinitionReaderES implements DefinitionReader {
         (map) -> {
           // 2.2 group by name (should only be one)
           // Name NAME_AGGREGATION
-          final TermsAggregation nameAggregation =
-              TermsAggregation.of(b -> b.field(DEFINITION_NAME).size(1));
+          final var nameAggregation = TermsAggregation.of(b -> b.field(DEFINITION_NAME).size(1));
 
           // 2.1 group by engine
           // Name ENGINE_AGGREGATION
-          final TermsAggregation enginesAggregation =
+          final var enginesAggregation =
               TermsAggregation.of(
                   b ->
                       b.field(DATA_SOURCE + "." + DataSourceDto.Fields.name)
@@ -258,7 +257,7 @@ public class DefinitionReaderES implements DefinitionReader {
                                       .missingBucket(false)
                                       .order(SortOrder.Asc)))));
 
-          final Aggregation keyAndTypeAndTenantAggregation =
+          final var keyAndTypeAndTenantAggregation =
               Aggregation.of(
                   a ->
                       a.composite(
@@ -412,14 +411,14 @@ public class DefinitionReaderES implements DefinitionReader {
   @Override
   public List<DefinitionVersionResponseDto> getDefinitionVersions(
       final DefinitionType type, final String key, final Set<String> tenantIds) {
-    final BoolQuery.Builder filterQuery = new BoolQuery.Builder();
+    final var filterQuery = new BoolQuery.Builder();
     filterQuery
         .filter(f -> f.term(t -> t.field(DEFINITION_KEY).value(key)))
         .filter(f -> f.term(t -> t.field(DEFINITION_DELETED).value(false)));
 
     addTenantIdFilter(tenantIds, filterQuery);
 
-    final TermsAggregation versionTagAggregation =
+    final var versionTagAggregation =
         TermsAggregation.of(
             t ->
                 t.field(DEFINITION_VERSION_TAG)
@@ -427,7 +426,7 @@ public class DefinitionReaderES implements DefinitionReader {
                     // one wins
                     .size(1));
 
-    final Aggregation versionAggregation =
+    final var versionAggregation =
         Aggregation.of(
             a ->
                 a.terms(
@@ -532,7 +531,7 @@ public class DefinitionReaderES implements DefinitionReader {
       final boolean fullyImported,
       final boolean includeDeleted) {
     final String xmlField = resolveXmlFieldFromType(type);
-    final Builder rootQuery = new Builder();
+    final var rootQuery = new Builder();
     rootQuery.must(
         m -> {
           if (fullyImported) {
@@ -634,7 +633,7 @@ public class DefinitionReaderES implements DefinitionReader {
     final String validVersion =
         convertToLatestParticularVersion(
             definitionVersion, () -> getLatestVersionToKey(type, definitionKey));
-    final BoolQuery.Builder builder = new BoolQuery.Builder();
+    final var builder = new BoolQuery.Builder();
     builder
         .must(
             m -> m.term(t -> t.field(resolveDefinitionKeyFieldFromType(type)).value(definitionKey)))
@@ -696,7 +695,7 @@ public class DefinitionReaderES implements DefinitionReader {
     LOG.debug(
         "Fetching latest fully imported [{}] definitions for key [{}] on each tenant", type, key);
 
-    final FiltersAggregation keyFilterAgg =
+    final var keyFilterAgg =
         FiltersAggregation.of(
             f ->
                 f.filters(
@@ -729,7 +728,7 @@ public class DefinitionReaderES implements DefinitionReader {
                                                                         resolveXmlFieldFromType(
                                                                             type))))))))));
 
-    final TermsAggregation tenantsAggregation =
+    final var tenantsAggregation =
         TermsAggregation.of(
             t ->
                 t.field(DEFINITION_TENANT_ID)
@@ -740,7 +739,7 @@ public class DefinitionReaderES implements DefinitionReader {
         createDefaultScript(
             "Integer.parseInt(doc['" + resolveVersionFieldFromType(type) + "'].value)");
 
-    final Aggregation versionAggregation =
+    final var versionAggregation =
         Aggregation.of(
             a ->
                 a.terms(
@@ -760,7 +759,7 @@ public class DefinitionReaderES implements DefinitionReader {
                         // return top hit in latest version bucket, should only be one
                         TOP_HITS_AGGREGATION, Aggregation.of(a2 -> a2.topHits(t -> t.size(1)))));
 
-    final Aggregation definitionAgg =
+    final var definitionAgg =
         Aggregation.of(
             a ->
                 a.filters(keyFilterAgg)
@@ -802,7 +801,7 @@ public class DefinitionReaderES implements DefinitionReader {
   private List<DefinitionWithTenantIdsDto> getDefinitionWithTenantIdsDtos(
       final Query.Builder filterQuery, final DefinitionType type) {
     // 2.1 group by tenant
-    final TermsAggregation tenantsAggregation =
+    final var tenantsAggregation =
         TermsAggregation.of(
             b ->
                 b.field(DEFINITION_TENANT_ID)
@@ -810,7 +809,7 @@ public class DefinitionReaderES implements DefinitionReader {
                     .missing(TENANT_NOT_DEFINED_VALUE)
                     .order(List.of(NamedValue.of(AGGREGATION_FIELD_KEY, SortOrder.Asc))));
     // 2.2 group by name (should only be one)
-    final Aggregation nameAggregation =
+    final var nameAggregation =
         Aggregation.of(
             a ->
                 a.terms(
@@ -832,7 +831,7 @@ public class DefinitionReaderES implements DefinitionReader {
                                                 "Integer.parseInt(doc['version'].value)"))))));
 
     // 2.3 group by engine
-    final Aggregation enginesAggregation =
+    final var enginesAggregation =
         Aggregation.of(
             a ->
                 a.terms(
@@ -862,7 +861,7 @@ public class DefinitionReaderES implements DefinitionReader {
 
     final Supplier<CompositeAggregation.Builder> compositeSupplier =
         () -> {
-          final CompositeAggregation.Builder builder = new CompositeAggregation.Builder();
+          final var builder = new CompositeAggregation.Builder();
           builder
               .sources(keyAndTypeSources)
               .size(
@@ -873,7 +872,7 @@ public class DefinitionReaderES implements DefinitionReader {
     final Function<CompositeAggregation.Builder, Aggregation.Builder.ContainerBuilder>
         keyAndTypeAggregation =
             (b) -> {
-              final Aggregation.Builder builder = new Aggregation.Builder();
+              final var builder = new Aggregation.Builder();
               return builder
                   .composite(b.build())
                   .aggregations(
@@ -922,7 +921,7 @@ public class DefinitionReaderES implements DefinitionReader {
 
   private void addTenantIdFilter(final Set<String> tenantIds, final BoolQuery.Builder query) {
     if (!CollectionUtils.isEmpty(tenantIds)) {
-      final BoolQuery boolQuery =
+      final var boolQuery =
           BoolQuery.of(
               b -> {
                 b.minimumShouldMatch("1");
@@ -1042,8 +1041,7 @@ public class DefinitionReaderES implements DefinitionReader {
             objectMapper.convertValue(((JsonData) hit.source()).to(List.class).get(0), type);
       }
       if (ProcessDefinitionOptimizeDto.class.equals(type)) {
-        final ProcessDefinitionOptimizeDto processDefinition =
-            (ProcessDefinitionOptimizeDto) definitionDto;
+        final var processDefinition = (ProcessDefinitionOptimizeDto) definitionDto;
         processDefinition.setType(DefinitionType.PROCESS);
       } else {
         definitionDto.setType(DefinitionType.DECISION);

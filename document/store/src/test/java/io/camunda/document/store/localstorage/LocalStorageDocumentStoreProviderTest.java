@@ -22,11 +22,11 @@ class LocalStorageDocumentStoreProviderTest {
   @Test
   public void shouldCreateDocumentStore() {
     // given
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "localstorage", LocalStorageDocumentStoreProvider.class, new HashMap<>());
     configuration.properties().put(STORAGE_PATH, "random-path");
-    final LocalStorageDocumentStoreProvider provider = new LocalStorageDocumentStoreProvider();
+    final var provider = new LocalStorageDocumentStoreProvider();
 
     // when
     final DocumentStore documentStore =

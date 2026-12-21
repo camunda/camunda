@@ -94,7 +94,7 @@ public final class LeadershipTransferResultRequest extends AbstractRaftRequest {
     if (object == null || !getClass().isAssignableFrom(object.getClass())) {
       return false;
     }
-    final LeadershipTransferResultRequest other = (LeadershipTransferResultRequest) object;
+    final var other = (LeadershipTransferResultRequest) object;
     return result == other.result
         && correlationId == other.correlationId
         && leader.equals(other.leader)

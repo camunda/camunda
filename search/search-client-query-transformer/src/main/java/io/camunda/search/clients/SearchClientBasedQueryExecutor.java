@@ -51,7 +51,7 @@ public final class SearchClientBasedQueryExecutor implements CloseableSilently {
       final TypedSearchQuery<F, S> query,
       final Class<T> documentClass,
       final ResourceAccessChecks resourceAccessChecks) {
-    final SearchQueryResultTransformer<T, R> responseTransformer =
+    final var responseTransformer =
         (SearchQueryResultTransformer<T, R>) getSearchResultTransformer(documentClass);
     final var type = query.page().resultType();
     final boolean reverse;
@@ -134,8 +134,7 @@ public final class SearchClientBasedQueryExecutor implements CloseableSilently {
 
     final var getRequest = builder.build();
     final SearchGetResponse<T> getResponse = searchClient.get(getRequest, documentClass);
-    final ServiceTransformer<T, R> transformer =
-        (ServiceTransformer<T, R>) getDocumentTransformer(documentClass);
+    final var transformer = (ServiceTransformer<T, R>) getDocumentTransformer(documentClass);
     return Optional.ofNullable(getResponse)
         .filter(SearchGetResponse::found)
         .map(SearchGetResponse::source)

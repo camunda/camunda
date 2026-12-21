@@ -58,9 +58,8 @@ class AgentInventoryRowsTest {
   @Test
   void shouldFillEveryColumnFromTheRunsAndTheDefinitions() {
     // given
-    final List<AgentRunStats> buckets =
-        List.of(new AgentRunStats("onboarding:kyc", 4, 1000, END_DATE.toInstant()));
-    final List<AgentDefinitionDto> definitions =
+    final var buckets = List.of(new AgentRunStats("onboarding:kyc", 4, 1000, END_DATE.toInstant()));
+    final var definitions =
         List.of(definition("onboarding", "kyc", "tenant-a", "KYC review agent", "1"));
 
     // when
@@ -190,7 +189,7 @@ class AgentInventoryRowsTest {
   @Test
   void shouldListAnAgentWhoseDefinitionIsGoneByItsId() {
     // given runs of an agent whose definition was deleted during the evaluation
-    final List<AgentRunStats> buckets = List.of(new AgentRunStats("onboarding:kyc", 1, 10, null));
+    final var buckets = List.of(new AgentRunStats("onboarding:kyc", 1, 10, null));
 
     // when
     final List<RawDataAgentDto> rows =
@@ -215,7 +214,7 @@ class AgentInventoryRowsTest {
   @Test
   void shouldSortByAgentInstancesThenAgentIdBeforePaging() {
     // given buckets in the order the database returns them, not by agent instances
-    final List<AgentRunStats> buckets =
+    final var buckets =
         List.of(
             new AgentRunStats("p:c", 10, 0, null),
             new AgentRunStats("p:b", 30, 0, null),
@@ -233,8 +232,8 @@ class AgentInventoryRowsTest {
   @Test
   void shouldNotReadTheDefinitionsForAnEmptyPage() {
     // given
-    final List<AgentRunStats> buckets = List.of(new AgentRunStats("p:a", 1, 0, null));
-    final AtomicBoolean definitionsRead = new AtomicBoolean();
+    final var buckets = List.of(new AgentRunStats("p:a", 1, 0, null));
+    final var definitionsRead = new AtomicBoolean();
     final Supplier<List<AgentDefinitionDto>> definitions =
         () -> {
           definitionsRead.set(true);
@@ -307,7 +306,7 @@ class AgentInventoryRowsTest {
     // given three agents with 60 runs, evaluated for a page holding only the last agent
     final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context =
         context(ProcessExecutionPlan.AGENT_RUN_INVENTORY, new PaginationDto(1, 2));
-    final List<AgentRunStats> buckets =
+    final var buckets =
         List.of(
             new AgentRunStats("p:a", 30, 0, null),
             new AgentRunStats("p:b", 20, 0, null),
@@ -413,17 +412,17 @@ class AgentInventoryRowsTest {
   }
 
   private static Stream<RawDataInstanceDto> rawDataRows() {
-    final RawDataProcessInstanceDto processRow = new RawDataProcessInstanceDto();
+    final var processRow = new RawDataProcessInstanceDto();
     processRow.setProcessDefinitionKey("onboarding");
     processRow.setProcessDefinitionId("onboarding:1");
     processRow.setProcessInstanceId("123");
     processRow.setTenantId("tenant-a");
-    final RawDataDecisionInstanceDto decisionRow = new RawDataDecisionInstanceDto();
+    final var decisionRow = new RawDataDecisionInstanceDto();
     decisionRow.setDecisionDefinitionKey("risk");
     decisionRow.setDecisionDefinitionId("risk:1");
     decisionRow.setDecisionInstanceId("456");
     decisionRow.setTenantId("tenant-a");
-    final RawDataAgentDto agentRow = new RawDataAgentDto();
+    final var agentRow = new RawDataAgentDto();
     agentRow.setAgentId("onboarding:kyc");
     agentRow.setAgentName("KYC review agent");
     agentRow.setAgentType("AI_AGENT_TASK");
@@ -460,7 +459,7 @@ class AgentInventoryRowsTest {
       final String tenantId,
       final String name,
       final String... versions) {
-    final AgentDefinitionDto definition = new AgentDefinitionDto();
+    final var definition = new AgentDefinitionDto();
     definition.setAgentId(processKey + ":" + flowNodeId);
     definition.setProcessDefinitionKey(processKey);
     definition.setFlowNodeId(flowNodeId);
@@ -472,7 +471,7 @@ class AgentInventoryRowsTest {
   }
 
   private static ReportDataDefinitionDto process(final String key, final String name) {
-    final ReportDataDefinitionDto definition = new ReportDataDefinitionDto(key);
+    final var definition = new ReportDataDefinitionDto(key);
     definition.setName(name);
     return definition;
   }

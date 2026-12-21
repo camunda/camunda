@@ -25,7 +25,6 @@ import io.camunda.search.clients.types.TypedValue;
 import io.camunda.search.filter.FilterBuilders;
 import io.camunda.search.filter.Operation;
 import io.camunda.search.filter.UntypedOperation;
-import io.camunda.search.filter.UserTaskFilter;
 import io.camunda.search.filter.UserTaskFilter.Builder;
 import io.camunda.search.filter.VariableValueFilter;
 import io.camunda.search.query.SearchQueryBuilders;
@@ -52,7 +51,7 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
   @Test
   public void shouldQueryOnlyByUserTasks() {
     // given
-    final UserTaskFilter filter = new Builder().build();
+    final var filter = new Builder().build();
 
     // when
     final var searchRequest = transformQuery(filter);
@@ -1102,8 +1101,7 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
   @Test
   public void shouldQueryByProcessInstanceVariableValueFilter() {
     // given
-    final VariableValueFilter.Builder variableValueFilterBuilder =
-        new VariableValueFilter.Builder();
+    final var variableValueFilterBuilder = new VariableValueFilter.Builder();
     variableValueFilterBuilder.name("test").valueOperation(UntypedOperation.of(eq("test"))).build();
 
     final VariableValueFilter variableFilterValue = variableValueFilterBuilder.build();
@@ -1128,20 +1126,18 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
               assertThat(outerMustQuery.queryOption()).isInstanceOf(SearchHasParentQuery.class);
 
               // Drill down into the nested SearchBoolQuery
-              final SearchHasParentQuery nestedHasParentQuery =
-                  (SearchHasParentQuery) outerMustQuery.queryOption();
+              final var nestedHasParentQuery = (SearchHasParentQuery) outerMustQuery.queryOption();
               assertThat(nestedHasParentQuery.parentType())
                   .isEqualTo(TaskJoinRelationshipType.PROCESS.getType());
 
               // Drill down into the nested SearchHasChildQuery of the hasParentQuery
-              final SearchHasChildQuery childQuery =
+              final var childQuery =
                   (SearchHasChildQuery) nestedHasParentQuery.query().queryOption();
               assertThat(childQuery.type())
                   .isEqualTo(TaskJoinRelationshipType.PROCESS_VARIABLE.getType());
 
               // Drill down into the nested SearchBoolQuery of the hasChildQuery
-              final SearchBoolQuery innerBoolQuery =
-                  (SearchBoolQuery) childQuery.query().queryOption();
+              final var innerBoolQuery = (SearchBoolQuery) childQuery.query().queryOption();
               assertThat(innerBoolQuery.must()).hasSize(2);
 
               assertSearchTermQuery(innerBoolQuery.must().get(0).queryOption(), "name", "test");
@@ -1155,8 +1151,7 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
     // code path used by localVariables (identical wiring via getLocalVariablesQuery/
     // getProcessInstanceVariablesQuery, differing only in the join relationship type).
     // given
-    final VariableValueFilter.Builder variableValueFilterBuilder =
-        new VariableValueFilter.Builder();
+    final var variableValueFilterBuilder = new VariableValueFilter.Builder();
     variableValueFilterBuilder
         .name("test")
         .valueOperation(UntypedOperation.of(Operation.notIn("excluded-1", "excluded-2")))
@@ -1177,22 +1172,21 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
         .isInstanceOfSatisfying(
             SearchBoolQuery.class,
             outerBoolQuery -> {
-              final SearchHasParentQuery nestedHasParentQuery =
+              final var nestedHasParentQuery =
                   (SearchHasParentQuery) outerBoolQuery.must().get(0).queryOption();
-              final SearchHasChildQuery childQuery =
+              final var childQuery =
                   (SearchHasChildQuery) nestedHasParentQuery.query().queryOption();
               assertThat(childQuery.type())
                   .isEqualTo(TaskJoinRelationshipType.PROCESS_VARIABLE.getType());
 
-              final SearchBoolQuery innerBoolQuery =
-                  (SearchBoolQuery) childQuery.query().queryOption();
+              final var innerBoolQuery = (SearchBoolQuery) childQuery.query().queryOption();
               assertThat(innerBoolQuery.must()).hasSize(2);
               assertSearchTermQuery(innerBoolQuery.must().get(0).queryOption(), "name", "test");
 
-              final SearchBoolQuery valueBoolQuery =
+              final var valueBoolQuery =
                   (SearchBoolQuery) innerBoolQuery.must().get(1).queryOption();
               assertThat(valueBoolQuery.mustNot()).hasSize(1);
-              final SearchTermsQuery termsQuery =
+              final var termsQuery =
                   (SearchTermsQuery) valueBoolQuery.mustNot().getFirst().queryOption();
               assertThat(termsQuery.field()).isEqualTo("value");
               assertThat(termsQuery.values())
@@ -1626,7 +1620,7 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
     // then
     final var queryVariant = searchRequest.queryOption();
     assertThat(queryVariant).isInstanceOf(SearchBoolQuery.class);
-    final SearchBoolQuery outerBool = (SearchBoolQuery) queryVariant;
+    final var outerBool = (SearchBoolQuery) queryVariant;
 
     // assignee, the two clauses that always scope the query to Zeebe user tasks, and the OR clause
     assertThat(outerBool.must()).hasSize(4);

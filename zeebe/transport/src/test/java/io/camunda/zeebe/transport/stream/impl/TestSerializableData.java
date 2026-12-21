@@ -63,7 +63,7 @@ class TestSerializableData implements BufferReader, BufferWriter {
       return false;
     }
 
-    final TestSerializableData data1 = (TestSerializableData) o;
+    final var data1 = (TestSerializableData) o;
     return data == data1.data;
   }
 }

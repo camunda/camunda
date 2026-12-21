@@ -37,9 +37,9 @@ public class JobWorkerChangeSetTest {
 
   @Test
   void shouldUpdateTenantIds() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setTenantIds(List.of(new FromAnnotation<>("abc")));
-    final TenantIdsChangeSet changeSet = new TenantIdsChangeSet(List.of("def", "ghi"));
+    final var changeSet = new TenantIdsChangeSet(List.of("def", "ghi"));
     changeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getTenantIds())
         .isEqualTo(
@@ -50,9 +50,9 @@ public class JobWorkerChangeSetTest {
 
   @Test
   void shouldUpdateTenantIdsToLess() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setTenantIds(List.of(new FromAnnotation<>("abc"), new FromAnnotation<>("def")));
-    final TenantIdsChangeSet changeSet = new TenantIdsChangeSet(List.of("ghi"));
+    final var changeSet = new TenantIdsChangeSet(List.of("ghi"));
     changeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getTenantIds())
         .isEqualTo(
@@ -63,30 +63,30 @@ public class JobWorkerChangeSetTest {
 
   @Test
   void shouldResetTenantIds() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setTenantIds(
         List.of(
             new FromRuntimeOverride<>("abc", new FromAnnotation<>("def")),
             new FromRuntimeOverride<>("ghi", new Empty<>())));
-    final ResetChangeSet changeSet = new ResetChangeSet();
+    final var changeSet = new ResetChangeSet();
     changeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getTenantIds()).isEqualTo(List.of(new FromAnnotation<>("def")));
   }
 
   @Test
   void shouldResetTenantIdsFromAnnotation() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setTenantIds(List.of(new FromAnnotation<>("def")));
-    final ResetChangeSet changeSet = new ResetChangeSet();
+    final var changeSet = new ResetChangeSet();
     changeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getTenantIds()).isEqualTo(List.of(new FromAnnotation<>("def")));
   }
 
   @Test
   void shouldUpdateMaxJobsActive() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setMaxJobsActive(new FromOverrideProperty<>(10));
-    final MaxJobsActiveChangeSet changeSet = new MaxJobsActiveChangeSet(20);
+    final var changeSet = new MaxJobsActiveChangeSet(20);
     changeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getMaxJobsActive())
         .isEqualTo(new FromRuntimeOverride<>(20, new FromOverrideProperty<>(10)));
@@ -94,27 +94,27 @@ public class JobWorkerChangeSetTest {
 
   @Test
   void shouldResetMaxJobsActive() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setMaxJobsActive(new FromRuntimeOverride<>(20, new FromOverrideProperty<>(10)));
-    final ResetChangeSet changeSet = new ResetChangeSet();
+    final var changeSet = new ResetChangeSet();
     changeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getMaxJobsActive()).isEqualTo(new FromOverrideProperty<>(10));
   }
 
   @Test
   void shouldResetMaxJobsActiveFromOverrideProperty() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setMaxJobsActive(new FromOverrideProperty<>(10));
-    final ResetChangeSet changeSet = new ResetChangeSet();
+    final var changeSet = new ResetChangeSet();
     changeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getMaxJobsActive()).isEqualTo(new FromOverrideProperty<>(10));
   }
 
   @Test
   void shouldApplyForceFetchAllVariables() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setFetchVariables(List.of(new FromAnnotation<>("abc")));
-    final ForceFetchAllVariablesChangeSet changeSet = new ForceFetchAllVariablesChangeSet(true);
+    final var changeSet = new ForceFetchAllVariablesChangeSet(true);
     changeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getFetchVariables())
         .isEqualTo(List.of(new FromRuntimeOverride<>(null, new FromAnnotation<>("abc"))));
@@ -122,24 +122,24 @@ public class JobWorkerChangeSetTest {
 
   @Test
   void shouldNotApplyFetchVariablesIfForceFetchAllVariables() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setForceFetchAllVariables(new FromAnnotation<>(true));
-    final FetchVariablesChangeSet changeSet = new FetchVariablesChangeSet(List.of("foo", "bar"));
+    final var changeSet = new FetchVariablesChangeSet(List.of("foo", "bar"));
     changeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getFetchVariables()).isEqualTo(List.of());
   }
 
   @Test
   void shouldWorkOnMultipleChanges() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setTimeout(new FromAnnotation<>(Duration.ofSeconds(10)));
-    final TimeoutChangeSet changeSet0 = new TimeoutChangeSet(Duration.ofSeconds(30));
+    final var changeSet0 = new TimeoutChangeSet(Duration.ofSeconds(30));
     changeSet0.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getTimeout())
         .isEqualTo(
             new FromRuntimeOverride<>(
                 Duration.ofSeconds(30), new FromAnnotation<>(Duration.ofSeconds(10))));
-    final TimeoutChangeSet changeSet1 = new TimeoutChangeSet(Duration.ofSeconds(20));
+    final var changeSet1 = new TimeoutChangeSet(Duration.ofSeconds(20));
     changeSet1.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getTimeout())
         .isEqualTo(
@@ -149,16 +149,16 @@ public class JobWorkerChangeSetTest {
 
   @Test
   void shouldWorkOnMultipleListChanges() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setTenantIds(List.of(new FromAnnotation<>("abc")));
-    final TenantIdsChangeSet changeSet0 = new TenantIdsChangeSet(List.of("def", "ghi"));
+    final var changeSet0 = new TenantIdsChangeSet(List.of("def", "ghi"));
     changeSet0.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getTenantIds())
         .isEqualTo(
             List.of(
                 new FromRuntimeOverride<>("def", new FromAnnotation<>("abc")),
                 new FromRuntimeOverride<>("ghi", new Empty<>())));
-    final TenantIdsChangeSet changeSet1 = new TenantIdsChangeSet(List.of("xyz"));
+    final var changeSet1 = new TenantIdsChangeSet(List.of("xyz"));
     changeSet1.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getTenantIds())
         .isEqualTo(List.of(new FromRuntimeOverride<>("xyz", new FromAnnotation<>("abc"))));
@@ -166,11 +166,11 @@ public class JobWorkerChangeSetTest {
 
   @Test
   void shouldResetTenantFilter() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setTenantFilter(
         new FromRuntimeOverride<>(
             TenantFilter.ASSIGNED, new FromAnnotation<>(TenantFilter.PROVIDED)));
-    final ResetChangeSet resetChangeSet = new ResetChangeSet();
+    final var resetChangeSet = new ResetChangeSet();
     resetChangeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getTenantFilter())
         .isEqualTo(new FromAnnotation<>(TenantFilter.PROVIDED));
@@ -178,11 +178,11 @@ public class JobWorkerChangeSetTest {
 
   @Test
   void shouldResetRetryBackoff() {
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setRetryBackoff(
         new FromRuntimeOverride<>(
             Duration.ofSeconds(10), new FromAnnotation<>(Duration.ofSeconds(20))));
-    final ResetChangeSet resetChangeSet = new ResetChangeSet();
+    final var resetChangeSet = new ResetChangeSet();
     resetChangeSet.applyChanges(jobWorkerValue);
     assertThat(jobWorkerValue.getRetryBackoff())
         .isEqualTo(new FromAnnotation<>(Duration.ofSeconds(20)));

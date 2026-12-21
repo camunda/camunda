@@ -67,7 +67,7 @@ class AgenticDurationKpiTilesIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private String subtitleOf(final String reportId) {
-    final ProcessReportDataDto data =
+    final var data =
         (ProcessReportDataDto) reportReader.getReport(reportId).orElseThrow().getData();
     return data.getConfiguration().getSubtitle();
   }

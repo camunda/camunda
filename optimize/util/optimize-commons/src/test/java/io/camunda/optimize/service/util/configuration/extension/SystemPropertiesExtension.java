@@ -40,7 +40,7 @@ public class SystemPropertiesExtension implements BeforeEachCallback, AfterEachC
   }
 
   private Properties copyOf(final Properties source) {
-    final Properties copy = new Properties();
+    final var copy = new Properties();
     copy.putAll(source);
     return copy;
   }

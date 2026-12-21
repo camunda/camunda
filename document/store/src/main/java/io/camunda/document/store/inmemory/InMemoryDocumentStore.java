@@ -58,8 +58,7 @@ public class InMemoryDocumentStore implements DocumentStore {
       return CompletableFuture.completedFuture(
           Either.left(new DocumentError.UnknownDocumentError("Failed to create document", e)));
     }
-    final DigestInputStream contentInputStream =
-        new DigestInputStream(request.contentInputStream(), md);
+    final var contentInputStream = new DigestInputStream(request.contentInputStream(), md);
 
     final var fileName = Optional.ofNullable(request.metadata().fileName()).orElse(id);
     final byte[] content;

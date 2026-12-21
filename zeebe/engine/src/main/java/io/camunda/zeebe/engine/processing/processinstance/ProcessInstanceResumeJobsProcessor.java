@@ -169,7 +169,7 @@ public final class ProcessInstanceResumeJobsProcessor
    * after that one job: one per cycle, see class javadoc.
    */
   private long resumeNextJob(final ElementInstance processInstance, final long startAfterJobKey) {
-    final AtomicLong resumedJobKey = new AtomicLong(-1L);
+    final var resumedJobKey = new AtomicLong(-1L);
     suspensionJobBehavior.forEachSuspendedJob(
         processInstance,
         startAfterJobKey,

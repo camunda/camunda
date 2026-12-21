@@ -88,7 +88,7 @@ public class ProcessVariableReportValuesRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessVariableReportValuesRequestDto that = (ProcessVariableReportValuesRequestDto) o;
+    final var that = (ProcessVariableReportValuesRequestDto) o;
     return Objects.equals(reportIds, that.reportIds)
         && Objects.equals(name, that.name)
         && Objects.equals(type, that.type)

@@ -149,7 +149,7 @@ public class DashboardDefinitionExportDto extends OptimizeEntityExportDto {
     if (!super.equals(o)) {
       return false;
     }
-    final DashboardDefinitionExportDto that = (DashboardDefinitionExportDto) o;
+    final var that = (DashboardDefinitionExportDto) o;
     return isInstantPreviewDashboard == that.isInstantPreviewDashboard
         && isAgenticControlDashboard == that.isAgenticControlDashboard
         && isBusinessValueDashboard == that.isBusinessValueDashboard

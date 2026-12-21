@@ -112,7 +112,7 @@ public class ZeebeConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeConfiguration that = (ZeebeConfiguration) o;
+    final var that = (ZeebeConfiguration) o;
     return enabled == that.enabled
         && partitionCount == that.partitionCount
         && maxImportPageSize == that.maxImportPageSize

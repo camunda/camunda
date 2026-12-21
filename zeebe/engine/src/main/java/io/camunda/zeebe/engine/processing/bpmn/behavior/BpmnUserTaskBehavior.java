@@ -630,10 +630,10 @@ public final class BpmnUserTaskBehavior {
     final List<TaskListener> taskListeners = new ArrayList<>();
     eventTypes.forEach(
         eventType -> {
-          final TaskListener listener = new TaskListener();
+          final var listener = new TaskListener();
           listener.setEventType(eventType);
 
-          final JobWorkerProperties jobProperties = new JobWorkerProperties();
+          final var jobProperties = new JobWorkerProperties();
           jobProperties.wrap(executableUserTask.getUserTaskProperties());
           jobProperties.setType(jobType);
           jobProperties.setRetries(jobRetries);

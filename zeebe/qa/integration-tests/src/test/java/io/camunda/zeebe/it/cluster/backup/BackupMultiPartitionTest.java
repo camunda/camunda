@@ -419,7 +419,7 @@ class BackupMultiPartitionTest {
   }
 
   private void takeBackupOnPartition(final long backupId, final int partitionId) {
-    final BrokerBackupRequest backupRequest = new BrokerBackupRequest();
+    final var backupRequest = new BrokerBackupRequest();
     backupRequest.setBackupId(backupId);
     backupRequest.setPartitionId(partitionId);
     backupRequest.setCheckpointType(CheckpointType.MANUAL_BACKUP);

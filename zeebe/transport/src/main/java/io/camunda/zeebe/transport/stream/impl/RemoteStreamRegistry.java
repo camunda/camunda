@@ -65,7 +65,7 @@ public class RemoteStreamRegistry<M> implements ImmutableStreamRegistry<M> {
       final MemberId receiver,
       final M properties) {
 
-    final StreamId uniqueId = new StreamId(streamId, receiver);
+    final var uniqueId = new StreamId(streamId, receiver);
     if (idToConsumer.containsKey(uniqueId)) {
       return false;
     }

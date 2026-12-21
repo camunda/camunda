@@ -72,7 +72,7 @@ public abstract class ProcessGroupByDto<VALUE extends ProcessGroupByValueDto>
     if (!(o instanceof ProcessGroupByDto)) {
       return false;
     }
-    final ProcessGroupByDto<?> that = (ProcessGroupByDto<?>) o;
+    final var that = (ProcessGroupByDto<?>) o;
     return isTypeCombinable(that) && Combinable.isCombinable(value, that.value);
   }
 
@@ -111,7 +111,7 @@ public abstract class ProcessGroupByDto<VALUE extends ProcessGroupByValueDto>
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessGroupByDto<?> that = (ProcessGroupByDto<?>) o;
+    final var that = (ProcessGroupByDto<?>) o;
     return type == that.type && Objects.equals(value, that.value);
   }
 

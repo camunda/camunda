@@ -32,7 +32,7 @@ public class JobTypeStatisticsAggregationResultTransformerTest {
   @Test
   public void shouldReturnEmptyListWhenAggregationsEmpty() {
     // given
-    final Map<String, AggregationResult> input = Map.<String, AggregationResult>of();
+    final var input = Map.<String, AggregationResult>of();
 
     // when
     final var result = transformer.apply(input);
@@ -55,7 +55,7 @@ public class JobTypeStatisticsAggregationResultTransformerTest {
     final long failedTimestamp = 1706800200000L;
     final String endCursor = "cursorABC";
 
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_TYPE,
             byTypeBucket(
@@ -101,7 +101,7 @@ public class JobTypeStatisticsAggregationResultTransformerTest {
   @Test
   public void shouldTransformMultipleJobTypeStatistics() {
     // given
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_TYPE,
             byTypeBucket(
@@ -126,7 +126,7 @@ public class JobTypeStatisticsAggregationResultTransformerTest {
   public void shouldHandleZeroCountsAndNullTimestamps() {
     // given
     final String jobType = "zero-count-type";
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_TYPE,
             byTypeBucket(Map.of(jobType, jobTypeBucket(0, 0L, 0, 0L, 0, 0L, 0)), null));
@@ -152,7 +152,7 @@ public class JobTypeStatisticsAggregationResultTransformerTest {
   @Test
   public void shouldHandleMissingSubAggregations() {
     // given - bucket exists but has no sub-aggregations
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_TYPE,
             byTypeBucket(Map.of("missing-subs", new AggregationResult(10L, Map.of())), null));
@@ -169,14 +169,14 @@ public class JobTypeStatisticsAggregationResultTransformerTest {
   public void shouldHandlePartialSubAggregations() {
     // given - only created aggregation is present
     final String jobType = "partial-type";
-    final Map<String, AggregationResult> subAggs =
+    final var subAggs =
         Map.of(
             AGGREGATION_CREATED,
             statusBucket(25L, 1706800000000L),
             AGGREGATION_WORKERS,
             new AggregationResult(2L, Map.of()));
 
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_TYPE,
             byTypeBucket(Map.of(jobType, new AggregationResult(0L, subAggs)), "cursor"));
@@ -203,19 +203,19 @@ public class JobTypeStatisticsAggregationResultTransformerTest {
   public void shouldHandleNullDocCountInSubAggregations() {
     // given
     final String jobType = "null-counts";
-    final Map<String, AggregationResult> statusSubAggs =
+    final var statusSubAggs =
         Map.of(
             AGGREGATION_COUNT, new AggregationResult(null, Map.of()),
             AGGREGATION_LAST_UPDATED_AT, new AggregationResult(null, Map.of()));
 
-    final Map<String, AggregationResult> subAggs =
+    final var subAggs =
         Map.of(
             AGGREGATION_CREATED, new AggregationResult(10L, statusSubAggs),
             AGGREGATION_COMPLETED, new AggregationResult(10L, statusSubAggs),
             AGGREGATION_FAILED, new AggregationResult(10L, statusSubAggs),
             AGGREGATION_WORKERS, new AggregationResult(null, Map.of()));
 
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_TYPE,
             byTypeBucket(Map.of(jobType, new AggregationResult(0L, subAggs)), null));
@@ -239,8 +239,7 @@ public class JobTypeStatisticsAggregationResultTransformerTest {
   @Test
   public void shouldHandleNullByTypeAggregation() {
     // given
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_BY_TYPE, new AggregationResult(0L, Map.of()));
+    final var input = Map.of(AGGREGATION_BY_TYPE, new AggregationResult(0L, Map.of()));
 
     // when
     final var result = transformer.apply(input);
@@ -268,7 +267,7 @@ public class JobTypeStatisticsAggregationResultTransformerTest {
       final long failedCount,
       final long failedTimestamp,
       final int workersCount) {
-    final Map<String, AggregationResult> subAggs =
+    final var subAggs =
         Map.of(
             AGGREGATION_CREATED, statusBucket(createdCount, createdTimestamp),
             AGGREGATION_COMPLETED, statusBucket(completedCount, completedTimestamp),
@@ -279,7 +278,7 @@ public class JobTypeStatisticsAggregationResultTransformerTest {
   }
 
   private static AggregationResult statusBucket(final long count, final long lastUpdatedAtMillis) {
-    final Map<String, AggregationResult> subAggs =
+    final var subAggs =
         Map.of(
             AGGREGATION_COUNT, new AggregationResult(count, Map.of()),
             AGGREGATION_LAST_UPDATED_AT, new AggregationResult(lastUpdatedAtMillis, Map.of()));

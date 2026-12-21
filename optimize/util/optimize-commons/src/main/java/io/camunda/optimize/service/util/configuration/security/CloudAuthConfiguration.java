@@ -134,7 +134,7 @@ public class CloudAuthConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CloudAuthConfiguration that = (CloudAuthConfiguration) o;
+    final var that = (CloudAuthConfiguration) o;
     return Objects.equals(clientId, that.clientId)
         && Objects.equals(clientSecret, that.clientSecret)
         && Objects.equals(domain, that.domain)

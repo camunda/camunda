@@ -81,8 +81,7 @@ public class CombinedReportEvaluator {
   private Optional<MinMaxStatDto> getGlobalMinMaxStats(
       final List<SingleProcessReportDefinitionRequestDto> singleReportDefinitions,
       final ZoneId timezone) {
-    final CombinedIntervalSelectionCalculator combinedIntervalCalculator =
-        new CombinedIntervalSelectionCalculator();
+    final var combinedIntervalCalculator = new CombinedIntervalSelectionCalculator();
 
     singleReportDefinitions.forEach(
         reportDefinition -> {

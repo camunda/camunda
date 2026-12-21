@@ -37,7 +37,7 @@ public abstract class AbstractGroupByInterpreterES<
 
   public CompositeCommandResult retrieveQueryResult(
       final ResponseBody<?> response, final ExecutionContext<DATA, PLAN> executionContext) {
-    final CompositeCommandResult compositeCommandResult =
+    final var compositeCommandResult =
         new CompositeCommandResult(
             executionContext.getReportData(),
             getViewInterpreter().getViewProperty(executionContext));

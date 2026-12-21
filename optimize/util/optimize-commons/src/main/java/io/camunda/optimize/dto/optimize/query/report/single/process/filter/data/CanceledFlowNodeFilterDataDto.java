@@ -34,7 +34,7 @@ public class CanceledFlowNodeFilterDataDto implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CanceledFlowNodeFilterDataDto that = (CanceledFlowNodeFilterDataDto) o;
+    final var that = (CanceledFlowNodeFilterDataDto) o;
     return Objects.equals(values, that.values);
   }
 

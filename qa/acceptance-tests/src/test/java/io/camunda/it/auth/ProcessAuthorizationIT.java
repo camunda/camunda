@@ -81,7 +81,7 @@ class ProcessAuthorizationIT {
   static void setUp(@Authenticated(ADMIN) final CamundaClient adminClient) {
     deployResource(adminClient, "form/form.form");
 
-    final List<String> processes =
+    final var processes =
         List.of(
             "service_tasks_v1.bpmn",
             "service_tasks_v2.bpmn",

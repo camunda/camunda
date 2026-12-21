@@ -265,7 +265,7 @@ public final class ExporterDirectorPartitionTransitionStep implements PartitionT
         // If a configured exporter is found, return the descriptor and its initialization info.
         .map(
             exporterDescriptor -> {
-              final ExporterInitializationInfo initializationInfo =
+              final var initializationInfo =
                   new ExporterInitializationInfo(
                       config.metadataVersion(), config.initializedFrom().orElse(null));
               return Tuple.of(exporterDescriptor, initializationInfo);

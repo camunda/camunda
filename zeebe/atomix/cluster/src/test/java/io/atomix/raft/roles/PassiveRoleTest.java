@@ -106,7 +106,7 @@ final class PassiveRoleTest {
   void shouldFailAppendWithIncorrectChecksum() {
     // given
     final var entries = List.of(new ReplicatableJournalRecord(1, 1, 12345, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(2)
             .withLeader(MemberId.anonymous())
@@ -134,7 +134,7 @@ final class PassiveRoleTest {
         List.of(
             new ReplicatableJournalRecord(1, 1, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 2, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -164,7 +164,7 @@ final class PassiveRoleTest {
         List.of(
             new ReplicatableJournalRecord(1, 1, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 2, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -191,7 +191,7 @@ final class PassiveRoleTest {
   void shouldNotFlushIfNoEntryIsAppended() throws CheckedJournalException {
     // given
     final var entries = List.of(new ReplicatableJournalRecord(1, 1, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -221,7 +221,7 @@ final class PassiveRoleTest {
             new ReplicatableJournalRecord(1, 1, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 2, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 3, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -281,7 +281,7 @@ final class PassiveRoleTest {
     setPendingSnapshot(receivedSnapshot);
 
     // an empty append request (heartbeat)
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -307,7 +307,7 @@ final class PassiveRoleTest {
 
     // an append request with entries
     final var entries = List.of(new ReplicatableJournalRecord(1, 1, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -614,7 +614,7 @@ final class PassiveRoleTest {
         List.of(
             new ReplicatableJournalRecord(1, 1, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 2, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -644,7 +644,7 @@ final class PassiveRoleTest {
         List.of(
             new ReplicatableJournalRecord(1, 1, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 2, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())

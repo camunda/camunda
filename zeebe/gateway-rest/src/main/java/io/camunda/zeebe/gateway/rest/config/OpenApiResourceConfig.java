@@ -85,7 +85,7 @@ public class OpenApiResourceConfig implements WebMvcConfigurer {
   }
 
   private static String resolveSpecPath() {
-    final Path specPath = Path.of(OpenApiYamlLoader.DEFAULT_SPEC_PATH);
+    final var specPath = Path.of(OpenApiYamlLoader.DEFAULT_SPEC_PATH);
     if (Files.isRegularFile(specPath)) {
       return specPath.toString();
     }

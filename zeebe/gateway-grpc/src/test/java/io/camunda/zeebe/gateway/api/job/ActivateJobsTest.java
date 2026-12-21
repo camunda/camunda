@@ -62,16 +62,16 @@ public final class ActivateJobsTest {
     @Test
     public void shouldMapRequestAndResponse() {
       // given
-      final ActivateJobsStub stub = new ActivateJobsStub();
+      final var stub = new ActivateJobsStub();
       stub.registerWith(brokerClient);
 
       final String jobType = "testJob";
       final String worker = "testWorker";
       final int maxJobsToActivate = 13;
-      final Duration timeout = Duration.ofMinutes(12);
+      final var timeout = Duration.ofMinutes(12);
       final List<String> fetchVariables = Arrays.asList("foo", "bar", "baz");
 
-      final ActivateJobsRequest request =
+      final var request =
           ActivateJobsRequest.newBuilder()
               .setType(jobType)
               .setWorker(worker)
@@ -129,12 +129,12 @@ public final class ActivateJobsTest {
     @Test
     public void shouldActivateJobsRoundRobin() {
       // given
-      final ActivateJobsStub stub = new ActivateJobsStub();
+      final var stub = new ActivateJobsStub();
       stub.registerWith(brokerClient);
 
       final String type = "test";
       final int maxJobsToActivate = 2;
-      final ActivateJobsRequest request =
+      final var request =
           ActivateJobsRequest.newBuilder()
               .setType(type)
               .setMaxJobsToActivate(maxJobsToActivate)
@@ -170,7 +170,7 @@ public final class ActivateJobsTest {
     public void shouldSendRejectionWithoutRetrying() {
       // given
       final RejectionType rejectionType = RejectionType.INVALID_ARGUMENT;
-      final AtomicInteger callCounter = new AtomicInteger();
+      final var callCounter = new AtomicInteger();
 
       brokerClient.registerHandler(
           BrokerActivateJobsRequest.class,
@@ -180,7 +180,7 @@ public final class ActivateJobsTest {
                 return new BrokerRejectionResponse<>(
                     new BrokerRejection(Intent.UNKNOWN, 1, rejectionType, "expected"));
               });
-      final ActivateJobsRequest request =
+      final var request =
           ActivateJobsRequest.newBuilder().setType("").setMaxJobsToActivate(1).build();
 
       // when/then
@@ -199,13 +199,13 @@ public final class ActivateJobsTest {
     @Test
     public void shouldDefaultToProvidedTenantFilterAndDefaultTenantWhenMultiTenancyDisabled() {
       // given
-      final ActivateJobsStub stub = new ActivateJobsStub();
+      final var stub = new ActivateJobsStub();
       stub.registerWith(brokerClient);
 
       final String jobType = "testJob";
       final int maxJobsToActivate = 5;
 
-      final ActivateJobsRequest request =
+      final var request =
           ActivateJobsRequest.newBuilder()
               .setType(jobType)
               .setMaxJobsToActivate(maxJobsToActivate)
@@ -250,14 +250,14 @@ public final class ActivateJobsTest {
     @Test
     public void shouldMapProvidedTenantFilterWithTenantIds() {
       // given
-      final ActivateJobsStub stub = new ActivateJobsStub();
+      final var stub = new ActivateJobsStub();
       stub.registerWith(brokerClient);
 
       final String jobType = "testJob";
       final List<String> tenantIds = Arrays.asList("tenant-a", "tenant-b", "tenant-c");
       final int maxJobsToActivate = 5;
 
-      final ActivateJobsRequest request =
+      final var request =
           ActivateJobsRequest.newBuilder()
               .setType(jobType)
               .setMaxJobsToActivate(maxJobsToActivate)
@@ -284,13 +284,13 @@ public final class ActivateJobsTest {
     @Test
     public void shouldMapAssignedTenantFilterWithoutTenantIds() {
       // given
-      final ActivateJobsStub stub = new ActivateJobsStub();
+      final var stub = new ActivateJobsStub();
       stub.registerWith(brokerClient);
 
       final String jobType = "testJob";
       final int maxJobsToActivate = 5;
 
-      final ActivateJobsRequest request =
+      final var request =
           ActivateJobsRequest.newBuilder()
               .setType(jobType)
               .setMaxJobsToActivate(maxJobsToActivate)
@@ -319,14 +319,14 @@ public final class ActivateJobsTest {
     @Test
     public void shouldIgnoreTenantIdsWhenAssignedTenantFilterIsUsed() {
       // given
-      final ActivateJobsStub stub = new ActivateJobsStub();
+      final var stub = new ActivateJobsStub();
       stub.registerWith(brokerClient);
 
       final String jobType = "testJob";
       final List<String> tenantIds = Arrays.asList("tenant-a", "tenant-b");
       final int maxJobsToActivate = 5;
 
-      final ActivateJobsRequest request =
+      final var request =
           ActivateJobsRequest.newBuilder()
               .setType(jobType)
               .setMaxJobsToActivate(maxJobsToActivate)
@@ -357,14 +357,14 @@ public final class ActivateJobsTest {
     @Test
     public void shouldDefaultToProvidedTenantFilterWhenNotSpecified() {
       // given
-      final ActivateJobsStub stub = new ActivateJobsStub();
+      final var stub = new ActivateJobsStub();
       stub.registerWith(brokerClient);
 
       final String jobType = "testJob";
       final int maxJobsToActivate = 5;
-      final List<String> tenantIds = List.of("tenant-a");
+      final var tenantIds = List.of("tenant-a");
 
-      final ActivateJobsRequest request =
+      final var request =
           ActivateJobsRequest.newBuilder()
               .setType(jobType)
               .setMaxJobsToActivate(maxJobsToActivate)
@@ -391,14 +391,14 @@ public final class ActivateJobsTest {
     @Test
     public void shouldMapProvidedTenantFilterWithSingleTenantId() {
       // given
-      final ActivateJobsStub stub = new ActivateJobsStub();
+      final var stub = new ActivateJobsStub();
       stub.registerWith(brokerClient);
 
       final String jobType = "testJob";
       final String tenantId = "tenant-xyz";
       final int maxJobsToActivate = 3;
 
-      final ActivateJobsRequest request =
+      final var request =
           ActivateJobsRequest.newBuilder()
               .setType(jobType)
               .setMaxJobsToActivate(maxJobsToActivate)

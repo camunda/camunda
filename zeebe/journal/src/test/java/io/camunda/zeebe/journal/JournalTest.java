@@ -581,7 +581,7 @@ final class JournalTest {
 
   // TODO: do not rely on implementation detail to compare records
   private PersistedJournalRecord copyRecord(final JournalRecord record) {
-    final RecordData data =
+    final var data =
         new RecordData(record.index(), record.asqn(), BufferUtil.cloneBuffer(record.data()));
 
     if (record instanceof final PersistedJournalRecord p) {

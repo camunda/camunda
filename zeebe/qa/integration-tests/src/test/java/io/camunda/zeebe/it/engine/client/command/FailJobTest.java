@@ -91,7 +91,7 @@ public final class FailJobTest {
     final var jobKey = resourcesHelper.createSingleJob(jobType);
 
     // when
-    final Duration backoffTimeout = Duration.ofSeconds(30);
+    final var backoffTimeout = Duration.ofSeconds(30);
     getCommand(client, useRest, jobKey).retries(1).retryBackoff(backoffTimeout).send().join();
 
     // then

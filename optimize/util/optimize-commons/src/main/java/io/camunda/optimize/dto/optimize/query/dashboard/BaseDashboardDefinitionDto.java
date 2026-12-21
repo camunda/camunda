@@ -172,7 +172,7 @@ public class BaseDashboardDefinitionDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BaseDashboardDefinitionDto that = (BaseDashboardDefinitionDto) o;
+    final var that = (BaseDashboardDefinitionDto) o;
     return managementDashboard == that.managementDashboard
         && instantPreviewDashboard == that.instantPreviewDashboard
         && agenticControlDashboard == that.agenticControlDashboard

@@ -57,7 +57,7 @@ public class BrokerActivateAdHocSubProcessActivityRequest
 
   @Override
   protected AdHocSubProcessInstructionRecord toResponseDto(final DirectBuffer buffer) {
-    final AdHocSubProcessInstructionRecord responseDto = new AdHocSubProcessInstructionRecord();
+    final var responseDto = new AdHocSubProcessInstructionRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

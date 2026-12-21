@@ -50,7 +50,7 @@ public class SecurityConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SecurityConfiguration that = (SecurityConfiguration) o;
+    final var that = (SecurityConfiguration) o;
     return Objects.equals(auth, that.auth)
         && Objects.equals(license, that.license)
         && Objects.equals(responseHeaders, that.responseHeaders);

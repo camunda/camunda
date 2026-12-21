@@ -30,7 +30,7 @@ public class CombinedReportDurationChartDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CombinedReportDurationChartDto that = (CombinedReportDurationChartDto) o;
+    final var that = (CombinedReportDurationChartDto) o;
     return unit == that.unit
         && Objects.equals(isBelow, that.isBelow)
         && Objects.equals(value, that.value);

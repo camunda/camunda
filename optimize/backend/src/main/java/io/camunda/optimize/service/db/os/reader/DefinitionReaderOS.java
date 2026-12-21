@@ -134,7 +134,7 @@ public class DefinitionReaderOS implements DefinitionReader {
   @Override
   public List<DefinitionWithTenantIdsDto> getFullyImportedDefinitionsWithTenantIds(
       final DefinitionType type, final Set<String> keys, final Set<String> tenantIds) {
-    final BoolQuery.Builder filterQuery = new BoolQuery.Builder();
+    final var filterQuery = new BoolQuery.Builder();
     filterQuery.filter(
         new BoolQuery.Builder()
             .minimumShouldMatch("1")
@@ -240,13 +240,13 @@ public class DefinitionReaderOS implements DefinitionReader {
                         .build())
                 .build()));
 
-    final CompositeAggregation keyAndTypeAndTenantAggregation =
+    final var keyAndTypeAndTenantAggregation =
         new CompositeAggregation.Builder()
             .sources(keyAndTypeAndTenantSources)
             .size(configurationService.getOpenSearchConfiguration().getAggregationBucketLimit())
             .build();
 
-    final Aggregation complexAggregation =
+    final var complexAggregation =
         Aggregation.of(
             a ->
                 a.composite(keyAndTypeAndTenantAggregation)
@@ -471,7 +471,7 @@ public class DefinitionReaderOS implements DefinitionReader {
       final DefinitionType type, final BoolQuery filterQuery, final boolean withXml) {
     final String xmlField = resolveXmlFieldFromType(type);
     final List<String> fieldsToExclude = withXml ? Collections.emptyList() : List.of(xmlField);
-    final SourceConfig searchSourceBuilder =
+    final var searchSourceBuilder =
         new SourceConfig.Builder()
             .filter(new SourceFilter.Builder().excludes(fieldsToExclude).build())
             .build();
@@ -617,7 +617,7 @@ public class DefinitionReaderOS implements DefinitionReader {
                     .build()
                     .toQuery()));
 
-    final TermsAggregation tenantsAggregation =
+    final var tenantsAggregation =
         new TermsAggregation.Builder()
             .field(DEFINITION_TENANT_ID)
             .missing(FieldValue.of(TENANT_NOT_DEFINED_VALUE))
@@ -628,7 +628,7 @@ public class DefinitionReaderOS implements DefinitionReader {
         createDefaultScript(
             "Integer.parseInt(doc['" + resolveVersionFieldFromType(type) + "'].value)");
 
-    final TermsAggregation versionAggregation =
+    final var versionAggregation =
         new TermsAggregation.Builder()
             .field(DEFINITION_VERSION)
             .size(1)
@@ -681,7 +681,7 @@ public class DefinitionReaderOS implements DefinitionReader {
   private List<DefinitionWithTenantIdsDto> getDefinitionWithTenantIdsDtos(
       final Query filterQuery, final DefinitionType type) {
     // 2.1 group by tenant
-    final TermsAggregation tenantsAggregation =
+    final var tenantsAggregation =
         new TermsAggregation.Builder()
             .field(DEFINITION_TENANT_ID)
             .size(LIST_FETCH_LIMIT)
@@ -690,7 +690,7 @@ public class DefinitionReaderOS implements DefinitionReader {
             .build();
 
     // 2.2 group by name (should only be one)
-    final TermsAggregation nameAggregation =
+    final var nameAggregation =
         new TermsAggregation.Builder()
             .field(DEFINITION_NAME)
             .size(1)
@@ -919,8 +919,7 @@ public class DefinitionReaderOS implements DefinitionReader {
       try {
         final T definitionDto = hit.source();
         if (ProcessDefinitionOptimizeDto.class.equals(type)) {
-          final ProcessDefinitionOptimizeDto processDefinition =
-              (ProcessDefinitionOptimizeDto) definitionDto;
+          final var processDefinition = (ProcessDefinitionOptimizeDto) definitionDto;
           processDefinition.setType(DefinitionType.PROCESS);
         } else {
           definitionDto.setType(DefinitionType.DECISION);

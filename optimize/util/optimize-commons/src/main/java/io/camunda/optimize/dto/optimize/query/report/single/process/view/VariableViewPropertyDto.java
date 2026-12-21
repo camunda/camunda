@@ -42,7 +42,7 @@ public class VariableViewPropertyDto implements TypedViewPropertyDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VariableViewPropertyDto that = (VariableViewPropertyDto) o;
+    final var that = (VariableViewPropertyDto) o;
     return Objects.equals(name, that.name) && type == that.type;
   }
 

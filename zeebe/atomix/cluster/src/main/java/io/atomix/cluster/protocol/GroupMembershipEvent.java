@@ -44,7 +44,7 @@ public class GroupMembershipEvent extends AbstractEvent<GroupMembershipEvent.Typ
   @Override
   public boolean equals(final Object object) {
     if (object instanceof GroupMembershipEvent) {
-      final GroupMembershipEvent that = (GroupMembershipEvent) object;
+      final var that = (GroupMembershipEvent) object;
       return type() == that.type() && member().equals(that.member());
     }
     return false;

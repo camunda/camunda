@@ -107,7 +107,7 @@ public final class CandidateRole extends ActiveRole {
     raft.setTerm(raft.getTerm() + 1);
     raft.setLastVotedFor(raft.getCluster().getLocalMember().memberId(), raft.getLocalIncarnation());
 
-    final AtomicBoolean complete = new AtomicBoolean();
+    final var complete = new AtomicBoolean();
     final var configuration = raft.getCluster().getConfiguration();
     final var votingMembers = raft.getCluster().getVotingMembers();
 
@@ -184,7 +184,7 @@ public final class CandidateRole extends ActiveRole {
     // of the cluster and vote each member for a vote.
     for (final var member : votingMembers) {
       log.debug("Requesting vote from {} for term {}", member, raft.getTerm());
-      final VoteRequest request =
+      final var request =
           VoteRequest.builder()
               .withTerm(raft.getTerm())
               .withCandidate(raft.getCluster().getLocalMember().memberId())

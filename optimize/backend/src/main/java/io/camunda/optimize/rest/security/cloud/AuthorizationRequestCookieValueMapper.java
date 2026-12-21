@@ -40,7 +40,7 @@ public class AuthorizationRequestCookieValueMapper {
 
     // OAuth2AuthorizationRequest uses a builder pattern and has no default constructor.
     // In Spring Security 7, the class structure changed, requiring a custom deserializer.
-    final SimpleModule module = new SimpleModule();
+    final var module = new SimpleModule();
     module.addDeserializer(
         OAuth2AuthorizationRequest.class, new OAuth2AuthorizationRequestDeserializer());
     objectMapper.registerModule(module);
@@ -86,7 +86,7 @@ public class AuthorizationRequestCookieValueMapper {
     public OAuth2AuthorizationRequest deserialize(
         final JsonParser parser, final DeserializationContext context) throws IOException {
       final JsonNode node = parser.getCodec().readTree(parser);
-      final ObjectMapper mapper = (ObjectMapper) parser.getCodec();
+      final var mapper = (ObjectMapper) parser.getCodec();
 
       final String authorizationUri = getText(node, "authorizationUri");
       final String clientId = getText(node, "clientId");

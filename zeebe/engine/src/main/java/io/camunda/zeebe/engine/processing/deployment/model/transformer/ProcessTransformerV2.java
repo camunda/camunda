@@ -84,7 +84,7 @@ public final class ProcessTransformerV2 implements ModelElementTransformer<Proce
             .toList();
     final Set<String> stageIds =
         stageElements.stream().map(SubProcess::getId).collect(Collectors.toSet());
-    final CaseStageGraph graph = new CaseStageGraph(stageIds);
+    final var graph = new CaseStageGraph(stageIds);
     graph.indexTopLevelFlow(element);
     final List<String> startStageIds = graph.startStageIds();
     return stageElements.stream()

@@ -48,8 +48,7 @@ class DynamicDiscoveryProviderTest {
             .setAddresses(List.of("localhost:26500"))
             .setRefreshInterval(Duration.ofSeconds(30));
     // a fixed resolver, since localhost resolves to 127.0.0.1 and ::1 on dual-stack hosts
-    final DynamicDiscoveryProvider provider =
-        new DynamicDiscoveryProvider(config, host -> List.of(loopback(host)));
+    final var provider = new DynamicDiscoveryProvider(config, host -> List.of(loopback(host)));
     providers.add(provider);
 
     // when
@@ -68,7 +67,7 @@ class DynamicDiscoveryProviderTest {
         new DynamicDiscoveryConfig()
             .setAddresses(List.of("localhost"))
             .setRefreshInterval(Duration.ofSeconds(30));
-    final DynamicDiscoveryProvider provider = new DynamicDiscoveryProvider(config);
+    final var provider = new DynamicDiscoveryProvider(config);
     providers.add(provider);
 
     // when
@@ -88,7 +87,7 @@ class DynamicDiscoveryProviderTest {
         new DynamicDiscoveryConfig()
             .setAddresses(List.of("localhost:26500", "127.0.0.1:26501"))
             .setRefreshInterval(Duration.ofSeconds(30));
-    final DynamicDiscoveryProvider provider = new DynamicDiscoveryProvider(config);
+    final var provider = new DynamicDiscoveryProvider(config);
     providers.add(provider);
 
     // when
@@ -115,7 +114,7 @@ class DynamicDiscoveryProviderTest {
             throw new RuntimeException(e);
           }
         };
-    final DynamicDiscoveryProvider provider = new DynamicDiscoveryProvider(config, mockResolver);
+    final var provider = new DynamicDiscoveryProvider(config, mockResolver);
 
     // when
     provider.join(null, null);
@@ -135,7 +134,7 @@ class DynamicDiscoveryProviderTest {
         new DynamicDiscoveryConfig()
             .setAddresses(List.of("127.0.0.1:26500"))
             .setRefreshInterval(Duration.ofSeconds(30));
-    final DynamicDiscoveryProvider provider = new DynamicDiscoveryProvider(config);
+    final var provider = new DynamicDiscoveryProvider(config);
     providers.add(provider);
 
     // when
@@ -154,10 +153,10 @@ class DynamicDiscoveryProviderTest {
         new DynamicDiscoveryConfig()
             .setAddresses(List.of("localhost:26500"))
             .setRefreshInterval(Duration.ofSeconds(30));
-    final DynamicDiscoveryProvider provider = new DynamicDiscoveryProvider(config);
+    final var provider = new DynamicDiscoveryProvider(config);
     providers.add(provider);
 
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
     final List<NodeDiscoveryEvent> events = new ArrayList<>();
     provider.addListener(
         event -> {
@@ -183,7 +182,7 @@ class DynamicDiscoveryProviderTest {
 
     // A mock resolver that returns an address on the first call and an empty list on subsequent
     // calls to simulate a node leaving
-    final AtomicInteger callCount = new AtomicInteger(0);
+    final var callCount = new AtomicInteger(0);
     final Function<String, List<InetAddress>> mockResolver =
         ignore -> {
           try {
@@ -197,10 +196,10 @@ class DynamicDiscoveryProviderTest {
           }
         };
 
-    final DynamicDiscoveryProvider provider = new DynamicDiscoveryProvider(config, mockResolver);
+    final var provider = new DynamicDiscoveryProvider(config, mockResolver);
     providers.add(provider);
 
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
     final List<NodeDiscoveryEvent> events = new ArrayList<>();
     provider.addListener(
         event -> {
@@ -237,7 +236,7 @@ class DynamicDiscoveryProviderTest {
           return List.of(loopback(address));
         };
 
-    final DynamicDiscoveryProvider provider = new DynamicDiscoveryProvider(config, mockResolver);
+    final var provider = new DynamicDiscoveryProvider(config, mockResolver);
     providers.add(provider);
 
     // when
@@ -250,14 +249,14 @@ class DynamicDiscoveryProviderTest {
   @Test
   void shouldUseConfigFromBuilder() {
     // given
-    final Duration refreshInterval = Duration.ofMinutes(5);
+    final var refreshInterval = Duration.ofMinutes(5);
 
     // when
     final DynamicDiscoveryConfig config =
         new DynamicDiscoveryConfig()
             .setAddresses(List.of("localhost:26500"))
             .setRefreshInterval(refreshInterval);
-    final DynamicDiscoveryProvider provider = new DynamicDiscoveryProvider(config);
+    final var provider = new DynamicDiscoveryProvider(config);
     providers.add(provider);
 
     // then

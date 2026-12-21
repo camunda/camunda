@@ -95,7 +95,7 @@ public abstract class DateFilterDataDto<START> implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DateFilterDataDto<?> that = (DateFilterDataDto<?>) o;
+    final var that = (DateFilterDataDto<?>) o;
     return includeUndefined == that.includeUndefined
         && excludeUndefined == that.excludeUndefined
         && type == that.type

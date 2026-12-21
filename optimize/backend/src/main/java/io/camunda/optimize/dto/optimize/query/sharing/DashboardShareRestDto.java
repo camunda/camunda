@@ -60,7 +60,7 @@ public class DashboardShareRestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DashboardShareRestDto that = (DashboardShareRestDto) o;
+    final var that = (DashboardShareRestDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(dashboardId, that.dashboardId)
         && Objects.equals(tileShares, that.tileShares);

@@ -48,7 +48,7 @@ public class OperationReferenceTest {
   @Test
   void shouldIncludeOperationReferenceInExportedCommandRecord() {
     // Given
-    final ZeebeResourcesHelper helper = new ZeebeResourcesHelper(client);
+    final var helper = new ZeebeResourcesHelper(client);
     final var modelInstance = helper.createSingleJobModelInstance("test", c -> {});
     final long processDefinitionKey = helper.deployProcess(modelInstance);
     final long processInstanceKey = helper.createProcessInstance(processDefinitionKey);
@@ -72,7 +72,7 @@ public class OperationReferenceTest {
   @Test
   void shouldIncludeOperationReferenceInFollowUpRecords() {
     // Given
-    final ZeebeResourcesHelper helper = new ZeebeResourcesHelper(client);
+    final var helper = new ZeebeResourcesHelper(client);
     final var modelInstance = helper.createSingleJobModelInstance("test", c -> {});
     final long processDefinitionKey = helper.deployProcess(modelInstance);
     final long processInstanceKey = helper.createProcessInstance(processDefinitionKey);
@@ -107,7 +107,7 @@ public class OperationReferenceTest {
   @Test
   void shouldHaveNegativeOneAsOperationReferenceIfNotSpecifiedInCommand() {
     // Given
-    final ZeebeResourcesHelper helper = new ZeebeResourcesHelper(client);
+    final var helper = new ZeebeResourcesHelper(client);
     final var modelInstance = helper.createSingleJobModelInstance("test", c -> {});
     final long processDefinitionKey = helper.deployProcess(modelInstance);
     final long processInstanceKey = helper.createProcessInstance(processDefinitionKey);
@@ -127,7 +127,7 @@ public class OperationReferenceTest {
   @Test
   void shouldAcceptNegativeOneAsOperationReference() {
     // Given
-    final ZeebeResourcesHelper helper = new ZeebeResourcesHelper(client);
+    final var helper = new ZeebeResourcesHelper(client);
     final var modelInstance = helper.createSingleJobModelInstance("test", c -> {});
     final long processDefinitionKey = helper.deployProcess(modelInstance);
     final long processInstanceKey = helper.createProcessInstance(processDefinitionKey);

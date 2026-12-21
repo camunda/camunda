@@ -31,7 +31,7 @@ public class RaftServerDisconnectTest {
   public void shouldLeaderStepDownOnDisconnect() throws Throwable {
     final RaftServer leader = raftRule.getLeader().orElseThrow();
 
-    final CountDownLatch stepDownListener = new CountDownLatch(1);
+    final var stepDownListener = new CountDownLatch(1);
     leader.addRoleChangeListener(
         (role, term) -> {
           if (role == Role.FOLLOWER) {
@@ -51,7 +51,7 @@ public class RaftServerDisconnectTest {
   public void shouldReconnect() throws Throwable {
     // given
     final RaftServer leader = raftRule.getLeader().orElseThrow();
-    final AtomicLong commitIndex = new AtomicLong();
+    final var commitIndex = new AtomicLong();
     leader.getContext().addCommitListener(commitIndex::set);
     raftRule.appendEntry();
     raftRule.partition(leader);
@@ -73,7 +73,7 @@ public class RaftServerDisconnectTest {
     final RaftServer leader = raftRule.getLeader().orElseThrow();
     final MemberId leaderId = leader.getContext().getCluster().getLocalMember().memberId();
 
-    final CountDownLatch newLeaderElected = new CountDownLatch(1);
+    final var newLeaderElected = new CountDownLatch(1);
     final AtomicReference<MemberId> newLeaderId = new AtomicReference<>();
     raftRule
         .getServers()

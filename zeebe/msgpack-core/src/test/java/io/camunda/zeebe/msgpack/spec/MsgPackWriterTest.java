@@ -176,10 +176,10 @@ public final class MsgPackWriterTest {
   @Test
   public void testWriteMessage() throws Exception {
     // given
-    final MsgPackWriter writer = new MsgPackWriter();
+    final var writer = new MsgPackWriter();
     writer.wrap(actualValueBuffer, WRITE_OFFSET);
 
-    final ByteArrayBuilder builder = new ByteArrayBuilder();
+    final var builder = new ByteArrayBuilder();
     expectedValueWriter.accept(builder);
     final byte[] expectedValue = builder.value;
 

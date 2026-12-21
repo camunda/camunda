@@ -47,7 +47,7 @@ public final class JobEventProcessors {
 
     final var keyGenerator = processingState.getKeyGenerator();
 
-    final EventHandle eventHandle =
+    final var eventHandle =
         new EventHandle(
             keyGenerator,
             processingState.getEventScopeInstanceState(),

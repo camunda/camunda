@@ -176,7 +176,7 @@ class ResponseValidationAdviceTest {
           .isInstanceOf(ResponseValidationException.class)
           .satisfies(
               ex -> {
-                final ResponseValidationException rve = (ResponseValidationException) ex;
+                final var rve = (ResponseValidationException) ex;
                 assertThat(rve.getViolations()).hasSizeGreaterThanOrEqualTo(3);
                 assertThat(rve.getMessage())
                     .contains("validLicense", "licenseType", "isCommercial");
@@ -223,7 +223,7 @@ class ResponseValidationAdviceTest {
           .isInstanceOf(ResponseValidationException.class)
           .satisfies(
               ex -> {
-                final ResponseValidationException rve = (ResponseValidationException) ex;
+                final var rve = (ResponseValidationException) ex;
                 assertThat(rve.getViolations()).hasSize(1);
                 final var violation = rve.getViolations().iterator().next();
                 assertThat(violation.getPropertyPath().toString()).isEqualTo("licenseType");

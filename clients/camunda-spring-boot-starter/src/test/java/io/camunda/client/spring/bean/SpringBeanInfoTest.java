@@ -27,7 +27,7 @@ public class SpringBeanInfoTest {
 
   @Test
   public void getBeanInfo() {
-    final WithDeploymentAnnotation withDeploymentAnnotation = new WithDeploymentAnnotation();
+    final var withDeploymentAnnotation = new WithDeploymentAnnotation();
 
     final BeanInfo beanInfo = beanInfo(withDeploymentAnnotation);
 

@@ -42,7 +42,7 @@ public final class DurationScriptUtilOS {
 
   public static Script getUserTaskDurationScript(
       final long currRequestDateInMs, final String durationFieldName) {
-    final Map<String, JsonData> params =
+    final var params =
         Map.of(
             "currRequestDateInMs",
             json(currRequestDateInMs),

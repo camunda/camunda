@@ -100,7 +100,7 @@ class ProcessViewAgentInventoryInterpreterESTest {
   @Test
   void shouldTurnEachAgentBucketIntoARowNamedByItsDefinition() {
     // given
-    final AgentDefinitionDto definition = new AgentDefinitionDto();
+    final var definition = new AgentDefinitionDto();
     definition.setAgentId("onboarding:kyc");
     definition.setProcessDefinitionKey("onboarding");
     definition.setFlowNodeId("kyc");

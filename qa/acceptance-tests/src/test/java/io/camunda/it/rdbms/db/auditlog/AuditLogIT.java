@@ -801,7 +801,7 @@ public class AuditLogIT {
     createAndSaveRandomAuditLogs(rdbmsWriters, b -> b.processInstanceKey(processInstanceKey1));
     createAndSaveRandomAuditLogs(rdbmsWriters, b -> b.processInstanceKey(processInstanceKey2));
 
-    final AuditLogQuery auditLogQuery =
+    final var auditLogQuery =
         AuditLogQuery.of(
             b ->
                 b.filter(f -> f.processInstanceKeys(processInstanceKey1, processInstanceKey2))
@@ -857,7 +857,7 @@ public class AuditLogIT {
             b.processInstanceKey(processInstanceKey3)
                 .rootProcessInstanceKey(rootProcessInstanceKey2));
 
-    final AuditLogQuery auditLogQuery =
+    final var auditLogQuery =
         AuditLogQuery.of(
             b ->
                 b.filter(
@@ -909,7 +909,7 @@ public class AuditLogIT {
     createAndSaveRandomAuditLogs(rdbmsWriters, b -> b.processInstanceKey(processInstanceKey1));
     createAndSaveRandomAuditLogs(rdbmsWriters, b -> b.processInstanceKey(processInstanceKey2));
 
-    final AuditLogQuery auditLogQuery =
+    final var auditLogQuery =
         AuditLogQuery.of(
             b ->
                 b.filter(f -> f.processInstanceKeys(processInstanceKey1, processInstanceKey2))
@@ -949,7 +949,7 @@ public class AuditLogIT {
     createAndSaveRandomAuditLogs(rdbmsWriters, b -> b.processDefinitionKey(processDefinitionKey1));
     createAndSaveRandomAuditLogs(rdbmsWriters, b -> b.processDefinitionKey(processDefinitionKey2));
 
-    final AuditLogQuery auditLogQuery =
+    final var auditLogQuery =
         AuditLogQuery.of(
             b ->
                 b.filter(f -> f.processDefinitionKeys(processDefinitionKey1, processDefinitionKey2))
@@ -989,7 +989,7 @@ public class AuditLogIT {
     createAndSaveRandomAuditLogs(rdbmsWriters, b -> b.decisionEvaluationKey(decisionInstanceKey1));
     createAndSaveRandomAuditLogs(rdbmsWriters, b -> b.decisionEvaluationKey(decisionInstanceKey2));
 
-    final AuditLogQuery auditLogQuery =
+    final var auditLogQuery =
         AuditLogQuery.of(
             b ->
                 b.filter(f -> f.decisionEvaluationKeys(decisionInstanceKey1, decisionInstanceKey2))
@@ -1029,7 +1029,7 @@ public class AuditLogIT {
     createAndSaveRandomAuditLogs(rdbmsWriters, b -> b.decisionRequirementsKey(decisionReqKey1));
     createAndSaveRandomAuditLogs(rdbmsWriters, b -> b.decisionRequirementsKey(decisionReqKey2));
 
-    final AuditLogQuery auditLogQuery =
+    final var auditLogQuery =
         AuditLogQuery.of(
             b ->
                 b.filter(f -> f.decisionRequirementsKeys(decisionReqKey1, decisionReqKey2))
@@ -1078,7 +1078,7 @@ public class AuditLogIT {
             b -> b.entityKey("456").processInstanceKey(processInstanceKey));
     createAndSaveAuditLogs(rdbmsWriters, List.of(shouldNotBeOverwritten, shouldBeOverwritten));
 
-    final AuditLogQuery auditLogQuery =
+    final var auditLogQuery =
         AuditLogQuery.of(
             b ->
                 b.filter(f -> f.processInstanceKeys(processInstanceKey))

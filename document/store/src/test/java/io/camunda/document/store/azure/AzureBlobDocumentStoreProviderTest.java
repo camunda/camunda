@@ -37,12 +37,12 @@ class AzureBlobDocumentStoreProviderTest {
                       eq(connectionString), eq(containerName), eq(""), any()))
           .thenReturn(mockDocumentStore);
 
-      final DocumentStoreConfigurationRecord configuration =
+      final var configuration =
           new DocumentStoreConfigurationRecord(
               "azure", AzureBlobDocumentStoreProvider.class, new HashMap<>());
       configuration.properties().put("CONTAINER", containerName);
       configuration.properties().put("CONNECTION_STRING", connectionString);
-      final AzureBlobDocumentStoreProvider provider = new AzureBlobDocumentStoreProvider();
+      final var provider = new AzureBlobDocumentStoreProvider();
 
       // when
       final DocumentStore documentStore =
@@ -68,12 +68,12 @@ class AzureBlobDocumentStoreProviderTest {
                       eq(endpoint), eq(containerName), eq(""), any()))
           .thenReturn(mockDocumentStore);
 
-      final DocumentStoreConfigurationRecord configuration =
+      final var configuration =
           new DocumentStoreConfigurationRecord(
               "azure", AzureBlobDocumentStoreProvider.class, new HashMap<>());
       configuration.properties().put("CONTAINER", containerName);
       configuration.properties().put("ENDPOINT", endpoint);
-      final AzureBlobDocumentStoreProvider provider = new AzureBlobDocumentStoreProvider();
+      final var provider = new AzureBlobDocumentStoreProvider();
 
       // when
       final DocumentStore documentStore =
@@ -87,10 +87,10 @@ class AzureBlobDocumentStoreProviderTest {
   @Test
   void shouldThrowIfContainerNameMissing() {
     // given
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "my-azure", AzureBlobDocumentStoreProvider.class, new HashMap<>());
-    final AzureBlobDocumentStoreProvider provider = new AzureBlobDocumentStoreProvider();
+    final var provider = new AzureBlobDocumentStoreProvider();
 
     // when / then
     final var ex =
@@ -109,11 +109,11 @@ class AzureBlobDocumentStoreProviderTest {
   @Test
   void shouldThrowIfNeitherEndpointNorConnectionStringProvided() {
     // given
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "azure", AzureBlobDocumentStoreProvider.class, new HashMap<>());
     configuration.properties().put("CONTAINER", "test-container");
-    final AzureBlobDocumentStoreProvider provider = new AzureBlobDocumentStoreProvider();
+    final var provider = new AzureBlobDocumentStoreProvider();
 
     // when / then
     final var ex =
@@ -132,13 +132,13 @@ class AzureBlobDocumentStoreProviderTest {
   @Test
   void shouldThrowIfContainerPathInvalid() {
     // given
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "azure", AzureBlobDocumentStoreProvider.class, new HashMap<>());
     configuration.properties().put("CONTAINER", "test-container");
     configuration.properties().put("CONNECTION_STRING", "some-connection-string");
     configuration.properties().put("CONTAINER_PATH", "test\\path");
-    final AzureBlobDocumentStoreProvider provider = new AzureBlobDocumentStoreProvider();
+    final var provider = new AzureBlobDocumentStoreProvider();
 
     // when / then
     final var ex =
@@ -169,13 +169,13 @@ class AzureBlobDocumentStoreProviderTest {
                       eq(connectionString), eq(containerName), eq("documents/"), any()))
           .thenReturn(mockDocumentStore);
 
-      final DocumentStoreConfigurationRecord configuration =
+      final var configuration =
           new DocumentStoreConfigurationRecord(
               "azure", AzureBlobDocumentStoreProvider.class, new HashMap<>());
       configuration.properties().put("CONTAINER", containerName);
       configuration.properties().put("CONNECTION_STRING", connectionString);
       configuration.properties().put("CONTAINER_PATH", "documents");
-      final AzureBlobDocumentStoreProvider provider = new AzureBlobDocumentStoreProvider();
+      final var provider = new AzureBlobDocumentStoreProvider();
 
       // when
       final DocumentStore documentStore =

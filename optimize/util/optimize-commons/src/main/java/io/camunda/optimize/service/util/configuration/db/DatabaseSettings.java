@@ -41,7 +41,7 @@ public class DatabaseSettings {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DatabaseSettings that = (DatabaseSettings) o;
+    final var that = (DatabaseSettings) o;
     return Objects.equals(index, that.index)
         && Objects.equals(aggregationBucketLimit, that.aggregationBucketLimit);
   }

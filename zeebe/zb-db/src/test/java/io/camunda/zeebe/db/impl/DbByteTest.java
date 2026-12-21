@@ -22,7 +22,7 @@ public final class DbByteTest {
     zbByte.wrapByte((byte) 255);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     zbByte.write(buffer, 0);
 
     // then
@@ -34,12 +34,12 @@ public final class DbByteTest {
   @Test
   public void shouldWrap() {
     // given
-    final ExpandableArrayBuffer valueBuffer = new ExpandableArrayBuffer();
+    final var valueBuffer = new ExpandableArrayBuffer();
     valueBuffer.putByte(0, (byte) 255);
     zbByte.wrap(valueBuffer, 0, 1);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     zbByte.write(buffer, 0);
 
     // then

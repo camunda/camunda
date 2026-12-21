@@ -88,7 +88,7 @@ public abstract class ImportIndexDto<T extends DataSourceDto> implements Optimiz
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ImportIndexDto<?> that = (ImportIndexDto<?>) o;
+    final var that = (ImportIndexDto<?>) o;
     return Objects.equals(lastImportExecutionTimestamp, that.lastImportExecutionTimestamp)
         && Objects.equals(timestampOfLastEntity, that.timestampOfLastEntity)
         && Objects.equals(dbTypeIndexRefersTo, that.dbTypeIndexRefersTo)

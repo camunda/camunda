@@ -188,7 +188,7 @@ final class RingBufferTest {
   void findAndRemoveCleansUpRequestListenerOnSkippedEntries() {
     // given
     final var dropped = new AtomicBoolean(false);
-    final Listener listener =
+    final var listener =
         new Listener() {
           @Override
           public void onSuccess() {}

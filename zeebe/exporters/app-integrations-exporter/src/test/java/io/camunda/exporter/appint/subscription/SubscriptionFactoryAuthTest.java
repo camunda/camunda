@@ -97,7 +97,7 @@ class SubscriptionFactoryAuthTest {
       throws Exception {
     final Field transportField = Subscription.class.getDeclaredField("transport");
     transportField.setAccessible(true);
-    final HttpTransportImpl transport = (HttpTransportImpl) transportField.get(subscription);
+    final var transport = (HttpTransportImpl) transportField.get(subscription);
     final Field authField = HttpTransportImpl.class.getDeclaredField("authentication");
     authField.setAccessible(true);
     return (Authentication) authField.get(transport);

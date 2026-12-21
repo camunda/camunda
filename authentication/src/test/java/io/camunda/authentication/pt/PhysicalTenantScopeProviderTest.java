@@ -311,7 +311,7 @@ class PhysicalTenantScopeProviderTest {
   }
 
   private static MockEnvironment env(final Map<String, String> properties) {
-    final MockEnvironment env = new MockEnvironment();
+    final var env = new MockEnvironment();
     properties.forEach(env::setProperty);
     return env;
   }

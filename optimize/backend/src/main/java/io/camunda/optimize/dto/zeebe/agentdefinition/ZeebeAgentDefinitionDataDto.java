@@ -133,7 +133,7 @@ public class ZeebeAgentDefinitionDataDto implements AgentDefinitionRecordValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeAgentDefinitionDataDto that = (ZeebeAgentDefinitionDataDto) o;
+    final var that = (ZeebeAgentDefinitionDataDto) o;
     return agentDefinitionKey == that.agentDefinitionKey
         && processDefinitionKey == that.processDefinitionKey
         && processDefinitionVersion == that.processDefinitionVersion

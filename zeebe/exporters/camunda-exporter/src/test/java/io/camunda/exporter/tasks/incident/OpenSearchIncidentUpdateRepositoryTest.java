@@ -124,7 +124,7 @@ public final class OpenSearchIncidentUpdateRepositoryTest {
   void shouldExtractOnlyUpdatedIdsFromResponseWhenBulkUpdatingIncidents() throws IOException {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(false)
@@ -148,7 +148,7 @@ public final class OpenSearchIncidentUpdateRepositoryTest {
   void shouldThrowPartialUpdateExceptionWhenSomeIncidentsUpdateButOthersFail() throws IOException {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(true)
@@ -177,7 +177,7 @@ public final class OpenSearchIncidentUpdateRepositoryTest {
   void shouldExtractOnlyUpdatedIdsFromResponseWhenBulkUpdatingNonIncidents() throws IOException {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(false)
@@ -201,7 +201,7 @@ public final class OpenSearchIncidentUpdateRepositoryTest {
   void shouldThrowExporterExceptionWhenSomeNonIncidentsUpdateButOthersFail() throws IOException {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(true)

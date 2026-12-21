@@ -86,8 +86,8 @@ public final class InMemoryObjectStore implements ObjectStore {
     if (offset >= entry.content.length) {
       return Optional.of(new byte[0]);
     }
-    final int from = (int) offset;
-    final int to = (int) Math.min((long) entry.content.length, offset + length);
+    final var from = (int) offset;
+    final var to = (int) Math.min((long) entry.content.length, offset + length);
     return Optional.of(Arrays.copyOfRange(entry.content, from, to));
   }
 
@@ -102,8 +102,8 @@ public final class InMemoryObjectStore implements ObjectStore {
     if (offset >= entry.content.length) {
       return Optional.of(InputStream.nullInputStream());
     }
-    final int from = (int) offset;
-    final int available = (int) Math.min(entry.content.length - offset, length);
+    final var from = (int) offset;
+    final var available = (int) Math.min(entry.content.length - offset, length);
     return Optional.of(new ByteArrayInputStream(entry.content, from, available));
   }
 

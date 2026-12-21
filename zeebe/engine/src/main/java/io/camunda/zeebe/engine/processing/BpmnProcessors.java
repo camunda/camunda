@@ -25,7 +25,6 @@ import io.camunda.zeebe.engine.processing.message.ProcessMessageSubscriptionCrea
 import io.camunda.zeebe.engine.processing.message.ProcessMessageSubscriptionDeleteProcessor;
 import io.camunda.zeebe.engine.processing.message.command.SubscriptionCommandSender;
 import io.camunda.zeebe.engine.processing.processinstance.BufferedCommandDrainProcessor;
-import io.camunda.zeebe.engine.processing.processinstance.ElementInstanceVisitor;
 import io.camunda.zeebe.engine.processing.processinstance.ElementInstanceWalkSuspendProcessor;
 import io.camunda.zeebe.engine.processing.processinstance.JobSuspensionVisitor;
 import io.camunda.zeebe.engine.processing.processinstance.MessageSubscriptionSuspensionVisitor;
@@ -242,7 +241,7 @@ public final class BpmnProcessors {
         ValueType.PROCESS_INSTANCE,
         ProcessInstanceIntent.SUSPEND,
         new ProcessInstanceSuspendProcessor(processingState, writers, cslCheck, suspensionMetrics));
-    final List<ElementInstanceVisitor> suspensionVisitors =
+    final var suspensionVisitors =
         List.of(
             new UserTaskSuspensionVisitor(
                 writers.state(), processingState.getUserTaskState(), suspensionMetrics),
@@ -412,7 +411,7 @@ public final class BpmnProcessors {
             bpmnBehaviors,
             storageOrdinalProvider,
             config.isBusinessIdUniquenessEnabled());
-    final ProcessInstanceCreationCreateProcessor createProcessor =
+    final var createProcessor =
         new ProcessInstanceCreationCreateProcessor(
             keyGenerator,
             writers,
@@ -440,7 +439,7 @@ public final class BpmnProcessors {
       final Writers writers,
       final BpmnBehaviors bpmnBehaviors,
       final CslAuthorizationCheck cslCheck) {
-    final ProcessInstanceModificationModifyProcessor modificationProcessor =
+    final var modificationProcessor =
         new ProcessInstanceModificationModifyProcessor(
             writers,
             processingState.getElementInstanceState(),

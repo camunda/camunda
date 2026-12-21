@@ -285,7 +285,7 @@ public class FlowNodeInstanceEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FlowNodeInstanceEntity that = (FlowNodeInstanceEntity) o;
+    final var that = (FlowNodeInstanceEntity) o;
     return Objects.equals(id, that.id)
         && key == that.key
         && partitionId == that.partitionId

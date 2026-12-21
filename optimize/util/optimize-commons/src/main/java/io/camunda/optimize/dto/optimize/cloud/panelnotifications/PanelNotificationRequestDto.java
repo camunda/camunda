@@ -38,7 +38,7 @@ public final class PanelNotificationRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PanelNotificationRequestDto that = (PanelNotificationRequestDto) o;
+    final var that = (PanelNotificationRequestDto) o;
     return Objects.equals(notification, that.notification);
   }
 

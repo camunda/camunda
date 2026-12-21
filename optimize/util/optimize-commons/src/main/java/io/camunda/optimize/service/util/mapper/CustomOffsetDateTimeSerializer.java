@@ -38,7 +38,7 @@ public class CustomOffsetDateTimeSerializer extends JsonSerializer<OffsetDateTim
   public void serialize(
       final OffsetDateTime value, final JsonGenerator gen, final SerializerProvider provider)
       throws IOException {
-    final String timezone =
+    final var timezone =
         (String)
             Optional.ofNullable(RequestContextHolder.getRequestAttributes())
                 .map(

@@ -61,7 +61,7 @@ public class AzureBackupRetentionAcceptanceIT implements BackupRetentionAcceptan
 
   @BeforeEach
   void configureBrokersAndStartCluster() {
-    final AzureBackupConfig config =
+    final var config =
         new AzureBackupConfig.Builder()
             .withConnectionString(AZURITE_CONTAINER.getConnectString())
             .withContainerName(containerName)

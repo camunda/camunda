@@ -79,7 +79,7 @@ public class CollectionDefinitionUpdateDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CollectionDefinitionUpdateDto that = (CollectionDefinitionUpdateDto) o;
+    final var that = (CollectionDefinitionUpdateDto) o;
     return Objects.equals(name, that.name)
         && Objects.equals(lastModified, that.lastModified)
         && Objects.equals(owner, that.owner)

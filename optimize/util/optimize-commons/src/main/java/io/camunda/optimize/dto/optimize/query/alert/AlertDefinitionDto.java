@@ -82,7 +82,7 @@ public class AlertDefinitionDto extends AlertCreationRequestDto {
     if (!super.equals(o)) {
       return false;
     }
-    final AlertDefinitionDto that = (AlertDefinitionDto) o;
+    final var that = (AlertDefinitionDto) o;
     return triggered == that.triggered
         && Objects.equals(id, that.id)
         && Objects.equals(lastModified, that.lastModified)

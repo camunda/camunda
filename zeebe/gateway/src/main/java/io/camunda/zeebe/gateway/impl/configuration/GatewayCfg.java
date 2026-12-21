@@ -103,7 +103,7 @@ public class GatewayCfg {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final GatewayCfg that = (GatewayCfg) o;
+    final var that = (GatewayCfg) o;
     return Objects.equals(network, that.network)
         && Objects.equals(cluster, that.cluster)
         && Objects.equals(threads, that.threads)

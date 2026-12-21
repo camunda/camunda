@@ -508,7 +508,7 @@ public class CCSMTokenServiceTest {
   }
 
   private void setCurrentRequestWithAuthCookie(final String token) {
-    final Cookie cookie =
+    final var cookie =
         new Cookie(
             AuthCookieService.getAuthorizationCookieNameWithSuffix(0),
             AuthCookieService.createOptimizeAuthCookieValue(token));

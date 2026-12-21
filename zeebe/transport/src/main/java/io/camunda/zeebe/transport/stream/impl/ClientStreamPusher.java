@@ -121,7 +121,7 @@ final class ClientStreamPusher {
   }
 
   private void failOnStreamExhausted(final ActorFuture<Void> future, final List<Throwable> errors) {
-    final StreamExhaustedException error =
+    final var error =
         new StreamExhaustedException(
             "Failed to push data to all available clients. No more clients left to retry.");
     errors.forEach(error::addSuppressed);

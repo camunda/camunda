@@ -97,7 +97,7 @@ public abstract class MsgpackBufferValue<T extends MsgpackBufferValue<T>>
       return false;
     }
     @SuppressWarnings("unchecked")
-    final T other = (T) o;
+    final var other = (T) o;
     return ops().equals(self(), other);
   }
 

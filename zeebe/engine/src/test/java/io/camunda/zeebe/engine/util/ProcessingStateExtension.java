@@ -194,7 +194,7 @@ public class ProcessingStateExtension implements BeforeEachCallback {
       final String joinedPaths =
           failures.keySet().stream().map(Path::toString).collect(joining(", "));
 
-      final IOException exception =
+      final var exception =
           new IOException(
               "Failed to clear temp directory "
                   + tempFolder.toAbsolutePath()

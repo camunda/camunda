@@ -53,8 +53,8 @@ public final class ErrorRecord extends UnifiedRecordValue implements ErrorRecord
     Objects.requireNonNull(throwable);
     reset();
 
-    final StringWriter stringWriter = new StringWriter();
-    final PrintWriter pw = new PrintWriter(stringWriter);
+    final var stringWriter = new StringWriter();
+    final var pw = new PrintWriter(stringWriter);
     throwable.printStackTrace(pw);
 
     stacktraceProp.setValue(stringWriter.toString());

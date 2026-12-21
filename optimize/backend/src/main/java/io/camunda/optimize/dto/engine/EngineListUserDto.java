@@ -75,7 +75,7 @@ public class EngineListUserDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EngineListUserDto that = (EngineListUserDto) o;
+    final var that = (EngineListUserDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(firstName, that.firstName)
         && Objects.equals(lastName, that.lastName)

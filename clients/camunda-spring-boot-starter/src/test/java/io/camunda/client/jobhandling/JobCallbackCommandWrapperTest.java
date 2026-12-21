@@ -67,7 +67,7 @@ public class JobCallbackCommandWrapperTest {
     final CompletableFuture<Object> sendFuture = new CompletableFuture<>();
     when(command.send()).thenReturn(asCamundaFuture(sendFuture));
 
-    final JobCallbackCommandWrapper wrapper =
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             Long.MAX_VALUE,
@@ -81,13 +81,13 @@ public class JobCallbackCommandWrapperTest {
 
     assertThat(result).isNotDone();
 
-    final Object response = new Object();
+    final var response = new Object();
     sendFuture.complete(response);
 
     assertThat(result).isDone();
     final CommandOutcome outcome = result.join();
     assertThat(outcome).isInstanceOf(CommandOutcome.Completed.class);
-    final CommandOutcome.Completed completed = (CommandOutcome.Completed) outcome;
+    final var completed = (CommandOutcome.Completed) outcome;
     assertThat(completed.response()).isSameAs(response);
     assertThat(completed.attempts()).isEqualTo(1);
   }
@@ -96,8 +96,8 @@ public class JobCallbackCommandWrapperTest {
   void shouldFailOnImmediateNonRetriableFailure() {
     final CompletableFuture<Object> sendFuture = new CompletableFuture<>();
     when(command.send()).thenReturn(asCamundaFuture(sendFuture));
-    final StatusRuntimeException error = new StatusRuntimeException(Status.INTERNAL);
-    final JobCallbackCommandWrapper wrapper =
+    final var error = new StatusRuntimeException(Status.INTERNAL);
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             Long.MAX_VALUE,
@@ -113,7 +113,7 @@ public class JobCallbackCommandWrapperTest {
     assertThat(result).isDone();
     final CommandOutcome outcome = result.join();
     assertThat(outcome).isInstanceOf(CommandOutcome.Failed.class);
-    final CommandOutcome.Failed failed = (CommandOutcome.Failed) outcome;
+    final var failed = (CommandOutcome.Failed) outcome;
     assertThat(failed.cause()).isSameAs(error);
   }
 
@@ -121,8 +121,8 @@ public class JobCallbackCommandWrapperTest {
   void shouldCompleteWithIgnoredOnNotFound() {
     final CompletableFuture<Object> sendFuture = new CompletableFuture<>();
     when(command.send()).thenReturn(asCamundaFuture(sendFuture));
-    final StatusRuntimeException error = new StatusRuntimeException(Status.NOT_FOUND);
-    final JobCallbackCommandWrapper wrapper =
+    final var error = new StatusRuntimeException(Status.NOT_FOUND);
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             Long.MAX_VALUE,
@@ -138,7 +138,7 @@ public class JobCallbackCommandWrapperTest {
     assertThat(result).isDone();
     final CommandOutcome outcome = result.join();
     assertThat(outcome).isInstanceOf(CommandOutcome.Ignored.class);
-    final CommandOutcome.Ignored ignored = (CommandOutcome.Ignored) outcome;
+    final var ignored = (CommandOutcome.Ignored) outcome;
     assertThat(ignored.cause()).isSameAs(error);
   }
 
@@ -150,7 +150,7 @@ public class JobCallbackCommandWrapperTest {
         .thenReturn(asCamundaFuture(firstSend))
         .thenReturn(asCamundaFuture(secondSend));
 
-    final JobCallbackCommandWrapper wrapper =
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             Long.MAX_VALUE,
@@ -175,13 +175,13 @@ public class JobCallbackCommandWrapperTest {
     runnableCaptor.getValue().run();
 
     // Second send succeeds
-    final Object response = new Object();
+    final var response = new Object();
     secondSend.complete(response);
 
     assertThat(result).isDone();
     final CommandOutcome outcome = result.join();
     assertThat(outcome).isInstanceOf(CommandOutcome.Completed.class);
-    final CommandOutcome.Completed completed = (CommandOutcome.Completed) outcome;
+    final var completed = (CommandOutcome.Completed) outcome;
     assertThat(completed.response()).isSameAs(response);
     assertThat(completed.attempts()).isEqualTo(2);
   }
@@ -192,7 +192,7 @@ public class JobCallbackCommandWrapperTest {
     when(command.send()).thenReturn(asCamundaFuture(firstSend));
 
     // maxRetries=1 means only 1 attempt allowed, no retries
-    final JobCallbackCommandWrapper wrapper =
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             Long.MAX_VALUE,
@@ -204,7 +204,7 @@ public class JobCallbackCommandWrapperTest {
 
     final CompletableFuture<CommandOutcome> result = wrapper.executeAsync();
 
-    final StatusRuntimeException error = new StatusRuntimeException(Status.UNAVAILABLE);
+    final var error = new StatusRuntimeException(Status.UNAVAILABLE);
     firstSend.completeExceptionally(error);
 
     assertThat(result).isDone();
@@ -219,7 +219,7 @@ public class JobCallbackCommandWrapperTest {
     final CompletableFuture<Object> sendFuture = new CompletableFuture<>();
     when(command.send()).thenReturn(asCamundaFuture(sendFuture));
 
-    final JobCallbackCommandWrapper wrapper =
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             0L,
@@ -245,7 +245,7 @@ public class JobCallbackCommandWrapperTest {
     when(command.send()).thenReturn(asCamundaFuture(sendFuture));
 
     final BiConsumer<MetricsRecorder, CounterMetricsContext> increaser = mock(BiConsumer.class);
-    final JobCallbackCommandWrapper wrapper =
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             Long.MAX_VALUE,
@@ -258,7 +258,7 @@ public class JobCallbackCommandWrapperTest {
 
     final CompletableFuture<CommandOutcome> result = wrapper.executeAsync();
 
-    final Object response = new Object();
+    final var response = new Object();
     sendFuture.complete(response);
     verify(increaser, times(1)).accept(metricsRecorder, metricsContext);
     assertThat(result).isDone();
@@ -271,9 +271,9 @@ public class JobCallbackCommandWrapperTest {
     final CompletableFuture<Object> sendFuture = new CompletableFuture<>();
     when(command.send()).thenReturn(asCamundaFuture(sendFuture));
 
-    final RuntimeException error = new RuntimeException("fail");
+    final var error = new RuntimeException("fail");
     final BiConsumer<MetricsRecorder, CounterMetricsContext> increaser = mock(BiConsumer.class);
-    final JobCallbackCommandWrapper wrapper =
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             Long.MAX_VALUE,
@@ -297,7 +297,7 @@ public class JobCallbackCommandWrapperTest {
   void shouldThrowIllegalStateExceptionOnDoubleExecute() {
     when(command.send()).thenReturn(asCamundaFuture(new CompletableFuture<>()));
 
-    final JobCallbackCommandWrapper wrapper =
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             Long.MAX_VALUE,
@@ -321,7 +321,7 @@ public class JobCallbackCommandWrapperTest {
         .thenReturn(asCamundaFuture(secondSend));
 
     final BiConsumer<MetricsRecorder, CounterMetricsContext> increaser = mock(BiConsumer.class);
-    final JobCallbackCommandWrapper wrapper =
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             Long.MAX_VALUE,
@@ -365,7 +365,7 @@ public class JobCallbackCommandWrapperTest {
     backoffSupplier = BackoffSupplier.newBackoffBuilder().jitterFactor(0).backoffFactor(2).build();
 
     // initial delay in JobCallbackCommandWrapper is 50ms
-    final JobCallbackCommandWrapper wrapper =
+    final var wrapper =
         new JobCallbackCommandWrapper(
             command,
             Long.MAX_VALUE,
@@ -398,7 +398,7 @@ public class JobCallbackCommandWrapperTest {
 
     // complete the third attempt successfully
     runnableCaptor.getValue().run();
-    final Object response = new Object();
+    final var response = new Object();
     thirdSend.complete(response);
 
     assertThat(result).isDone();
@@ -414,7 +414,7 @@ public class JobCallbackCommandWrapperTest {
     // given
     final CompletableFuture<Object> sendFuture = new CompletableFuture<>();
     when(command.send()).thenReturn(asCamundaFuture(sendFuture));
-    final ClientHttpException error = new ClientHttpException(404, "Not Found");
+    final var error = new ClientHttpException(404, "Not Found");
     final JobCallbackCommandWrapper wrapper = buildWrapper(Long.MAX_VALUE, 3);
 
     // when
@@ -437,7 +437,7 @@ public class JobCallbackCommandWrapperTest {
     when(command.send())
         .thenReturn(asCamundaFuture(firstSend))
         .thenReturn(asCamundaFuture(secondSend));
-    final ClientHttpException error = new ClientHttpException(statusCode, "Retriable");
+    final var error = new ClientHttpException(statusCode, "Retriable");
     final JobCallbackCommandWrapper wrapper = buildWrapper(Long.MAX_VALUE, 3);
 
     // when
@@ -452,7 +452,7 @@ public class JobCallbackCommandWrapperTest {
 
     // when — retry succeeds
     runnableCaptor.getValue().run();
-    final Object response = new Object();
+    final var response = new Object();
     secondSend.complete(response);
 
     // then
@@ -468,7 +468,7 @@ public class JobCallbackCommandWrapperTest {
     // given
     final CompletableFuture<Object> sendFuture = new CompletableFuture<>();
     when(command.send()).thenReturn(asCamundaFuture(sendFuture));
-    final ClientHttpException error = new ClientHttpException(statusCode, "Retriable");
+    final var error = new ClientHttpException(statusCode, "Retriable");
     // maxRetries=1 → only one attempt allowed
     final JobCallbackCommandWrapper wrapper = buildWrapper(Long.MAX_VALUE, 1);
 
@@ -491,7 +491,7 @@ public class JobCallbackCommandWrapperTest {
     // given
     final CompletableFuture<Object> sendFuture = new CompletableFuture<>();
     when(command.send()).thenReturn(asCamundaFuture(sendFuture));
-    final ClientHttpException error = new ClientHttpException(statusCode, "Non-retriable");
+    final var error = new ClientHttpException(statusCode, "Non-retriable");
     final JobCallbackCommandWrapper wrapper = buildWrapper(Long.MAX_VALUE, 3);
 
     // when
@@ -512,7 +512,7 @@ public class JobCallbackCommandWrapperTest {
     // given
     final CompletableFuture<Object> sendFuture = new CompletableFuture<>();
     when(command.send()).thenReturn(asCamundaFuture(sendFuture));
-    final ClientHttpException error = new ClientHttpException(429, "Too Many Requests");
+    final var error = new ClientHttpException(429, "Too Many Requests");
     // deadline=0 means it is already exceeded
     final JobCallbackCommandWrapper wrapper = buildWrapper(0L, 3);
 

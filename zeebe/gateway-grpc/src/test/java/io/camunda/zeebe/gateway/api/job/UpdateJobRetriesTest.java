@@ -23,12 +23,12 @@ public final class UpdateJobRetriesTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final UpdateJobRetriesStub stub = new UpdateJobRetriesStub();
+    final var stub = new UpdateJobRetriesStub();
     stub.registerWith(brokerClient);
 
     final int retries = 123;
 
-    final UpdateJobRetriesRequest request =
+    final var request =
         UpdateJobRetriesRequest.newBuilder().setJobKey(stub.getKey()).setRetries(retries).build();
 
     // when

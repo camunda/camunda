@@ -73,8 +73,7 @@ public class RawDataCommandResult<T extends RawDataInstanceDto>
           singleReportData.getConfiguration().getTableColumns(),
           true);
     } else if (rawData.get(0) instanceof RawDataProcessInstanceDto) {
-      final List<RawDataProcessInstanceDto> rawProcessData =
-          (List<RawDataProcessInstanceDto>) rawData;
+      final var rawProcessData = (List<RawDataProcessInstanceDto>) rawData;
       rawProcessData.forEach(
           raw -> {
             raw.setStartDate(atSameTimezoneOffsetDateTime(raw.getStartDate(), timezone));
@@ -87,8 +86,7 @@ public class RawDataCommandResult<T extends RawDataInstanceDto>
           singleReportData.getConfiguration().getTableColumns(),
           includeNewVariables);
     } else {
-      final List<RawDataDecisionInstanceDto> rawDecisionData =
-          (List<RawDataDecisionInstanceDto>) rawData;
+      final var rawDecisionData = (List<RawDataDecisionInstanceDto>) rawData;
       rawDecisionData.forEach(
           raw ->
               raw.setEvaluationDateTime(

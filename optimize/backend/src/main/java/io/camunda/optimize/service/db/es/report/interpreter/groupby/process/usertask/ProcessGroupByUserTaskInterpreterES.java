@@ -71,7 +71,7 @@ public class ProcessGroupByUserTaskInterpreterES extends AbstractGroupByUserTask
   public Map<String, Aggregation.Builder.ContainerBuilder> createAggregation(
       final BoolQuery boolQuery,
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    final Aggregation aggregation =
+    final var aggregation =
         Aggregation.of(
             a -> {
               final Aggregation.Builder.ContainerBuilder terms =

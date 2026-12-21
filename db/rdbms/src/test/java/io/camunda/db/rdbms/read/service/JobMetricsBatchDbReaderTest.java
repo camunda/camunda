@@ -42,7 +42,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         GlobalJobStatisticsQuery.of(
             b -> b.filter(f -> f.from(OffsetDateTime.now()).to(OffsetDateTime.now())));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     // when
@@ -73,7 +73,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         GlobalJobStatisticsQuery.of(
             b -> b.filter(f -> f.from(OffsetDateTime.now()).to(OffsetDateTime.now())));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -98,7 +98,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         GlobalJobStatisticsQuery.of(
             b -> b.filter(f -> f.from(OffsetDateTime.now()).to(OffsetDateTime.now())));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -117,7 +117,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         GlobalJobStatisticsQuery.of(
             b -> b.filter(f -> f.from(OffsetDateTime.now()).to(OffsetDateTime.now())));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -136,7 +136,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTypeStatisticsQuery.of(
             b -> b.filter(f -> f.from(OffsetDateTime.now()).to(OffsetDateTime.now())));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     // when
@@ -170,7 +170,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTypeStatisticsQuery.of(
             b -> b.filter(f -> f.from(OffsetDateTime.now()).to(OffsetDateTime.now())));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -209,7 +209,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTypeStatisticsQuery.of(
             b -> b.filter(f -> f.from(OffsetDateTime.now()).to(OffsetDateTime.now())));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -231,7 +231,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTypeStatisticsQuery.of(
             b -> b.filter(f -> f.from(OffsetDateTime.now()).to(OffsetDateTime.now())));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -265,7 +265,7 @@ class JobMetricsBatchDbReaderTest {
 
     final var query =
         JobTypeStatisticsQuery.of(b -> b.filter(f -> f.from(now.minusDays(1)).to(now)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -287,7 +287,7 @@ class JobMetricsBatchDbReaderTest {
 
     final var query =
         JobTypeStatisticsQuery.of(b -> b.filter(f -> f.from(now.minusDays(1)).to(now)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -310,7 +310,7 @@ class JobMetricsBatchDbReaderTest {
 
     final var query =
         JobTypeStatisticsQuery.of(b -> b.filter(f -> f.from(now.minusDays(7)).to(now)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -339,7 +339,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTypeStatisticsQuery.of(
             b -> b.filter(f -> f.from(oldTimestamp).to(OffsetDateTime.now())));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -360,7 +360,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTypeStatisticsQuery.of(
             b -> b.filter(f -> f.from(OffsetDateTime.now()).to(OffsetDateTime.now())));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -384,7 +384,7 @@ class JobMetricsBatchDbReaderTest {
 
     final var query =
         JobTypeStatisticsQuery.of(b -> b.filter(f -> f.from(now.minusDays(1)).to(now)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -409,7 +409,7 @@ class JobMetricsBatchDbReaderTest {
                         f.from(OffsetDateTime.now())
                             .to(OffsetDateTime.now())
                             .jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     // when
@@ -449,7 +449,7 @@ class JobMetricsBatchDbReaderTest {
                         f.from(OffsetDateTime.now())
                             .to(OffsetDateTime.now())
                             .jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -489,7 +489,7 @@ class JobMetricsBatchDbReaderTest {
                         f.from(OffsetDateTime.now())
                             .to(OffsetDateTime.now())
                             .jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -516,7 +516,7 @@ class JobMetricsBatchDbReaderTest {
                         f.from(OffsetDateTime.now())
                             .to(OffsetDateTime.now())
                             .jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -550,7 +550,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobWorkerStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -576,7 +576,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobWorkerStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -601,7 +601,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobWorkerStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(7)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -629,7 +629,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobWorkerStatisticsQuery.of(
             b -> b.filter(f -> f.from(oldTimestamp).to(OffsetDateTime.now()).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -655,7 +655,7 @@ class JobMetricsBatchDbReaderTest {
                         f.from(OffsetDateTime.now())
                             .to(OffsetDateTime.now())
                             .jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -680,7 +680,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobWorkerStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -701,7 +701,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTimeSeriesStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     // when
@@ -735,7 +735,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTimeSeriesStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -771,7 +771,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTimeSeriesStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -797,7 +797,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTimeSeriesStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -826,7 +826,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobTimeSeriesStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -851,7 +851,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobErrorStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     // when
@@ -874,7 +874,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobErrorStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -903,7 +903,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobErrorStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -924,7 +924,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobErrorStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -946,7 +946,7 @@ class JobMetricsBatchDbReaderTest {
     final var query =
         JobErrorStatisticsQuery.of(
             b -> b.filter(f -> f.from(now.minusDays(1)).to(now).jobType("some-task")));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when

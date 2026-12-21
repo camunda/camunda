@@ -35,7 +35,7 @@ public class PayloadReader {
   }
 
   private String readStream(final InputStream inputStream) throws IOException {
-    final StringBuilder stringBuilder = new StringBuilder();
+    final var stringBuilder = new StringBuilder();
     try (final InputStreamReader reader = new InputStreamReader(inputStream)) {
       try (final BufferedReader br = new BufferedReader(reader)) {
         String line;

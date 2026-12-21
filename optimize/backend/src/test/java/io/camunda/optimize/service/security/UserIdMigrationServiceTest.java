@@ -27,7 +27,7 @@ class UserIdMigrationServiceTest {
   void successfulMigrationIsNeverRepeatedOnSubsequentCalls() {
     final UserIdMigrationRepository repository = mock(UserIdMigrationRepository.class);
     when(repository.hasDocumentsWithUserId(OLD_USER_ID)).thenReturn(true, false);
-    final UserIdMigrationService service = new UserIdMigrationService(repository);
+    final var service = new UserIdMigrationService(repository);
 
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
 
@@ -55,7 +55,7 @@ class UserIdMigrationServiceTest {
     final UserIdMigrationRepository repository = mock(UserIdMigrationRepository.class);
     // old ID never disappears: every attempt exhausts and the migration is considered failed
     when(repository.hasDocumentsWithUserId(OLD_USER_ID)).thenReturn(true);
-    final UserIdMigrationService service = new UserIdMigrationService(repository);
+    final var service = new UserIdMigrationService(repository);
 
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
 
@@ -79,7 +79,7 @@ class UserIdMigrationServiceTest {
   void concurrentCallsForSameOldUserIdMigrateOnlyOnce() {
     final UserIdMigrationRepository repository = mock(UserIdMigrationRepository.class);
     when(repository.hasDocumentsWithUserId(OLD_USER_ID)).thenReturn(true, false);
-    final UserIdMigrationService service = new UserIdMigrationService(repository);
+    final var service = new UserIdMigrationService(repository);
 
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
@@ -95,7 +95,7 @@ class UserIdMigrationServiceTest {
     final String otherOldUserId = "other-old-user-id";
     when(repository.hasDocumentsWithUserId(OLD_USER_ID)).thenReturn(true, false);
     when(repository.hasDocumentsWithUserId(otherOldUserId)).thenReturn(true, false);
-    final UserIdMigrationService service = new UserIdMigrationService(repository);
+    final var service = new UserIdMigrationService(repository);
 
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
     service.migrateUserIdIfNeeded(NEW_USER_ID, otherOldUserId);

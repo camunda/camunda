@@ -67,7 +67,7 @@ public class PartialCollectionDefinitionRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PartialCollectionDefinitionRequestDto that = (PartialCollectionDefinitionRequestDto) o;
+    final var that = (PartialCollectionDefinitionRequestDto) o;
     return Objects.equals(ownerId, that.ownerId)
         && Objects.equals(name, that.name)
         && Objects.equals(data, that.data);

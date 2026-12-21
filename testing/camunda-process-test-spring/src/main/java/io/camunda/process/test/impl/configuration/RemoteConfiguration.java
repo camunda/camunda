@@ -99,7 +99,7 @@ public class RemoteConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final RemoteConfiguration that = (RemoteConfiguration) o;
+    final var that = (RemoteConfiguration) o;
     return Objects.equals(camundaMonitoringApiAddress, that.camundaMonitoringApiAddress)
         && Objects.equals(connectorsRestApiAddress, that.connectorsRestApiAddress)
         && Objects.equals(runtimeConnectionTimeout, that.runtimeConnectionTimeout)

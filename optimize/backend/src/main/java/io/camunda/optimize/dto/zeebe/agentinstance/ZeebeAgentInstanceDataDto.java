@@ -264,7 +264,7 @@ public class ZeebeAgentInstanceDataDto implements AgentInstanceRecordValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeAgentInstanceDataDto that = (ZeebeAgentInstanceDataDto) o;
+    final var that = (ZeebeAgentInstanceDataDto) o;
     return agentInstanceKey == that.agentInstanceKey
         && elementInstanceKey == that.elementInstanceKey
         && processInstanceKey == that.processInstanceKey
@@ -388,7 +388,7 @@ public class ZeebeAgentInstanceDataDto implements AgentInstanceRecordValue {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AgentDefinitionValueDto that = (AgentDefinitionValueDto) o;
+      final var that = (AgentDefinitionValueDto) o;
       return Objects.equals(model, that.model) && Objects.equals(provider, that.provider);
     }
 
@@ -444,7 +444,7 @@ public class ZeebeAgentInstanceDataDto implements AgentInstanceRecordValue {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AgentLimitsValueDto that = (AgentLimitsValueDto) o;
+      final var that = (AgentLimitsValueDto) o;
       return maxTokens == that.maxTokens
           && maxModelCalls == that.maxModelCalls
           && maxToolCalls == that.maxToolCalls;
@@ -554,7 +554,7 @@ public class ZeebeAgentInstanceDataDto implements AgentInstanceRecordValue {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AgentMetricsValueDto that = (AgentMetricsValueDto) o;
+      final var that = (AgentMetricsValueDto) o;
       return inputTokens == that.inputTokens
           && outputTokens == that.outputTokens
           && reasoningTokenCount == that.reasoningTokenCount
@@ -629,7 +629,7 @@ public class ZeebeAgentInstanceDataDto implements AgentInstanceRecordValue {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AgentToolValueDto that = (AgentToolValueDto) o;
+      final var that = (AgentToolValueDto) o;
       return Objects.equals(name, that.name)
           && Objects.equals(description, that.description)
           && Objects.equals(elementId, that.elementId);

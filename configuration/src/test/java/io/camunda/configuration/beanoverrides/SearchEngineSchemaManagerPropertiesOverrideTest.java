@@ -33,10 +33,10 @@ class SearchEngineSchemaManagerPropertiesOverrideTest {
   @Test
   void shouldApplyVersionCheckRestrictionEnabled() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getSystem().getUpgrade().setEnableVersionCheck(false);
 
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
 
     // when
     SearchEngineSchemaManagerPropertiesOverride.applyTo(camunda, override);
@@ -48,14 +48,14 @@ class SearchEngineSchemaManagerPropertiesOverrideTest {
   @Test
   void shouldApplyPerformCleanupCreateSchemaAndHealthCheckForElasticsearch() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.elasticsearch);
     secondaryStorage.getElasticsearch().setPerformCleanup(true);
     secondaryStorage.getElasticsearch().setCreateSchema(false);
     secondaryStorage.getElasticsearch().setHealthCheckEnabled(false);
 
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
 
     // when
     SearchEngineSchemaManagerPropertiesOverride.applyTo(camunda, override);
@@ -69,14 +69,14 @@ class SearchEngineSchemaManagerPropertiesOverrideTest {
   @Test
   void shouldApplyPerformCleanupCreateSchemaAndHealthCheckForOpensearch() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.opensearch);
     secondaryStorage.getOpensearch().setPerformCleanup(true);
     secondaryStorage.getOpensearch().setCreateSchema(false);
     secondaryStorage.getOpensearch().setHealthCheckEnabled(false);
 
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
 
     // when
     SearchEngineSchemaManagerPropertiesOverride.applyTo(camunda, override);
@@ -90,12 +90,12 @@ class SearchEngineSchemaManagerPropertiesOverrideTest {
   @Test
   void shouldNotTouchDocumentBasedSchemaSettingsForRdbms() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.rdbms);
 
     // and an override pre-populated as if seeded from the legacy properties
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
     override.setPerformCleanup(true);
     override.setCreateSchema(false);
     override.setHealthCheckEnabled(false);
@@ -112,11 +112,11 @@ class SearchEngineSchemaManagerPropertiesOverrideTest {
   @Test
   void shouldAlwaysApplyVersionCheckRegardlessOfSecondaryStorageType() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getSystem().getUpgrade().setEnableVersionCheck(false);
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.rdbms);
 
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
 
     // when
     SearchEngineSchemaManagerPropertiesOverride.applyTo(camunda, override);
@@ -128,14 +128,14 @@ class SearchEngineSchemaManagerPropertiesOverrideTest {
   @Test
   void shouldApplyRetryForElasticsearch() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.elasticsearch);
     secondaryStorage.getElasticsearch().getRetry().setMaxRetries(7);
     secondaryStorage.getElasticsearch().getRetry().setMinRetryDelay(Duration.ofSeconds(1));
     secondaryStorage.getElasticsearch().getRetry().setMaxRetryDelay(Duration.ofSeconds(20));
 
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
 
     // when
     SearchEngineSchemaManagerPropertiesOverride.applyTo(camunda, override);
@@ -149,12 +149,12 @@ class SearchEngineSchemaManagerPropertiesOverrideTest {
   @Test
   void shouldApplyRetryForOpensearch() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.opensearch);
     secondaryStorage.getOpensearch().getRetry().setMaxRetries(7);
 
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
 
     // when
     SearchEngineSchemaManagerPropertiesOverride.applyTo(camunda, override);
@@ -166,11 +166,11 @@ class SearchEngineSchemaManagerPropertiesOverrideTest {
   @Test
   void shouldApplyUnboundedRetryByDefault() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.elasticsearch);
 
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
 
     // when
     SearchEngineSchemaManagerPropertiesOverride.applyTo(camunda, override);
@@ -188,12 +188,12 @@ class SearchEngineSchemaManagerPropertiesOverrideTest {
   @Test
   void shouldReplaceRetryInstanceRatherThanMutateIt() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.elasticsearch);
     secondaryStorage.getElasticsearch().getRetry().setMaxRetries(7);
 
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
     final var sharedRetry = override.getRetry();
     sharedRetry.setMaxRetries(3);
 
@@ -208,10 +208,10 @@ class SearchEngineSchemaManagerPropertiesOverrideTest {
   @Test
   void shouldNotTouchRetryForRdbms() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.rdbms);
 
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
     final var untouchedRetry = override.getRetry();
 
     // when

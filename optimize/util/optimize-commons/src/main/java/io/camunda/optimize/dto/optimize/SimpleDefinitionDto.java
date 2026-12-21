@@ -109,7 +109,7 @@ public class SimpleDefinitionDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SimpleDefinitionDto that = (SimpleDefinitionDto) o;
+    final var that = (SimpleDefinitionDto) o;
     return Objects.equals(key, that.key)
         && Objects.equals(name, that.name)
         && type == that.type

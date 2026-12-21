@@ -434,13 +434,12 @@ public class ReportReaderOS implements ReportReader {
 
   private SearchRequest.Builder getSearchRequest(
       final Query query, final String[] indices, final int size, final String[] excludeFields) {
-    final SourceConfig.Builder sourceConfig = new SourceConfig.Builder();
+    final var sourceConfig = new SourceConfig.Builder();
 
     if (excludeFields.length == 0) {
       sourceConfig.fetch(true);
     } else {
-      final SourceFilter filter =
-          new SourceFilter.Builder().excludes(Arrays.asList(excludeFields)).build();
+      final var filter = new SourceFilter.Builder().excludes(Arrays.asList(excludeFields)).build();
       sourceConfig.filter(filter);
     }
     return new SearchRequest.Builder()

@@ -55,7 +55,7 @@ class BusinessValueTargetRepositoryTest {
   void shouldReadNothingWithoutQueryingWhenTheCallerSeesNoTenants() {
     // given
     final OptimizeElasticsearchClient esClient = mock(OptimizeElasticsearchClient.class);
-    final BusinessValueTargetRepositoryES repository =
+    final var repository =
         new BusinessValueTargetRepositoryES(
             esClient, new ObjectMapper(), mock(ConfigurationService.class));
 

@@ -104,7 +104,7 @@ class DecisionInstanceExportHandlerTest {
   void shouldExportEveryDecisionReadingEvaluatedDecisionsOnce() {
     // given - getEvaluatedDecisions() copies every decision on each call in the broker, so
     // calling it per decision makes the export cost quadratic in the DRG size
-    final List<EvaluatedDecisionValue> decisions =
+    final var decisions =
         List.of(evaluatedDecision("d1"), evaluatedDecision("d2"), evaluatedDecision("d3"));
     final DecisionEvaluationRecordValue value =
         mock(

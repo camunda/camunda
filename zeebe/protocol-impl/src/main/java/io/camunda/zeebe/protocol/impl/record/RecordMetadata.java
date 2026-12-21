@@ -506,7 +506,7 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final RecordMetadata that = (RecordMetadata) o;
+    final var that = (RecordMetadata) o;
     return requestId == that.requestId
         && intentValue == that.intentValue
         && requestStreamId == that.requestStreamId

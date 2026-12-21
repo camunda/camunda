@@ -55,7 +55,7 @@ public class AuthorizedReportDefinitionResponseDto extends AuthorizedEntityDto {
     if (!super.equals(o)) {
       return false;
     }
-    final AuthorizedReportDefinitionResponseDto that = (AuthorizedReportDefinitionResponseDto) o;
+    final var that = (AuthorizedReportDefinitionResponseDto) o;
     return Objects.equals(definitionDto, that.definitionDto);
   }
 

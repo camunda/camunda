@@ -346,7 +346,7 @@ public class ProcessInstanceDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessInstanceDto that = (ProcessInstanceDto) o;
+    final var that = (ProcessInstanceDto) o;
     return Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(processDefinitionVersion, that.processDefinitionVersion)
         && Objects.equals(processDefinitionId, that.processDefinitionId)

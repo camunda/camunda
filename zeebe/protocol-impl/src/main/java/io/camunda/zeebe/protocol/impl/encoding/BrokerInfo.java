@@ -500,7 +500,7 @@ public final class BrokerInfo implements BufferReader, BufferWriter {
   private static BrokerInfo readFromString(final String property) {
     final byte[] bytes = BASE_64_DECODER.decode(property.getBytes(BASE_64_CHARSET));
 
-    final BrokerInfo brokerInfo = new BrokerInfo();
+    final var brokerInfo = new BrokerInfo();
     brokerInfo.wrap(new UnsafeBuffer(bytes), 0, bytes.length);
 
     return brokerInfo;
@@ -526,7 +526,7 @@ public final class BrokerInfo implements BufferReader, BufferWriter {
    * starting point for a per-tenant {@code TopologyManagerImpl}.
    */
   public BrokerInfo withPartitionGroup(final String partitionGroup) {
-    final BrokerInfo copy = new BrokerInfo();
+    final var copy = new BrokerInfo();
     // Direct field assignment avoids validation checks so that null-sentinel values
     // (e.g. partitionsCount before it has been set) are preserved faithfully.
     copy.nodeId = nodeId;
@@ -548,7 +548,7 @@ public final class BrokerInfo implements BufferReader, BufferWriter {
 
   private String writeToString() {
     final byte[] bytes = new byte[getLength()];
-    final UnsafeBuffer buffer = new UnsafeBuffer(bytes);
+    final var buffer = new UnsafeBuffer(bytes);
     write(buffer, 0);
     return new String(BASE_64_ENCODER.encode(bytes), BASE_64_CHARSET);
   }

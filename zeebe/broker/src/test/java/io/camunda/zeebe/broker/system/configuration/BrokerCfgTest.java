@@ -122,15 +122,15 @@ public final class BrokerCfgTest {
   @Test
   public void shouldExpandExporterJarPathRelativeToBrokerBaseIffPresent() {
     // given
-    final ExporterCfg exporterCfgExternal = new ExporterCfg();
+    final var exporterCfgExternal = new ExporterCfg();
     exporterCfgExternal.setJarPath("exporters/exporter.jar");
 
-    final ExporterCfg exporterCfgInternal1 = new ExporterCfg();
+    final var exporterCfgInternal1 = new ExporterCfg();
     exporterCfgInternal1.setJarPath("");
 
-    final ExporterCfg exporterCfgInternal2 = new ExporterCfg();
+    final var exporterCfgInternal2 = new ExporterCfg();
 
-    final BrokerCfg config = new BrokerCfg();
+    final var config = new BrokerCfg();
     config.getExporters().put("external", exporterCfgExternal);
     config.getExporters().put("internal-1", exporterCfgInternal1);
     config.getExporters().put("internal-2", exporterCfgInternal2);
@@ -423,7 +423,7 @@ public final class BrokerCfgTest {
   @Test
   public void shouldUseConfiguredBackpressureAlgorithms() {
 
-    final LimitCfg backpressure = new LimitCfg();
+    final var backpressure = new LimitCfg();
 
     // when
     backpressure.setAlgorithm("gradient");
@@ -490,7 +490,7 @@ public final class BrokerCfgTest {
   @Test
   public void shouldReadExporterConfigWithMinimalInfo() {
     // given
-    final ExporterCfg expected = new ExporterCfg();
+    final var expected = new ExporterCfg();
     expected.setClassName("io.camunda.zeebe.exporter.ElasticsearchExporter");
 
     final BrokerCfg actual = TestConfigReader.readConfig("exporters", environment);

@@ -80,7 +80,7 @@ public class ProcessToQueryDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessToQueryDto that = (ProcessToQueryDto) o;
+    final var that = (ProcessToQueryDto) o;
     return Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(processDefinitionVersions, that.processDefinitionVersions)
         && Objects.equals(tenantIds, that.tenantIds);

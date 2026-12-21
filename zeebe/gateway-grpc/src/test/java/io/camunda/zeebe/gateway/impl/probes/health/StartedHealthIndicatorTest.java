@@ -26,8 +26,7 @@ public class StartedHealthIndicatorTest {
   @Test
   public void shouldReportUnknownWhenGatewayStateIsEmpty() {
     // given
-    final StartedHealthIndicator sutHealthIndicator =
-        new StartedHealthIndicator(() -> Optional.empty());
+    final var sutHealthIndicator = new StartedHealthIndicator(() -> Optional.empty());
 
     // when
     final Health actual = sutHealthIndicator.health();
@@ -40,8 +39,7 @@ public class StartedHealthIndicatorTest {
   @Test
   public void shouldReportDownWhenGatewayStateIsInitial() {
     // given
-    final StartedHealthIndicator sutHealthIndicator =
-        new StartedHealthIndicator(() -> Optional.of(Status.INITIAL));
+    final var sutHealthIndicator = new StartedHealthIndicator(() -> Optional.of(Status.INITIAL));
 
     // when
     final Health actual = sutHealthIndicator.health();
@@ -54,8 +52,7 @@ public class StartedHealthIndicatorTest {
   @Test
   public void shouldReportDownWhenGatewayStateIsStarting() {
     // given
-    final StartedHealthIndicator sutHealthIndicator =
-        new StartedHealthIndicator(() -> Optional.of(Status.STARTING));
+    final var sutHealthIndicator = new StartedHealthIndicator(() -> Optional.of(Status.STARTING));
 
     // when
     final Health actual = sutHealthIndicator.health();
@@ -68,8 +65,7 @@ public class StartedHealthIndicatorTest {
   @Test
   public void shouldReportUpWhenGatewayStateIsRunning() {
     // given
-    final StartedHealthIndicator sutHealthIndicator =
-        new StartedHealthIndicator(() -> Optional.of(Status.RUNNING));
+    final var sutHealthIndicator = new StartedHealthIndicator(() -> Optional.of(Status.RUNNING));
 
     // when
     final Health actual = sutHealthIndicator.health();
@@ -81,8 +77,7 @@ public class StartedHealthIndicatorTest {
   @Test
   public void shouldReportOutOfServiceWhenGatewayStateIsShutdown() {
     // given
-    final StartedHealthIndicator sutHealthIndicator =
-        new StartedHealthIndicator(() -> Optional.of(Status.SHUTDOWN));
+    final var sutHealthIndicator = new StartedHealthIndicator(() -> Optional.of(Status.SHUTDOWN));
 
     // when
     final Health actual = sutHealthIndicator.health();

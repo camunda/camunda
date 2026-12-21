@@ -52,7 +52,7 @@ public class TermsQueryContainer {
   }
 
   BoolQuery toOpenSearchQuery() {
-    final BoolQuery.Builder query = new BoolQuery.Builder();
+    final var query = new BoolQuery.Builder();
     for (final String term : termQueries.keySet()) {
       query.must(QueryDSL.stringTerms(term, termQueries.get(term)));
     }

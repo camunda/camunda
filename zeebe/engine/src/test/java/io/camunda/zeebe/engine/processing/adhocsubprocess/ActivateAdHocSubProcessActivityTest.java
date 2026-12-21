@@ -360,7 +360,7 @@ public class ActivateAdHocSubProcessActivityTest {
         ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).withVariable("a", 1).create();
 
     // when
-    final JobResult jobResult = new JobResult();
+    final var jobResult = new JobResult();
     jobResult.setCompletionConditionFulfilled(true);
 
     ENGINE

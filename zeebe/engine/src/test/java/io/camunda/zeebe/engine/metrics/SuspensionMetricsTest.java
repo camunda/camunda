@@ -43,7 +43,7 @@ final class SuspensionMetricsTest {
 
   @BeforeEach
   void setUp() {
-    final Clock clock =
+    final var clock =
         new Clock() {
           @Override
           public long wallTime() {

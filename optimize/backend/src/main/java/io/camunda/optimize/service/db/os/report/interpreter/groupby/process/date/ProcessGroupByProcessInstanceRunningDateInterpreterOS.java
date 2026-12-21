@@ -91,7 +91,7 @@ public class ProcessGroupByProcessInstanceRunningDateInterpreterOS
         minMaxStatsService.getMinMaxDateRangeForCrossField(
             context, query, getIndexNames(context), START_DATE, END_DATE);
 
-    final DateAggregationContextOS dateAggContext =
+    final var dateAggContext =
         DateAggregationContextOS.builder()
             .aggregateByDateUnit(
                 ProcessGroupByProcessInstanceRunningDateInterpreter.getGroupByDateUnit(

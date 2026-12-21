@@ -99,7 +99,7 @@ public class ActivateJobsStub
 
     final JobBatchRecord requestDto = request.getRequestWriter();
 
-    final JobBatchRecord response = new JobBatchRecord();
+    final var response = new JobBatchRecord();
     response.setMaxJobsToActivate(requestDto.getMaxJobsToActivate());
     response.setWorker(requestDto.getWorkerBuffer());
     response.setType(requestDto.getTypeBuffer());

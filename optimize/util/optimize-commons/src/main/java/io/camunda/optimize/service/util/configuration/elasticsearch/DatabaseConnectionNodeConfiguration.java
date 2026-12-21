@@ -41,7 +41,7 @@ public class DatabaseConnectionNodeConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DatabaseConnectionNodeConfiguration that = (DatabaseConnectionNodeConfiguration) o;
+    final var that = (DatabaseConnectionNodeConfiguration) o;
     return Objects.equals(host, that.host) && Objects.equals(httpPort, that.httpPort);
   }
 

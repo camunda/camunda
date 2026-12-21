@@ -99,7 +99,7 @@ public class CombinedReportEvaluationResult extends ReportEvaluationResult {
     if (!super.equals(o)) {
       return false;
     }
-    final CombinedReportEvaluationResult that = (CombinedReportEvaluationResult) o;
+    final var that = (CombinedReportEvaluationResult) o;
     return instanceCount == that.instanceCount
         && Objects.equals(reportEvaluationResults, that.reportEvaluationResults);
   }

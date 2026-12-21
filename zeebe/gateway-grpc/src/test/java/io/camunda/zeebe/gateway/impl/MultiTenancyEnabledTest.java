@@ -300,13 +300,13 @@ public class MultiTenancyEnabledTest extends GatewayTest {
     // given
     final String jobType = "testType";
     final String jobWorker = "testWorker";
-    final StreamActivatedJobsRequest request =
+    final var request =
         StreamActivatedJobsRequest.newBuilder()
             .setType(jobType)
             .setWorker(jobWorker)
             .setTimeout(Duration.ofMinutes(1).toMillis())
             .build();
-    final TestStreamObserver streamObserver = new TestStreamObserver();
+    final var streamObserver = new TestStreamObserver();
 
     // when
     asyncClient.streamActivatedJobs(request, streamObserver);
@@ -325,14 +325,14 @@ public class MultiTenancyEnabledTest extends GatewayTest {
     // given
     final String jobType = "testType";
     final String jobWorker = "testWorker";
-    final StreamActivatedJobsRequest request =
+    final var request =
         StreamActivatedJobsRequest.newBuilder()
             .setType(jobType)
             .setWorker(jobWorker)
             .setTimeout(Duration.ofMinutes(1).toMillis())
             .addTenantIds("test-tenant!@#")
             .build();
-    final TestStreamObserver streamObserver = new TestStreamObserver();
+    final var streamObserver = new TestStreamObserver();
 
     // when
     asyncClient.streamActivatedJobs(request, streamObserver);
@@ -370,7 +370,7 @@ public class MultiTenancyEnabledTest extends GatewayTest {
   @Test
   public void broadcastSignalResponseHasTenantId() {
     // when
-    final BroadcastSignalRequest request =
+    final var request =
         BroadcastSignalRequest.newBuilder().setSignalName("test").setTenantId("tenant-b").build();
     final BroadcastSignalResponse response = client.broadcastSignal(request);
     assertThat(response).isNotNull();

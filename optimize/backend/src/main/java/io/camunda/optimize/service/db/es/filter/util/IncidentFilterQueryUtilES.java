@@ -62,7 +62,7 @@ public final class IncidentFilterQueryUtilES extends IncidentFilterQueryUtil {
         .getDefinitions()
         .forEach(
             definitionDto -> {
-              final BoolQuery.Builder incidentDefinitionQuery = new BoolQuery.Builder();
+              final var incidentDefinitionQuery = new BoolQuery.Builder();
               incidentDefinitionQuery.must(
                   m ->
                       NESTED_DEFINITION_QUERY_BUILDER.createNestedDocDefinitionQuery(
@@ -98,13 +98,13 @@ public final class IncidentFilterQueryUtilES extends IncidentFilterQueryUtil {
             .filter(filter -> INCIDENT_VIEW_FILTER_INSTANCE_QUERIES.containsKey(filter.getClass()))
             .collect(Collectors.toList());
     if (!viewLevelFiltersForInstanceMatch.isEmpty()) {
-      final BoolQuery.Builder viewFilterInstanceQuery = new BoolQuery.Builder();
+      final var viewFilterInstanceQuery = new BoolQuery.Builder();
       viewLevelFiltersForInstanceMatch.forEach(
           filter ->
               INCIDENT_VIEW_FILTER_INSTANCE_QUERIES
                   .get(filter.getClass())
                   .accept(viewFilterInstanceQuery));
-      final NestedQuery.Builder builder = new NestedQuery.Builder();
+      final var builder = new NestedQuery.Builder();
       builder
           .path(INCIDENTS)
           .scoreMode(ChildScoreMode.None)
@@ -115,7 +115,7 @@ public final class IncidentFilterQueryUtilES extends IncidentFilterQueryUtil {
   }
 
   public static Query.Builder createResolvedIncidentTermQuery() {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(b -> createResolvedIncidentTermQuery(new BoolQuery.Builder()));
     return builder;
   }

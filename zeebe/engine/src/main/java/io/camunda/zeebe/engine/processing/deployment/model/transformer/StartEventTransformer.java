@@ -56,7 +56,7 @@ public final class StartEventTransformer implements ModelElementTransformer<Star
     }
 
     if (element.getScope() instanceof FlowNode) {
-      final FlowNode scope = (FlowNode) element.getScope();
+      final var scope = (FlowNode) element.getScope();
 
       final ExecutableFlowElementContainer subprocess =
           process.getElementById(scope.getId(), ExecutableFlowElementContainer.class);

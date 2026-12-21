@@ -59,8 +59,7 @@ public class ProcessOverviewRestService {
     final List<ProcessOverviewResponseDto> processOverviewResponseDtos =
         processOverviewService.getAllProcessOverviews(
             userId, request.getHeader(X_OPTIMIZE_CLIENT_LOCALE));
-    final ProcessOverviewSorter processOverviewSorter =
-        new ProcessOverviewSorter(sortBy, sortOrder);
+    final var processOverviewSorter = new ProcessOverviewSorter(sortBy, sortOrder);
     return processOverviewSorter.applySort(processOverviewResponseDtos);
   }
 

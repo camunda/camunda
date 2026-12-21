@@ -47,7 +47,7 @@ public class CriticalComponentsHealthMonitorTest {
   @BeforeEach
   public void setup() {
     graphListener = mock();
-    final Actor testActor =
+    final var testActor =
         new Actor("test-actor") {
 
           @Override
@@ -78,7 +78,7 @@ public class CriticalComponentsHealthMonitorTest {
   @Test
   public void shouldMonitorComponent() {
     // given
-    final ControllableComponent component = new ControllableComponent("test");
+    final var component = new ControllableComponent("test");
     monitor.registerComponent(component);
 
     // when
@@ -100,7 +100,7 @@ public class CriticalComponentsHealthMonitorTest {
   @Test
   public void shouldRecover() {
     // given
-    final ControllableComponent component = new ControllableComponent("test");
+    final var component = new ControllableComponent("test");
     monitor.registerComponent(component);
     waitUntilAllDone();
     component.setUnhealthy();
@@ -118,8 +118,8 @@ public class CriticalComponentsHealthMonitorTest {
   @Test
   public void shouldMonitorMultipleComponent() {
     // given
-    final ControllableComponent component1 = new ControllableComponent("test1");
-    final ControllableComponent component2 = new ControllableComponent("test2");
+    final var component1 = new ControllableComponent("test1");
+    final var component2 = new ControllableComponent("test2");
 
     monitor.registerComponent(component1);
     monitor.registerComponent(component2);
@@ -158,7 +158,7 @@ public class CriticalComponentsHealthMonitorTest {
   @Test
   public void shouldRemoveComponent() {
     // given
-    final ControllableComponent component = new ControllableComponent("test");
+    final var component = new ControllableComponent("test");
     monitor.registerComponent(component);
     Awaitility.await().until(() -> monitor.getHealthReport().getStatus() == HealthStatus.HEALTHY);
     verify(graphListener).registerNode(monitor, Optional.of(parentComponent));
@@ -182,7 +182,7 @@ public class CriticalComponentsHealthMonitorTest {
   public void shouldRemoveComponentMonitoredByNameOnly() {
     // given - a monitored name that nothing ever registers under, next to a healthy component:
     // the placeholder counts as unknown and so drags the whole monitor down
-    final ControllableComponent component = new ControllableComponent("registered");
+    final var component = new ControllableComponent("registered");
     monitor.monitorComponent("placeholder");
     monitor.registerComponent(component);
     waitUntilAllDone();
@@ -202,8 +202,8 @@ public class CriticalComponentsHealthMonitorTest {
   @Test
   public void shouldMonitorComponentDeath() {
     // given
-    final ControllableComponent component1 = new ControllableComponent("comp1");
-    final ControllableComponent component2 = new ControllableComponent("comp2");
+    final var component1 = new ControllableComponent("comp1");
+    final var component2 = new ControllableComponent("comp2");
 
     monitor.registerComponent(component1);
     monitor.registerComponent(component2);
@@ -263,7 +263,7 @@ public class CriticalComponentsHealthMonitorTest {
   public void shouldTrackRootIssue() {
     // given
     final var issue = HealthIssue.of(new IllegalStateException(), Instant.ofEpochMilli(19201293L));
-    final ControllableComponent component = new ControllableComponent("component");
+    final var component = new ControllableComponent("component");
     monitor.registerComponent(component);
     waitUntilAllDone();
 

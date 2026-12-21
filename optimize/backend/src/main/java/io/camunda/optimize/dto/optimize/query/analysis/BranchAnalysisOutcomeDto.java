@@ -58,7 +58,7 @@ public class BranchAnalysisOutcomeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BranchAnalysisOutcomeDto that = (BranchAnalysisOutcomeDto) o;
+    final var that = (BranchAnalysisOutcomeDto) o;
     return Objects.equals(activitiesReached, that.activitiesReached)
         && Objects.equals(activityCount, that.activityCount)
         && Objects.equals(activityId, that.activityId);

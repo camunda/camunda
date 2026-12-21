@@ -64,7 +64,7 @@ public final class Tuple<L, R> {
     if (getClass() != obj.getClass()) {
       return false;
     }
-    final Tuple<?, ?> other = (Tuple<?, ?>) obj;
+    final var other = (Tuple<?, ?>) obj;
     if (left == null) {
       if (other.left != null) {
         return false;
@@ -84,7 +84,7 @@ public final class Tuple<L, R> {
 
   @Override
   public String toString() {
-    final StringBuilder builder = new StringBuilder();
+    final var builder = new StringBuilder();
     builder.append("<");
     builder.append(left);
     builder.append(", ");

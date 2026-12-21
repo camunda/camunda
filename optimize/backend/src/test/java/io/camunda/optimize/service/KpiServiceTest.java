@@ -36,7 +36,7 @@ class KpiServiceTest {
   void shouldTreatNonCachedTrueAsKpi() {
     // given
     // a Boolean that is equal to TRUE but is not the Boolean.TRUE instance
-    final Boolean nonCachedTrue = new Boolean(true);
+    final var nonCachedTrue = new Boolean(true);
     final SingleProcessReportDefinitionRequestDto kpiReport = report(nonCachedTrue);
     final SingleProcessReportDefinitionRequestDto nonKpiReport = report(false);
     final SingleProcessReportDefinitionRequestDto unsetKpiReport = report(null);
@@ -51,15 +51,14 @@ class KpiServiceTest {
   }
 
   private static SingleProcessReportDefinitionRequestDto report(final Boolean isKpi) {
-    final ProcessReportDataDto data = new ProcessReportDataDto();
+    final var data = new ProcessReportDataDto();
     data.setDefinitions(List.of(new ReportDataDefinitionDto(PROCESS_KEY)));
     data.setView(new ProcessViewDto());
     data.setGroupBy(new NoneGroupByDto());
-    final SingleReportTargetValueDto targetValue = new SingleReportTargetValueDto();
+    final var targetValue = new SingleReportTargetValueDto();
     targetValue.setIsKpi(isKpi);
     data.getConfiguration().setTargetValue(targetValue);
-    final SingleProcessReportDefinitionRequestDto report =
-        new SingleProcessReportDefinitionRequestDto();
+    final var report = new SingleProcessReportDefinitionRequestDto();
     report.setData(data);
     return report;
   }

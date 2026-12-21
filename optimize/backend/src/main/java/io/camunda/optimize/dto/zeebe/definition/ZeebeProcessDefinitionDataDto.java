@@ -144,7 +144,7 @@ public class ZeebeProcessDefinitionDataDto implements ProcessMetadataValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeProcessDefinitionDataDto that = (ZeebeProcessDefinitionDataDto) o;
+    final var that = (ZeebeProcessDefinitionDataDto) o;
     return processDefinitionKey == that.processDefinitionKey
         && version == that.version
         && Objects.deepEquals(resource, that.resource)

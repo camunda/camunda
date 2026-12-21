@@ -331,7 +331,7 @@ public final class ClusterCfg implements ConfigurationEntry {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ClusterCfg that = (ClusterCfg) o;
+    final var that = (ClusterCfg) o;
     return Objects.equals(nodeId, that.nodeId)
         && partitionsCount == that.partitionsCount
         && replicationFactor == that.replicationFactor

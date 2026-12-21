@@ -114,7 +114,7 @@ public class SequenceFlowDeletedHandlerTest {
   @Test
   void shouldDeleteEntityOnFlush() {
     // given
-    final SequenceFlowEntity inputEntity = new SequenceFlowEntity();
+    final var inputEntity = new SequenceFlowEntity();
     final TargetIndex index = TargetIndex.mainIndex("test-index");
     final BatchRequest mockRequest = mock(BatchRequest.class);
 
@@ -141,7 +141,7 @@ public class SequenceFlowDeletedHandlerTest {
                     .withValue(processInstanceRecordValue));
 
     // when
-    final SequenceFlowEntity sequenceFlowEntity = new SequenceFlowEntity();
+    final var sequenceFlowEntity = new SequenceFlowEntity();
     underTest.updateEntity(variableRecord, sequenceFlowEntity);
 
     // then

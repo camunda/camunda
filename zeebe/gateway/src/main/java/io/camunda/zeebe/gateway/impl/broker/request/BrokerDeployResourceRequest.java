@@ -40,7 +40,7 @@ public final class BrokerDeployResourceRequest extends BrokerExecuteCommand<Depl
 
   @Override
   protected DeploymentRecord toResponseDto(final DirectBuffer buffer) {
-    final DeploymentRecord responseDto = new DeploymentRecord();
+    final var responseDto = new DeploymentRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

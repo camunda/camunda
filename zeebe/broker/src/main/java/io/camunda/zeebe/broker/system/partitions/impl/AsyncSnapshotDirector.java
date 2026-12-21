@@ -206,7 +206,7 @@ public final class AsyncSnapshotDirector extends Actor
 
     final CompletableActorFuture<PersistedSnapshot> snapshotFuture = new CompletableActorFuture<>();
     ongoingSnapshotFuture = snapshotFuture;
-    final InProgressSnapshot inProgressSnapshot = new InProgressSnapshot();
+    final var inProgressSnapshot = new InProgressSnapshot();
 
     streamProcessor
         .getLastProcessedPositionAsync()

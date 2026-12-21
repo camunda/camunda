@@ -42,7 +42,7 @@ public class RetentionMetrics implements CloseableSilently {
     return partitionMetrics.computeIfAbsent(
         partitionId,
         id -> {
-          final PartitionMetrics metrics = new PartitionMetrics();
+          final var metrics = new PartitionMetrics();
           registerPartitionGauges(id, metrics);
           return metrics;
         });

@@ -161,7 +161,7 @@ public final class AgentInventoryRows {
       final AgentRunStats bucket,
       final AgentDefinitionDto definition,
       final Map<String, String> processNames) {
-    final RawDataAgentDto row = new RawDataAgentDto();
+    final var row = new RawDataAgentDto();
     row.setAgentId(bucket.agentId());
     if (definition == null) {
       // The gate only counts the runs of agents with a definition, so this only happens when the

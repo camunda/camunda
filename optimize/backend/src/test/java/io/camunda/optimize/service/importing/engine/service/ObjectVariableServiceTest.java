@@ -28,7 +28,7 @@ class ObjectVariableServiceTest {
   @ValueSource(strings = {"GB", "NZ", "AM", "PM", "US", "CA", "DE", "FR"})
   void countryCodesShouldRemainAsStringsNotBeParsedAsDates(final String countryCode) {
     // given
-    final ProcessVariableUpdateDto variable = new ProcessVariableUpdateDto();
+    final var variable = new ProcessVariableUpdateDto();
     variable.setId("1");
     variable.setName("COUNTRY_CODE");
     variable.setType(STRING_TYPE);
@@ -51,7 +51,7 @@ class ObjectVariableServiceTest {
   @ValueSource(strings = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Sat", "Sun"})
   void weekdayNamesShouldRemainAsStringsNotBeParsedAsDates(final String weekday) {
     // given
-    final ProcessVariableUpdateDto variable = new ProcessVariableUpdateDto();
+    final var variable = new ProcessVariableUpdateDto();
     variable.setId("1");
     variable.setName("WEEKDAY");
     variable.setType(STRING_TYPE);
@@ -73,7 +73,7 @@ class ObjectVariableServiceTest {
   @Test
   void validDateStringShouldBeParsedAsDate() {
     // given
-    final ProcessVariableUpdateDto variable = new ProcessVariableUpdateDto();
+    final var variable = new ProcessVariableUpdateDto();
     variable.setId("1");
     variable.setName("birthDate");
     variable.setType(STRING_TYPE);
@@ -94,7 +94,7 @@ class ObjectVariableServiceTest {
   @ValueSource(strings = {"AM", "am", "PM", "pm"})
   void meridiemIndicatorShouldNotBeParsedAsDate(final String meridiem) {
     // given
-    final ProcessVariableUpdateDto variable = new ProcessVariableUpdateDto();
+    final var variable = new ProcessVariableUpdateDto();
     variable.setId("1");
     variable.setName("time_period");
     variable.setType(STRING_TYPE);

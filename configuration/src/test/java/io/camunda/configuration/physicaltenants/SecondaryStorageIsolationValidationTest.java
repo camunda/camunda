@@ -319,7 +319,7 @@ class SecondaryStorageIsolationValidationTest {
   // --- helpers ---------------------------------------------------------------------------------
 
   private static Camunda es(final String url, final String indexPrefix) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final var ss = camunda.getData().getSecondaryStorage();
     ss.setType(SecondaryStorageType.elasticsearch);
     ss.getElasticsearch().setUrl(url);
@@ -328,7 +328,7 @@ class SecondaryStorageIsolationValidationTest {
   }
 
   private static Camunda rdbms(final String jdbcUrl, final String prefix) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final var ss = camunda.getData().getSecondaryStorage();
     ss.setType(SecondaryStorageType.rdbms);
     ss.getRdbms().setUrl(jdbcUrl);
@@ -355,13 +355,13 @@ class SecondaryStorageIsolationValidationTest {
   }
 
   private static Camunda rdbmsDefaults() {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.rdbms);
     return camunda;
   }
 
   private static Camunda typeNone() {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.none);
     return camunda;
   }

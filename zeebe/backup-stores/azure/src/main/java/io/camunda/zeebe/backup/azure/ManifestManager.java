@@ -104,7 +104,7 @@ public final class ManifestManager {
     final BlobClient blobClient = blobContainerClient.getBlobClient(manifestPath(manifest));
 
     try {
-      final BlobRequestConditions blobRequestConditions = new BlobRequestConditions();
+      final var blobRequestConditions = new BlobRequestConditions();
       disableOverwrite(blobRequestConditions);
       final Response<BlockBlobItem> blockBlobItemResponse =
           blobClient.uploadWithResponse(

@@ -46,7 +46,7 @@ public class TenantResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TenantResponseDto that = (TenantResponseDto) o;
+    final var that = (TenantResponseDto) o;
     return Objects.equals(id, that.id) && Objects.equals(name, that.name);
   }
 

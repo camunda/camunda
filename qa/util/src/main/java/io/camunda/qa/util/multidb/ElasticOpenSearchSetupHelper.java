@@ -65,7 +65,7 @@ public abstract class ElasticOpenSearchSetupHelper implements MultiDbSetupHelper
 
   @Override
   public boolean validateConnection() {
-    final HttpRequest httpRequest =
+    final var httpRequest =
         HttpRequest.newBuilder().GET().uri(URI.create(String.format("%s/", endpoint))).build();
     try (final HttpClient httpClient = HttpClient.newHttpClient()) {
       final HttpResponse<String> response = httpClient.send(httpRequest, BodyHandlers.ofString());
@@ -129,7 +129,7 @@ public abstract class ElasticOpenSearchSetupHelper implements MultiDbSetupHelper
       // https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-delete-index.html
       withRetry(
           () -> {
-            final URI deleteIndicesEndpoint = URI.create(String.format("%s/%s*", endpoint, prefix));
+            final var deleteIndicesEndpoint = URI.create(String.format("%s/%s*", endpoint, prefix));
             return sendHttpDeleteRequest(httpClient, deleteIndicesEndpoint);
           },
           5);
@@ -141,7 +141,7 @@ public abstract class ElasticOpenSearchSetupHelper implements MultiDbSetupHelper
       // See related CI incident https://github.com/camunda/camunda/pull/27985
       withRetry(
           () -> {
-            final URI deleteIndexTemplatesEndpoint =
+            final var deleteIndexTemplatesEndpoint =
                 URI.create(String.format("%s/_index_template/%s*", endpoint, prefix));
             return sendHttpDeleteRequest(httpClient, deleteIndexTemplatesEndpoint);
           },
@@ -152,7 +152,7 @@ public abstract class ElasticOpenSearchSetupHelper implements MultiDbSetupHelper
       // https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-component-template.html
       withRetry(
           () -> {
-            final URI deleteComponentTemplatesEndpoint =
+            final var deleteComponentTemplatesEndpoint =
                 URI.create(String.format("%s/_component_template/%s*", endpoint, prefix));
             return sendHttpDeleteRequest(httpClient, deleteComponentTemplatesEndpoint);
           },
@@ -168,7 +168,7 @@ public abstract class ElasticOpenSearchSetupHelper implements MultiDbSetupHelper
   protected void applyClusterSettings(final Map<String, Object> settings) {
     withRetry(
         () -> {
-          final HttpRequest httpRequest =
+          final var httpRequest =
               HttpRequest.newBuilder()
                   .PUT(BodyPublishers.ofString(OBJECT_MAPPER.writeValueAsString(settings)))
                   .uri(URI.create(String.format("%s/_cluster/settings", endpoint)))
@@ -193,7 +193,7 @@ public abstract class ElasticOpenSearchSetupHelper implements MultiDbSetupHelper
 
   protected int getCountOfIndicesWithPrefix(final String url, final String testPrefix)
       throws IOException, InterruptedException {
-    final HttpRequest httpRequest =
+    final var httpRequest =
         HttpRequest.newBuilder()
             .GET()
             .uri(URI.create(String.format("%s/%s*", url, testPrefix)))
@@ -209,7 +209,7 @@ public abstract class ElasticOpenSearchSetupHelper implements MultiDbSetupHelper
 
   protected int getCountOfIndexTemplatesWithPrefix(final String url, final String testPrefix)
       throws IOException, InterruptedException {
-    final HttpRequest httpRequest =
+    final var httpRequest =
         HttpRequest.newBuilder()
             .GET()
             .uri(URI.create(String.format("%s/_index_template/%s*", url, testPrefix)))

@@ -189,8 +189,7 @@ class ExporterDirectorPartitionTransitionStepTest {
         getExporterConfig(
             enabledExporterId, State.ENABLED, configNotFoundExporterId, State.CONFIG_NOT_FOUND);
 
-    final Map<String, ExporterDescriptor> exporters =
-        Map.of(enabledExporterId, new ExporterDescriptor(enabledExporterId));
+    final var exporters = Map.of(enabledExporterId, new ExporterDescriptor(enabledExporterId));
     when(exporterRepository.getExporters()).thenReturn(exporters);
     transitionContext.setDynamicPartitionConfig(exporterConfig);
 
@@ -281,7 +280,7 @@ class ExporterDirectorPartitionTransitionStepTest {
             configuredExporterId, State.ENABLED, configNotFoundExporterId, State.CONFIG_NOT_FOUND);
 
     // expB is absent from the repository because its static config was removed
-    final Map<String, ExporterDescriptor> exporters =
+    final var exporters =
         Map.of(configuredExporterId, new ExporterDescriptor(configuredExporterId));
     when(exporterRepository.getExporters()).thenReturn(exporters);
     transitionContext.setDynamicPartitionConfig(exporterConfig);
@@ -497,7 +496,7 @@ class ExporterDirectorPartitionTransitionStepTest {
       final String enabledExporterId,
       final String disabledExporterId,
       final DynamicPartitionConfig exporterConfig) {
-    final Map<String, ExporterDescriptor> exporters =
+    final var exporters =
         Map.of(
             enabledExporterId,
             new ExporterDescriptor(enabledExporterId),

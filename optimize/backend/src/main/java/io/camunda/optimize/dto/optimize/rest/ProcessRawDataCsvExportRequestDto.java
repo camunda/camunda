@@ -87,7 +87,7 @@ public class ProcessRawDataCsvExportRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessRawDataCsvExportRequestDto that = (ProcessRawDataCsvExportRequestDto) o;
+    final var that = (ProcessRawDataCsvExportRequestDto) o;
     return Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(processDefinitionVersions, that.processDefinitionVersions)
         && Objects.equals(tenantIds, that.tenantIds)

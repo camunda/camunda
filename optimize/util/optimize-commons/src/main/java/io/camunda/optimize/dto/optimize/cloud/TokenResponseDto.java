@@ -79,7 +79,7 @@ public class TokenResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TokenResponseDto that = (TokenResponseDto) o;
+    final var that = (TokenResponseDto) o;
     return expiresIn == that.expiresIn
         && Objects.equals(accessToken, that.accessToken)
         && Objects.equals(tokenType, that.tokenType)

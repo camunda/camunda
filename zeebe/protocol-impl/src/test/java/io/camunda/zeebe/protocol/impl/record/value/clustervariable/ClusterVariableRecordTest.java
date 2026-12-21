@@ -21,7 +21,7 @@ final class ClusterVariableRecordTest {
   @Test
   void shouldRoundTripFieldsViaMsgPack() {
     // given
-    final Map<String, Object> metadata = Map.of("credentialType", "OAUTH2", "version", "1");
+    final var metadata = Map.of("credentialType", "OAUTH2", "version", "1");
     final var original =
         new ClusterVariableRecord()
             .setName("myVar")

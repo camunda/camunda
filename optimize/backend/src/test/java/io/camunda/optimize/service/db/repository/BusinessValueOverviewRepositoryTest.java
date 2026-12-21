@@ -195,7 +195,7 @@ class BusinessValueOverviewRepositoryTest {
     // guards the ES storage/query alignment: docs are stored with the id string, term queries
     // filter on it
     final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
-    final BusinessValueOverviewDto dto =
+    final var dto =
         new BusinessValueOverviewDto(
             ZeebeConstants.ZEEBE_DEFAULT_TENANT_ID,
             "invoice-automation",

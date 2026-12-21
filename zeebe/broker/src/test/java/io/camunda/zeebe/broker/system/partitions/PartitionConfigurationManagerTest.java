@@ -240,7 +240,7 @@ final class PartitionConfigurationManagerTest {
     }
 
     private ExporterRepository getExporterRepository() {
-      final List<ExporterDescriptor> exporters =
+      final var exporters =
           List.of(
               new ExporterDescriptor(exporterIdToEnable, TestExporterA.class, Map.of()),
               new ExporterDescriptor(validExporterToInitialize, TestExporterA.class, Map.of()),

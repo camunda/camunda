@@ -201,13 +201,13 @@ public final class MsgPackReadingTest {
   @Test
   public void shouldReadMsgPack() {
     // given
-    final ByteArrayBuilder builder = new ByteArrayBuilder();
+    final var builder = new ByteArrayBuilder();
     given.accept(builder);
 
     final byte[] givenBytes = builder.value;
     final DirectBuffer buf = new UnsafeBuffer(givenBytes);
 
-    final MsgPackReader reader = new MsgPackReader();
+    final var reader = new MsgPackReader();
     reader.wrap(buf, 0, buf.capacity());
 
     // when/then

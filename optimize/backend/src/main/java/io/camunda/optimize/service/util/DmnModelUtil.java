@@ -105,7 +105,7 @@ public final class DmnModelUtil {
       final DecisionTable decision, final String xmlDecisionKey) {
     final List<DecisionVariableNameResponseDto> inputVariableList = new ArrayList<>();
     for (final Input node : decision.getChildElementsByType(Input.class)) {
-      final DecisionVariableNameResponseDto variableNameDto = new DecisionVariableNameResponseDto();
+      final var variableNameDto = new DecisionVariableNameResponseDto();
       variableNameDto.setId(node.getId());
       variableNameDto.setName(node.getLabel());
       final String id = node.getInputExpression().getTypeRef();
@@ -127,7 +127,7 @@ public final class DmnModelUtil {
       final DecisionTable decision, final String xmlDecisionKey) {
     final List<DecisionVariableNameResponseDto> outputVariableList = new ArrayList<>();
     for (final Output node : decision.getChildElementsByType(Output.class)) {
-      final DecisionVariableNameResponseDto variableNameDto = new DecisionVariableNameResponseDto();
+      final var variableNameDto = new DecisionVariableNameResponseDto();
       variableNameDto.setId(node.getId());
       variableNameDto.setName(node.getLabel());
       final String id = node.getTypeRef();

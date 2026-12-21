@@ -57,7 +57,7 @@ public class BusinessValueConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BusinessValueConfiguration that = (BusinessValueConfiguration) o;
+    final var that = (BusinessValueConfiguration) o;
     return Objects.equals(overviewRefreshInterval, that.overviewRefreshInterval)
         && Objects.equals(overviewComputeEnabled, that.overviewComputeEnabled);
   }

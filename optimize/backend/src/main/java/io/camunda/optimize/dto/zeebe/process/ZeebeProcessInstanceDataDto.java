@@ -207,7 +207,7 @@ public class ZeebeProcessInstanceDataDto implements ProcessInstanceRecordValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeProcessInstanceDataDto that = (ZeebeProcessInstanceDataDto) o;
+    final var that = (ZeebeProcessInstanceDataDto) o;
     return version == that.version
         && processDefinitionKey == that.processDefinitionKey
         && flowScopeKey == that.flowScopeKey

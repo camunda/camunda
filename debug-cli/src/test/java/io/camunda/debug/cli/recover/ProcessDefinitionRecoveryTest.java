@@ -105,7 +105,7 @@ final class ProcessDefinitionRecoveryTest {
     assertThat(processIds(batch)).containsExactly("7");
     final List<FakeBatchRequest.Added> forms = batch.addedTo(FORM_INDEX);
     assertThat(forms).hasSize(1);
-    final FormEntity form = (FormEntity) forms.get(0).entity();
+    final var form = (FormEntity) forms.get(0).entity();
     assertThat(form.getId()).isEqualTo("7_my-embedded-form");
     assertThat(form.getProcessDefinitionId()).isEqualTo("7");
   }
@@ -146,7 +146,7 @@ final class ProcessDefinitionRecoveryTest {
   }
 
   private static ExistingDocuments existing(final Long... keys) {
-    final Set<Long> set = Set.of(keys);
+    final var set = Set.of(keys);
     return set::contains;
   }
 

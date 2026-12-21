@@ -62,7 +62,7 @@ public class DecisionDefinitionGroupOptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionDefinitionGroupOptimizeDto that = (DecisionDefinitionGroupOptimizeDto) o;
+    final var that = (DecisionDefinitionGroupOptimizeDto) o;
     return Objects.equals(key, that.key) && Objects.equals(versions, that.versions);
   }
 

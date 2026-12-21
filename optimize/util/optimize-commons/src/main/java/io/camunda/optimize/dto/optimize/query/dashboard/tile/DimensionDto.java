@@ -46,7 +46,7 @@ public class DimensionDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DimensionDto that = (DimensionDto) o;
+    final var that = (DimensionDto) o;
     return width == that.width && height == that.height;
   }
 

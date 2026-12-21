@@ -49,7 +49,7 @@ public abstract class DashboardFilterDto<DATA extends FilterDataDto> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DashboardFilterDto<?> that = (DashboardFilterDto<?>) o;
+    final var that = (DashboardFilterDto<?>) o;
     return Objects.equals(data, that.data);
   }
 

@@ -105,7 +105,7 @@ public final class ExecuteCommandRequest implements ClientRequest {
   public ExecuteCommandResponse await() {
     final var responseBuffer = responseFuture.join();
 
-    final ExecuteCommandResponse result = new ExecuteCommandResponse(msgPackHelper);
+    final var result = new ExecuteCommandResponse(msgPackHelper);
 
     result.wrap(responseBuffer, 0, responseBuffer.capacity());
 

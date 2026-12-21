@@ -32,7 +32,7 @@ public abstract class AbstractGroupByFlowNodeInterpreterOS
   protected Map<String, Aggregation> createFilteredFlowNodeAggregation(
       final ExecutionContext<ProcessReportDataDto, ?> context,
       final Map<String, Aggregation> subAggregations) {
-    final Aggregation filteredFlowNodesAggregation =
+    final var filteredFlowNodesAggregation =
         new Aggregation.Builder()
             .filter(
                 ModelElementFilterQueryUtilOS.createModelElementAggregationFilter(
@@ -42,7 +42,7 @@ public abstract class AbstractGroupByFlowNodeInterpreterOS
             .aggregations(subAggregations)
             .build();
 
-    final Aggregation aggregation =
+    final var aggregation =
         new Aggregation.Builder()
             .nested(n -> n.path(FLOW_NODE_INSTANCES))
             .aggregations(FILTERED_FLOW_NODES_AGGREGATION, filteredFlowNodesAggregation)

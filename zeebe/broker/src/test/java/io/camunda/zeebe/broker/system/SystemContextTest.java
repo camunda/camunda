@@ -69,7 +69,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfSnapshotPeriodIsNegative() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getData().setSnapshotPeriod(Duration.ofMinutes(-1));
 
     // when - then
@@ -83,7 +83,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfSnapshotPeriodIsTooSmall() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getData().setSnapshotPeriod(Duration.ofSeconds(1));
 
     // when - then
@@ -97,7 +97,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchSizeIsNegative() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().setMaxAppendBatchSize(DataSize.of(-1, DataUnit.BYTES));
 
     // when - then
@@ -110,7 +110,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchSizeIsTooLarge() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().setMaxAppendBatchSize(DataSize.of(3, DataUnit.GIGABYTES));
 
     // when - then
@@ -123,7 +123,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowExceptionIfSnapshotPeriodIsEqualToOneMinute() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getData().setSnapshotPeriod(Duration.ofMinutes(1));
 
     // when
@@ -137,7 +137,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfFixedPartitioningSchemeDoesNotSpecifyAnyPartitions() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     config.setScheme(Scheme.FIXED);
     config.setFixed(List.of());
@@ -153,7 +153,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfFixedPartitioningSchemeIsNotExhaustive() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     final var fixedPartition = new FixedPartitionCfg();
     config.setScheme(Scheme.FIXED);
@@ -173,7 +173,7 @@ final class SystemContextTest {
   @ValueSource(ints = {-1, 2})
   void shouldThrowExceptionIfFixedPartitioningSchemeUsesInvalidPartitionId(final int invalidId) {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     final var fixedPartition = new FixedPartitionCfg();
     config.setScheme(Scheme.FIXED);
@@ -193,7 +193,7 @@ final class SystemContextTest {
   @ValueSource(ints = {-1, 2})
   void shouldThrowExceptionIfFixedPartitioningSchemeUsesInvalidNodeId(final int invalidId) {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     final var fixedPartition = new FixedPartitionCfg();
     final var node = new NodeCfg();
@@ -214,7 +214,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfFixedPartitioningSchemeHasSamePriorities() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     final var fixedPartition = new FixedPartitionCfg();
     final var nodes = List.of(new NodeCfg(), new NodeCfg());
@@ -242,7 +242,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowExceptionIfFixedPartitioningSchemeHasWrongPrioritiesWhenPriorityDisabled() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     final var fixedPartition = new FixedPartitionCfg();
     final var nodes = List.of(new NodeCfg(), new NodeCfg());
@@ -1040,7 +1040,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowExceptionForDefaultBatchOperationConfig() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
 
     // when
     final var systemContext = initSystemContext(brokerCfg);
@@ -1058,7 +1058,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationSchedulerIntervalIsNegative() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1075,7 +1075,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationChunkSizeIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getEngine().getBatchOperations().setChunkSize(0);
 
     // when - then
@@ -1088,7 +1088,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryPageSizeIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getEngine().getBatchOperations().setQueryPageSize(0);
 
     // when - then
@@ -1101,7 +1101,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryInClauseSizeIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getEngine().getBatchOperations().setQueryInClauseSize(0);
 
     // when - then
@@ -1114,7 +1114,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryRetryMaxIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getEngine().getBatchOperations().setQueryRetryMax(-1);
 
     // when - then
@@ -1127,7 +1127,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryRetryBackoffFactorInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getEngine().getBatchOperations().setQueryRetryBackoffFactor(0);
 
     // when - then
@@ -1140,7 +1140,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryRetryInitialDelayIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1157,7 +1157,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryRetryMaxDelayIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1174,7 +1174,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryRetryMaxDelayIsLowerThanInitialDelay() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1196,7 +1196,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreInvalidEventTypesForGlobalTaskListeners() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1219,7 +1219,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreGlobalTaskListenerWithoutJobType() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1244,7 +1244,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreGlobalTaskListenerWithoutEventTypes() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1272,7 +1272,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreExtraEventTypesWhenConfiguringGenericGlobalTaskListener() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1294,7 +1294,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreGlobalTaskListenerWithNonNumericalOrNegativeRetries() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1321,7 +1321,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreDuplicatedEventTypesWhenConfiguringGenericGlobalTaskListener() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1344,7 +1344,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowValidationErrorWhenInitialContactPointsIsNotInACluster() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var clusterCfg = brokerCfg.getCluster();
     clusterCfg.setClusterSize(1);
     clusterCfg.setPartitionsCount(1);
@@ -1357,7 +1357,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowValidationErrorWhenInitialContactPointsIsNotSetWHenClustering() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var clusterCfg = brokerCfg.getCluster();
     clusterCfg.setClusterSize(2);
     clusterCfg.setPartitionsCount(1);
@@ -1373,7 +1373,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowValidationErrorWhenBackupScheduleIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(true);
@@ -1391,7 +1391,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowValidationErrorWhenBackupRetentionScheduleIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(true);
@@ -1410,7 +1410,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowValidationErrorWhenRequiredIsFalse() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(false);
@@ -1422,7 +1422,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowWhenBackupIsRequiredButStoreIsNone() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setRequired(true);
     backupCfg.setStore(BackupStoreType.NONE);
@@ -1436,7 +1436,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowWhenBackupIsNotRequiredAndStoreIsNone() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setRequired(false);
     backupCfg.setStore(BackupStoreType.NONE);
@@ -1448,7 +1448,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowWhenExportOnlyBackedUpRecordsIsEnabledButStoreIsNone() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setExporting(new ExportingCfg(null, null, 100_000, true));
     brokerCfg.getData().getBackup().setStore(BackupStoreType.NONE);
 
@@ -1462,7 +1462,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowWhenExportOnlyBackedUpRecordsIsEnabledAndStoreIsConfigured() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setExporting(new ExportingCfg(null, null, 100_000, true));
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setStore(BackupStoreType.FILESYSTEM);
@@ -1475,7 +1475,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowValidationErrorWhenRequiredIsFalseWithNoValues() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(false);
@@ -1489,7 +1489,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowValidationErrorWhenContinuousIsFalse() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(false);
     backupCfg.setRequired(true);
@@ -1505,7 +1505,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowValidationErrorWhenNoScheduleProvidedAndIsRequired() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(false);
@@ -1519,7 +1519,7 @@ final class SystemContextTest {
   void shouldLeaveMandatoryBackupScheduleToStorageAwareConfigurationValidation() {
     // given - a required continuous backup without a backup schedule, which is valid on document
     // stores; the unified configuration rejects it on other secondary storages
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(true);
@@ -1535,7 +1535,7 @@ final class SystemContextTest {
   @Test
   void shouldRequireRetentionScheduleForRequiredContinuousBackupsWithoutBackupSchedule() {
     // given - the shape of a required continuous backup on a document store
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(true);
@@ -1553,7 +1553,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowValidationErrorWhenNoRetentionScheduleProvidedAndIsRequired() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(true);
@@ -1571,7 +1571,7 @@ final class SystemContextTest {
   @Test
   void shouldRejectLogUploadIntervalWithoutContinuousBackups() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(false);
     backupCfg.setLogUploadInterval(Duration.ofMinutes(1));
@@ -1587,7 +1587,7 @@ final class SystemContextTest {
   @ValueSource(strings = {"PT0S", "-PT1M"})
   void shouldRejectNonPositiveLogUploadInterval(final String interval) {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setLogUploadInterval(Duration.parse(interval));
@@ -1602,7 +1602,7 @@ final class SystemContextTest {
   @Test
   void shouldAcceptLogUploadIntervalWhenContinuousBackupsEnabled() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setLogUploadInterval(Duration.ofMinutes(1));
@@ -1662,7 +1662,7 @@ final class SystemContextTest {
   }
 
   private GlobalListenerCfg createListenerCfg(final String type, final List<String> eventTypes) {
-    final GlobalListenerCfg listenerCfg = new GlobalListenerCfg();
+    final var listenerCfg = new GlobalListenerCfg();
     listenerCfg.setId("GlobalListener_" + type);
     listenerCfg.setType(type);
     listenerCfg.setEventTypes(eventTypes);

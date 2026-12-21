@@ -50,7 +50,7 @@ public class ReschedulingTaskLoggerTest {
   @Test
   void shouldLogEvery10ThReoccurringError() {
     // given
-    final ReschedulingTaskLogger periodicLogger = new ReschedulingTaskLogger(logger);
+    final var periodicLogger = new ReschedulingTaskLogger(logger);
     final String errorMessage = "error message {}";
     final Exception exception = new RuntimeException(errorMessage);
 
@@ -85,7 +85,7 @@ public class ReschedulingTaskLoggerTest {
   @Test
   void shouldLogEveryNewError() {
     // given
-    final ReschedulingTaskLogger periodicLogger = new ReschedulingTaskLogger(logger);
+    final var periodicLogger = new ReschedulingTaskLogger(logger);
 
     // when
     periodicLogger.logError("failure {}", new RuntimeException(), "someArgument");

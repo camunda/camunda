@@ -30,7 +30,7 @@ public final class JacksonConfiguration {
 
   public ObjectMapper createObjectMapper() {
     final var dateTimeFormatter = createDateTimeFormatter();
-    final JavaTimeModule javaTimeModule = new JavaTimeModule();
+    final var javaTimeModule = new JavaTimeModule();
 
     javaTimeModule.addSerializer(
         OffsetDateTime.class, new CustomOffsetDateTimeSerializer(dateTimeFormatter));

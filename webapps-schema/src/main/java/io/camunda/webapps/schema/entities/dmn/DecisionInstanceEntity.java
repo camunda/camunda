@@ -422,7 +422,7 @@ public class DecisionInstanceEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionInstanceEntity that = (DecisionInstanceEntity) o;
+    final var that = (DecisionInstanceEntity) o;
     return Objects.equals(id, that.id)
         && key == that.key
         && partitionId == that.partitionId

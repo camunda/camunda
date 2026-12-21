@@ -235,7 +235,7 @@ public class MessageSubscriptionMetadataEntity {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MessageSubscriptionMetadataEntity that = (MessageSubscriptionMetadataEntity) o;
+    final var that = (MessageSubscriptionMetadataEntity) o;
     return Objects.equals(jobType, that.jobType)
         && Objects.equals(jobRetries, that.jobRetries)
         && Objects.equals(jobWorker, that.jobWorker)

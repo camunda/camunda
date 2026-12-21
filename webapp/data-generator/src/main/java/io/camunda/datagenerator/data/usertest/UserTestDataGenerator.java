@@ -103,7 +103,7 @@ public class UserTestDataGenerator extends AbstractDataGenerator {
   }
 
   private void createAndStartProcessWithLotOfVariables() {
-    final StringBuffer vars = new StringBuffer("{");
+    final var vars = new StringBuffer("{");
     for (char letter1 = 'a'; letter1 <= 'z'; letter1++) {
       for (char letter2 = 'a'; letter2 <= 'z'; letter2++) {
         if (vars.length() > 1) {
@@ -261,8 +261,7 @@ public class UserTestDataGenerator extends AbstractDataGenerator {
 
   public void completeTask(
       final long processInstanceKey, final String jobType, final String payload) {
-    final CompleteJobHandler completeJobHandler =
-        new CompleteJobHandler(payload, processInstanceKey);
+    final var completeJobHandler = new CompleteJobHandler(payload, processInstanceKey);
     final JobWorker jobWorker =
         client
             .newWorker()
@@ -286,7 +285,7 @@ public class UserTestDataGenerator extends AbstractDataGenerator {
 
   public void failTask(
       final long processInstanceKey, final String jobType, final String errorMessage) {
-    final FailJobHandler failJobHandler = new FailJobHandler(processInstanceKey, errorMessage);
+    final var failJobHandler = new FailJobHandler(processInstanceKey, errorMessage);
     final JobWorker jobWorker =
         client
             .newWorker()
@@ -361,8 +360,8 @@ public class UserTestDataGenerator extends AbstractDataGenerator {
         .jobType("alwaysFailingTask")
         .handler(
             (jobClient, job) -> {
-              final StringWriter sw = new StringWriter();
-              final PrintWriter pw = new PrintWriter(sw);
+              final var sw = new StringWriter();
+              final var pw = new PrintWriter(sw);
               new Throwable().printStackTrace(pw);
               final String errorMessage = "Something went wrong. \n" + sw.toString();
               jobClient

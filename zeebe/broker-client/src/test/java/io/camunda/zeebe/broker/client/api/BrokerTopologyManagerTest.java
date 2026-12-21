@@ -363,7 +363,7 @@ final class BrokerTopologyManagerTest {
   @Test
   void shouldNotifyListenerWhenBrokerAdded() {
     // given
-    final RecordingTopologyListener topology = new RecordingTopologyListener();
+    final var topology = new RecordingTopologyListener();
     addTopologyListener(topology);
 
     final var brokerId = BrokerMemberId.from(1);
@@ -384,7 +384,7 @@ final class BrokerTopologyManagerTest {
     notifyEvent(createMemberAddedEvent(broker));
 
     // when
-    final RecordingTopologyListener topology = new RecordingTopologyListener();
+    final var topology = new RecordingTopologyListener();
     addTopologyListener(topology);
 
     // then
@@ -394,7 +394,7 @@ final class BrokerTopologyManagerTest {
   @Test
   void shouldNotifyListenerWhenBrokerRemoved() {
     // given
-    final RecordingTopologyListener topology = new RecordingTopologyListener();
+    final var topology = new RecordingTopologyListener();
     addTopologyListener(topology);
 
     final var brokerId = BrokerMemberId.from(1);
@@ -411,7 +411,7 @@ final class BrokerTopologyManagerTest {
   @Test
   void shouldNotifyListenerWhenClusterChangeCompleted() {
     // given
-    final ClusterCompletedChangeListener listener = new ClusterCompletedChangeListener();
+    final var listener = new ClusterCompletedChangeListener();
     addTopologyListener(listener);
 
     // when
@@ -439,7 +439,7 @@ final class BrokerTopologyManagerTest {
   @Test
   void shouldRemoveListener() {
     // given
-    final RecordingTopologyListener topology = new RecordingTopologyListener();
+    final var topology = new RecordingTopologyListener();
     addTopologyListener(topology);
 
     final var brokerId = BrokerMemberId.from(1);
@@ -672,7 +672,7 @@ final class BrokerTopologyManagerTest {
     final BrokerInfo defaultInfo = createBroker(brokerId);
     final BrokerInfo tenant1Info = createBrokerWithGroup(brokerId, "tenant1");
 
-    final Member member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
+    final var member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
     defaultInfo.writeIntoProperties(member.properties());
     tenant1Info.writeIntoProperties(member.properties());
     members.add(member);
@@ -709,7 +709,7 @@ final class BrokerTopologyManagerTest {
     tenant1Info.setFollowerForPartition(partitionTenant1);
 
     // Write both groups into the same member properties
-    final Member member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
+    final var member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
     defaultInfo.writeIntoProperties(member.properties());
     tenant1Info.writeIntoProperties(member.properties());
     members.add(member);
@@ -789,7 +789,7 @@ final class BrokerTopologyManagerTest {
     final BrokerInfo tenant1Info = createBrokerWithGroup(brokerId, "tenant1");
     tenant1Info.setLeaderForPartition(1, 1L);
 
-    final Member member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
+    final var member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
     defaultInfo.writeIntoProperties(member.properties());
     tenant1Info.writeIntoProperties(member.properties());
     members.add(member);
@@ -1350,14 +1350,14 @@ final class BrokerTopologyManagerTest {
   }
 
   private Member createMemberFromBrokerInfo(final BrokerInfo broker) {
-    final Member member = new Member(new MemberConfig().setId(broker.brokerIdStr()));
+    final var member = new Member(new MemberConfig().setId(broker.brokerIdStr()));
     broker.writeIntoProperties(member.properties());
     members.add(member);
     return member;
   }
 
   private ClusterMembershipEvent createMemberRemoveEvent(final BrokerInfo broker) {
-    final Member member = new Member(new MemberConfig().setId(broker.brokerIdStr()));
+    final var member = new Member(new MemberConfig().setId(broker.brokerIdStr()));
     broker.writeIntoProperties(member.properties());
     return new ClusterMembershipEvent(Type.MEMBER_REMOVED, member);
   }

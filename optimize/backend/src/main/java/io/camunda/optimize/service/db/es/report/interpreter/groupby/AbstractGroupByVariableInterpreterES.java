@@ -103,7 +103,7 @@ public abstract class AbstractGroupByVariableInterpreterES<
     final Aggregation.Builder.ContainerBuilder builder =
         new Aggregation.Builder().reverseNested(r -> r);
     createDistributedBySubAggregations(context, boolQuery).forEach(builder::aggregations);
-    final VariableAggregationContextES varAggContext =
+    final var varAggContext =
         VariableAggregationContextES.builder()
             .variableName(getVariableName(context))
             .variableType(getVariableType(context))

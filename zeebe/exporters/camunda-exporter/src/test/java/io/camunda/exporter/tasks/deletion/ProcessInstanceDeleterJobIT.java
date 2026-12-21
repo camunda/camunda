@@ -27,7 +27,6 @@ import io.camunda.webapps.schema.descriptors.template.CaseTemplate;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.entities.ExporterEntity;
 import io.camunda.webapps.schema.entities.cases.CaseEntity;
-import io.camunda.webapps.schema.entities.cases.CaseStageEntity;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import java.io.IOException;
@@ -310,7 +309,7 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
           final ProcessInstanceForListViewEntity processInstance =
               processInstanceForListViewEntity("2020-01-01T00:00:00+00:00", STORAGE_ORDINAL1);
 
-          final List<ExporterEntity<?>> childEntities =
+          final var childEntities =
               List.of(
                   flowNodeInstanceForListViewEntity(processInstance),
                   flowNodeInstanceForListViewEntity(processInstance),
@@ -351,7 +350,7 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
           final ProcessInstanceForListViewEntity processInstance =
               processInstanceForListViewEntity("2020-01-01T00:00:00+00:00", STORAGE_ORDINAL1);
 
-          final List<ExporterEntity<?>> childEntities =
+          final var childEntities =
               List.of(
                   flowNodeInstanceForListViewEntity(processInstance),
                   variableForListViewEntity(processInstance));
@@ -391,8 +390,7 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
           final ProcessInstanceForListViewEntity processInstance =
               processInstanceForListViewEntity("2020-01-01T00:00:00+00:00", STORAGE_ORDINAL1);
           final CaseEntity caseEntity = caseEntity(processInstance);
-          final List<CaseStageEntity> stages =
-              List.of(caseStageEntity(caseEntity), caseStageEntity(caseEntity));
+          final var stages = List.of(caseStageEntity(caseEntity), caseStageEntity(caseEntity));
 
           store(listViewTemplate, STORAGE_ORDINAL1, client, processInstance);
           store(caseTemplate, STORAGE_ORDINAL1, client, caseEntity);
@@ -472,7 +470,7 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
           final ProcessInstanceForListViewEntity finishedInstance =
               processInstanceForListViewEntity("2020-01-01T00:00:00+00:00", STORAGE_ORDINAL1);
 
-          final List<ExporterEntity<?>> finishedChildEntities =
+          final var finishedChildEntities =
               List.of(
                   flowNodeInstanceForListViewEntity(finishedInstance),
                   flowNodeInstanceForListViewEntity(finishedInstance),
@@ -486,7 +484,7 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
           final ProcessInstanceForListViewEntity unfinishedInstance =
               processInstanceForListViewEntity(null);
 
-          final List<ExporterEntity<?>> unfinishedChildEntities =
+          final var unfinishedChildEntities =
               List.of(
                   flowNodeInstanceForListViewEntity(unfinishedInstance),
                   flowNodeInstanceForListViewEntity(unfinishedInstance),

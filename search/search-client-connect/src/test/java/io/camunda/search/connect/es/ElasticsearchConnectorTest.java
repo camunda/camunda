@@ -77,7 +77,7 @@ class ElasticsearchConnectorTest {
         List.of(
             new PluginConfiguration(
                 "my-plg", TestDatabaseCustomHeaderSupplierImpl.class.getName(), null)));
-    final PluginRepository pluginRepository = new PluginRepository();
+    final var pluginRepository = new PluginRepository();
     final var connector =
         Mockito.spy(
             new ElasticsearchConnector(configuration, new ObjectMapper(), pluginRepository));
@@ -114,7 +114,7 @@ class ElasticsearchConnectorTest {
     final var plugin = new PluginConfiguration("test", "com.acme.Foo", jar);
     final var configuration = new ConnectConfiguration();
     configuration.setInterceptorPlugins(List.of(plugin));
-    final PluginRepository pluginRepository = new PluginRepository();
+    final var pluginRepository = new PluginRepository();
     final var connector =
         Mockito.spy(
             new ElasticsearchConnector(configuration, new ObjectMapper(), pluginRepository));

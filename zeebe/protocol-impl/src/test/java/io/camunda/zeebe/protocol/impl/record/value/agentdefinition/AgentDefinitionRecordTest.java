@@ -18,7 +18,7 @@ final class AgentDefinitionRecordTest {
   @Test
   void shouldExposeIdentityDefaults() {
     // given
-    final AgentDefinitionRecord record = new AgentDefinitionRecord();
+    final var record = new AgentDefinitionRecord();
 
     // then
     assertThat(record.getAgentDefinitionKey()).isEqualTo(-1L);
@@ -46,7 +46,7 @@ final class AgentDefinitionRecordTest {
             .setTenantId("acme");
 
     // when
-    final AgentDefinitionRecord copy = new AgentDefinitionRecord();
+    final var copy = new AgentDefinitionRecord();
     copy.copyFrom(original);
 
     // then
@@ -65,7 +65,7 @@ final class AgentDefinitionRecordTest {
   @Test
   void shouldDefaultAgentTypeToUnspecified() {
     // given
-    final AgentDefinitionRecord record = new AgentDefinitionRecord();
+    final var record = new AgentDefinitionRecord();
 
     // then
     assertThat(record.getAgentType()).isEqualTo(AgentDefinitionType.UNSPECIFIED);
@@ -78,7 +78,7 @@ final class AgentDefinitionRecordTest {
         new AgentDefinitionRecord().setAgentType(AgentDefinitionType.AI_AGENT_SUB_PROCESS);
 
     // when
-    final AgentDefinitionRecord copy = new AgentDefinitionRecord();
+    final var copy = new AgentDefinitionRecord();
     copy.copyFrom(original);
 
     // then

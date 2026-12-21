@@ -29,7 +29,7 @@ public class SchemaCleanupTest {
 
   @Test
   void shouldNotMakeChangesWhenPerformCleanupIsFalse() {
-    final SchemaCleanup schemaCleanup = new SchemaCleanup(false, mockSearchEngineClient);
+    final var schemaCleanup = new SchemaCleanup(false, mockSearchEngineClient);
 
     /* stub getIndexNames(String) for test purposes */
     when(mockSearchEngineClient.getIndexNames(anyString()))
@@ -47,7 +47,7 @@ public class SchemaCleanupTest {
 
   @Test
   void shouldMakeChangesWhenPerformCleanupIsTrue() {
-    final SchemaCleanup schemaCleanup = new SchemaCleanup(true, mockSearchEngineClient);
+    final var schemaCleanup = new SchemaCleanup(true, mockSearchEngineClient);
 
     /* stub getIndexNames(String) for test purposes */
     when(mockSearchEngineClient.getIndexNames(anyString()))

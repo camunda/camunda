@@ -39,7 +39,7 @@ class OpenAiChatModelBuilderTest {
   @Test
   void shouldBuildChatModel() {
     // given
-    final OpenAiConfig config = new OpenAiConfig(MODEL, API_KEY);
+    final var config = new OpenAiConfig(MODEL, API_KEY);
 
     // when
     final ChatModel chatModel = OpenAiChatModelBuilder.build(config);
@@ -51,7 +51,7 @@ class OpenAiChatModelBuilderTest {
   @Test
   void shouldSetRequiredFieldsOnBuilder() {
     // given
-    final OpenAiConfig config = new OpenAiConfig(MODEL, API_KEY);
+    final var config = new OpenAiConfig(MODEL, API_KEY);
     final OpenAiChatModel.OpenAiChatModelBuilder mockBuilder =
         mock(OpenAiChatModel.OpenAiChatModelBuilder.class);
 
@@ -66,7 +66,7 @@ class OpenAiChatModelBuilderTest {
   @Test
   void shouldApplyTimeoutToBuilder() {
     // given
-    final OpenAiConfig config = new OpenAiConfig(MODEL, API_KEY);
+    final var config = new OpenAiConfig(MODEL, API_KEY);
     config.setTimeout(Duration.ofSeconds(30));
     final OpenAiChatModel.OpenAiChatModelBuilder mockBuilder =
         mock(OpenAiChatModel.OpenAiChatModelBuilder.class);
@@ -82,7 +82,7 @@ class OpenAiChatModelBuilderTest {
   @Test
   void shouldApplyTemperatureToBuilder() {
     // given
-    final OpenAiConfig config = new OpenAiConfig(MODEL, API_KEY);
+    final var config = new OpenAiConfig(MODEL, API_KEY);
     config.setTemperature(0.7);
     final OpenAiChatModel.OpenAiChatModelBuilder mockBuilder =
         mock(OpenAiChatModel.OpenAiChatModelBuilder.class);
@@ -100,7 +100,7 @@ class OpenAiChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldThrowWhenApiKeyMissingOrBlank(final String apiKey) {
     // given
-    final OpenAiConfig config = new OpenAiConfig(MODEL, apiKey);
+    final var config = new OpenAiConfig(MODEL, apiKey);
 
     // when / then
     assertThatThrownBy(() -> OpenAiChatModelBuilder.build(config))
@@ -114,7 +114,7 @@ class OpenAiChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldThrowWhenModelMissingOrBlank(final String model) {
     // given
-    final OpenAiConfig config = new OpenAiConfig(model, API_KEY);
+    final var config = new OpenAiConfig(model, API_KEY);
 
     // when / then
     assertThatThrownBy(() -> OpenAiChatModelBuilder.build(config))

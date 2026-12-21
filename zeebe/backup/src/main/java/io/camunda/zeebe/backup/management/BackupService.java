@@ -138,7 +138,7 @@ public final class BackupService extends Actor implements BackupManager {
     final ActorFuture<Void> result = createFuture();
     actor.run(
         () -> {
-          final InProgressBackupImpl inProgressBackup =
+          final var inProgressBackup =
               new InProgressBackupImpl(
                   snapshotStore,
                   getBackupId(checkpointId),

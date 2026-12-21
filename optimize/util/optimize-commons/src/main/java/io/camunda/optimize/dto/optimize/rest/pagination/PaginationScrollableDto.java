@@ -23,7 +23,7 @@ public class PaginationScrollableDto extends PaginationDto {
   public PaginationScrollableDto() {}
 
   public static PaginationScrollableDto fromPaginationDto(final PaginationDto pagination) {
-    final PaginationScrollableDto paginationObject = new PaginationScrollableDto();
+    final var paginationObject = new PaginationScrollableDto();
     paginationObject.limit = pagination.getLimit();
     paginationObject.offset = pagination.getOffset();
     paginationObject.total = pagination.getTotal();
@@ -36,7 +36,7 @@ public class PaginationScrollableDto extends PaginationDto {
 
   public static PaginationDto fromPaginationRequest(
       final PaginationScrollableRequestDto paginationRequestDto) {
-    final PaginationScrollableDto paginationDto = new PaginationScrollableDto();
+    final var paginationDto = new PaginationScrollableDto();
     paginationDto.setLimit(paginationRequestDto.getLimit());
     paginationDto.setOffset(null);
     paginationDto.setScrollId(paginationRequestDto.getSearchRequestId());
@@ -81,7 +81,7 @@ public class PaginationScrollableDto extends PaginationDto {
     if (!super.equals(o)) {
       return false;
     }
-    final PaginationScrollableDto that = (PaginationScrollableDto) o;
+    final var that = (PaginationScrollableDto) o;
     return Objects.equals(scrollId, that.scrollId)
         && Objects.equals(scrollTimeout, that.scrollTimeout);
   }

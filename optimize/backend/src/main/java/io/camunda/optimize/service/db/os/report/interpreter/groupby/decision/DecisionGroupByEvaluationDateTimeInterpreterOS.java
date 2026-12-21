@@ -90,7 +90,7 @@ public class DecisionGroupByEvaluationDateTimeInterpreterOS
         minMaxStatsService.getMinMaxDateRange(
             context, query, getIndexNames(context), EVALUATION_DATE_TIME);
 
-    final DateAggregationContextOS dateAggContext =
+    final var dateAggContext =
         DateAggregationContextOS.builder()
             .aggregateByDateUnit(unit)
             .dateField(EVALUATION_DATE_TIME)

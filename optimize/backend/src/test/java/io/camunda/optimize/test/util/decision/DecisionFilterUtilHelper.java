@@ -34,36 +34,34 @@ public class DecisionFilterUtilHelper {
 
   public static EvaluationDateFilterDto createFixedEvaluationDateFilter(
       final OffsetDateTime startDate, final OffsetDateTime endDate) {
-    final FixedDateFilterDataDto fixedDateFilterDataDto =
-        new FixedDateFilterDataDto(startDate, endDate);
-    final EvaluationDateFilterDto filter = new EvaluationDateFilterDto();
+    final var fixedDateFilterDataDto = new FixedDateFilterDataDto(startDate, endDate);
+    final var filter = new EvaluationDateFilterDto();
     filter.setData(fixedDateFilterDataDto);
     return filter;
   }
 
   public static EvaluationDateFilterDto createRollingEvaluationDateFilter(
       final Long value, final DateUnit unit) {
-    final RollingDateFilterDataDto filterData =
-        new RollingDateFilterDataDto(new RollingDateFilterStartDto(value, unit));
-    final EvaluationDateFilterDto filter = new EvaluationDateFilterDto();
+    final var filterData = new RollingDateFilterDataDto(new RollingDateFilterStartDto(value, unit));
+    final var filter = new EvaluationDateFilterDto();
     filter.setData(filterData);
     return filter;
   }
 
   public static EvaluationDateFilterDto createRelativeEvaluationDateFilter(
       final Long value, final DateUnit unit) {
-    final RelativeDateFilterStartDto evaluationDate = new RelativeDateFilterStartDto(value, unit);
-    final RelativeDateFilterDataDto filterData = new RelativeDateFilterDataDto(evaluationDate);
-    final EvaluationDateFilterDto filter = new EvaluationDateFilterDto();
+    final var evaluationDate = new RelativeDateFilterStartDto(value, unit);
+    final var filterData = new RelativeDateFilterDataDto(evaluationDate);
+    final var filter = new EvaluationDateFilterDto();
     filter.setData(filterData);
     return filter;
   }
 
   public static InputVariableFilterDto createStringInputVariableFilter(
       final String variableName, final FilterOperator operator, final String... variableValues) {
-    final StringVariableFilterDataDto data =
+    final var data =
         new StringVariableFilterDataDto(variableName, operator, Arrays.asList(variableValues));
-    final InputVariableFilterDto variableFilterDto = new InputVariableFilterDto();
+    final var variableFilterDto = new InputVariableFilterDto();
     variableFilterDto.setData(data);
 
     return variableFilterDto;
@@ -71,9 +69,9 @@ public class DecisionFilterUtilHelper {
 
   public static InputVariableFilterDto createNumericInputVariableFilter(
       final String variableName, final FilterOperator operator, final String... variableValues) {
-    final DoubleVariableFilterDataDto data =
+    final var data =
         new DoubleVariableFilterDataDto(variableName, operator, Arrays.asList(variableValues));
-    final InputVariableFilterDto variableFilterDto = new InputVariableFilterDto();
+    final var variableFilterDto = new InputVariableFilterDto();
     variableFilterDto.setData(data);
 
     return variableFilterDto;
@@ -81,9 +79,8 @@ public class DecisionFilterUtilHelper {
 
   public static InputVariableFilterDto createDateInputVariableFilter(
       final String variableName, final DateFilterDataDto<?> dateFilterDataDto) {
-    final DateVariableFilterDataDto data =
-        new DateVariableFilterDataDto(variableName, dateFilterDataDto);
-    final InputVariableFilterDto variableFilterDto = new InputVariableFilterDto();
+    final var data = new DateVariableFilterDataDto(variableName, dateFilterDataDto);
+    final var variableFilterDto = new InputVariableFilterDto();
     variableFilterDto.setData(data);
 
     return variableFilterDto;
@@ -91,9 +88,9 @@ public class DecisionFilterUtilHelper {
 
   public static InputVariableFilterDto createBooleanInputVariableFilter(
       final String variableName, final Boolean variableValue) {
-    final BooleanVariableFilterDataDto data =
+    final var data =
         new BooleanVariableFilterDataDto(variableName, Collections.singletonList(variableValue));
-    final InputVariableFilterDto variableFilterDto = new InputVariableFilterDto();
+    final var variableFilterDto = new InputVariableFilterDto();
     variableFilterDto.setData(data);
 
     return variableFilterDto;
@@ -104,12 +101,11 @@ public class DecisionFilterUtilHelper {
       final VariableType variableType,
       final FilterOperator operator,
       final List<String> variableValues) {
-    final OperatorMultipleValuesFilterDataDto subData =
-        new OperatorMultipleValuesFilterDataDto(operator, variableValues);
-    final OperatorMultipleValuesVariableFilterDataDto data =
+    final var subData = new OperatorMultipleValuesFilterDataDto(operator, variableValues);
+    final var data =
         new OperatorMultipleValuesVariableFilterDataDto(variableName, variableType, subData);
 
-    final InputVariableFilterDto variableFilterDto = new InputVariableFilterDto();
+    final var variableFilterDto = new InputVariableFilterDto();
     variableFilterDto.setData(data);
 
     return variableFilterDto;
@@ -135,9 +131,8 @@ public class DecisionFilterUtilHelper {
 
   public static InputVariableFilterDto createBooleanInputVariableFilter(
       final String variableName, final List<Boolean> variableValues) {
-    final BooleanVariableFilterDataDto data =
-        new BooleanVariableFilterDataDto(variableName, variableValues);
-    final InputVariableFilterDto variableFilterDto = new InputVariableFilterDto();
+    final var data = new BooleanVariableFilterDataDto(variableName, variableValues);
+    final var variableFilterDto = new InputVariableFilterDto();
     variableFilterDto.setData(data);
 
     return variableFilterDto;
@@ -145,9 +140,8 @@ public class DecisionFilterUtilHelper {
 
   public static OutputVariableFilterDto createBooleanOutputVariableFilter(
       final String variableName, final List<Boolean> variableValues) {
-    final BooleanVariableFilterDataDto data =
-        new BooleanVariableFilterDataDto(variableName, variableValues);
-    final OutputVariableFilterDto variableFilterDto = new OutputVariableFilterDto();
+    final var data = new BooleanVariableFilterDataDto(variableName, variableValues);
+    final var variableFilterDto = new OutputVariableFilterDto();
     variableFilterDto.setData(data);
 
     return variableFilterDto;
@@ -155,10 +149,10 @@ public class DecisionFilterUtilHelper {
 
   public static OutputVariableFilterDto createStringOutputVariableFilter(
       final String variableName, final FilterOperator operator, final String... variableValues) {
-    final StringVariableFilterDataDto data =
+    final var data =
         new StringVariableFilterDataDto(variableName, operator, Arrays.asList(variableValues));
 
-    final OutputVariableFilterDto variableFilterDto = new OutputVariableFilterDto();
+    final var variableFilterDto = new OutputVariableFilterDto();
     variableFilterDto.setData(data);
 
     return variableFilterDto;
@@ -169,12 +163,11 @@ public class DecisionFilterUtilHelper {
       final VariableType variableType,
       final FilterOperator operator,
       final List<String> variableValues) {
-    final OperatorMultipleValuesFilterDataDto subData =
-        new OperatorMultipleValuesFilterDataDto(operator, variableValues);
-    final OperatorMultipleValuesVariableFilterDataDto data =
+    final var subData = new OperatorMultipleValuesFilterDataDto(operator, variableValues);
+    final var data =
         new OperatorMultipleValuesVariableFilterDataDto(variableName, variableType, subData);
 
-    final OutputVariableFilterDto variableFilterDto = new OutputVariableFilterDto();
+    final var variableFilterDto = new OutputVariableFilterDto();
     variableFilterDto.setData(data);
 
     return variableFilterDto;
@@ -182,10 +175,10 @@ public class DecisionFilterUtilHelper {
 
   public static OutputVariableFilterDto createFixedDateOutputVariableFilter(
       final String variableName, final OffsetDateTime startDate, final OffsetDateTime endDate) {
-    final DateVariableFilterDataDto data =
+    final var data =
         new DateVariableFilterDataDto(variableName, new FixedDateFilterDataDto(startDate, endDate));
 
-    final OutputVariableFilterDto variableFilterDto = new OutputVariableFilterDto();
+    final var variableFilterDto = new OutputVariableFilterDto();
     variableFilterDto.setData(data);
 
     return variableFilterDto;

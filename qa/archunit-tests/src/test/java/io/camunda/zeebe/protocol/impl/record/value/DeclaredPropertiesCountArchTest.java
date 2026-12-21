@@ -109,7 +109,7 @@ final class DeclaredPropertiesCountArchTest {
         throw new IOException("Could not locate the compiled class file for " + resourceName);
       }
 
-      final ClassReader classReader = new ClassReader(classFileStream);
+      final var classReader = new ClassReader(classFileStream);
       final List<ConstructorInfo> constructorInfos = new ArrayList<>();
 
       classReader.accept(

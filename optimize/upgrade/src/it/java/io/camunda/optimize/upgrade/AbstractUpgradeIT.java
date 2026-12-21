@@ -111,8 +111,7 @@ public abstract class AbstractUpgradeIT {
   }
 
   public static DatabaseType getDatabaseTypeFromEnvVar() {
-    final Optional<String> envVarValue =
-        Optional.ofNullable(System.getenv(CAMUNDA_OPTIMIZE_DATABASE));
+    final var envVarValue = Optional.ofNullable(System.getenv(CAMUNDA_OPTIMIZE_DATABASE));
     return envVarValue
         .map(db -> DatabaseType.valueOf(db.toUpperCase(Locale.ROOT)))
         .orElse(DatabaseType.ELASTICSEARCH);

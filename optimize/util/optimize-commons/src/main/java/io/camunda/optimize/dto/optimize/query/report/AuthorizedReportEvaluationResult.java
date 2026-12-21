@@ -42,7 +42,7 @@ public class AuthorizedReportEvaluationResult extends AuthorizedEntityDto {
     if (!super.equals(o)) {
       return false;
     }
-    final AuthorizedReportEvaluationResult that = (AuthorizedReportEvaluationResult) o;
+    final var that = (AuthorizedReportEvaluationResult) o;
     return Objects.equals(evaluationResult, that.evaluationResult);
   }
 

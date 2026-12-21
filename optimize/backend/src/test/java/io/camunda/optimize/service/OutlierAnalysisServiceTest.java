@@ -46,7 +46,7 @@ public class OutlierAnalysisServiceTest {
     // given
     final OutlierAnalysisServiceParameters<ProcessDefinitionParametersDto> params =
         getAnalysisServiceParametersWithAuthMock(new ProcessDefinitionParametersDto(), true);
-    final Map<String, FindingsDto> expectedResult = Map.of("node1", new FindingsDto());
+    final var expectedResult = Map.of("node1", new FindingsDto());
 
     when(outliersReader.getFlowNodeOutlierMap(params)).thenReturn(expectedResult);
 
@@ -63,7 +63,7 @@ public class OutlierAnalysisServiceTest {
     final OutlierAnalysisServiceParameters<FlowNodeOutlierParametersDto> params =
         getAnalysisServiceParametersWithAuthMock(new FlowNodeOutlierParametersDto(), true);
 
-    final List<DurationChartEntryDto> expectedResult = List.of(new DurationChartEntryDto());
+    final var expectedResult = List.of(new DurationChartEntryDto());
     when(outliersReader.getCountByDurationChart(params)).thenReturn(expectedResult);
 
     // when
@@ -80,7 +80,7 @@ public class OutlierAnalysisServiceTest {
     final OutlierAnalysisServiceParameters<FlowNodeOutlierParametersDto> params =
         getAnalysisServiceParametersWithAuthMock(new FlowNodeOutlierParametersDto(), true);
 
-    final List<VariableTermDto> expectedResult = List.of(new VariableTermDto());
+    final var expectedResult = List.of(new VariableTermDto());
     when(outliersReader.getSignificantOutlierVariableTerms(params)).thenReturn(expectedResult);
 
     // when
@@ -97,7 +97,7 @@ public class OutlierAnalysisServiceTest {
     final OutlierAnalysisServiceParameters<FlowNodeOutlierVariableParametersDto> params =
         getAnalysisServiceParametersWithAuthMock(new FlowNodeOutlierVariableParametersDto(), true);
 
-    final List<ProcessInstanceIdDto> expectedResult = List.of(new ProcessInstanceIdDto());
+    final var expectedResult = List.of(new ProcessInstanceIdDto());
     when(outliersReader.getSignificantOutlierVariableTermsInstanceIds(params))
         .thenReturn(expectedResult);
 

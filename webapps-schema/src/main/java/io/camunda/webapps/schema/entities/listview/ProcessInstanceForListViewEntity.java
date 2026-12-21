@@ -381,7 +381,7 @@ public class ProcessInstanceForListViewEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessInstanceForListViewEntity that = (ProcessInstanceForListViewEntity) o;
+    final var that = (ProcessInstanceForListViewEntity) o;
     return Objects.equals(id, that.id)
         && key == that.key
         && partitionId == that.partitionId

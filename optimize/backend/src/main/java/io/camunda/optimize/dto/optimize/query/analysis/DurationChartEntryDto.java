@@ -56,7 +56,7 @@ public class DurationChartEntryDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DurationChartEntryDto that = (DurationChartEntryDto) o;
+    final var that = (DurationChartEntryDto) o;
     return outlier == that.outlier
         && Objects.equals(key, that.key)
         && Objects.equals(value, that.value);

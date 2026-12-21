@@ -19,7 +19,7 @@ public class BaseLineDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BaseLineDto that = (BaseLineDto) o;
+    final var that = (BaseLineDto) o;
     return unit == that.unit && Objects.equals(value, that.value);
   }
 

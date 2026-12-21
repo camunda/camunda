@@ -43,7 +43,7 @@ public class FlowNodeRestService {
   @CacheRequest
   public FlowNodeNamesResponseDto getFlowNodeNames(
       @RequestBody final FlowNodeIdsToNamesRequestDto request) {
-    final FlowNodeNamesResponseDto result = new FlowNodeNamesResponseDto();
+    final var result = new FlowNodeNamesResponseDto();
 
     final Optional<ProcessDefinitionOptimizeDto> processDefinitionXmlDto =
         definitionService.getProcessDefinitionWithXmlAsService(

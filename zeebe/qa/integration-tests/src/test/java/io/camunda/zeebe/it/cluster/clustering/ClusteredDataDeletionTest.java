@@ -76,7 +76,7 @@ public final class ClusteredDataDeletionTest {
     data.setLogIndexDensity(50);
     brokerCfg.getNetwork().setMaxMessageSize(DataSize.ofKilobytes(32));
 
-    final ExporterCfg exporterCfg = new ExporterCfg();
+    final var exporterCfg = new ExporterCfg();
     exporterCfg.setClassName(TestExporter.class.getName());
 
     // overwrites RecordingExporter on purpose because since it doesn't update its position

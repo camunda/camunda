@@ -56,7 +56,7 @@ public class SearchEngineConnectPropertiesOverride {
   @Bean
   @Primary
   public SearchEngineConnectProperties searchEngineConnectProperties() {
-    final SearchEngineConnectProperties override = new SearchEngineConnectProperties();
+    final var override = new SearchEngineConnectProperties();
     BeanUtils.copyProperties(legacySearchEngineConnectProperties, override);
     new Converter(unifiedConfiguration.getCamunda()).applyTo(override);
     return override;
@@ -72,7 +72,7 @@ public class SearchEngineConnectPropertiesOverride {
     }
 
     public SearchEngineConnectProperties convert() {
-      final SearchEngineConnectProperties override = new SearchEngineConnectProperties();
+      final var override = new SearchEngineConnectProperties();
       applyTo(override);
       return override;
     }

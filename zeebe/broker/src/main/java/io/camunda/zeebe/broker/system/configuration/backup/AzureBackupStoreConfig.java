@@ -137,7 +137,7 @@ public class AzureBackupStoreConfig implements ConfigurationEntry {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AzureBackupStoreConfig that = (AzureBackupStoreConfig) o;
+    final var that = (AzureBackupStoreConfig) o;
     return Objects.equals(endpoint, that.endpoint)
         && Objects.equals(accountName, that.accountName)
         && Objects.equals(accountKey, that.accountKey)

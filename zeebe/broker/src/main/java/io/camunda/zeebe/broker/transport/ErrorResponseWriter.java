@@ -116,7 +116,7 @@ public final class ErrorResponseWriter implements BufferWriter {
   }
 
   public ErrorResponseWriter malformedRequest(Throwable e) {
-    final StringBuilder builder = new StringBuilder();
+    final var builder = new StringBuilder();
 
     do {
       builder.append(e.getMessage()).append("; ");

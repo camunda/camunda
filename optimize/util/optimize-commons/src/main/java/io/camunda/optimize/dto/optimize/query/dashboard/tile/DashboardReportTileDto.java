@@ -82,7 +82,7 @@ public class DashboardReportTileDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DashboardReportTileDto that = (DashboardReportTileDto) o;
+    final var that = (DashboardReportTileDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(position, that.position)
         && Objects.equals(dimensions, that.dimensions)

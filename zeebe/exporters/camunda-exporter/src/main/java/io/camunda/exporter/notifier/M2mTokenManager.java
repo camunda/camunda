@@ -84,7 +84,7 @@ public class M2mTokenManager {
               "%s://%s/oauth/token",
               configuration.getAuth0Protocol(), configuration.getAuth0Domain());
 
-      final HttpRequest request =
+      final var request =
           HttpRequest.newBuilder()
               .uri(URI.create(tokenURL))
               .header("Content-Type", "application/json")

@@ -74,12 +74,12 @@ public class ProcessGroupByAgentFlowNodeInterpreterOS extends AbstractProcessGro
       final Query query,
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
     final int size = configurationService.getOpenSearchConfiguration().getAggregationBucketLimit();
-    final Aggregation termsAgg =
+    final var termsAgg =
         new Aggregation.Builder()
             .terms(termAggregation(AGENT_INSTANCES + "." + AGENT_INSTANCE_FLOW_NODE_ID, size))
             .aggregations(distributedByInterpreter.createAggregations(context, query))
             .build();
-    final Aggregation nestedAgg =
+    final var nestedAgg =
         new Aggregation.Builder()
             .nested(n -> n.path(AGENT_INSTANCES))
             .aggregations(BY_FLOW_NODE_ID_AGG, termsAgg)
@@ -97,7 +97,7 @@ public class ProcessGroupByAgentFlowNodeInterpreterOS extends AbstractProcessGro
     // Restrict the terms aggregation to the known tool IDs so low-frequency tools are not pushed
     // out of the top-N buckets by unrelated, higher-frequency flow nodes also nested under
     // FLOW_NODE_INSTANCES.
-    final Aggregation flowNodeTermsAgg =
+    final var flowNodeTermsAgg =
         new Aggregation.Builder()
             .terms(
                 t ->
@@ -105,7 +105,7 @@ public class ProcessGroupByAgentFlowNodeInterpreterOS extends AbstractProcessGro
                         .size(size)
                         .include(i -> i.terms(adHocSubProcessToolIds.stream().toList())))
             .build();
-    final Aggregation flowNodeNestedAgg =
+    final var flowNodeNestedAgg =
         new Aggregation.Builder()
             .nested(n -> n.path(FLOW_NODE_INSTANCES))
             .aggregations(BY_FLOW_NODE_INSTANCE_ID_AGG, flowNodeTermsAgg)

@@ -240,7 +240,7 @@ public class SchemaUpgradeClientES
     LOG.debug("Adding aliases [{}] to index [{}].", indexAliases, completeIndexName);
 
     try {
-      final UpdateAliasesRequest indicesAliasesRequest =
+      final var indicesAliasesRequest =
           UpdateAliasesRequest.of(
               u ->
                   u.actions(
@@ -334,7 +334,7 @@ public class SchemaUpgradeClientES
 
   @Override
   protected IndexAliases getAllAliasesForIndex(final String indexName) {
-    final GetAliasRequest getAliasesRequest = GetAliasRequest.of(g -> g.index(indexName));
+    final var getAliasesRequest = GetAliasRequest.of(g -> g.index(indexName));
     try {
       return getElasticsearchClient()
           .indices()
@@ -355,7 +355,7 @@ public class SchemaUpgradeClientES
     final List<String> list = aliases.aliases().keySet().stream().toList();
     try {
       if (!list.isEmpty()) {
-        final UpdateAliasesRequest indicesAliasesRequest =
+        final var indicesAliasesRequest =
             UpdateAliasesRequest.of(
                 u ->
                     u.actions(Action.of(a -> a.remove(r -> r.index(indexName).aliases(list))))
@@ -473,7 +473,7 @@ public class SchemaUpgradeClientES
 
   private static ReindexRequest.Builder createReindexRequest(
       final String sourceIndexName, final String targetIndexName, final Query query) {
-    final ReindexRequest.Builder builder = new ReindexRequest.Builder();
+    final var builder = new ReindexRequest.Builder();
     builder
         .source(s -> s.index(sourceIndexName).query(query))
         .dest(d -> d.index(targetIndexName))

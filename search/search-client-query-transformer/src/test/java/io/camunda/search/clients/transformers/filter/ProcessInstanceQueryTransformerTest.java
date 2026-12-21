@@ -426,7 +426,7 @@ public final class ProcessInstanceQueryTransformerTest extends AbstractTransform
     // then: the overall query should be a SearchBoolQuery with two must clauses.
     final var queryVariant = searchRequest.queryOption();
     assertThat(queryVariant).isInstanceOf(SearchBoolQuery.class);
-    final SearchBoolQuery boolQuery = (SearchBoolQuery) queryVariant;
+    final var boolQuery = (SearchBoolQuery) queryVariant;
 
     // Expect two must clauses: one for joinRelation and one for errorMessage.
     assertThat(boolQuery.must()).hasSize(2);
@@ -470,7 +470,7 @@ public final class ProcessInstanceQueryTransformerTest extends AbstractTransform
     // then: neither a flow node child nor the process instance itself may carry an error message
     final var queryVariant = searchRequest.queryOption();
     assertThat(queryVariant).isInstanceOf(SearchBoolQuery.class);
-    final SearchBoolQuery boolQuery = (SearchBoolQuery) queryVariant;
+    final var boolQuery = (SearchBoolQuery) queryVariant;
     assertThat(boolQuery.must()).hasSize(2);
 
     assertThat(boolQuery.must().get(1).queryOption())
@@ -803,7 +803,7 @@ public final class ProcessInstanceQueryTransformerTest extends AbstractTransform
     // then
     final var queryVariant = searchRequest.queryOption();
     assertThat(queryVariant).isInstanceOf(SearchBoolQuery.class);
-    final SearchBoolQuery outerBool = (SearchBoolQuery) queryVariant;
+    final var outerBool = (SearchBoolQuery) queryVariant;
 
     // Validate the must clause contains tenantId and the OR conditions
     assertThat(outerBool.must()).hasSize(3);

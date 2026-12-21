@@ -59,7 +59,7 @@ class ReadyzAtRootPathTest {
 
   @Test
   void shouldServeReadyzWithAndWithoutTheContextPath() throws Exception {
-    final TomcatServletWebServerFactory realFactory = new TomcatServletWebServerFactory(0);
+    final var realFactory = new TomcatServletWebServerFactory(0);
     realFactory.setContextPath(CONTEXT);
     realFactory.addEngineValves(OptimizeTomcatConfig.readyzAtRootValve(CONTEXT));
 
@@ -169,7 +169,7 @@ class ReadyzAtRootPathTest {
 
   private static int statusOf(final int port, final String path) throws Exception {
     // Bounded so a failed server start or a hung request fails this test instead of the suite.
-    final HttpClient client = HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build();
+    final var client = HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build();
     final HttpResponse<String> response =
         client.send(
             HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))

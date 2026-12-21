@@ -93,7 +93,7 @@ public class FindingsDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FindingsDto that = (FindingsDto) o;
+    final var that = (FindingsDto) o;
     return Objects.equals(lowerOutlier, that.lowerOutlier)
         && Objects.equals(higherOutlier, that.higherOutlier)
         && Objects.equals(lowerOutlierHeat, that.lowerOutlierHeat)
@@ -183,7 +183,7 @@ public class FindingsDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final Finding finding = (Finding) o;
+      final var finding = (Finding) o;
       return Objects.equals(boundValue, finding.boundValue)
           && Objects.equals(percentile, finding.percentile)
           && Objects.equals(relation, finding.relation)

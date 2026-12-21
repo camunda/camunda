@@ -181,8 +181,7 @@ public abstract class AbstractResourceAccessController implements ResourceAccess
       final T document,
       final SingleAuthorizationCondition single) {
     @SuppressWarnings("unchecked")
-    final RequiredAuthorization<T> authorization =
-        (RequiredAuthorization<T>) single.authorization();
+    final var authorization = (RequiredAuthorization<T>) single.authorization();
 
     if (!authorization.appliesTo(document)) {
       throw new ResourceAccessDeniedException(
@@ -206,7 +205,7 @@ public abstract class AbstractResourceAccessController implements ResourceAccess
 
     for (final RequiredAuthorization<?> auth : authorizations) {
       @SuppressWarnings("unchecked")
-      final RequiredAuthorization<T> authorization = (RequiredAuthorization<T>) auth;
+      final var authorization = (RequiredAuthorization<T>) auth;
       final var resourceAccess =
           getResourceAccessProvider()
               .hasResourceAccess(securityContext.authentication(), authorization, document);

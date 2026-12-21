@@ -54,7 +54,7 @@ public class MultiDefinitionTenantsRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MultiDefinitionTenantsRequestDto that = (MultiDefinitionTenantsRequestDto) o;
+    final var that = (MultiDefinitionTenantsRequestDto) o;
     return Objects.equals(definitions, that.definitions)
         && Objects.equals(filterByCollectionScope, that.filterByCollectionScope);
   }
@@ -110,7 +110,7 @@ public class MultiDefinitionTenantsRequestDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final DefinitionDto that = (DefinitionDto) o;
+      final var that = (DefinitionDto) o;
       return Objects.equals(key, that.key) && Objects.equals(versions, that.versions);
     }
 

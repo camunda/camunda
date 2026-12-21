@@ -462,8 +462,7 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
                                         .ifPrimaryTerm(d.primaryTerm()))))
             .toList();
 
-    final BulkRequest request =
-        BulkRequest.of(b -> b.index(sourceIndexName).operations(operations));
+    final var request = BulkRequest.of(b -> b.index(sourceIndexName).operations(operations));
 
     final var timer = Timer.start();
     return sendRequestAsync(() -> client.bulk(request))
@@ -519,7 +518,7 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
 
     if (partitionId == START_PARTITION_ID) {
       // Include -1 for migrated documents without partitionId
-      final List<FieldValue> partitionIds = List.of(FieldValue.of(-1), FieldValue.of(partitionId));
+      final var partitionIds = List.of(FieldValue.of(-1), FieldValue.of(partitionId));
       final var termsQ =
           QueryBuilders.terms()
               .field(partitionIdField)

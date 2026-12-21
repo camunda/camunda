@@ -159,7 +159,7 @@ class ProcessInstanceStartMeterTest {
   @Test
   void shouldNotRecordInstanceAvailabilityWhenNotAvailable() throws InterruptedException {
     // given
-    final CountDownLatch countDownLatch = new CountDownLatch(1);
+    final var countDownLatch = new CountDownLatch(1);
     availabilityChecker =
         (list) -> {
           countDownLatch.countDown();
@@ -188,7 +188,7 @@ class ProcessInstanceStartMeterTest {
   @Test
   void shouldRecordQueryDurationEvenWhenPIsNotAvailable() throws InterruptedException {
     // given
-    final CountDownLatch countDownLatch = new CountDownLatch(1);
+    final var countDownLatch = new CountDownLatch(1);
     availabilityChecker =
         (list) -> {
           countDownLatch.countDown();
@@ -275,7 +275,7 @@ class ProcessInstanceStartMeterTest {
   @Test
   void shouldRecordMetricAfterMaxDuration() {
     // given
-    final AtomicLong time = new AtomicLong();
+    final var time = new AtomicLong();
     processInstanceStartMeter =
         new ProcessInstanceStartMeter(
             time::get,
@@ -311,7 +311,7 @@ class ProcessInstanceStartMeterTest {
   @Test
   void shouldOnlyRecordAvailableInstances() throws InterruptedException {
     // given
-    final CountDownLatch countDownLatch = new CountDownLatch(1);
+    final var countDownLatch = new CountDownLatch(1);
     availabilityChecker =
         (list) -> {
           if (countDownLatch.getCount() == 1) {
@@ -460,7 +460,7 @@ class ProcessInstanceStartMeterTest {
   @Test
   void shouldRunNextCheckImmediatelyWhenResultPageIsFull() throws InterruptedException {
     // given - an interval long enough that waiting it out between checks would be observable
-    final Duration interval = Duration.ofSeconds(2);
+    final var interval = Duration.ofSeconds(2);
     processInstanceStartMeter =
         new ProcessInstanceStartMeter(
             System::nanoTime,
@@ -472,7 +472,7 @@ class ProcessInstanceStartMeterTest {
     final int batchSize = ProcessInstanceStartMeter.AVAILABILITY_CHECK_BATCH_SIZE;
     // the first check runs after one interval, so five checks cannot complete within four
     // seconds if each of the following ones waited a full interval as well
-    final CountDownLatch invocations = new CountDownLatch(5);
+    final var invocations = new CountDownLatch(5);
     availabilityChecker =
         (list) -> {
           invocations.countDown();
@@ -501,7 +501,7 @@ class ProcessInstanceStartMeterTest {
   void shouldWaitForIntervalWhenResultPageIsNotFull() {
     // given - a full batch whose instances are never reported as available, as when the data is
     // not yet searchable
-    final Duration interval = Duration.ofSeconds(1);
+    final var interval = Duration.ofSeconds(1);
     processInstanceStartMeter =
         new ProcessInstanceStartMeter(
             System::nanoTime,
@@ -510,7 +510,7 @@ class ProcessInstanceStartMeterTest {
             interval,
             (list) -> availabilityChecker.findAvailableInstances(list));
 
-    final AtomicInteger invocations = new AtomicInteger();
+    final var invocations = new AtomicInteger();
     availabilityChecker =
         (list) -> {
           invocations.incrementAndGet();
@@ -538,7 +538,7 @@ class ProcessInstanceStartMeterTest {
   @Test
   void shouldWaitForIntervalWhenTheCheckFails() {
     // given - a full batch and a failing availability check
-    final Duration interval = Duration.ofSeconds(1);
+    final var interval = Duration.ofSeconds(1);
     processInstanceStartMeter =
         new ProcessInstanceStartMeter(
             System::nanoTime,
@@ -547,7 +547,7 @@ class ProcessInstanceStartMeterTest {
             interval,
             (list) -> availabilityChecker.findAvailableInstances(list));
 
-    final AtomicInteger invocations = new AtomicInteger();
+    final var invocations = new AtomicInteger();
     availabilityChecker =
         (list) -> {
           invocations.incrementAndGet();

@@ -65,7 +65,7 @@ public class AccessStoreValidation {
     this.roleRepository = roleRepository;
     this.groupRepository = groupRepository;
     this.mappingRuleRepository = mappingRuleRepository;
-    final IdentifierValidator identifierValidator =
+    final var identifierValidator =
         new IdentifierValidator(
             securityProperties.getCompiledIdValidationPattern(),
             securityProperties.getCompiledGroupIdValidationPattern());

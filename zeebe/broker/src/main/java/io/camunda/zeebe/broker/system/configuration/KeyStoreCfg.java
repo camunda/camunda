@@ -54,7 +54,7 @@ public final class KeyStoreCfg implements ConfigurationEntry {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final KeyStoreCfg that = (KeyStoreCfg) o;
+    final var that = (KeyStoreCfg) o;
     return Objects.equals(filePath, that.filePath) && Objects.equals(password, that.password);
   }
 

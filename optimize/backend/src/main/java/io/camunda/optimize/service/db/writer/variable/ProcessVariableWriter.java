@@ -169,11 +169,11 @@ public class ProcessVariableWriter {
   }
 
   private String createInlineUpdateScript() {
-    final StringBuilder builder = new StringBuilder();
+    final var builder = new StringBuilder();
     final Map<String, String> substitutions = new HashMap<>();
     substitutions.put("variables", VARIABLES);
     substitutions.put("variableUpdatesFromEngine", VARIABLE_UPDATES_FROM_ENGINE);
-    final StringSubstitutor sub = new StringSubstitutor(substitutions);
+    final var sub = new StringSubstitutor(substitutions);
     final String variableScript = ProcessVariableScriptFactory.createInlineUpdateScript();
     final String resolvedVariableScript = sub.replace(variableScript);
     builder.append(resolvedVariableScript);
@@ -185,7 +185,7 @@ public class ProcessVariableWriter {
       final String engineAlias,
       final String tenantId,
       final List<SimpleProcessVariableDto> variables) {
-    final ProcessInstanceDto procInst =
+    final var procInst =
         ProcessInstanceDto.builder()
             .processInstanceId(processInstanceId)
             .dataSource(new EngineDataSourceDto(engineAlias))

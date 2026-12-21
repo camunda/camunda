@@ -30,8 +30,8 @@ class UserTaskDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final UserTaskQuery query = UserTaskQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = UserTaskQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.processDefinition().readUserTask())),
@@ -43,8 +43,8 @@ class UserTaskDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final UserTaskQuery query = UserTaskQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = UserTaskQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = userTaskDbReader.search(query, resourceAccessChecks).items();
@@ -55,8 +55,8 @@ class UserTaskDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(userTaskMapper.count(any())).thenReturn(21L);
 
-    final UserTaskQuery query = UserTaskQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = UserTaskQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = userTaskDbReader.search(query, resourceAccessChecks);

@@ -124,7 +124,7 @@ public class DecisionVariableValueRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionVariableValueRequestDto that = (DecisionVariableValueRequestDto) o;
+    final var that = (DecisionVariableValueRequestDto) o;
     return Objects.equals(decisionDefinitionKey, that.decisionDefinitionKey)
         && Objects.equals(decisionDefinitionVersions, that.decisionDefinitionVersions)
         && Objects.equals(tenantIds, that.tenantIds)

@@ -72,8 +72,7 @@ public class DeploymentAnnotationProcessorTest {
 
   @BeforeEach
   public void init() {
-    final CamundaClientDeploymentProperties deploymentProperties =
-        new CamundaClientDeploymentProperties();
+    final var deploymentProperties = new CamundaClientDeploymentProperties();
     when(camundaClientProperties.getDeployment()).thenReturn(deploymentProperties);
   }
 

@@ -208,7 +208,7 @@ class MultipleOidcProviderFlowIT {
           "grant_type=client_credentials&client_id=" + clientId + "&client_secret=" + clientSecret;
       final HttpResponse<String> response;
       try (final HttpClient httpClient = newHttpClient()) {
-        final HttpRequest request =
+        final var request =
             HttpRequest.newBuilder()
                 .uri(URI.create(tokenEndpoint))
                 .header("Content-Type", "application/x-www-form-urlencoded")

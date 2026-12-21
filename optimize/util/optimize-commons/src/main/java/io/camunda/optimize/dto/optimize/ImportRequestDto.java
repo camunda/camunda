@@ -122,7 +122,7 @@ public class ImportRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ImportRequestDto that = (ImportRequestDto) o;
+    final var that = (ImportRequestDto) o;
     return retryNumberOnConflict == that.retryNumberOnConflict
         && requireAlias == that.requireAlias
         && Objects.equals(importName, that.importName)

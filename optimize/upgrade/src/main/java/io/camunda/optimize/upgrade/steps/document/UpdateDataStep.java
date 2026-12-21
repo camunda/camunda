@@ -82,7 +82,7 @@ public class UpdateDataStep extends UpgradeStep {
     if (!super.equals(o)) {
       return false;
     }
-    final UpdateDataStep that = (UpdateDataStep) o;
+    final var that = (UpdateDataStep) o;
     return Objects.equals(queryWrapper, that.queryWrapper)
         && Objects.equals(updateScript, that.updateScript)
         && Objects.equals(parameters, that.parameters)

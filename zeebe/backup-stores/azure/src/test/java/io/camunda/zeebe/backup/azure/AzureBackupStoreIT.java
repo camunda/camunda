@@ -136,7 +136,7 @@ public class AzureBackupStoreIT implements BackupStoreTestKit {
   @Test
   void shouldSuccessfullyVerifyConnectionWithValidConnectionString() {
     // given
-    final AzureBackupConfig azureBackupConfig =
+    final var azureBackupConfig =
         new AzureBackupConfig.Builder()
             .withConnectionString(AZURITE_CONTAINER.externalConnectionString())
             .withContainerName(containerName)
@@ -156,7 +156,7 @@ public class AzureBackupStoreIT implements BackupStoreTestKit {
   @Test
   void shouldFailVerifyConnectionWhenContainerDoesNotExist() {
     // given
-    final AzureBackupConfig azureBackupConfig =
+    final var azureBackupConfig =
         new AzureBackupConfig.Builder()
             .withConnectionString(AZURITE_CONTAINER.externalConnectionString())
             .withContainerName(UUID.randomUUID().toString())

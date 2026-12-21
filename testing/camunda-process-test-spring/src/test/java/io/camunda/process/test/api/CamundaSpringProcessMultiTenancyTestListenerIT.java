@@ -73,7 +73,7 @@ public class CamundaSpringProcessMultiTenancyTestListenerIT {
   @Test
   void shouldTriggerTimerEvent() {
     // given
-    final Duration timerDuration = Duration.ofHours(1);
+    final var timerDuration = Duration.ofHours(1);
 
     final BpmnModelInstance process =
         Bpmn.createExecutableProcess("process")

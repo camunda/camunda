@@ -66,7 +66,7 @@ class RoleConfigurerTest {
   @Test
   void shouldAggregateToViolations() {
     // given:
-    final List<ConfiguredRole> roles = List.of(VALID_ROLE, MISSING_ROLE_ID, MISSING_ROLE_ID);
+    final var roles = List.of(VALID_ROLE, MISSING_ROLE_ID, MISSING_ROLE_ID);
 
     // when:
     final Either<List<String>, List<RoleRecord>> result = CONFIGURER.configureEntities(roles);
@@ -80,7 +80,7 @@ class RoleConfigurerTest {
   @Test
   void shouldAggregateToTenantRecords() {
     // given:
-    final List<ConfiguredRole> tenants = List.of(VALID_ROLE, VALID_ROLE);
+    final var tenants = List.of(VALID_ROLE, VALID_ROLE);
 
     // when:
     final Either<List<String>, List<RoleRecord>> result = CONFIGURER.configureEntities(tenants);

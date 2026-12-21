@@ -117,7 +117,7 @@ public final class PhysicalTenantResolver implements PhysicalTenantIds {
     final Map<String, Camunda> resolvedPhysicalTenants = new LinkedHashMap<>();
     final Binder binder = Binder.get(environment);
     for (final String physicalTenantId : physicalTenantIds) {
-      final Camunda physicalTenant = new Camunda();
+      final var physicalTenant = new Camunda();
       binder.bind(Camunda.PREFIX, Bindable.ofInstance(physicalTenant));
       binder.bind(
           PHYSICAL_TENANTS_PREFIX + "." + physicalTenantId, Bindable.ofInstance(physicalTenant));

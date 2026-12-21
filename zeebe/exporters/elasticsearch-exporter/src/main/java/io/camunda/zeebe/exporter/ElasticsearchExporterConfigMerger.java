@@ -45,7 +45,7 @@ public final class ElasticsearchExporterConfigMerger implements ExporterConfigMe
     // an Elasticsearch exporter occupies an index write target (cluster + index prefix) and, when
     // retention is enabled and self-managed, a cluster-global ILM policy; read those from the
     // normalized args and fall back to the config class's own defaults
-    final ElasticsearchExporterConfiguration defaults = new ElasticsearchExporterConfiguration();
+    final var defaults = new ElasticsearchExporterConfiguration();
     final Map<String, Object> normalized =
         ExporterConfigMergeSupport.normalize(ElasticsearchExporterConfiguration.class, args);
     final List<String> urls = splitUrls(stringOrDefault(normalized.get("url"), defaults.url));

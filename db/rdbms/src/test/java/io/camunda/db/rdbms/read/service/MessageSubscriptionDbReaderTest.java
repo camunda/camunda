@@ -32,8 +32,8 @@ class MessageSubscriptionDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final MessageSubscriptionQuery query = MessageSubscriptionQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = MessageSubscriptionQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
@@ -45,8 +45,8 @@ class MessageSubscriptionDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final MessageSubscriptionQuery query = MessageSubscriptionQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = MessageSubscriptionQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = messageSubscriptionDbReader.search(query, resourceAccessChecks).items();
@@ -57,8 +57,8 @@ class MessageSubscriptionDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(messageSubscriptionMapper.count(any())).thenReturn(21L);
 
-    final MessageSubscriptionQuery query = MessageSubscriptionQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = MessageSubscriptionQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = messageSubscriptionDbReader.search(query, resourceAccessChecks);

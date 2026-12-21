@@ -56,7 +56,7 @@ public interface UserIdMigrationRepository {
       return null;
     }
     final String message = failure.getMessage();
-    final OptimizeRuntimeException copy =
+    final var copy =
         new OptimizeRuntimeException(
             failure.getClass().getName() + (message == null ? "" : ": " + mask(message, userIds)),
             sanitize(

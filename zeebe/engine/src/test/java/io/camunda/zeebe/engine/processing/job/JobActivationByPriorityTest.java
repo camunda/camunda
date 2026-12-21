@@ -237,7 +237,7 @@ public class JobActivationByPriorityTest {
     assertThat(firstBatch.getValue().getJobs().getFirst().getPriority()).isEqualTo(50);
 
     // when the job fails with a retry backoff and the backoff period elapses
-    final Duration backOff = Duration.ofDays(1);
+    final var backOff = Duration.ofDays(1);
     ENGINE
         .job()
         .withKey(jobKey)

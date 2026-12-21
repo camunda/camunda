@@ -39,7 +39,7 @@ public class SearchIndexRequestTransformerTest {
   public void shouldCreateIndexRequest() {
     // given
     final var doc = new TestDocument("test");
-    final SearchIndexRequest<TestDocument> searchIndexRequest =
+    final var searchIndexRequest =
         SearchIndexRequest.<TestDocument>of(
             b -> b.id("foo").index("bar").routing("foobar").document(doc));
 
@@ -58,7 +58,7 @@ public class SearchIndexRequestTransformerTest {
   public void shouldCreateIndexResponse() {
     // given
     final var doc = new TestDocument("bar");
-    final IndexResponse indexResponse =
+    final var indexResponse =
         IndexResponse.of(
             b ->
                 b.id("foo")

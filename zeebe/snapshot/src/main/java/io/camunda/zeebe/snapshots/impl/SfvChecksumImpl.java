@@ -95,8 +95,8 @@ public final class SfvChecksumImpl implements MutableChecksumsSFV {
     final var combinedChecksum = new CRC32C();
     for (final var entry : checksums.entrySet()) {
       combinedChecksum.update(entry.getKey().getBytes(StandardCharsets.UTF_8));
-      final int upper = (int) (entry.getValue() >> 32);
-      final int lower = (int) entry.getValue().longValue();
+      final var upper = (int) (entry.getValue() >> 32);
+      final var lower = (int) entry.getValue().longValue();
       combinedChecksum.update(upper);
       combinedChecksum.update(lower);
     }

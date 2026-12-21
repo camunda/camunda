@@ -59,7 +59,7 @@ public class EntityNameRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EntityNameRequestDto that = (EntityNameRequestDto) o;
+    final var that = (EntityNameRequestDto) o;
     return Objects.equals(collectionId, that.collectionId)
         && Objects.equals(dashboardId, that.dashboardId)
         && Objects.equals(reportId, that.reportId);

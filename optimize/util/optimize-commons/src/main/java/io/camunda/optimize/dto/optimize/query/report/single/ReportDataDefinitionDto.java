@@ -163,7 +163,7 @@ public class ReportDataDefinitionDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ReportDataDefinitionDto that = (ReportDataDefinitionDto) o;
+    final var that = (ReportDataDefinitionDto) o;
     return Objects.equals(identifier, that.identifier)
         && Objects.equals(key, that.key)
         && Objects.equals(name, that.name)

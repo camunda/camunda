@@ -68,8 +68,7 @@ public final class VariableClient {
   }
 
   public VariableClient withDocument(final Map<String, Object> variables) {
-    final UnsafeBuffer serializedVariables =
-        new UnsafeBuffer(MsgPackUtil.asMsgPack(variables).byteArray());
+    final var serializedVariables = new UnsafeBuffer(MsgPackUtil.asMsgPack(variables).byteArray());
     return withDocument(serializedVariables);
   }
 

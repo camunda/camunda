@@ -50,7 +50,7 @@ public class DbPermissionMigrationState {
             new Permissions());
 
     // authorization key -> authorization
-    final DbLong authorizationKey = new DbLong();
+    final var authorizationKey = new DbLong();
     authorizationByAuthorizationKeyColumnFamily =
         zeebeDb.createColumnFamily(
             ZbColumnFamilies.AUTHORIZATIONS,

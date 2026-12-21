@@ -127,7 +127,7 @@ public class FormEntity implements ExporterEntity<FormEntity>, TenantOwned {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FormEntity that = (FormEntity) o;
+    final var that = (FormEntity) o;
     return Objects.equals(id, that.id)
         && key == that.key
         && Objects.equals(tenantId, that.tenantId)

@@ -57,7 +57,7 @@ final class AzureBackupStoreSaveTest {
 
   @BeforeEach
   void setUp() throws Exception {
-    final AzureBackupConfig config =
+    final var config =
         new AzureBackupConfig.Builder()
             .withCreateContainer(false)
             .withContainerName("test")

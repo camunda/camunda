@@ -55,10 +55,10 @@ public class ProxyInvocationTest {
     @Test
     void shouldThrowAssertionError() {
       // given
-      final TestCaseRunnerProxy invocationHandler = new TestCaseRunnerProxy();
+      final var invocationHandler = new TestCaseRunnerProxy();
       invocationHandler.setDelegate(testCaseRunner);
 
-      final AssertionError assertionError = new AssertionError("expected");
+      final var assertionError = new AssertionError("expected");
       doThrow(assertionError).when(testCaseRunner).run(testCase);
 
       final TestCaseRunner proxy = createProxy(invocationHandler, TestCaseRunner.class);
@@ -76,10 +76,10 @@ public class ProxyInvocationTest {
     @Test
     void shouldThrowAssertionError() {
       // given
-      final CamundaProcessTestContextProxy invocationHandler = new CamundaProcessTestContextProxy();
+      final var invocationHandler = new CamundaProcessTestContextProxy();
       invocationHandler.setDelegate(camundaProcessTestContext);
 
-      final AssertionError assertionError = new AssertionError("expected");
+      final var assertionError = new AssertionError("expected");
       doThrow(assertionError).when(camundaProcessTestContext).completeUserTask("elementId");
 
       final CamundaProcessTestContext proxy =
@@ -99,10 +99,10 @@ public class ProxyInvocationTest {
     @Test
     void shouldThrowClientException() {
       // given
-      final CamundaClientProxy invocationHandler = new CamundaClientProxy();
+      final var invocationHandler = new CamundaClientProxy();
       invocationHandler.setDelegate(camundaClient);
 
-      final ClientException clientException = new ClientException("expected");
+      final var clientException = new ClientException("expected");
       doThrow(clientException).when(camundaClient).close();
 
       final CamundaClient proxy = createProxy(invocationHandler, CamundaClient.class);

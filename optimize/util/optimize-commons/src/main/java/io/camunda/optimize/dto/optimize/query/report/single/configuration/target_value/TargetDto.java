@@ -20,7 +20,7 @@ public class TargetDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TargetDto targetDto = (TargetDto) o;
+    final var targetDto = (TargetDto) o;
     return unit == targetDto.unit
         && Objects.equals(value, targetDto.value)
         && Objects.equals(isBelow, targetDto.isBelow);

@@ -81,7 +81,7 @@ class ProcessInstanceRepositoryES implements ProcessInstanceRepository {
   @Override
   public void deleteByIds(
       final String index, final String itemName, final List<String> processInstanceIds) {
-    final BulkRequest bulkRequest =
+    final var bulkRequest =
         BulkRequest.of(
             b ->
                 b.operations(
@@ -103,7 +103,7 @@ class ProcessInstanceRepositoryES implements ProcessInstanceRepository {
 
   @Override
   public void deleteByDefinitionId(final String bpmnProcessId, final String definitionId) {
-    final Query query =
+    final var query =
         Query.of(
             q ->
                 q.bool(

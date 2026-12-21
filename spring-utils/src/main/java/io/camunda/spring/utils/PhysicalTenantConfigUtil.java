@@ -110,7 +110,7 @@ public final class PhysicalTenantConfigUtil {
       final String mapName,
       final String key,
       final String... relatedMapNames) {
-    final ConfigurationPropertyName map = ConfigurationPropertyName.of(mapName);
+    final var map = ConfigurationPropertyName.of(mapName);
     final Set<ConfigurationPropertyName> elements = declaredEntryElements(environment, map, key);
     for (final String relatedMapName : relatedMapNames) {
       elements.addAll(

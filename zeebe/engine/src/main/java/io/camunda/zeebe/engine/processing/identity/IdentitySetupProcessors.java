@@ -32,7 +32,7 @@ public final class IdentitySetupProcessors {
       final Writers writers,
       final EngineSecurityConfig securityConfig,
       final EngineConfiguration config) {
-    final IdentifierValidator identifierValidator =
+    final var identifierValidator =
         new IdentifierValidator(
             securityConfig.getIdValidationPattern(), securityConfig.getGroupIdValidationPattern());
     typedRecordProcessors

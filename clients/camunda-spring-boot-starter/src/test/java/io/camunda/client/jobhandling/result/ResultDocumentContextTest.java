@@ -48,11 +48,11 @@ public class ResultDocumentContextTest {
     when(step1.execute()).thenReturn(batchResponse);
     when(batchResponse.isSuccessful()).thenReturn(true);
     final JsonMapper jsonMapper = new CamundaObjectMapper();
-    final String mockDocRef = new String(getBytes("/document/documentReference.json"));
+    final var mockDocRef = new String(getBytes("/document/documentReference.json"));
     final DocumentReferenceResponse documentReference =
         jsonMapper.fromJson(mockDocRef, DocumentReferenceResponseImpl.class);
     when(batchResponse.getCreatedDocuments()).thenReturn(List.of(documentReference));
-    final ResultDocumentContext resultDocumentContext =
+    final var resultDocumentContext =
         (ResultDocumentContext)
             DocumentContext.result()
                 .addDocument("test.txt", b -> b.content("Hello World!"))

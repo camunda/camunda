@@ -108,8 +108,7 @@ public class FlowNodeInstanceFromIncidentHandlerTest {
 
   @Test
   public void shouldUpdateEntityFromRecord() {
-    final Set<IncidentIntent> intents2Handle =
-        Set.of(IncidentIntent.CREATED, IncidentIntent.MIGRATED);
+    final var intents2Handle = Set.of(IncidentIntent.CREATED, IncidentIntent.MIGRATED);
 
     intents2Handle.stream()
         .forEach(

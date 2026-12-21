@@ -23,10 +23,10 @@ public class SimpleDocumentStoreRegistryTest {
   @Test
   public void shouldRegisterDocumentStore() {
     // given
-    final DocumentStoreConfiguration.DocumentStoreConfigurationRecord configurationRecord =
+    final var configurationRecord =
         new DocumentStoreConfiguration.DocumentStoreConfigurationRecord(
             "custom-in-memory", InMemoryDocumentStoreProvider.class, Map.of());
-    final DocumentStoreConfiguration configuration =
+    final var configuration =
         new DocumentStoreConfiguration("custom-in-memory", null, List.of(configurationRecord));
 
     // when
@@ -43,10 +43,10 @@ public class SimpleDocumentStoreRegistryTest {
   @Test
   public void shouldThrowExceptionWhenDocumentStoreNotFound() {
     // given
-    final DocumentStoreConfiguration.DocumentStoreConfigurationRecord configurationRecord =
+    final var configurationRecord =
         new DocumentStoreConfiguration.DocumentStoreConfigurationRecord(
             "custom-in-memory", InMemoryDocumentStoreProvider.class, Map.of());
-    final DocumentStoreConfiguration configuration =
+    final var configuration =
         new DocumentStoreConfiguration("custom-in-memory", null, List.of(configurationRecord));
 
     // when
@@ -61,10 +61,10 @@ public class SimpleDocumentStoreRegistryTest {
   @Test
   public void shouldThrowExceptionWhenDefaultDocumentStoreNotFound() {
     // given
-    final DocumentStoreConfiguration.DocumentStoreConfigurationRecord configurationRecord =
+    final var configurationRecord =
         new DocumentStoreConfiguration.DocumentStoreConfigurationRecord(
             "custom-in-memory", InMemoryDocumentStoreProvider.class, Map.of());
-    final DocumentStoreConfiguration configuration =
+    final var configuration =
         new DocumentStoreConfiguration("custom-in-memory", null, List.of(configurationRecord));
 
     // when
@@ -79,10 +79,10 @@ public class SimpleDocumentStoreRegistryTest {
   @Test
   public void shouldThrowExceptionWhenDefaultDocumentStoreIdNotConfigured() {
     // given
-    final DocumentStoreConfiguration.DocumentStoreConfigurationRecord configurationRecord =
+    final var configurationRecord =
         new DocumentStoreConfiguration.DocumentStoreConfigurationRecord(
             "custom-in-memory", InMemoryDocumentStoreProvider.class, Map.of());
-    final DocumentStoreConfiguration configuration =
+    final var configuration =
         new DocumentStoreConfiguration(null, null, List.of(configurationRecord));
 
     // when
@@ -95,10 +95,10 @@ public class SimpleDocumentStoreRegistryTest {
   @Test
   public void shouldUseDefaultExecutorWhenSizeNotSpecified() {
     // given
-    final DocumentStoreConfiguration.DocumentStoreConfigurationRecord configurationRecord =
+    final var configurationRecord =
         new DocumentStoreConfiguration.DocumentStoreConfigurationRecord(
             "custom-in-memory", TestDocumentStoreProvider.class, Map.of());
-    final DocumentStoreConfiguration configuration =
+    final var configuration =
         new DocumentStoreConfiguration("custom-in-memory", null, List.of(configurationRecord));
 
     // when
@@ -115,10 +115,10 @@ public class SimpleDocumentStoreRegistryTest {
   @Test
   public void shouldUseSpecifiedExecutorSize() {
     // given
-    final DocumentStoreConfiguration.DocumentStoreConfigurationRecord configurationRecord =
+    final var configurationRecord =
         new DocumentStoreConfiguration.DocumentStoreConfigurationRecord(
             "custom-in-memory", TestDocumentStoreProvider.class, Map.of());
-    final DocumentStoreConfiguration configuration =
+    final var configuration =
         new DocumentStoreConfiguration("custom-in-memory", 10, List.of(configurationRecord));
 
     // when

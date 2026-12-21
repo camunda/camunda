@@ -72,7 +72,7 @@ public class ProcessOverviewDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessOverviewDto that = (ProcessOverviewDto) o;
+    final var that = (ProcessOverviewDto) o;
     return Objects.equals(owner, that.owner)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(digest, that.digest)

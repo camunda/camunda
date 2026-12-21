@@ -69,7 +69,7 @@ public class DecisionRequirementsHandler
       final DecisionRequirementsEntity entity) {
     final DecisionRequirementsRecordValue decisionRequirements = record.getValue();
     final byte[] byteArray = decisionRequirements.getResource();
-    final String dmn = new String(byteArray, CHARSET);
+    final var dmn = new String(byteArray, CHARSET);
     entity
         .setId(String.valueOf(decisionRequirements.getDecisionRequirementsKey()))
         .setKey(decisionRequirements.getDecisionRequirementsKey())

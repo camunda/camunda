@@ -1025,7 +1025,7 @@ class PhysicalTenantAssignedProvidersValidationTest {
   // -------------------------------------------------------------------------
 
   private static MockEnvironment environmentWith(final Map<String, Object> properties) {
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
     return environment;
   }
@@ -1036,7 +1036,7 @@ class PhysicalTenantAssignedProvidersValidationTest {
             .load("test", new ByteArrayResource(yaml.getBytes(StandardCharsets.UTF_8)));
     // MockEnvironment carries no system-property or env-var sources (unlike StandardEnvironment),
     // so the validation's full-source scan stays hermetic regardless of the runner's environment.
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     loaded.forEach(environment.getPropertySources()::addFirst);
     return environment;
   }

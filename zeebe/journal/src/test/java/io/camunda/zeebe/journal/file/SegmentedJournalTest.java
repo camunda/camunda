@@ -748,7 +748,7 @@ class SegmentedJournalTest {
     // given
     final Queue<Runnable> deletions = new ConcurrentLinkedQueue<>();
     closeables.add(() -> deletions.forEach(Runnable::run));
-    final AtomicBoolean rejectNext = new AtomicBoolean(true);
+    final var rejectNext = new AtomicBoolean(true);
     journal =
         openJournal(
             2,
@@ -808,8 +808,8 @@ class SegmentedJournalTest {
     // given
     final Queue<Runnable> deletions = new ConcurrentLinkedQueue<>();
     closeables.add(() -> deletions.forEach(Runnable::run));
-    final AtomicBoolean diskFull = new AtomicBoolean();
-    final AtomicInteger allocations = new AtomicInteger();
+    final var diskFull = new AtomicBoolean();
+    final var allocations = new AtomicInteger();
     final SegmentAllocator allocator =
         (channel, fd, segmentSize) -> {
           if (diskFull.get()) {
@@ -846,8 +846,8 @@ class SegmentedJournalTest {
   @Test
   void shouldWaitForRunningSegmentDeletionOnClose() throws Exception {
     // given
-    final CountDownLatch deletionStarted = new CountDownLatch(1);
-    final CountDownLatch releaseDeletion = new CountDownLatch(1);
+    final var deletionStarted = new CountDownLatch(1);
+    final var releaseDeletion = new CountDownLatch(1);
     final Executor blockingExecutor =
         task ->
             new Thread(
@@ -912,7 +912,7 @@ class SegmentedJournalTest {
   void shouldWaitForPendingSegmentDeletionWhenOutOfDiskSpace() {
     // given
     final Path firstSegment = directory.resolve("data").resolve("journal-1.log");
-    final AtomicBoolean diskFull = new AtomicBoolean();
+    final var diskFull = new AtomicBoolean();
     final SegmentAllocator allocator =
         (channel, fd, segmentSize) -> {
           if (diskFull.get() && Files.exists(firstSegment)) {
@@ -1735,7 +1735,7 @@ class SegmentedJournalTest {
    * @return the failing segment allocator
    */
   private SegmentAllocator createFailingSegmentAllocator(final int failAtSegmentCount) {
-    final AtomicInteger segmentCount = new AtomicInteger(0);
+    final var segmentCount = new AtomicInteger(0);
     return (channel, fd, segmentSize) -> {
       if (segmentCount.incrementAndGet() >= failAtSegmentCount) {
         throw new OutOfDiskSpace("Nope, no free space.");

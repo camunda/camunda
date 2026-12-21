@@ -23,8 +23,7 @@ class OptimizeMembershipAdapterTest {
   @EnumSource(PrincipalType.class)
   void shouldReturnEmptyMembershipForAnyPrincipal(final PrincipalType principalType) {
     // given
-    final MembershipQuery query =
-        new MembershipQuery(Map.of("sub", "someone"), "someone", principalType);
+    final var query = new MembershipQuery(Map.of("sub", "someone"), "someone", principalType);
 
     // when / then
     assertThat(membershipAdapter.mappingRuleIds(query)).isEmpty();

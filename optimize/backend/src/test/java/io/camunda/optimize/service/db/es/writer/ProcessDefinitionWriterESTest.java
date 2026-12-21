@@ -56,7 +56,7 @@ class ProcessDefinitionWriterESTest {
     configurationService = mock(ConfigurationService.class);
     taskRepositoryES = mock(TaskRepositoryES.class);
     jobRegistryReader = mock(JobRegistryReader.class);
-    final CacheConfiguration cacheConfig = new CacheConfiguration();
+    final var cacheConfig = new CacheConfiguration();
     cacheConfig.setMaxSize(TEST_MAX_SIZE);
     cacheConfig.setDefaultTtlMillis(300_000);
     final GlobalCacheConfiguration globalCacheConfiguration = mock(GlobalCacheConfiguration.class);
@@ -130,7 +130,7 @@ class ProcessDefinitionWriterESTest {
   @Test
   void shouldOnlyMarkNotYetOnboardedAndNotDeletedVersionsAsOnboardedInBoundedBatches() {
     // given
-    final Set<String> keys = Set.of("onboardingKeyA", "onboardingKeyB");
+    final var keys = Set.of("onboardingKeyA", "onboardingKeyB");
 
     // when
     writer.markDefinitionKeysAsOnboarded(keys);
@@ -177,7 +177,7 @@ class ProcessDefinitionWriterESTest {
   }
 
   private ProcessDefinitionOptimizeDto definition(final String id) {
-    final ProcessDefinitionOptimizeDto dto = new ProcessDefinitionOptimizeDto();
+    final var dto = new ProcessDefinitionOptimizeDto();
     dto.setId(id);
     dto.setKey("someKey");
     return dto;

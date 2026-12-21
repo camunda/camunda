@@ -73,7 +73,7 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
 
   private static void addCookie(
       final HttpServletResponse response, final String value, final boolean secure) {
-    final Cookie cookie = new Cookie(REQUEST_COOKIE_NAME, value);
+    final var cookie = new Cookie(REQUEST_COOKIE_NAME, value);
     cookie.setPath("/");
     cookie.setHttpOnly(true);
     cookie.setMaxAge(REQUEST_COOKIE_MAX_AGE);

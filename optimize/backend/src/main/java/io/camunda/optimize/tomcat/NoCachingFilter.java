@@ -38,7 +38,7 @@ public class NoCachingFilter implements Filter {
   public void doFilter(
       final ServletRequest request, final ServletResponse response, final FilterChain chain)
       throws IOException, ServletException {
-    final HttpServletRequest servletRequest = (HttpServletRequest) request;
+    final var servletRequest = (HttpServletRequest) request;
     final String requestPath = servletRequest.getServletPath();
     final boolean isStaticResourceThatShouldNotBeCached =
         NO_CACHE_RESOURCES.stream().anyMatch(requestPath::endsWith);

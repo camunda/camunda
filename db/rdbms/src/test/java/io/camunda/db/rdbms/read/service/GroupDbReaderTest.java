@@ -50,8 +50,8 @@ class GroupDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(mapper.count(any())).thenReturn(21L);
 
-    final GroupQuery query = GroupQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = GroupQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = reader.search(query, resourceAccessChecks);
@@ -68,8 +68,8 @@ class GroupDbReaderTest {
     when(mapper.count(any())).thenReturn(1L);
     when(mapper.search(any())).thenReturn(List.of(model));
 
-    final GroupQuery query = GroupQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = GroupQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // When

@@ -73,7 +73,7 @@ public final class BrokerActivateJobsRequest extends BrokerExecuteCommand<JobBat
 
   @Override
   protected JobBatchRecord toResponseDto(final DirectBuffer buffer) {
-    final JobBatchRecord responseDto = new JobBatchRecord();
+    final var responseDto = new JobBatchRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

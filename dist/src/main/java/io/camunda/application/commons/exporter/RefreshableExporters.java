@@ -137,8 +137,7 @@ public final class RefreshableExporters implements AutoCloseable {
             argument -> {
               final var configured = own == null ? null : argumentPath(own.getArgs(), argument);
               final var bound = argumentPath(exporter.getArgs(), argument);
-              final List<Object> path =
-                  List.of((Object[]) (bound == null ? argument : bound).split("\\."));
+              final var path = List.of((Object[]) (bound == null ? argument : bound).split("\\."));
               if (configured != null) {
                 arguments.put(prefix + "." + configured, path);
               } else if (configuredFromSecondaryStorage) {

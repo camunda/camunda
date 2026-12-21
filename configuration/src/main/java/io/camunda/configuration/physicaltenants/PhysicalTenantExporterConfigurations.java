@@ -95,7 +95,7 @@ final class PhysicalTenantExporterConfigurations {
             return;
           }
           validateNoClassDivergence(tenantId, exporterId, rootEntry, tenantEntry);
-          final Exporter merged = new Exporter();
+          final var merged = new Exporter();
           merged.setClassName(rootEntry.getClassName());
           merged.setJarPath(rootEntry.getJarPath());
           merged.setArgs(resolveArgs(mergers, tenantId, exporterId, rootEntry, tenantEntry));

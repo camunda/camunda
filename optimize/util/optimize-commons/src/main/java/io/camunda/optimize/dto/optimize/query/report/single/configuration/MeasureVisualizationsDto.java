@@ -42,7 +42,7 @@ public class MeasureVisualizationsDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MeasureVisualizationsDto that = (MeasureVisualizationsDto) o;
+    final var that = (MeasureVisualizationsDto) o;
     return Objects.equals(frequency, that.frequency) && Objects.equals(duration, that.duration);
   }
 

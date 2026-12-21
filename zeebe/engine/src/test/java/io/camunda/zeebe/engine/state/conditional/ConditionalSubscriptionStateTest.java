@@ -48,7 +48,7 @@ public class ConditionalSubscriptionStateTest {
       final long processDefinitionKey,
       final long processInstanceKey,
       final String tenantId) {
-    final ConditionalSubscriptionRecord record = new ConditionalSubscriptionRecord();
+    final var record = new ConditionalSubscriptionRecord();
     record
         .setScopeKey(scopeKey)
         .setProcessDefinitionKey(processDefinitionKey)

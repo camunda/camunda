@@ -118,7 +118,7 @@ class ApplicationAuthorizationIT {
       final String componentName, @Authenticated(ADMIN) final CamundaClient client)
       throws IOException, URISyntaxException, InterruptedException {
     // when
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(createUri(client, componentName + PATH_OPERATE_WEBAPP_USER))
             .build();
@@ -134,7 +134,7 @@ class ApplicationAuthorizationIT {
       @Authenticated(RESTRICTED) final CamundaClient restrictedClient)
       throws IOException, URISyntaxException, InterruptedException {
     // when
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(createUri(restrictedClient, "v2/topology"))
             .header("Authorization", basicAuthentication(RESTRICTED))
@@ -211,7 +211,7 @@ class ApplicationAuthorizationIT {
       @Authenticated(RESTRICTED) final CamundaClient restrictedClient)
       throws IOException, URISyntaxException, InterruptedException {
     // when
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(createUri(restrictedClient, "v2/authentication/me"))
             .header("Authorization", basicAuthentication(RESTRICTED))

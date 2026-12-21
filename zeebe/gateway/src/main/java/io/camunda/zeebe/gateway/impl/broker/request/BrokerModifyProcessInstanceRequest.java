@@ -126,7 +126,7 @@ public final class BrokerModifyProcessInstanceRequest
 
   @Override
   protected ProcessInstanceModificationRecord toResponseDto(final DirectBuffer buffer) {
-    final ProcessInstanceModificationRecord responseDto = new ProcessInstanceModificationRecord();
+    final var responseDto = new ProcessInstanceModificationRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

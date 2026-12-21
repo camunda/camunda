@@ -88,7 +88,7 @@ public class AgentHistoryHandler
   public void updateEntity(
       final Record<AgentHistoryRecordValue> record, final AgentHistoryEntity entity) {
     final AgentHistoryRecordValue value = record.getValue();
-    final AgentHistoryIntent intent = (AgentHistoryIntent) record.getIntent();
+    final var intent = (AgentHistoryIntent) record.getIntent();
 
     entity
         .setKey(record.getKey())

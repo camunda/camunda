@@ -140,8 +140,7 @@ public final class ProcessInstanceCreationRecord extends UnifiedRecordValue
     return runtimeInstructionsProperty.stream()
         .map(
             element -> {
-              final ProcessInstanceCreationRuntimeInstruction elementCopy =
-                  ProcessInstanceCreationRuntimeInstruction.createInstruction();
+              final var elementCopy = ProcessInstanceCreationRuntimeInstruction.createInstruction();
               elementCopy.copy(element);
               return (ProcessInstanceCreationRuntimeInstructionValue) elementCopy;
             })

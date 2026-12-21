@@ -127,7 +127,7 @@ public class CollectionScopeEntryDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CollectionScopeEntryDto that = (CollectionScopeEntryDto) o;
+    final var that = (CollectionScopeEntryDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(definitionType, that.definitionType)
         && Objects.equals(definitionKey, that.definitionKey)

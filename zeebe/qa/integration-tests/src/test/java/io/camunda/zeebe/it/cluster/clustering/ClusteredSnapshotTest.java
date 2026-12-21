@@ -144,7 +144,7 @@ final class ClusteredSnapshotTest {
   }
 
   private void configureExporter(final BrokerCfg brokerConfig) {
-    final ExporterCfg exporterConfig = new ExporterCfg();
+    final var exporterConfig = new ExporterCfg();
     exporterConfig.setClassName(ControllableExporter.class.getName());
     brokerConfig.setExporters(Collections.singletonMap("snapshot-test-exporter", exporterConfig));
   }

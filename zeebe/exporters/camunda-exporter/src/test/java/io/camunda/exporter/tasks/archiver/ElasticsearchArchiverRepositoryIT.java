@@ -1392,7 +1392,7 @@ final class ElasticsearchArchiverRepositoryIT {
     connectConfig.setUrl(SEARCH_DB.esUrl());
     final var schemaManagerConfig = new SchemaManagerConfiguration();
     schemaManagerConfig.getRetry().setMaxRetries(3);
-    final SearchEngineConfiguration searchEngineConfiguration =
+    final var searchEngineConfiguration =
         SearchEngineConfiguration.of(
             builder ->
                 builder

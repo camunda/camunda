@@ -108,7 +108,7 @@ public class PollRequest extends AbstractRaftRequest {
       return false;
     }
 
-    final PollRequest that = (PollRequest) o;
+    final var that = (PollRequest) o;
 
     if (term != that.term) {
       return false;

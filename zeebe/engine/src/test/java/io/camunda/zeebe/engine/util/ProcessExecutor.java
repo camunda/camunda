@@ -47,38 +47,37 @@ public class ProcessExecutor {
     if (step.isAutomatic()) {
       // Nothing to do here, as the step execution is controlled by the engine
     } else if (step instanceof StepStartProcessInstance) {
-      final StepStartProcessInstance startProcess = (StepStartProcessInstance) step;
+      final var startProcess = (StepStartProcessInstance) step;
       createProcessInstance(startProcess);
     } else if (step instanceof StepPublishStartMessage) {
-      final StepPublishStartMessage publishMessage = (StepPublishStartMessage) step;
+      final var publishMessage = (StepPublishStartMessage) step;
       publishStartMessage(publishMessage);
     } else if (step instanceof StepPublishMessage) {
-      final StepPublishMessage publishMessage = (StepPublishMessage) step;
+      final var publishMessage = (StepPublishMessage) step;
       publishMessage(publishMessage);
     } else if (step instanceof StepActivateAndCompleteJob) {
-      final StepActivateAndCompleteJob activateAndCompleteJob = (StepActivateAndCompleteJob) step;
+      final var activateAndCompleteJob = (StepActivateAndCompleteJob) step;
       activateAndCompleteJob(activateAndCompleteJob);
     } else if (step instanceof StepActivateAndFailJob) {
-      final StepActivateAndFailJob activateAndFailJob = (StepActivateAndFailJob) step;
+      final var activateAndFailJob = (StepActivateAndFailJob) step;
       activateAndFailJob(activateAndFailJob);
     } else if (step instanceof StepActivateAndTimeoutJob) {
-      final StepActivateAndTimeoutJob activateAndTimeoutJob = (StepActivateAndTimeoutJob) step;
+      final var activateAndTimeoutJob = (StepActivateAndTimeoutJob) step;
       activateAndTimeoutJob(activateAndTimeoutJob);
     } else if (step instanceof StepTriggerTimerBoundaryEvent) {
-      final StepTriggerTimerBoundaryEvent timeoutElement = (StepTriggerTimerBoundaryEvent) step;
+      final var timeoutElement = (StepTriggerTimerBoundaryEvent) step;
       triggerTimerBoundaryEvent(timeoutElement);
     } else if (step instanceof StepActivateJobAndThrowError) {
-      final StepActivateJobAndThrowError activateJobAndThrowError =
-          (StepActivateJobAndThrowError) step;
+      final var activateJobAndThrowError = (StepActivateJobAndThrowError) step;
       activateJobAndThrowError(activateJobAndThrowError);
     } else if (step instanceof StepTriggerTimerStartEvent) {
-      final StepTriggerTimerStartEvent timerStep = (StepTriggerTimerStartEvent) step;
+      final var timerStep = (StepTriggerTimerStartEvent) step;
       triggerTimerStartEvent(timerStep);
     } else if (step instanceof StepCompleteUserTask) {
-      final StepCompleteUserTask stepCompleteUserTask = (StepCompleteUserTask) step;
+      final var stepCompleteUserTask = (StepCompleteUserTask) step;
       completeUserTask(stepCompleteUserTask);
     } else if (step instanceof StepThrowError) {
-      final StepThrowError stepThrowError = (StepThrowError) step;
+      final var stepThrowError = (StepThrowError) step;
       throwError(stepThrowError);
     } else {
       throw new IllegalStateException("Not yet implemented: " + step);

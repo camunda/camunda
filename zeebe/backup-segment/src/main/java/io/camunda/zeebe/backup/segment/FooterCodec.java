@@ -66,7 +66,7 @@ final class FooterCodec {
         .put((byte) footer.level().code())
         .put((byte) footer.bodyFormatVersion());
 
-    final int footerCrc = (int) Crc32c.of(bytes, 0, FOOTER_CRC_OFFSET);
+    final var footerCrc = (int) Crc32c.of(bytes, 0, FOOTER_CRC_OFFSET);
     fields.putInt(footerCrc).put(MAGIC).put((byte) footer.formatVersion());
     return bytes;
   }
@@ -79,7 +79,7 @@ final class FooterCodec {
               .formatted(BackupSegmentFooter.LENGTH, tail.length));
     }
     final int start = tail.length - BackupSegmentFooter.LENGTH;
-    final int expectedCrc = (int) Crc32c.of(tail, start, FOOTER_CRC_OFFSET);
+    final var expectedCrc = (int) Crc32c.of(tail, start, FOOTER_CRC_OFFSET);
 
     final var uuid = ByteBuffer.wrap(tail, start, 16).order(ByteOrder.BIG_ENDIAN);
     final var historyId = new UUID(uuid.getLong(), uuid.getLong());

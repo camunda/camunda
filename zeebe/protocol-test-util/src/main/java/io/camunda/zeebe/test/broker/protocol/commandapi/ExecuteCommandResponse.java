@@ -48,7 +48,7 @@ public final class ExecuteCommandResponse implements BufferReader {
     final int valueLength = responseDecoder.valueLength();
     final int valueOffset = valueLengthOffset + ExecuteCommandResponseDecoder.valueHeaderLength();
 
-    final UnsafeBuffer buf = new UnsafeBuffer(responseDecoder.buffer(), valueOffset, valueLength);
+    final var buf = new UnsafeBuffer(responseDecoder.buffer(), valueOffset, valueLength);
     return buf;
   }
 

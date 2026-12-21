@@ -33,7 +33,7 @@ public class CodeQualityTest {
       try {
         final Field prefixField = clazz.getDeclaredField("PREFIX");
         prefixField.setAccessible(true);
-        final String prefix = (String) prefixField.get(null);
+        final var prefix = (String) prefixField.get(null);
         assertThat(prefix)
             .withFailMessage("Field " + clazz.getName() + ".PREFIX ends with a dot (.)")
             .doesNotEndWith(".");
@@ -57,7 +57,7 @@ public class CodeQualityTest {
     final Enumeration<URL> resources = classLoader.getResources(path);
     while (resources.hasMoreElements()) {
       final URL resource = resources.nextElement();
-      final File directory = new File(resource.getFile());
+      final var directory = new File(resource.getFile());
       if (directory.exists()) {
         final Path root = directory.toPath();
         try (final Stream<Path> files = Files.walk(root)) {

@@ -54,7 +54,7 @@ public final class RecordToWrite implements LogAppendEntry {
   }
 
   public static RecordToWrite command() {
-    final RecordMetadata recordMetadata = new RecordMetadata();
+    final var recordMetadata = new RecordMetadata();
     return new RecordToWrite(recordMetadata.recordType(RecordType.COMMAND));
   }
 
@@ -74,12 +74,12 @@ public final class RecordToWrite implements LogAppendEntry {
   }
 
   public static RecordToWrite event() {
-    final RecordMetadata recordMetadata = new RecordMetadata();
+    final var recordMetadata = new RecordMetadata();
     return new RecordToWrite(recordMetadata.recordType(RecordType.EVENT));
   }
 
   public static RecordToWrite rejection() {
-    final RecordMetadata recordMetadata = new RecordMetadata();
+    final var recordMetadata = new RecordMetadata();
     return new RecordToWrite(recordMetadata.recordType(RecordType.COMMAND_REJECTION));
   }
 

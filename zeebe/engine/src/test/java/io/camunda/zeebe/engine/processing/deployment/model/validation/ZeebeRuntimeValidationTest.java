@@ -555,7 +555,7 @@ public final class ZeebeRuntimeValidationTest {
   }
 
   private static ValidationResults validate(final BpmnModelInstance model) {
-    final ModelWalker walker = new ModelWalker(model);
+    final var walker = new ModelWalker(model);
     final ExpressionLanguage expressionLanguage =
         ExpressionLanguageFactory.createExpressionLanguage(
             new ZeebeFeelEngineClock(InstantSource.system()));
@@ -565,7 +565,7 @@ public final class ZeebeRuntimeValidationTest {
             expressionLanguage,
             emptyLookup,
             EngineConfiguration.DEFAULT_EXPRESSION_EVALUATION_TIMEOUT);
-    final ValidationVisitor visitor =
+    final var visitor =
         new ValidationVisitor(
             ZeebeRuntimeValidators.getValidators(expressionLanguage, expressionProcessor));
     walker.walk(visitor);
@@ -631,7 +631,7 @@ public final class ZeebeRuntimeValidationTest {
   private void failWith(
       final List<ExpectedValidationResult> unmatchedExpectations,
       final List<ValidationResult> unmatchedResults) {
-    final StringBuilder sb = new StringBuilder();
+    final var sb = new StringBuilder();
     sb.append("Not all expecations were matched by results (or vice versa)\n\n");
     describeUnmatchedExpectations(sb, unmatchedExpectations);
     sb.append("\n");

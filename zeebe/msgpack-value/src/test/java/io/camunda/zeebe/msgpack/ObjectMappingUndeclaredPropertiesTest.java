@@ -37,7 +37,7 @@ public final class ObjectMappingUndeclaredPropertiesTest {
   @Test
   public void shouldDeserializePOJOWithUndeclaredProperties() {
     // given
-    final MinimalPOJO pojo = new MinimalPOJO();
+    final var pojo = new MinimalPOJO();
 
     // when
     pojo.wrap(MSG_PACK);
@@ -49,7 +49,7 @@ public final class ObjectMappingUndeclaredPropertiesTest {
   @Test
   public void shouldIncludeUndeclaredPropertiesInLengthEstimation() {
     // given
-    final MinimalPOJO pojo = new MinimalPOJO();
+    final var pojo = new MinimalPOJO();
     pojo.wrap(MSG_PACK);
 
     // when
@@ -62,7 +62,7 @@ public final class ObjectMappingUndeclaredPropertiesTest {
   @Test
   public void shouldSerializeUndeclaredProperties() {
     // given
-    final MinimalPOJO pojo = new MinimalPOJO();
+    final var pojo = new MinimalPOJO();
     pojo.wrap(MSG_PACK);
 
     final MutableDirectBuffer writeBuffer = new UnsafeBuffer(new byte[pojo.getLength()]);
@@ -80,7 +80,7 @@ public final class ObjectMappingUndeclaredPropertiesTest {
   @Test
   public void shouldDropUndeclaredPropertiesOnReset() {
     // given
-    final MinimalPOJO pojo = new MinimalPOJO();
+    final var pojo = new MinimalPOJO();
     pojo.wrap(MSG_PACK);
 
     final MutableDirectBuffer writeBuffer = new UnsafeBuffer(new byte[pojo.getLength()]);
@@ -105,7 +105,7 @@ public final class ObjectMappingUndeclaredPropertiesTest {
   @Test
   public void shouldFailReadingInvalidUndeclaredProperty() {
     // given
-    final MinimalPOJO pojo = new MinimalPOJO();
+    final var pojo = new MinimalPOJO();
 
     final MutableDirectBuffer msgPack =
         encodeMsgPack(

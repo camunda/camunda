@@ -69,7 +69,7 @@ class AuthorizationEntityValidatorTest {
     when(processingState.getGroupState()).thenReturn(groupState);
     when(processingState.getRoleState()).thenReturn(roleState);
 
-    final EngineSecurityConfig securityConfig =
+    final var securityConfig =
         new EngineSecurityConfig(
             authConfig,
             /* authorizationsEnabled= */ true,
@@ -118,7 +118,7 @@ class AuthorizationEntityValidatorTest {
       final String ownerId,
       final AuthorizationResourceType resourceType,
       final String resourceId) {
-    final AuthorizationRecord record = new AuthorizationRecord();
+    final var record = new AuthorizationRecord();
     record.setOwnerType(ownerType);
     record.setOwnerId(ownerId);
     record.setResourceType(resourceType);
@@ -420,7 +420,7 @@ class AuthorizationEntityValidatorTest {
       final AuthorizationResourceMatcher matcher,
       final String resourceId,
       final String resourcePropertyName) {
-    final AuthorizationRecord record = new AuthorizationRecord();
+    final var record = new AuthorizationRecord();
     record.setResourceMatcher(matcher);
     record.setResourceId(resourceId);
     record.setResourcePropertyName(resourcePropertyName);

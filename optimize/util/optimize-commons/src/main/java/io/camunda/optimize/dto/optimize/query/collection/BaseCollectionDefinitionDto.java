@@ -105,7 +105,7 @@ public class BaseCollectionDefinitionDto<DATA_TYPE> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BaseCollectionDefinitionDto<?> that = (BaseCollectionDefinitionDto<?>) o;
+    final var that = (BaseCollectionDefinitionDto<?>) o;
     return automaticallyCreated == that.automaticallyCreated
         && Objects.equals(id, that.id)
         && Objects.equals(name, that.name)

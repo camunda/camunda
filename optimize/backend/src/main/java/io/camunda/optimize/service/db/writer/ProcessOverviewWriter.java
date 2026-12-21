@@ -42,9 +42,9 @@ public class ProcessOverviewWriter {
   }
 
   public void updateProcessOwnerIfNotSet(final String processDefinitionKey, final String ownerId) {
-    final ProcessUpdateDto processUpdateDto = new ProcessUpdateDto();
+    final var processUpdateDto = new ProcessUpdateDto();
     processUpdateDto.setOwnerId(ownerId);
-    final ProcessDigestRequestDto processDigestRequestDto = new ProcessDigestRequestDto();
+    final var processDigestRequestDto = new ProcessDigestRequestDto();
     processUpdateDto.setProcessDigest(processDigestRequestDto);
     final ProcessOverviewDto processOverviewDto =
         createNewProcessOverviewDto(processDefinitionKey, processUpdateDto);
@@ -62,7 +62,7 @@ public class ProcessOverviewWriter {
             .map(
                 entry -> {
                   final Map<String, String> reportIdToValue = entry.getValue().getReportIdToValue();
-                  final ProcessOverviewDto processOverviewDto = new ProcessOverviewDto();
+                  final var processOverviewDto = new ProcessOverviewDto();
                   processOverviewDto.setProcessDefinitionKey(entry.getKey());
                   processOverviewDto.setDigest(new ProcessDigestDto(false, Collections.emptyMap()));
                   processOverviewDto.setLastKpiEvaluationResults(reportIdToValue);
@@ -79,7 +79,7 @@ public class ProcessOverviewWriter {
 
   private ProcessOverviewDto createNewProcessOverviewDto(
       final String processDefinitionKey, final ProcessUpdateDto processUpdateDto) {
-    final ProcessOverviewDto processOverviewDto = new ProcessOverviewDto();
+    final var processOverviewDto = new ProcessOverviewDto();
     processOverviewDto.setProcessDefinitionKey(processDefinitionKey);
     processOverviewDto.setOwner(processUpdateDto.getOwnerId());
     processOverviewDto.setDigest(

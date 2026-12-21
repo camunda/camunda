@@ -34,7 +34,7 @@ final class PhasedChangePlanScopeTest {
   @Test
   void shouldScopeAGraphPhaseToItsGroups() {
     // given — a plan whose only phase carries a dependency graph per group
-    final List<Phase> phases =
+    final var phases =
         List.<Phase>of(
             new PartitionGroupPhase(
                 Map.of(
@@ -71,7 +71,7 @@ final class PhasedChangePlanScopeTest {
   @Test
   void shouldScopeAMixOfPhaseKindsToTheUnionOfTheirGroups() {
     // given — a plan mixing both partition-group execution models across different groups
-    final List<Phase> phases =
+    final var phases =
         List.<Phase>of(
             PartitionGroupPhase.sequential(
                 Map.of("tenant-a", List.of(new ModeChangeOperation(MEMBER, Mode.RECOVERING)))),
@@ -85,7 +85,7 @@ final class PhasedChangePlanScopeTest {
   @Test
   void shouldScopeAPlanWithAnyGlobalPhaseAsClusterWide() {
     // given — a global phase makes the plan cluster-wide regardless of what else it carries
-    final List<Phase> phases =
+    final var phases =
         List.<Phase>of(
             new PartitionGroupPhase(Map.of("tenant-a", graphFor(MEMBER))),
             new GlobalPhase(List.of(new MemberJoinOperation(MEMBER))));

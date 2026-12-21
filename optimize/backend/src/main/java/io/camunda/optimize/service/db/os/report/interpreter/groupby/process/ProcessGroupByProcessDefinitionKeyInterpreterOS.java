@@ -67,7 +67,7 @@ public class ProcessGroupByProcessDefinitionKeyInterpreterOS
       final Query query,
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
     final int size = configurationService.getOpenSearchConfiguration().getAggregationBucketLimit();
-    final Map<String, SortOrder> order = Map.of(AGGREGATION_FIELD_KEY, SortOrder.Asc);
+    final var order = Map.of(AGGREGATION_FIELD_KEY, SortOrder.Asc);
     final Aggregation processDefinitionKeyAggregation =
         withSubaggregations(
             termAggregation(PROCESS_DEFINITION_KEY, size, order),

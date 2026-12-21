@@ -95,7 +95,7 @@ public class NoSecondaryStorageAuthenticationTest {
     RequestContextHolder.setRequestAttributes(
         new ServletRequestAttributes(new MockHttpServletRequest()));
     try {
-      final Map<String, Object> claims =
+      final var claims =
           Map.of("preferred_username", "testuser", "groups", List.of("group1", "group2"));
       final var camundaAuthentication = oidcService.convert(claims);
 

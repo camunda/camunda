@@ -166,7 +166,7 @@ public class ImportSchedulerManagerService implements ConfigurationReloadable {
         zeebeMediatorList.addAll(
             createZeebeMediatorList(new ZeebeDataSourceDto(zeebeConfig.getName(), partitionId)));
       }
-      final ZeebeImportScheduler zeebeImportScheduler =
+      final var zeebeImportScheduler =
           new ZeebeImportScheduler(
               zeebeMediatorList,
               new ZeebeConfigDto(zeebeConfig.getName(), zeebeConfig.getPartitionCount()));

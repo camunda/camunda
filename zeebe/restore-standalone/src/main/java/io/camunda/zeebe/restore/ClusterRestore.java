@@ -498,7 +498,7 @@ public final class ClusterRestore {
                 Collectors.toMap(
                     groupId -> groupId,
                     groupId -> List.of(new UpdateRoutingState(coordinatorId, Optional.empty()))));
-    final List<Phase> phases = List.<Phase>of(PartitionGroupPhase.sequential(operationsPerGroup));
+    final var phases = List.<Phase>of(PartitionGroupPhase.sequential(operationsPerGroup));
     final var plan = PhasedChangePlan.initForRestore(phases, Instant.now());
     return new CurrentClusterConfiguration(
             base.version(),

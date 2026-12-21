@@ -95,7 +95,7 @@ public class MessageSubscriptionFromProcessMessageSubscriptionHandler
         .setBusinessId(emptyToNull(recordValue.getBusinessId()))
         .setMessageSubscriptionType("PROCESS_EVENT");
 
-    final MessageSubscriptionMetadataEntity eventMetadata = new MessageSubscriptionMetadataEntity();
+    final var eventMetadata = new MessageSubscriptionMetadataEntity();
     eventMetadata.setMessageName(recordValue.getMessageName());
     eventMetadata.setCorrelationKey(recordValue.getCorrelationKey());
 

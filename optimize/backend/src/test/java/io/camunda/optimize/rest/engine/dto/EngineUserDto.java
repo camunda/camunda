@@ -46,7 +46,7 @@ public class EngineUserDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EngineUserDto that = (EngineUserDto) o;
+    final var that = (EngineUserDto) o;
     return Objects.equals(profile, that.profile) && Objects.equals(credentials, that.credentials);
   }
 

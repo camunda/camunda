@@ -58,7 +58,7 @@ public class BackupServiceTest {
   @Test
   public void triggerBackupWithoutSnapshotRepositoryConfig() {
     // given mock no repository in config
-    final OptimizeConfigurationException optimizeConfigurationException =
+    final var optimizeConfigurationException =
         new OptimizeConfigurationException(
             "Cannot execute backup request because no snapshot repository name found in Optimize configuration.");
     doThrow(optimizeConfigurationException).when(backupReader).validateRepositoryExists();
@@ -121,7 +121,7 @@ public class BackupServiceTest {
   @Test
   public void getSpecificBackupStateWithoutSnapshotRepositoryConfig() {
     // given mock no repository in config
-    final OptimizeConfigurationException optimizeConfigurationException =
+    final var optimizeConfigurationException =
         new OptimizeConfigurationException(
             "Cannot execute backup request because no snapshot repository name found in Optimize configuration.");
     doThrow(optimizeConfigurationException).when(backupReader).validateRepositoryExists();
@@ -177,7 +177,7 @@ public class BackupServiceTest {
   @Test
   public void getAllBackupStateWithoutSnapshotRepositoryConfig() {
     // given mock no repository in config
-    final OptimizeConfigurationException optimizeConfigurationException =
+    final var optimizeConfigurationException =
         new OptimizeConfigurationException(
             "Cannot execute backup request because no snapshot repository name found in Optimize configuration.");
     doThrow(optimizeConfigurationException).when(backupReader).validateRepositoryExists();
@@ -228,7 +228,7 @@ public class BackupServiceTest {
   @Test
   public void deleteBackupWithoutSnapshotRepositoryConfig() {
     // given mock no repository in config
-    final OptimizeConfigurationException optimizeConfigurationException =
+    final var optimizeConfigurationException =
         new OptimizeConfigurationException(
             "Cannot execute backup request because no snapshot repository name found in Optimize configuration.");
     doThrow(optimizeConfigurationException).when(backupReader).validateRepositoryExists();

@@ -35,11 +35,11 @@ public final class AgenticInstanceFixtures {
    */
   public static ProcessInstanceDto.ProcessInstanceDtoBuilder agenticInstanceWithTokens(
       final String processDefinitionKey, final long inputTokens, final long outputTokens) {
-    final AgentMetricsDto metrics = new AgentMetricsDto();
+    final var metrics = new AgentMetricsDto();
     metrics.setInputTokens(inputTokens);
     metrics.setOutputTokens(outputTokens);
 
-    final AgentInstanceDto agentInstance = new AgentInstanceDto();
+    final var agentInstance = new AgentInstanceDto();
     agentInstance.setAgentInstanceId(UUID.randomUUID().toString());
     agentInstance.setMetrics(metrics);
 

@@ -41,7 +41,7 @@ public final class JoinRequest extends AbstractRaftRequest {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final JoinRequest that = (JoinRequest) o;
+    final var that = (JoinRequest) o;
     return Objects.equals(joining, that.joining);
   }
 

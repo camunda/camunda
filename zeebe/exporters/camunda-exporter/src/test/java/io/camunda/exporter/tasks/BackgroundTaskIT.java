@@ -395,7 +395,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
 
   protected ProcessInstanceForListViewEntity processInstanceForListViewEntity(
       final String endDate, final Integer storageOrdinal) {
-    final ProcessInstanceForListViewEntity processInstance = new ProcessInstanceForListViewEntity();
+    final var processInstance = new ProcessInstanceForListViewEntity();
     final long id = ID_GENERATOR.incrementAndGet();
     processInstance.setId(String.valueOf(id));
     processInstance.setKey(id);

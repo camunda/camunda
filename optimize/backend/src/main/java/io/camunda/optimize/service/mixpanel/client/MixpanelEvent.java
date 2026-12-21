@@ -54,7 +54,7 @@ public class MixpanelEvent {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MixpanelEvent that = (MixpanelEvent) o;
+    final var that = (MixpanelEvent) o;
     return Objects.equals(event, that.event) && Objects.equals(properties, that.properties);
   }
 

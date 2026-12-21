@@ -176,7 +176,7 @@ public class DecisionViewRawDataInterpreterOS extends AbstractDecisionViewRawDat
             .flatMap(ReportSortingDto::getOrder)
             .map(order -> transformSortOrder(order))
             .orElse(SortOrder.Desc);
-    final SortOptions defaultSortOptions =
+    final var defaultSortOptions =
         new SortOptions.Builder()
             .field(new FieldSort.Builder().field(sortByField).order(sortOrder).build())
             .build();

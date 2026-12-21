@@ -82,7 +82,7 @@ public final class ExporterRule implements TestRule {
 
   private ExporterRule(final ExporterMode exporterMode) {
     this.exporterMode = exporterMode;
-    final SetupRule rule = new SetupRule(PARTITION_ID);
+    final var rule = new SetupRule(PARTITION_ID);
 
     zeebeDbFactory = TestZeebeDbFactory.defaultFactory();
     chain =

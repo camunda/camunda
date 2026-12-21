@@ -53,7 +53,7 @@ public class BeanJobExceptionHandlerTest {
 
   @Test
   void shouldHandleAnyException() {
-    final BeanJobExceptionHandler handler =
+    final var handler =
         new BeanJobExceptionHandler(Duration.ZERO, 0, jobCallbackCommandWrapperFactory());
     final JobClient jobClient = mock(JobClient.class);
     final FailJobCommandStep1 failJobCommandStep1 = mock(FailJobCommandStep1.class);
@@ -79,7 +79,7 @@ public class BeanJobExceptionHandlerTest {
 
   @Test
   void shouldHandleJobError() {
-    final BeanJobExceptionHandler handler =
+    final var handler =
         new BeanJobExceptionHandler(Duration.ZERO, 0, jobCallbackCommandWrapperFactory());
     final JobClient jobClient = mock(JobClient.class);
     final FailJobCommandStep1 failJobCommandStep1 = mock(FailJobCommandStep1.class);
@@ -106,7 +106,7 @@ public class BeanJobExceptionHandlerTest {
 
   @Test
   void shouldCarryJobLeaseTokenOnFail() {
-    final BeanJobExceptionHandler handler =
+    final var handler =
         new BeanJobExceptionHandler(Duration.ZERO, 0, jobCallbackCommandWrapperFactory());
     final JobClient jobClient = mock(JobClient.class);
     final FailJobCommandStep1 failJobCommandStep1 = mock(FailJobCommandStep1.class);
@@ -132,7 +132,7 @@ public class BeanJobExceptionHandlerTest {
 
   @Test
   void shouldHandleBpmnError() {
-    final BeanJobExceptionHandler handler =
+    final var handler =
         new BeanJobExceptionHandler(Duration.ZERO, 0, jobCallbackCommandWrapperFactory());
     final JobClient jobClient = mock(JobClient.class);
     final ThrowErrorCommandStep1 throwErrorCommandStep1 = mock(ThrowErrorCommandStep1.class);
@@ -159,7 +159,7 @@ public class BeanJobExceptionHandlerTest {
 
   @Test
   void shouldCarryJobLeaseTokenOnThrowError() {
-    final BeanJobExceptionHandler handler =
+    final var handler =
         new BeanJobExceptionHandler(Duration.ZERO, 0, jobCallbackCommandWrapperFactory());
     final JobClient jobClient = mock(JobClient.class);
     final ThrowErrorCommandStep1 throwErrorCommandStep1 = mock(ThrowErrorCommandStep1.class);

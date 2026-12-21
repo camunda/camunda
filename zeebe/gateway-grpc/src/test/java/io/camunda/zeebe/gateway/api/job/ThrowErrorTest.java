@@ -27,14 +27,14 @@ public final class ThrowErrorTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final ThrowErrorStub stub = new ThrowErrorStub();
+    final var stub = new ThrowErrorStub();
     stub.registerWith(brokerClient);
 
     final String errorCode = "test";
 
     final String variables = JsonUtil.toJson(Collections.singletonMap("foo", "bar"));
 
-    final ThrowErrorRequest request =
+    final var request =
         ThrowErrorRequest.newBuilder()
             .setJobKey(stub.getKey())
             .setErrorCode(errorCode)

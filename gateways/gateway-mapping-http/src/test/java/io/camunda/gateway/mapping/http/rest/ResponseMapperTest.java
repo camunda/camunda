@@ -83,7 +83,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecordWithRootProcessInstanceKey(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -123,7 +123,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -164,7 +164,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -200,7 +200,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -237,7 +237,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -273,7 +273,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -400,7 +400,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -434,7 +434,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "riskproduction");
 
       // when
@@ -465,7 +465,7 @@ class ResponseMapperTest {
               .setDeadline(0L)
               .setTenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -576,7 +576,7 @@ class ResponseMapperTest {
       final JobRecord jobRecord = buildJobRecord(testCase);
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
 
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -620,7 +620,7 @@ class ResponseMapperTest {
     }
 
     private static JobBatchRecord buildJobBatchRecord(final JobRecord jobRecord) {
-      final JobBatchRecord batchRecord = new JobBatchRecord();
+      final var batchRecord = new JobBatchRecord();
 
       // Set required properties on the batch record
       batchRecord.setType(jobRecord.getType());
@@ -663,7 +663,7 @@ class ResponseMapperTest {
 
     private static JobBatchRecord buildJobBatchRecordWithRootProcessInstanceKey(
         final JobRecord jobRecord) {
-      final JobBatchRecord batchRecord = new JobBatchRecord();
+      final var batchRecord = new JobBatchRecord();
 
       // Set required properties on the batch record
       batchRecord.setType(jobRecord.getType());

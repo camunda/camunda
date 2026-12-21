@@ -70,7 +70,7 @@ public class ProcessViewAutomationRateInterpreterOS implements ProcessViewInterp
   @Override
   public Map<String, Aggregation> createAggregations(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    final NestedAggregation nested = NestedAggregation.of(n -> n.path(FLOW_NODE_INSTANCES));
+    final var nested = NestedAggregation.of(n -> n.path(FLOW_NODE_INSTANCES));
     return Map.of(
         AUTOMATION_NESTED_AGGREGATION,
         withSubaggregations(

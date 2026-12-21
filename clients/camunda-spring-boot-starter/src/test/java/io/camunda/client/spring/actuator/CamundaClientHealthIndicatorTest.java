@@ -37,7 +37,7 @@ final class CamundaClientHealthIndicatorTest {
   void shouldReportUpWhenHealthCheckReportsUp() {
     // given
     when(healthCheck.health()).thenReturn(StatusResponse.Status.UP);
-    final CamundaClientHealthIndicator indicator = new CamundaClientHealthIndicator(healthCheck);
+    final var indicator = new CamundaClientHealthIndicator(healthCheck);
 
     // when
     final Health health = indicator.health();
@@ -50,7 +50,7 @@ final class CamundaClientHealthIndicatorTest {
   void shouldReportDownWhenHealthCheckReportsDown() {
     // given
     when(healthCheck.health()).thenReturn(StatusResponse.Status.DOWN);
-    final CamundaClientHealthIndicator indicator = new CamundaClientHealthIndicator(healthCheck);
+    final var indicator = new CamundaClientHealthIndicator(healthCheck);
 
     // when
     final Health health = indicator.health();
@@ -62,11 +62,11 @@ final class CamundaClientHealthIndicatorTest {
   @Test
   void shouldReportDownWithErrorDetailWhenHealthCheckThrows() {
     // given
-    final ClientStatusException failure =
+    final var failure =
         new ClientStatusException(
             Status.UNAVAILABLE.withDescription("unreachable"), new RuntimeException());
     when(healthCheck.health()).thenThrow(failure);
-    final CamundaClientHealthIndicator indicator = new CamundaClientHealthIndicator(healthCheck);
+    final var indicator = new CamundaClientHealthIndicator(healthCheck);
 
     // when
     final Health health = indicator.health();

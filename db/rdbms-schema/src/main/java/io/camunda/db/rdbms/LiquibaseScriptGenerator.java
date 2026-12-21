@@ -161,8 +161,7 @@ public class LiquibaseScriptGenerator {
       database = DatabaseFactory.getInstance().getDatabase(databaseVersion.vendor());
     }
 
-    final Liquibase liquibase =
-        new Liquibase(changesetFile, new ClassLoaderResourceAccessor(), database);
+    final var liquibase = new Liquibase(changesetFile, new ClassLoaderResourceAccessor(), database);
     liquibase.setChangeLogParameter("prefix", prefix);
     liquibase.setChangeLogParameter("userCharColumnSize", userCharColumnSize);
     liquibase.setChangeLogParameter("errorMessageSize", errorMessageSize);

@@ -179,7 +179,7 @@ public final class EngineProcessors {
 
     final StorageOrdinalProvider storageOrdinalProvider = getStorageOrdinalProvider(config);
 
-    final DueDateTimerCheckScheduler timerChecker =
+    final var timerChecker =
         new DueDateTimerCheckScheduler(
             scheduledTaskStateFactory.get().getTimerState(), featureFlags, clock);
 
@@ -192,7 +192,7 @@ public final class EngineProcessors {
         new DistributionMetrics(typedRecordProcessorContext.getMeterRegistry());
     final var batchOperationMetrics =
         new BatchOperationMetrics(typedRecordProcessorContext.getMeterRegistry(), partitionId);
-    final ExpressionLanguageMetricsImpl expressionLanguageMetrics =
+    final var expressionLanguageMetrics =
         new ExpressionLanguageMetricsImpl(typedRecordProcessorContext.getMeterRegistry());
     final var incidentMetrics = new IncidentMetrics(typedRecordProcessorContext.getMeterRegistry());
     final var processDefinitionMetrics =
@@ -293,8 +293,7 @@ public final class EngineProcessors {
             new MicrometerAuthorizationCheckLatencyRecorder(
                 typedRecordProcessorContext.getMeterRegistry()));
     final AuthorizationCheckPort authzService = ports.checkPort();
-    final LazyTokenClaimsConverter claimsConverter =
-        (LazyTokenClaimsConverter) ports.claimsResolver();
+    final var claimsConverter = (LazyTokenClaimsConverter) ports.claimsResolver();
     final var cslCheck = new CslAuthorizationCheck(authzService, claimsConverter, securityConfig);
     final var tenantCheck = new CslTenantCheck(claimsConverter, securityConfig);
 
@@ -876,7 +875,7 @@ public final class EngineProcessors {
     typedRecordProcessors.withListener(deploymentRedistributor);
 
     // on other partitions DISTRIBUTE command is received and processed
-    final DeploymentDistributeProcessor deploymentDistributeProcessor =
+    final var deploymentDistributeProcessor =
         new DeploymentDistributeProcessor(
             processingState, deploymentDistributionCommandSender, writers, keyGenerator);
     typedRecordProcessors.onCommand(
@@ -957,7 +956,7 @@ public final class EngineProcessors {
       final StorageOrdinalProvider storageOrdinalProvider,
       final CslAuthorizationCheck cslCheck) {
 
-    final DecisionEvaluationEvaluateProcessor decisionEvaluationEvaluateProcessor =
+    final var decisionEvaluationEvaluateProcessor =
         new DecisionEvaluationEvaluateProcessor(
             decisionBehavior,
             processingState.getKeyGenerator(),

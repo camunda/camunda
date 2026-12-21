@@ -188,7 +188,7 @@ class ZeebePartitionAdminAccess implements PartitionAdminAccess {
         () -> {
           final var flowControl = adminControl.getLogStream().getFlowControl();
           try {
-            final FlowControlLimits limits =
+            final var limits =
                 new FlowControlLimits(
                     flowControl.getRequestLimit(), flowControl.getWriteRateLimit());
             future.complete(limits);

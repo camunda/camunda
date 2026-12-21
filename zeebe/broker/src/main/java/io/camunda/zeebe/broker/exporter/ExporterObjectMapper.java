@@ -19,14 +19,14 @@ public final class ExporterObjectMapper {
   private final ObjectMapper jsonObjectMapper;
 
   public ExporterObjectMapper() {
-    final InjectableValues.Std injectableValues = new InjectableValues.Std();
+    final var injectableValues = new InjectableValues.Std();
     injectableValues.addValue(ExporterObjectMapper.class, this);
 
     jsonObjectMapper = createDefaultObjectMapper(injectableValues);
   }
 
   private ObjectMapper createDefaultObjectMapper(final InjectableValues injectableValues) {
-    final ObjectMapper objectMapper = new ObjectMapper();
+    final var objectMapper = new ObjectMapper();
     objectMapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
 
     objectMapper.setInjectableValues(injectableValues);

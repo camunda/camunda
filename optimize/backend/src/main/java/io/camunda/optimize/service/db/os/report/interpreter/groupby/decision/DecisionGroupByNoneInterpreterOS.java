@@ -63,7 +63,7 @@ public class DecisionGroupByNoneInterpreterOS extends AbstractDecisionGroupByInt
       final ExecutionContext<DecisionReportDataDto, DecisionExecutionPlan> context) {
     final List<DistributedByResult> distributions =
         distributedByInterpreter.retrieveResult(response, response.aggregations(), context);
-    final GroupByResult groupByResult = GroupByResult.createGroupByNone(distributions);
+    final var groupByResult = GroupByResult.createGroupByNone(distributions);
     compositeCommandResult.setGroup(groupByResult);
   }
 

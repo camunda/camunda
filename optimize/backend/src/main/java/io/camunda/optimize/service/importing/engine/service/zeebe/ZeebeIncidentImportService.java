@@ -119,7 +119,7 @@ public class ZeebeIncidentImportService
 
   private IncidentDto createSkeletonIncident(final ZeebeIncidentRecordDto zeebeIncidentRecordDto) {
     final ZeebeIncidentDataDto incidentDataDto = zeebeIncidentRecordDto.getValue();
-    final IncidentDto incidentDto = new IncidentDto();
+    final var incidentDto = new IncidentDto();
     incidentDto.setId(String.valueOf(zeebeIncidentRecordDto.getKey()));
     incidentDto.setDefinitionKey(zeebeIncidentRecordDto.getValue().getBpmnProcessId());
     incidentDto.setIncidentType(IncidentType.valueOfId(incidentDataDto.getErrorType().toString()));

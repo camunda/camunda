@@ -20,8 +20,7 @@ final class ObjectValueTest {
   @Test
   void shouldMaskSanitizedValuesInToString() {
     // given
-    final TestObjectValue objectValue =
-        new TestObjectValue("non-sanitized-value", "sanitized-value");
+    final var objectValue = new TestObjectValue("non-sanitized-value", "sanitized-value");
 
     // when
     final String result = objectValue.toString();

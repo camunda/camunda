@@ -35,7 +35,7 @@ public class JobErrorStatisticsAggregationResultTransformerTest {
   @Test
   void shouldReturnEmptyListWhenByErrorAggIsNull() {
     // given
-    final Map<String, AggregationResult> input = Map.<String, AggregationResult>of();
+    final var input = Map.<String, AggregationResult>of();
 
     // when
     final var result = transformer.apply(input);
@@ -51,7 +51,7 @@ public class JobErrorStatisticsAggregationResultTransformerTest {
     final long workerCount = 7L;
     final String endCursor = "cursorABC";
 
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_BY_ERROR,
             byErrorBucket(
@@ -78,8 +78,7 @@ public class JobErrorStatisticsAggregationResultTransformerTest {
     buckets.put("IO_ERROR__Disk full", workersBucket(3L));
     buckets.put("TIMEOUT__Connection timed out", workersBucket(12L));
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_BY_ERROR, byErrorBucket(buckets, null));
+    final var input = Map.of(AGGREGATION_BY_ERROR, byErrorBucket(buckets, null));
 
     // when
     final var result = transformer.apply(input);
@@ -107,10 +106,9 @@ public class JobErrorStatisticsAggregationResultTransformerTest {
   @Test
   void shouldHandleMissingWorkersSubAggregation() {
     // given
-    final Map<String, AggregationResult> buckets = Map.of("NO_WORKERS_ERROR__msg", emptyBucket());
+    final var buckets = Map.of("NO_WORKERS_ERROR__msg", emptyBucket());
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_BY_ERROR, byErrorBucket(buckets, null));
+    final var input = Map.of(AGGREGATION_BY_ERROR, byErrorBucket(buckets, null));
 
     // when
     final var result = transformer.apply(input);
@@ -123,10 +121,9 @@ public class JobErrorStatisticsAggregationResultTransformerTest {
   @Test
   void shouldHandleBucketWithErrorCodeOnly() {
     // given — composite key has errorCode but an empty errorMessage
-    final Map<String, AggregationResult> buckets = Map.of("IO_ERROR__", workersBucket(5L));
+    final var buckets = Map.of("IO_ERROR__", workersBucket(5L));
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_BY_ERROR, byErrorBucket(buckets, null));
+    final var input = Map.of(AGGREGATION_BY_ERROR, byErrorBucket(buckets, null));
 
     // when
     final var result = transformer.apply(input);

@@ -143,8 +143,8 @@ public final class RaftStorage {
    * @return indicates whether the lock was successfully acquired
    */
   public boolean lock(final String id) {
-    final File lockFile = new File(directory, String.format(".%s.lock", prefix));
-    final File tempLockFile = new File(directory, String.format(".%s.lock.tmp", id));
+    final var lockFile = new File(directory, String.format(".%s.lock", prefix));
+    final var tempLockFile = new File(directory, String.format(".%s.lock.tmp", id));
     try {
       if (!lockFile.exists()) {
         // Create and update the file atomically

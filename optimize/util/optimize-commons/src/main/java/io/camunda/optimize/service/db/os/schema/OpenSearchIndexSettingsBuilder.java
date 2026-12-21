@@ -107,7 +107,7 @@ public class OpenSearchIndexSettingsBuilder {
                 new CustomAnalyzer.Builder().tokenizer("keyword").filter(IS_PRESENT_FILTER).build())
             .build());
 
-    final IndexSettingsAnalysis analysis =
+    final var analysis =
         new IndexSettingsAnalysis.Builder()
             .analyzer(analyzers)
             .normalizer(

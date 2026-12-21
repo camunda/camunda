@@ -121,7 +121,7 @@ public final class Broker implements AutoCloseable {
       LOG.error(
           "Failed to start broker {}!", brokerCfg.getCluster().getNodeId(), bootStrapException);
 
-      final UncheckedExecutionException exception =
+      final var exception =
           new UncheckedExecutionException("Failed to start broker", bootStrapException);
       startFuture.completeExceptionally(exception);
       throw exception;
@@ -135,7 +135,7 @@ public final class Broker implements AutoCloseable {
   private BrokerInfo createBrokerInfo(final BrokerCfg brokerCfg) {
     final var clusterCfg = brokerCfg.getCluster();
 
-    final BrokerInfo result =
+    final var result =
         new BrokerInfo(
             clusterCfg.getNodeId(),
             clusterCfg.getZone(),

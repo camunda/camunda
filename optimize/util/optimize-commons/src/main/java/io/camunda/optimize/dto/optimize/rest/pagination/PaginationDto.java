@@ -31,7 +31,7 @@ public class PaginationDto {
 
   public static PaginationDto fromPaginationRequest(
       final PaginationRequestDto paginationRequestDto) {
-    final PaginationDto paginationDto = new PaginationDto();
+    final var paginationDto = new PaginationDto();
     paginationDto.setLimit(paginationRequestDto.getLimit());
     paginationDto.setOffset(paginationRequestDto.getOffset());
     return paginationDto;
@@ -75,7 +75,7 @@ public class PaginationDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PaginationDto that = (PaginationDto) o;
+    final var that = (PaginationDto) o;
     return Objects.equals(limit, that.limit)
         && Objects.equals(offset, that.offset)
         && Objects.equals(total, that.total);

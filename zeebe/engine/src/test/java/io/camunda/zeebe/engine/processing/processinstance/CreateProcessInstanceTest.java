@@ -255,7 +255,7 @@ public final class CreateProcessInstanceTest {
             .withElementType(BpmnElementType.PROCESS)
             .getFirst();
 
-    final ProcessInstanceRecord value = (ProcessInstanceRecord) process.getValue();
+    final var value = (ProcessInstanceRecord) process.getValue();
     Assertions.assertThat(value)
         .hasElementId("process")
         .hasBpmnElementType(BpmnElementType.PROCESS)

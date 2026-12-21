@@ -49,7 +49,7 @@ public final class BrokerSetVariablesRequest extends BrokerExecuteCommand<Variab
 
   @Override
   protected VariableDocumentRecord toResponseDto(final DirectBuffer buffer) {
-    final VariableDocumentRecord responseDto = new VariableDocumentRecord();
+    final var responseDto = new VariableDocumentRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

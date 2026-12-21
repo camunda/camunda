@@ -97,7 +97,7 @@ public final class MsgPackConverter {
 
   public static byte[] convertToMsgPack(final String json) {
     final byte[] jsonBytes = getBytes(json, JSON_CHARSET);
-    final ByteArrayInputStream inputStream = new ByteArrayInputStream(jsonBytes);
+    final var inputStream = new ByteArrayInputStream(jsonBytes);
     return convertToMsgPack(inputStream);
   }
 

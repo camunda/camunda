@@ -95,13 +95,13 @@ class PhysicalTenantSpringWebProviderConfigurationTest {
   }
 
   private static SpringDocConfigProperties apiDocsConfig() {
-    final SpringDocConfigProperties config = new SpringDocConfigProperties();
+    final var config = new SpringDocConfigProperties();
     config.getApiDocs().setPath(BARE_PATTERN);
     return config;
   }
 
   private static RequestMappingInfo requestMappingInfo(final String pattern) {
-    final BuilderConfiguration configuration = new BuilderConfiguration();
+    final var configuration = new BuilderConfiguration();
     configuration.setPatternParser(new PathPatternParser());
     return RequestMappingInfo.paths(pattern).options(configuration).build();
   }

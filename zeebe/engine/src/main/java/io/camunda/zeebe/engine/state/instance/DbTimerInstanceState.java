@@ -38,7 +38,7 @@ public final class DbTimerInstanceState implements MutableTimerInstanceState {
 
   public DbTimerInstanceState(
       final ZeebeDb<ZbColumnFamilies> zeebeDb, final TransactionContext transactionContext) {
-    final TimerInstance timerInstance = new TimerInstance();
+    final var timerInstance = new TimerInstance();
     timerKey = new DbLong();
     elementInstanceKey =
         new DbForeignKey<>(

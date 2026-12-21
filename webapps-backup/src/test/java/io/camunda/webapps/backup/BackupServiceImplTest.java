@@ -74,8 +74,8 @@ public class BackupServiceImplTest {
 
   public BackupServiceImpl makeBackupService(
       final BackupPriorities backupPriorities, final Executor snapshotExecutor) {
-    final ConnectConfiguration connectConfiguration = new ConnectConfiguration();
-    final SearchEngineConfiguration searchEngineConfiguration =
+    final var connectConfiguration = new ConnectConfiguration();
+    final var searchEngineConfiguration =
         new SearchEngineConfiguration(connectConfiguration, null, null, null);
 
     return new BackupServiceImpl(

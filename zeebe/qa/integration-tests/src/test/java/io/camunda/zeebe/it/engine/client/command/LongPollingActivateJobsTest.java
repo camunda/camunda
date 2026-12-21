@@ -69,7 +69,7 @@ public class LongPollingActivateJobsTest {
     // given
     final int availableJobs = 10;
 
-    final int maxMessageSize =
+    final var maxMessageSize =
         (int) ZEEBE.unifiedConfig().getCluster().getNetwork().getMaxMessageSize().toBytes();
     final var largeVariableValue = "x".repeat(maxMessageSize / 4);
     final String variablesJson = String.format("{\"variablesJson\":\"%s\"}", largeVariableValue);

@@ -31,7 +31,7 @@ public final class SupportedVersions {
   private static final String PROPERTIES_FILE = "testcontainer-versions.properties";
 
   static {
-    final Properties props = new Properties();
+    final var props = new Properties();
     try (final InputStream in =
         SupportedVersions.class.getClassLoader().getResourceAsStream(PROPERTIES_FILE)) {
       if (in != null) {

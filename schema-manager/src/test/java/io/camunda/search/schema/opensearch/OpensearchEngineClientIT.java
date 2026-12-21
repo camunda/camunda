@@ -447,7 +447,7 @@ public class OpensearchEngineClientIT {
     opensearchEngineClient.createIndex(index, new IndexConfiguration());
 
     // when
-    final Map<String, String> newSettings = Map.of("index.refresh_interval", "5s");
+    final var newSettings = Map.of("index.refresh_interval", "5s");
     opensearchEngineClient.putSettings(index, newSettings);
 
     // then

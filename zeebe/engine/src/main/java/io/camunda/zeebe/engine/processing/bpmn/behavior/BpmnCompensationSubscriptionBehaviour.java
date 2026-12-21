@@ -241,7 +241,7 @@ public class BpmnCompensationSubscriptionBehaviour {
     // activate the compensation handler
     final var compensationHandler = boundaryEvent.getCompensation().getCompensationHandler();
 
-    final ProcessInstanceRecord compensationHandlerRecord = new ProcessInstanceRecord();
+    final var compensationHandlerRecord = new ProcessInstanceRecord();
     compensationHandlerRecord.wrap(context.getRecordValue());
     compensationHandlerRecord
         .setElementId(compensationHandler.getId())
@@ -287,7 +287,7 @@ public class BpmnCompensationSubscriptionBehaviour {
 
     final long boundaryEventKey = keyGenerator.nextKey();
 
-    final ProcessInstanceRecord boundaryEventRecord = new ProcessInstanceRecord();
+    final var boundaryEventRecord = new ProcessInstanceRecord();
     boundaryEventRecord.wrap(context.getRecordValue());
     boundaryEventRecord
         .setElementId(boundaryEvent.getId())

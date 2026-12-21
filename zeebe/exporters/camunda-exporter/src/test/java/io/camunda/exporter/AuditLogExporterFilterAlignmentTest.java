@@ -63,7 +63,7 @@ class AuditLogExporterFilterAlignmentTest {
         .thenReturn(new StubClientAdapter());
     configuration.setCreateSchema(false);
 
-    final CamundaExporter exporter = new CamundaExporter();
+    final var exporter = new CamundaExporter();
     exporter.configure(testContext);
   }
 

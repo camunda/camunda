@@ -190,7 +190,7 @@ public class DateAggregationServiceES extends DateAggregationService {
   private Pair<String, Builder> createDateHistogramAggregation(
       final DateAggregationContextES context) {
 
-    final DateHistogramAggregation.Builder builder = new DateHistogramAggregation.Builder();
+    final var builder = new DateHistogramAggregation.Builder();
     builder
         .field(context.getDateField())
         .format(OPTIMIZE_DATE_FORMAT)
@@ -213,7 +213,7 @@ public class DateAggregationServiceES extends DateAggregationService {
 
   private Map<String, Aggregation.Builder.ContainerBuilder> createDateHistogramWithSubAggregation(
       final DateAggregationContextES context) {
-    final DateHistogramAggregation.Builder builder = new DateHistogramAggregation.Builder();
+    final var builder = new DateHistogramAggregation.Builder();
     builder
         .field(context.getDateField())
         .format(OPTIMIZE_DATE_FORMAT)
@@ -239,7 +239,7 @@ public class DateAggregationServiceES extends DateAggregationService {
     final Duration automaticIntervalDuration =
         getDateHistogramIntervalDurationFromMinMax(context.getMinMaxStats());
 
-    final FiltersAggregation.Builder fbuilder = new FiltersAggregation.Builder();
+    final var fbuilder = new FiltersAggregation.Builder();
 
     final Map<String, Query> keyedQueryMap = new HashMap<>();
 
@@ -341,7 +341,7 @@ public class DateAggregationServiceES extends DateAggregationService {
     final Duration intervalDuration =
         getDateHistogramIntervalDurationFromMinMax(context.getMinMaxStats());
 
-    final DateRangeAggregation.Builder rangeAgg = new DateRangeAggregation.Builder();
+    final var rangeAgg = new DateRangeAggregation.Builder();
     rangeAgg.timeZone(min.getZone().toString()).field(context.getDateField());
 
     ZonedDateTime start = min;

@@ -88,7 +88,7 @@ class PhysicalTenantWebappComponentAccessIT {
 
   private static HttpResponse<String> getOperateIn(final String physicalTenantId) {
     final String base = CAMUNDA.restAddress().toString().replaceAll("/+$", "");
-    final URI tenantRoot = URI.create(base + "/physical-tenants/" + physicalTenantId + "/");
+    final var tenantRoot = URI.create(base + "/physical-tenants/" + physicalTenantId + "/");
     try (final var loggedIn = new TestWebappClient(tenantRoot).logIn(USERNAME, PASSWORD)) {
       final var result = loggedIn.send("operate/user");
       assertThat(result.isRight()).isTrue();

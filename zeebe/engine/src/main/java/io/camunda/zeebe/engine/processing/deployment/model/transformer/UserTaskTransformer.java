@@ -326,10 +326,10 @@ public final class UserTaskTransformer implements ModelElementTransformer<UserTa
       final String jobType,
       final String jobRetries,
       final UserTaskProperties userTaskProperties) {
-    final TaskListener listener = new TaskListener();
+    final var listener = new TaskListener();
     listener.setEventType(eventType.resolve());
 
-    final JobWorkerProperties jobProperties = new JobWorkerProperties();
+    final var jobProperties = new JobWorkerProperties();
     jobProperties.wrap(userTaskProperties);
     jobProperties.setType(expressionLanguage.parseExpression(jobType));
     jobProperties.setRetries(expressionLanguage.parseExpression(jobRetries));

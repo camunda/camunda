@@ -221,7 +221,7 @@ public final class PhysicalTenantAuthConfigurations {
    * the slot as a provider.
    */
   private static OidcConfiguration withoutProvider(final OidcConfiguration defaultSlot) {
-    final OidcConfiguration tenantSettings = new OidcConfiguration();
+    final var tenantSettings = new OidcConfiguration();
     tenantSettings.setGroupsClaim(defaultSlot.getGroupsClaim());
     tenantSettings.setUserInfoAugmentation(defaultSlot.getUserInfoAugmentation());
     tenantSettings.setUsernameClaim(defaultSlot.getUsernameClaim());

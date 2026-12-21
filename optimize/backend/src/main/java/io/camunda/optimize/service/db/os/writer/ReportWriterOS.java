@@ -94,8 +94,7 @@ public class ReportWriterOS implements ReportWriter {
 
     LOG.debug("Writing new combined report to OpenSearch");
     final String id = IdGenerator.getNextId();
-    final CombinedReportDefinitionRequestDto reportDefinitionDto =
-        new CombinedReportDefinitionRequestDto();
+    final var reportDefinitionDto = new CombinedReportDefinitionRequestDto();
 
     reportDefinitionDto.setId(id);
     final OffsetDateTime now = LocalDateUtil.getCurrentDateTime();
@@ -157,8 +156,7 @@ public class ReportWriterOS implements ReportWriter {
 
     LOG.debug("Writing single process report with id [{}] to OpenSearch", reportId);
 
-    final SingleProcessReportDefinitionRequestDto reportDefinitionDto =
-        new SingleProcessReportDefinitionRequestDto();
+    final var reportDefinitionDto = new SingleProcessReportDefinitionRequestDto();
 
     reportDefinitionDto.setId(reportId);
     final OffsetDateTime now = LocalDateUtil.getCurrentDateTime();
@@ -214,8 +212,7 @@ public class ReportWriterOS implements ReportWriter {
     LOG.debug("Writing new single report to OpenSearch");
 
     final String id = IdGenerator.getNextId();
-    final SingleDecisionReportDefinitionRequestDto reportDefinitionDto =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var reportDefinitionDto = new SingleDecisionReportDefinitionRequestDto();
     reportDefinitionDto.setId(id);
     final OffsetDateTime now = LocalDateUtil.getCurrentDateTime();
     reportDefinitionDto.setCreated(now);

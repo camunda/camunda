@@ -194,8 +194,7 @@ final class PartitionReassignmentOperationsGeneratorTest {
 
     final var tenantBPartition1 =
         PartitionMetadataFixtures.partition("tenantB", 1, Set.of(member(2)), member(2));
-    final Set<PartitionMetadata> target =
-        Set.of(unchangedTenantA, newTenantAPartition2, tenantBPartition1);
+    final var target = Set.of(unchangedTenantA, newTenantAPartition2, tenantBPartition1);
 
     // when — only tenantB is brand new, so only it needs an entry in the config map
     final var operations =

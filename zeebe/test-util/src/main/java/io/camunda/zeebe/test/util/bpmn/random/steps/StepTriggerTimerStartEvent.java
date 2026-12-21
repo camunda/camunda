@@ -60,7 +60,7 @@ public final class StepTriggerTimerStartEvent extends AbstractExecutionStep
       return false;
     }
 
-    final StepTriggerTimerStartEvent that = (StepTriggerTimerStartEvent) o;
+    final var that = (StepTriggerTimerStartEvent) o;
 
     return timeToAdd.equals(that.timeToAdd);
   }

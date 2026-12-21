@@ -25,8 +25,8 @@ public class Main {
   public static void main(final String[] args) {
     new LoggingConfigurationReader().defineLog4jLoggingConfiguration();
 
-    final ConfigurationService configurationService = ConfigurationService.createDefault();
-    final SpringApplication optimize = new SpringApplication(Main.class);
+    final var configurationService = ConfigurationService.createDefault();
+    final var optimize = new SpringApplication(Main.class);
 
     final Map<String, Object> defaultProperties = new HashMap<>();
     defaultProperties.put(ACTUATOR_PORT_PROPERTY_KEY, configurationService.getActuatorPort());

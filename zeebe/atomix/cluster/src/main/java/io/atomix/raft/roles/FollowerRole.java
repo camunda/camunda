@@ -127,7 +127,7 @@ public final class FollowerRole extends ActiveRole {
     }
 
     // Create a quorum that will track the number of nodes that have responded to the poll request.
-    final AtomicBoolean complete = new AtomicBoolean();
+    final var complete = new AtomicBoolean();
     final var configuration = raft.getCluster().getConfiguration();
     final var votingMembers = raft.getCluster().getVotingMembers();
 
@@ -170,7 +170,7 @@ public final class FollowerRole extends ActiveRole {
     // of the cluster and vote each member for a vote.
     for (final RaftMember member : votingMembers) {
       log.debug("Polling {} for next term {}", member, raft.getTerm() + 1);
-      final PollRequest request =
+      final var request =
           PollRequest.builder()
               .withTerm(raft.getTerm())
               .withCandidate(raft.getCluster().getLocalMember().memberId())

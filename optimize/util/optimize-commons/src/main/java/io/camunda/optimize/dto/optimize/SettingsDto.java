@@ -49,7 +49,7 @@ public class SettingsDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SettingsDto that = (SettingsDto) o;
+    final var that = (SettingsDto) o;
     return Objects.equals(sharingEnabled, that.sharingEnabled)
         && Objects.equals(lastModified, that.lastModified);
   }

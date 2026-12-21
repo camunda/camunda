@@ -193,7 +193,7 @@ public final class ElasticsearchReaderUtil {
       final Integer scrollingTimeoutInSeconds,
       final String scrollId) {
     final ScrollResponse<?> currentScrollResp;
-    final ScrollRequest scrollRequest =
+    final var scrollRequest =
         ScrollRequest.of(
             b -> b.scrollId(scrollId).scroll(s -> s.time(scrollingTimeoutInSeconds + "s")));
     try {

@@ -107,7 +107,7 @@ public class ReportEvaluationContext<R extends ReportDefinitionDto<?>> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ReportEvaluationContext<?> that = (ReportEvaluationContext<?>) o;
+    final var that = (ReportEvaluationContext<?>) o;
     return isCsvExport == that.isCsvExport
         && isJsonExport == that.isJsonExport
         && Objects.equals(reportDefinition, that.reportDefinition)

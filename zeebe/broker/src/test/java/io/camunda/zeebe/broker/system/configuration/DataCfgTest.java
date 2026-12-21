@@ -20,7 +20,7 @@ final class DataCfgTest {
   @Test
   void shouldUseDefaultFreeSpaceConfig() {
     // when
-    final DataCfg dataCfg = new DataCfg();
+    final var dataCfg = new DataCfg();
     dataCfg.init(new BrokerCfg(), "/base");
 
     // then
@@ -32,7 +32,7 @@ final class DataCfgTest {
   @Test
   void shouldOverrideWhenOldWatermarksConfigProvided() {
     // when
-    final DataCfg dataCfg = new DataCfg();
+    final var dataCfg = new DataCfg();
     dataCfg.setDiskUsageMonitoringInterval(Duration.ofMinutes(5));
     dataCfg.setDiskUsageMonitoringEnabled(false);
     dataCfg.init(new BrokerCfg(), "/base");
@@ -45,7 +45,7 @@ final class DataCfgTest {
   @Test
   void shouldUseSeparateRuntimeDirectoryAsRuntimeRoot() {
     // given
-    final DataCfg dataCfg = new DataCfg();
+    final var dataCfg = new DataCfg();
     dataCfg.setDirectory("/base/data");
     dataCfg.setRuntimeDirectory("/base/runtime");
 
@@ -59,7 +59,7 @@ final class DataCfgTest {
   @Test
   void shouldUseDataDirectoryAsRuntimeRootWithoutSeparateRuntimeDirectory() {
     // given
-    final DataCfg dataCfg = new DataCfg();
+    final var dataCfg = new DataCfg();
     dataCfg.setDirectory("/base/data");
 
     // when
@@ -72,7 +72,7 @@ final class DataCfgTest {
   @Test
   void shouldRejectSlowFlushThresholdBelowOneMillisecond() {
     // given
-    final DataCfg dataCfg = new DataCfg();
+    final var dataCfg = new DataCfg();
     dataCfg.getDisk().setSlowFlushThreshold(Duration.ofNanos(999_999));
 
     // when + then
@@ -85,7 +85,7 @@ final class DataCfgTest {
   @Test
   void shouldRejectHealthProbeIntervalBelowOneSecond() {
     // given
-    final DataCfg dataCfg = new DataCfg();
+    final var dataCfg = new DataCfg();
     dataCfg.getDisk().getHealthProbe().setInterval(Duration.ofMillis(999));
 
     // when + then

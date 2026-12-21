@@ -106,7 +106,7 @@ public class ProcessOverviewRepositoryOS implements ProcessOverviewRepository {
   @Override
   public void updateProcessDigestResults(
       final String processDefKey, final ProcessDigestDto processDigestDto) {
-    final Map<String, Object> params =
+    final var params =
         Map.<String, Object>of("kpiReportResults", processDigestDto.getKpiReportResults());
     final UpdateRequest.Builder<Void, ProcessOverviewDto> requestBuilder =
         new UpdateRequest.Builder<Void, ProcessOverviewDto>()
@@ -128,7 +128,7 @@ public class ProcessOverviewRepositoryOS implements ProcessOverviewRepository {
       final String processDefinitionKey,
       final String ownerId,
       final ProcessOverviewDto processOverviewDto) {
-    final Map<String, Object> params =
+    final var params =
         Map.<String, Object>of(
             "owner", ownerId,
             "processDefinitionKey", processDefinitionKey);

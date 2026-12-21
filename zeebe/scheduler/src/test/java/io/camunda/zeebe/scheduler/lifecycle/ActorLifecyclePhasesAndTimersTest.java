@@ -26,7 +26,7 @@ public final class ActorLifecyclePhasesAndTimersTest {
     // given
     schedulerRule.getClock().setCurrentTime(100);
     final Runnable action = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -51,7 +51,7 @@ public final class ActorLifecyclePhasesAndTimersTest {
     schedulerRule.getClock().setCurrentTime(100);
     final Runnable action = mock(Runnable.class);
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -78,7 +78,7 @@ public final class ActorLifecyclePhasesAndTimersTest {
     // given
     schedulerRule.getClock().setCurrentTime(100);
     final Runnable action = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -101,7 +101,7 @@ public final class ActorLifecyclePhasesAndTimersTest {
     // given
     schedulerRule.getClock().setCurrentTime(100);
     final Runnable action = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {
@@ -126,7 +126,7 @@ public final class ActorLifecyclePhasesAndTimersTest {
     // given
     schedulerRule.getClock().setCurrentTime(100);
     final Runnable action = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {

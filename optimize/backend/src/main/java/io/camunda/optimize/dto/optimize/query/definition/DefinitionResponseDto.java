@@ -109,7 +109,7 @@ public class DefinitionResponseDto extends SimpleDefinitionDto {
     if (!super.equals(o)) {
       return false;
     }
-    final DefinitionResponseDto that = (DefinitionResponseDto) o;
+    final var that = (DefinitionResponseDto) o;
     return Objects.equals(tenants, that.tenants);
   }
 

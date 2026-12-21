@@ -328,7 +328,7 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldConfigureAllExportersProperlyOnStart() throws InterruptedException {
     // when
-    final CountDownLatch latch = new CountDownLatch(exporters.size());
+    final var latch = new CountDownLatch(exporters.size());
     exporters.forEach(exporter -> exporter.onOpen(c -> latch.countDown()));
     startExporterDirector(exporterDescriptors);
 
@@ -416,7 +416,7 @@ public final class ExporterDirectorTest {
     arguments.put("x", x);
     arguments.put("nested", nested);
 
-    final ExporterDescriptor descriptor =
+    final var descriptor =
         new ExporterDescriptor(
             "instantiateConfiguration", PojoConfigurationExporter.class, arguments);
 
@@ -799,7 +799,7 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldRetryExportingOnException() {
     // given
-    final AtomicLong failCount = new AtomicLong(3);
+    final var failCount = new AtomicLong(3);
     exporters
         .get(0)
         .onExport(
@@ -866,9 +866,9 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldExecuteScheduledTask() throws Exception {
     // given
-    final CountDownLatch timerTriggerLatch = new CountDownLatch(1);
-    final CountDownLatch timerScheduledLatch = new CountDownLatch(1);
-    final Duration delay = Duration.ofSeconds(10);
+    final var timerTriggerLatch = new CountDownLatch(1);
+    final var timerScheduledLatch = new CountDownLatch(1);
+    final var delay = Duration.ofSeconds(10);
 
     exporters
         .get(0)
@@ -897,9 +897,9 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldExecuteScheduledCancellableTask() throws InterruptedException {
     // given
-    final CountDownLatch timerTriggerLatch = new CountDownLatch(1);
-    final CountDownLatch timerScheduledLatch = new CountDownLatch(1);
-    final Duration delay = Duration.ofSeconds(10);
+    final var timerTriggerLatch = new CountDownLatch(1);
+    final var timerScheduledLatch = new CountDownLatch(1);
+    final var delay = Duration.ofSeconds(10);
 
     final ControlledTestExporter exporter = exporters.get(0);
     exporter.onExport(
@@ -924,9 +924,9 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldCancelScheduledCancellableTask() throws InterruptedException {
     // given
-    final CountDownLatch timerScheduledLatch = new CountDownLatch(1);
-    final CountDownLatch timerTriggerLatch = new CountDownLatch(1);
-    final Duration delay = Duration.ofSeconds(10);
+    final var timerScheduledLatch = new CountDownLatch(1);
+    final var timerTriggerLatch = new CountDownLatch(1);
+    final var delay = Duration.ofSeconds(10);
 
     final var exporter = exporters.get(0);
     final var shouldBeNotModifiedVariable = new AtomicLong(0);
@@ -1027,7 +1027,7 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldNotUpdatePositionToSmallerValue() throws Exception {
     // given
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
     final var controlledTestExporter = exporters.get(0);
     controlledTestExporter.onOpen(c -> latch.countDown());
     startExporterDirector(exporterDescriptors);
@@ -1422,9 +1422,9 @@ public final class ExporterDirectorTest {
     // given
     final ControlledTestExporter exporter0 = exporters.get(0);
 
-    final AtomicInteger openCount = new AtomicInteger(0);
-    final AtomicBoolean wasClosed = new AtomicBoolean(false);
-    final AtomicBoolean shouldThrow = new AtomicBoolean(false);
+    final var openCount = new AtomicInteger(0);
+    final var wasClosed = new AtomicBoolean(false);
+    final var shouldThrow = new AtomicBoolean(false);
 
     exporter0
         .onOpen(controller -> openCount.incrementAndGet())
@@ -1472,8 +1472,8 @@ public final class ExporterDirectorTest {
   public void shouldReopenExporterWhenScheduledTaskRequestsReopen() {
     // given
     final ControlledTestExporter exporter0 = exporters.get(0);
-    final AtomicInteger openCount = new AtomicInteger(0);
-    final AtomicBoolean wasClosed = new AtomicBoolean(false);
+    final var openCount = new AtomicInteger(0);
+    final var wasClosed = new AtomicBoolean(false);
 
     exporter0
         .onOpen(
@@ -1517,8 +1517,8 @@ public final class ExporterDirectorTest {
     final long eventPosition4 = writeEvent();
 
     final ControlledTestExporter exporter0 = exporters.get(0);
-    final AtomicInteger openCount = new AtomicInteger(0);
-    final AtomicBoolean scheduleReopen = new AtomicBoolean(false);
+    final var openCount = new AtomicInteger(0);
+    final var scheduleReopen = new AtomicBoolean(false);
     final AtomicReference<Controller> controllerRef = new AtomicReference<>();
 
     exporter0
@@ -1576,8 +1576,8 @@ public final class ExporterDirectorTest {
     final long eventPosition4 = writeEvent();
 
     final ControlledTestExporter exporter0 = exporters.get(0);
-    final AtomicInteger openCount = new AtomicInteger(0);
-    final AtomicBoolean scheduleReopen = new AtomicBoolean(false);
+    final var openCount = new AtomicInteger(0);
+    final var scheduleReopen = new AtomicBoolean(false);
     final AtomicReference<Controller> controllerRef = new AtomicReference<>();
 
     exporter0
@@ -1632,9 +1632,9 @@ public final class ExporterDirectorTest {
     final long eventPosition4 = writeEvent();
 
     final ControlledTestExporter exporter0 = exporters.get(0);
-    final AtomicInteger openCount = new AtomicInteger(0);
-    final AtomicBoolean failExport = new AtomicBoolean(false);
-    final AtomicBoolean scheduleReopen = new AtomicBoolean(false);
+    final var openCount = new AtomicInteger(0);
+    final var failExport = new AtomicBoolean(false);
+    final var scheduleReopen = new AtomicBoolean(false);
     final AtomicReference<Controller> controllerRef = new AtomicReference<>();
 
     exporter0
@@ -1922,7 +1922,7 @@ public final class ExporterDirectorTest {
   }
 
   private long writeEvent() {
-    final DeploymentRecord event = new DeploymentRecord();
+    final var event = new DeploymentRecord();
     return rule.writeEvent(DeploymentIntent.CREATED, event);
   }
 

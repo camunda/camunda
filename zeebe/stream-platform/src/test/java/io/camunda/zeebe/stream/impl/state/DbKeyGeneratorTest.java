@@ -189,7 +189,7 @@ class DbKeyGeneratorTest {
     dbKeyGenerator.setMaxKeyValue(maxValue);
 
     // when - create new instance
-    final DbKeyGenerator newGenerator = new DbKeyGenerator(PARTITION_ID, db, db.createContext());
+    final var newGenerator = new DbKeyGenerator(PARTITION_ID, db, db.createContext());
 
     // then
     assertThat(newGenerator.getMaxKeyValue()).isEqualTo(maxValue);

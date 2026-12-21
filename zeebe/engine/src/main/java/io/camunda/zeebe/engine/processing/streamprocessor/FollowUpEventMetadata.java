@@ -25,7 +25,7 @@ public record FollowUpEventMetadata(
   public static final int VERSION_NOT_SET = -1;
 
   public static FollowUpEventMetadata of(final Consumer<Builder> consumer) {
-    final Builder builder = new Builder();
+    final var builder = new Builder();
     consumer.accept(builder);
     return builder.build();
   }

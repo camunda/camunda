@@ -66,7 +66,7 @@ public class DashboardIdentityFilterDataDto extends IdentityLinkFilterDataDto {
     if (!super.equals(o)) {
       return false;
     }
-    final DashboardIdentityFilterDataDto that = (DashboardIdentityFilterDataDto) o;
+    final var that = (DashboardIdentityFilterDataDto) o;
     return allowCustomValues == that.allowCustomValues
         && Objects.equals(defaultValues, that.defaultValues);
   }

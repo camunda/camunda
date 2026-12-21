@@ -22,7 +22,7 @@ class SearchQueryBuildersTest {
   @Test
   void shouldRequireExistenceForNotEquals() {
     // given
-    final List<Operation<Long>> operations = List.of(Operation.neq(37L));
+    final var operations = List.of(Operation.neq(37L));
 
     // when
     final var queries = existsIfNegated(FIELD, operations);
@@ -34,7 +34,7 @@ class SearchQueryBuildersTest {
   @Test
   void shouldRequireExistenceForNotIn() {
     // given
-    final List<Operation<Long>> operations = List.of(Operation.notIn(37L, 38L));
+    final var operations = List.of(Operation.notIn(37L, 38L));
 
     // when
     final var queries = existsIfNegated(FIELD, operations);
@@ -46,7 +46,7 @@ class SearchQueryBuildersTest {
   @Test
   void shouldAddExistenceOnlyOnceForSeveralNegations() {
     // given
-    final List<Operation<Long>> operations =
+    final var operations =
         List.of(Operation.neq(37L), Operation.notIn(38L, 39L), Operation.neq(40L));
 
     // when
@@ -59,7 +59,7 @@ class SearchQueryBuildersTest {
   @Test
   void shouldRequireExistenceWhenNegationIsCombinedWithPositiveOperations() {
     // given
-    final List<Operation<Long>> operations = List.of(Operation.in(1L, 2L), Operation.neq(37L));
+    final var operations = List.of(Operation.in(1L, 2L), Operation.neq(37L));
 
     // when
     final var queries = existsIfNegated(FIELD, operations);
@@ -71,8 +71,7 @@ class SearchQueryBuildersTest {
   @Test
   void shouldNotAddExistenceForPositiveOperations() {
     // given
-    final List<Operation<Long>> operations =
-        List.of(Operation.eq(37L), Operation.in(1L, 2L), Operation.gt(5L));
+    final var operations = List.of(Operation.eq(37L), Operation.in(1L, 2L), Operation.gt(5L));
 
     // when
     final var queries = existsIfNegated(FIELD, operations);
@@ -84,7 +83,7 @@ class SearchQueryBuildersTest {
   @Test
   void shouldNotAddExistenceForExplicitNotExists() {
     // given an explicit request for documents without the field
-    final List<Operation<Long>> operations = List.of(Operation.exists(false));
+    final var operations = List.of(Operation.exists(false));
 
     // when
     final var queries = existsIfNegated(FIELD, operations);

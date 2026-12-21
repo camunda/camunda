@@ -9,7 +9,6 @@ package io.camunda.db.rdbms.read.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.db.rdbms.write.domain.JobDbModel;
 import io.camunda.db.rdbms.write.domain.JobDbModel.Builder;
 import io.camunda.search.entities.JobEntity;
 import io.camunda.search.entities.JobEntity.JobKind;
@@ -26,7 +25,7 @@ public class JobEntityMapperTest {
   @Test
   public void testToEntity() {
     // Given
-    final JobDbModel jobDbModel =
+    final var jobDbModel =
         new Builder()
             .jobKey(1L)
             .type("testJobType")
@@ -75,7 +74,7 @@ public class JobEntityMapperTest {
   @Test
   public void shouldMapCallActivityStubKind() {
     // Given
-    final JobDbModel jobDbModel =
+    final var jobDbModel =
         new Builder()
             .jobKey(1L)
             .state(JobState.CREATED)
@@ -99,7 +98,7 @@ public class JobEntityMapperTest {
   @Test
   public void testToEntityWithNullValues() {
     // Given
-    final JobDbModel jobDbModel =
+    final var jobDbModel =
         new Builder()
             .jobKey(1L)
             .type(null)

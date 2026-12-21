@@ -112,7 +112,7 @@ public class EmailService {
   private void sendHtmlMessage(final String recipient, final String subject, final String htmlBody)
       throws MessagingException {
     final MimeMessage message = createMimeMessage();
-    final MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+    final var helper = new MimeMessageHelper(message, true, "UTF-8");
     helper.setTo(recipient);
     helper.setSubject(subject);
     helper.setText(htmlBody, true);
@@ -121,7 +121,7 @@ public class EmailService {
   }
 
   private MimeMessage createMimeMessage() {
-    final Properties properties = new Properties();
+    final var properties = new Properties();
     properties.setProperty("mail.transport.protocol", "smtp");
     properties.put("mail.smtp.host", configurationService.getNotificationEmailHostname());
     properties.put("mail.smtp.port", configurationService.getNotificationEmailPort());
@@ -131,7 +131,7 @@ public class EmailService {
     final Session session;
     if (Boolean.TRUE.equals(emailAuthenticationConfiguration.getEnabled())) {
       properties.put("mail.smtp.auth", "true");
-      final Authenticator auth =
+      final var auth =
           new Authenticator() {
             @Override
             protected PasswordAuthentication getPasswordAuthentication() {

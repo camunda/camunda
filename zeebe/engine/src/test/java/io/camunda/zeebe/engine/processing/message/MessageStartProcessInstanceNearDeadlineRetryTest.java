@@ -93,7 +93,7 @@ public final class MessageStartProcessInstanceNearDeadlineRetryTest {
     // drop every START reply to P_K until we cross the message deadline, so the first reply P_K
     // could act on after unblocking is a past-deadline retry (dropped replies leave the pending ask
     // alive and keep the scheduler re-asking)
-    final AtomicBoolean blockStartReply = new AtomicBoolean(true);
+    final var blockStartReply = new AtomicBoolean(true);
     engine.interceptInterPartitionCommands(
         (receiverPartitionId, valueType, intent, recordKey, command) ->
             !(intent == MessageStartProcessInstanceRequestIntent.START && blockStartReply.get()));

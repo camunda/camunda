@@ -137,7 +137,7 @@ class AuditLogTransformerConfigsTest {
           && Modifier.isPublic(field.getModifiers())
           && TransformerConfig.class.isAssignableFrom(field.getType())) {
         try {
-          final TransformerConfig config = (TransformerConfig) field.get(null);
+          final var config = (TransformerConfig) field.get(null);
           configs.add(config);
         } catch (final IllegalAccessException e) {
           throw new RuntimeException(

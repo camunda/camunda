@@ -127,7 +127,7 @@ class ClockTest {
   @Test
   void shouldAddTimeToClockAndKeepItRunning() {
     // given
-    final Duration offset = Duration.ofDays(1);
+    final var offset = Duration.ofDays(1);
     final Instant before = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 
     // when
@@ -184,7 +184,7 @@ class ClockTest {
   @Test
   void shouldTriggerTimerWhenAddingTime() {
     // given
-    final Duration timerDuration = Duration.ofDays(1);
+    final var timerDuration = Duration.ofDays(1);
     final long processDefinitionKey =
         resourcesHelper.deployProcess(
             Bpmn.createExecutableProcess("process_with_timer_after_one_day")
@@ -262,7 +262,7 @@ class ClockTest {
         "simple_process",
         ProcessInstanceIntent.ELEMENT_COMPLETED,
         r -> {
-          final Instant processCompletedInstant = Instant.ofEpochMilli(r.getTimestamp());
+          final var processCompletedInstant = Instant.ofEpochMilli(r.getTimestamp());
           assertThat(processCompletedInstant)
               .as("Process should complete at the pinned time")
               .isEqualTo(FUTURE_FIXED_INSTANT);
@@ -334,7 +334,7 @@ class ClockTest {
   @Test
   void shouldTriggerIntermediateTimerEventBasedOnDuration() {
     // given
-    final Duration timerDuration = Duration.ofMinutes(20);
+    final var timerDuration = Duration.ofMinutes(20);
     final Instant timerInstant = PAST_FIXED_INSTANT.plus(timerDuration);
 
     // when: pin the clock to the time in the past before the timer duration
@@ -488,7 +488,7 @@ class ClockTest {
 
   private void assertThatTimestampIsEqualToInstant(
       final long actualTimestamp, final Instant expectedInstant, final String description) {
-    final Instant processCompletedInstant = Instant.ofEpochMilli(actualTimestamp);
+    final var processCompletedInstant = Instant.ofEpochMilli(actualTimestamp);
     assertThat(processCompletedInstant).as(description).isEqualTo(expectedInstant);
   }
 

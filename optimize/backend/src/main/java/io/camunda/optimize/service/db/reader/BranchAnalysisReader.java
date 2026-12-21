@@ -50,7 +50,7 @@ public abstract class BranchAnalysisReader {
                 request.getProcessDefinitionKey(), request.getProcessDefinitionVersions()));
     LOG.debug(logMsg);
 
-    final BranchAnalysisResponseDto result = new BranchAnalysisResponseDto();
+    final var result = new BranchAnalysisResponseDto();
     getBpmnModelInstance(
             request.getProcessDefinitionKey(),
             request.getProcessDefinitionVersions(),
@@ -203,7 +203,7 @@ public abstract class BranchAnalysisReader {
       final Set<String> activitiesToExclude,
       final ZoneId timezone) {
 
-    final BranchAnalysisOutcomeDto result = new BranchAnalysisOutcomeDto();
+    final var result = new BranchAnalysisOutcomeDto();
     result.setActivityId(flowNode.getId());
     result.setActivityCount(
         calculateFlowNodeCount(flowNode.getId(), request, activitiesToExclude, timezone));

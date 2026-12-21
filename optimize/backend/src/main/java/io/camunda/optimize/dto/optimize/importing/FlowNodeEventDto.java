@@ -216,7 +216,7 @@ public class FlowNodeEventDto implements Serializable, OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FlowNodeEventDto that = (FlowNodeEventDto) o;
+    final var that = (FlowNodeEventDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(activityId, that.activityId)
         && Objects.equals(activityType, that.activityType)

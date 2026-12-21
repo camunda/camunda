@@ -199,7 +199,7 @@ final class Segment implements AutoCloseable, FlushableSegment {
    */
   SegmentReader createReader() {
     checkOpen();
-    final SegmentReader reader =
+    final var reader =
         new SegmentReader(buffer.asReadOnlyBuffer().position(0).order(ENDIANNESS), this, index);
     readers.add(reader);
     return reader;

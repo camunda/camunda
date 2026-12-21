@@ -62,7 +62,7 @@ public class DatabaseHelperTest {
     // given
     final String databaseType = DataImportSourceType.ZEEBE.toString();
     final int partitionId = 42;
-    final ZeebeDataSourceDto zeebeDataSourceDto = new ZeebeDataSourceDto(ALIAS, partitionId);
+    final var zeebeDataSourceDto = new ZeebeDataSourceDto(ALIAS, partitionId);
 
     // when
     final String result = DatabaseHelper.constructKey(databaseType, zeebeDataSourceDto);

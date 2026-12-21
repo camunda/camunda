@@ -20,7 +20,7 @@ public class CleanupConfigurationTest {
 
   @Test
   public void testGetCleanupConfigurationNormalizeCronExpression() {
-    final CleanupConfiguration underTest = new CleanupConfiguration("* * * * *", Period.ZERO);
+    final var underTest = new CleanupConfiguration("* * * * *", Period.ZERO);
 
     assertThat(underTest.getCronTrigger()).isEqualTo("0 * * * * *");
   }
@@ -29,7 +29,7 @@ public class CleanupConfigurationTest {
   public void testGetProcessDefinitionCleanupConfigurationDefaultsForUnknownKey() {
     final CleanupMode defaultMode = CleanupMode.VARIABLES;
     final Period defaultTtl = Period.parse("P1M");
-    final CleanupConfiguration underTest =
+    final var underTest =
         new CleanupConfiguration(
             "* * * * *", defaultTtl, new ProcessCleanupConfiguration(true, defaultMode));
 
@@ -45,7 +45,7 @@ public class CleanupConfigurationTest {
     final CleanupMode defaultMode = CleanupMode.VARIABLES;
     final Period defaultTtl = Period.parse("P1M");
     final String key = "myKey";
-    final CleanupConfiguration underTest =
+    final var underTest =
         new CleanupConfiguration(
             "* * * * *", defaultTtl, new ProcessCleanupConfiguration(true, defaultMode));
 
@@ -67,7 +67,7 @@ public class CleanupConfigurationTest {
     final CleanupMode defaultMode = CleanupMode.VARIABLES;
     final Period defaultTtl = Period.parse("P1M");
     final String key = "myKey";
-    final CleanupConfiguration underTest =
+    final var underTest =
         new CleanupConfiguration(
             "* * * * *", defaultTtl, new ProcessCleanupConfiguration(true, defaultMode));
 

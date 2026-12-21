@@ -169,7 +169,7 @@ class InProgressBackupImplTest {
     // given
     final var validSnapshot = snapshotWith(1L, 5L);
     failOnReserve(validSnapshot);
-    final Set<PersistedSnapshot> snapshots = Set.of(validSnapshot);
+    final var snapshots = Set.of(validSnapshot);
     setAvailableSnapshots(snapshots);
 
     // when
@@ -193,7 +193,7 @@ class InProgressBackupImplTest {
     onReserve(oldValidSnapshot, snapshotReservation);
     failOnReserve(latestValidSnapshot);
 
-    final Set<PersistedSnapshot> snapshots = Set.of(oldValidSnapshot, latestValidSnapshot);
+    final var snapshots = Set.of(oldValidSnapshot, latestValidSnapshot);
     setAvailableSnapshots(snapshots);
 
     // when
@@ -235,7 +235,7 @@ class InProgressBackupImplTest {
     // given
     final var validSnapshot = snapshotWith(1L, 5L);
     onReserve(validSnapshot, snapshotReservation);
-    final Set<PersistedSnapshot> snapshots = Set.of(validSnapshot);
+    final var snapshots = Set.of(validSnapshot);
     setAvailableSnapshots(snapshots);
 
     inProgressBackup.reserveSnapshot().join();

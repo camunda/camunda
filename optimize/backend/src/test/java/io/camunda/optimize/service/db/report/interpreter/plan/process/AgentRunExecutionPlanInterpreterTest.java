@@ -120,7 +120,7 @@ class AgentRunExecutionPlanInterpreterTest {
   @Test
   void shouldReadAgentDefinitionsOnTheTenantsOfEachReportDefinition() {
     // given two versions of one process on different tenants, and a process on a null tenant
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setDefinitions(
         List.of(
             definition("process-a", "tenant-1"),
@@ -152,7 +152,7 @@ class AgentRunExecutionPlanInterpreterTest {
   @Test
   void shouldGroupDefinedAgentIdsByTenant() {
     // given
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setDefinitions(List.of(definition("process-a", "tenant-1", "tenant-2")));
 
     // when
@@ -178,7 +178,7 @@ class AgentRunExecutionPlanInterpreterTest {
   @Test
   void shouldFindNoDefinedAgentsWhenTheReportHasNoDefinitions() {
     // given
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setDefinitions(List.of());
 
     // when
@@ -196,20 +196,20 @@ class AgentRunExecutionPlanInterpreterTest {
   }
 
   private static ReportDataDefinitionDto definition(final String key, final String... tenantIds) {
-    final ReportDataDefinitionDto definition = new ReportDataDefinitionDto(key);
+    final var definition = new ReportDataDefinitionDto(key);
     definition.setTenantIds(Arrays.asList(tenantIds));
     return definition;
   }
 
   private static AgentDefinitionDto agentDefinition(final String agentId, final String tenantId) {
-    final AgentDefinitionDto agentDefinition = new AgentDefinitionDto();
+    final var agentDefinition = new AgentDefinitionDto();
     agentDefinition.setAgentId(agentId);
     agentDefinition.setTenantId(tenantId);
     return agentDefinition;
   }
 
   private static ProcessReportDataDto reportWithFilters(final List<ProcessFilterDto<?>> filters) {
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setFilter(filters);
     return reportData;
   }

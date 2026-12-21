@@ -90,7 +90,7 @@ public abstract class AbstractProcessGroupByModelElementDateInterpreterES
                 getPathToElementField(),
                 Query.of(q -> q.bool(getFilterBoolQueryBuilder(context).build())));
 
-    final DateAggregationContextES dateAggContext =
+    final var dateAggContext =
         DateAggregationContextES.builder()
             .aggregateByDateUnit(unit)
             .dateField(getDateField())

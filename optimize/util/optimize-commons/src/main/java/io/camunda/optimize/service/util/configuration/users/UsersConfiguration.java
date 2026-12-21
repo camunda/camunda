@@ -32,7 +32,7 @@ public class UsersConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UsersConfiguration that = (UsersConfiguration) o;
+    final var that = (UsersConfiguration) o;
     return Objects.equals(cloud, that.cloud);
   }
 

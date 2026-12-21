@@ -25,7 +25,7 @@ import org.junit.Test;
 public class ArraySizeHashPrinterTest {
   @Test
   public void testArraySizeHashPrinter() throws Exception {
-    final ArraySizeHashPrinter printer = ArraySizeHashPrinter.of(new byte[] {1, 2, 3});
+    final var printer = ArraySizeHashPrinter.of(new byte[] {1, 2, 3});
     assertThat(printer.toString()).isEqualTo("byte[]{length=3, hash=30817}");
   }
 }

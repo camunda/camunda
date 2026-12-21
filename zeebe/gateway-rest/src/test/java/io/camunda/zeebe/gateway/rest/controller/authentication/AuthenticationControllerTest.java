@@ -81,7 +81,7 @@ public class AuthenticationControllerTest extends RestControllerTest {
   @Test
   void getAuthorizationShouldReturnOk() {
     // given
-    final CamundaUserDTO camundaUserDTO =
+    final var camundaUserDTO =
         new CamundaUserDTO(
             "camunda user",
             "camundaUSer",

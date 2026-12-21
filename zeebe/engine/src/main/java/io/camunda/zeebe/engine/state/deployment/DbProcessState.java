@@ -593,7 +593,7 @@ public final class DbProcessState implements MutableProcessState {
                                 + " but after transformation no such executable process could be found.",
                             persistedProcess.getKey())));
 
-    final DeployedProcess deployedProcess = new DeployedProcess(executableProcess, copiedProcess);
+    final var deployedProcess = new DeployedProcess(executableProcess, copiedProcess);
 
     addProcessToInMemoryState(deployedProcess);
 
@@ -606,7 +606,7 @@ public final class DbProcessState implements MutableProcessState {
     final MutableDirectBuffer buffer = new UnsafeBuffer(bytes);
     persistedProcess.write(buffer, 0);
 
-    final PersistedProcess copiedProcess = new PersistedProcess();
+    final var copiedProcess = new PersistedProcess();
     copiedProcess.wrap(buffer, 0, persistedProcess.getLength());
     return copiedProcess;
   }

@@ -151,7 +151,7 @@ public class OptimizeTomcatConfig {
     final String contextPath = getContextPath().orElse("");
     final String regex = buildRedirectExclusionRegex(contextPath, isCslEnabled());
 
-    final URLRedirectFilter filter = new URLRedirectFilter(regex, contextPath + URL_BASE);
+    final var filter = new URLRedirectFilter(regex, contextPath + URL_BASE);
     final FilterRegistrationBean<URLRedirectFilter> registration = new FilterRegistrationBean<>();
     registration.addUrlPatterns("/*");
     registration.setFilter(filter);
@@ -180,8 +180,7 @@ public class OptimizeTomcatConfig {
   @Bean
   FilterRegistrationBean<ResponseSecurityHeaderFilter> responseHeadersInjector() {
     LOG.debug("Registering filter 'responseHeadersInjector'...");
-    final ResponseSecurityHeaderFilter responseSecurityHeaderFilter =
-        new ResponseSecurityHeaderFilter(configurationService);
+    final var responseSecurityHeaderFilter = new ResponseSecurityHeaderFilter(configurationService);
     final FilterRegistrationBean<ResponseSecurityHeaderFilter> registrationBean =
         new FilterRegistrationBean<>();
     registrationBean.addUrlPatterns("/*");
@@ -192,7 +191,7 @@ public class OptimizeTomcatConfig {
   @Bean
   FilterRegistrationBean<ResponseTimezoneFilter> responseTimezoneFilter() {
     LOG.debug("Registering filter 'responseTimezoneFilter'...");
-    final ResponseTimezoneFilter filter = new ResponseTimezoneFilter();
+    final var filter = new ResponseTimezoneFilter();
     final FilterRegistrationBean<ResponseTimezoneFilter> registrationBean =
         new FilterRegistrationBean<>();
     registrationBean.addUrlPatterns("/*");
@@ -221,7 +220,7 @@ public class OptimizeTomcatConfig {
   public Optional<String> getContextPath() {
     // If the property is set by env var (the case when starting a new Optimize in ITs), this takes
     // precedence over config
-    final Optional<String> contextPath = Optional.ofNullable(environment.getProperty(CONTEXT_PATH));
+    final var contextPath = Optional.ofNullable(environment.getProperty(CONTEXT_PATH));
     if (contextPath.isEmpty()) {
       return configurationService.getContextPath();
     }
@@ -229,10 +228,9 @@ public class OptimizeTomcatConfig {
   }
 
   private SSLHostConfig getSslHostConfig() {
-    final SSLHostConfig sslHostConfig = new SSLHostConfig();
+    final var sslHostConfig = new SSLHostConfig();
 
-    final SSLHostConfigCertificate cert =
-        new SSLHostConfigCertificate(sslHostConfig, Type.UNDEFINED);
+    final var cert = new SSLHostConfigCertificate(sslHostConfig, Type.UNDEFINED);
     cert.setCertificateKeystoreFile(configurationService.getContainerKeystoreLocation());
     cert.setCertificateKeystorePassword(configurationService.getContainerKeystorePassword());
     sslHostConfig.addCertificate(cert);

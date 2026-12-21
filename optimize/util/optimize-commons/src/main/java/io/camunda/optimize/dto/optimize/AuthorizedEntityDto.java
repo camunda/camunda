@@ -37,7 +37,7 @@ public class AuthorizedEntityDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AuthorizedEntityDto that = (AuthorizedEntityDto) o;
+    final var that = (AuthorizedEntityDto) o;
     return currentUserRole == that.currentUserRole;
   }
 

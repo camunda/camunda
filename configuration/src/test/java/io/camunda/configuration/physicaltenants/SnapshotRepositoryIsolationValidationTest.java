@@ -237,7 +237,7 @@ class SnapshotRepositoryIsolationValidationTest {
 
   private static Camunda documentBased(
       final SecondaryStorageType type, final String url, final String repositoryName) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final var ss = camunda.getData().getSecondaryStorage();
     ss.setType(type);
     final var database =
@@ -248,7 +248,7 @@ class SnapshotRepositoryIsolationValidationTest {
   }
 
   private static Camunda rdbms() {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final var ss = camunda.getData().getSecondaryStorage();
     ss.setType(SecondaryStorageType.rdbms);
     ss.getRdbms().setUrl("jdbc:postgresql://db:5432/camunda");
@@ -256,7 +256,7 @@ class SnapshotRepositoryIsolationValidationTest {
   }
 
   private static Camunda none() {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.none);
     return camunda;
   }

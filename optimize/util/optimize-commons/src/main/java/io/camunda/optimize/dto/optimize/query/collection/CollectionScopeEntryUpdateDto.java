@@ -50,7 +50,7 @@ public class CollectionScopeEntryUpdateDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CollectionScopeEntryUpdateDto that = (CollectionScopeEntryUpdateDto) o;
+    final var that = (CollectionScopeEntryUpdateDto) o;
     return Objects.equals(tenants, that.tenants);
   }
 

@@ -64,7 +64,7 @@ public class BrokerExpressionEvaluationRequest extends BrokerExecuteCommand<Expr
 
   @Override
   protected ExpressionRecord toResponseDto(final DirectBuffer buffer) {
-    final ExpressionRecord responseDto = new ExpressionRecord();
+    final var responseDto = new ExpressionRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

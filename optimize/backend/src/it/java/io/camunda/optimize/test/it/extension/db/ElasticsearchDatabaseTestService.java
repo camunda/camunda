@@ -230,7 +230,7 @@ public class ElasticsearchDatabaseTestService extends DatabaseTestService {
     StreamSupport.stream(Iterables.partition(idToEntryMap.entrySet(), 10_000).spliterator(), false)
         .forEach(
             batch -> {
-              final BulkRequest.Builder bulkRequest = new BulkRequest.Builder();
+              final var bulkRequest = new BulkRequest.Builder();
               for (final Map.Entry<String, Object> idAndObject : batch) {
                 bulkRequest.operations(
                     o ->
@@ -635,7 +635,7 @@ public class ElasticsearchDatabaseTestService extends DatabaseTestService {
   @Override
   public void createSnapshot(
       final String snapshotRepositoryName, final String snapshotName, final String[] indexNames) {
-    final CreateSnapshotRequest createSnapshotRequest =
+    final var createSnapshotRequest =
         CreateSnapshotRequest.of(
             b ->
                 b.repository(snapshotRepositoryName)
@@ -809,7 +809,7 @@ public class ElasticsearchDatabaseTestService extends DatabaseTestService {
   public void createIndex(
       final String optimizeIndexNameWithVersion, final String optimizeIndexAliasForIndex)
       throws IOException {
-    final CreateIndexRequest request =
+    final var request =
         CreateIndexRequest.of(
             i -> {
               i.index(optimizeIndexNameWithVersion);
@@ -830,7 +830,7 @@ public class ElasticsearchDatabaseTestService extends DatabaseTestService {
       throws IOException {
     final IndexSettings indexSettings =
         createIndexSettings(indexMapping, createConfigurationService());
-    final CreateIndexRequest.Builder request = new CreateIndexRequest.Builder();
+    final var request = new CreateIndexRequest.Builder();
     request.index(convertToPrefixedAliasName(indexName, getOptimizeElasticClient()));
     for (final Map.Entry<String, Boolean> alias : aliases.entrySet()) {
       request.aliases(alias.getKey(), Alias.of(a -> a.isWriteIndex(alias.getValue())));
@@ -953,7 +953,7 @@ public class ElasticsearchDatabaseTestService extends DatabaseTestService {
 
   @Override
   public List<String> getAllIndicesWithWriteAlias(final String aliasNameWithPrefix) {
-    final GetAliasRequest aliasesRequest =
+    final var aliasesRequest =
         GetAliasRequest.of(
             a -> a.index(getOptimizeElasticClient().addPrefixesToIndices(aliasNameWithPrefix)));
     final Map<String, IndexAliases> indexNameToAliasMap;
@@ -1041,7 +1041,7 @@ public class ElasticsearchDatabaseTestService extends DatabaseTestService {
 
   @Override
   public boolean indexExists(final String indexOrAliasName, final Boolean addMappingFeatures) {
-    final GetIndexRequest.Builder request = new GetIndexRequest.Builder();
+    final var request = new GetIndexRequest.Builder();
     request.index(getOptimizeElasticClient().addPrefixesToIndices(indexOrAliasName));
     if (addMappingFeatures) {
       request.features(Feature.Mappings);
@@ -1103,7 +1103,7 @@ public class ElasticsearchDatabaseTestService extends DatabaseTestService {
 
   @Override
   public List<String> getAllIndicesWithReadOnlyAlias(final String aliasNameWithPrefix) {
-    final GetAliasRequest aliasesRequest =
+    final var aliasesRequest =
         GetAliasRequest.of(
             a -> a.index(getOptimizeElasticClient().addPrefixesToIndices(aliasNameWithPrefix)));
     final Map<String, IndexAliases> indexNameToAliasMap;
@@ -1168,8 +1168,7 @@ public class ElasticsearchDatabaseTestService extends DatabaseTestService {
 
   private long countRecordsByQuery(final Query boolQueryBuilder, final String expectedIndex) {
     final OptimizeElasticsearchClient esClient = getOptimizeElasticClient();
-    final CountRequest countRequest =
-        CountRequest.of(c -> c.index(expectedIndex).query(boolQueryBuilder));
+    final var countRequest = CountRequest.of(c -> c.index(expectedIndex).query(boolQueryBuilder));
     try {
       return esClient.elasticsearchClient().count(countRequest).count();
     } catch (final IOException e) {
@@ -1290,7 +1289,7 @@ public class ElasticsearchDatabaseTestService extends DatabaseTestService {
       final int attempt, final int baseDelayMs, final int maxDelayMs) {
     try {
       final int jitter = ThreadLocalRandom.current().nextInt(500);
-      final long exponentialDelay = (long) (baseDelayMs * Math.pow(1.5, attempt - 1));
+      final var exponentialDelay = (long) (baseDelayMs * Math.pow(1.5, attempt - 1));
       final long delay = Math.min(exponentialDelay + jitter, maxDelayMs);
 
       Thread.sleep(delay);

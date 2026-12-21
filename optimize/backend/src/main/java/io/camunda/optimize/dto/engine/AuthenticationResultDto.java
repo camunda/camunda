@@ -78,7 +78,7 @@ public class AuthenticationResultDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AuthenticationResultDto that = (AuthenticationResultDto) o;
+    final var that = (AuthenticationResultDto) o;
     return isAuthenticated == that.isAuthenticated
         && Objects.equals(authenticatedUser, that.authenticatedUser)
         && Objects.equals(engineAlias, that.engineAlias)

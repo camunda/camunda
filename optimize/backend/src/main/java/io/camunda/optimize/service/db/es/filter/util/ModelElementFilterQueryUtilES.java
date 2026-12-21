@@ -116,20 +116,16 @@ public final class ModelElementFilterQueryUtilES {
       viewLevelFiltersForInstanceMatch.forEach(
           filter -> {
             if (filter instanceof FlowNodeDurationFilterDto) {
-              final FlowNodeDurationFiltersDataDto filterData =
-                  (FlowNodeDurationFiltersDataDto) filter.getData();
+              final var filterData = (FlowNodeDurationFiltersDataDto) filter.getData();
               createFlowNodeDurationFilterQuery(filterData, viewFilterInstanceQuery);
             } else if (filter instanceof CandidateGroupFilterDto) {
-              final IdentityLinkFilterDataDto filterData =
-                  (IdentityLinkFilterDataDto) filter.getData();
+              final var filterData = (IdentityLinkFilterDataDto) filter.getData();
               createCandidateGroupFilterQuery(filterData, viewFilterInstanceQuery);
             } else if (filter instanceof AssigneeFilterDto) {
-              final IdentityLinkFilterDataDto filterData =
-                  (IdentityLinkFilterDataDto) filter.getData();
+              final var filterData = (IdentityLinkFilterDataDto) filter.getData();
               createAssigneeFilterQuery(filterData, viewFilterInstanceQuery);
             } else if (filter instanceof ExecutedFlowNodeFilterDto) {
-              final ExecutedFlowNodeFilterDataDto filterData =
-                  (ExecutedFlowNodeFilterDataDto) filter.getData();
+              final var filterData = (ExecutedFlowNodeFilterDataDto) filter.getData();
               createExecutedFlowNodeFilterQuery(filterData, viewFilterInstanceQuery);
             } else if (FLOW_NODE_DATE_VIEW_FILTER_INSTANCE_QUERIES.containsKey(filter.getClass())) {
               FLOW_NODE_DATE_VIEW_FILTER_INSTANCE_QUERIES
@@ -144,7 +140,7 @@ public final class ModelElementFilterQueryUtilES {
                   .apply(viewFilterInstanceQuery);
             }
           });
-      final NestedQuery.Builder builder = new NestedQuery.Builder();
+      final var builder = new NestedQuery.Builder();
       builder
           .path(FLOW_NODE_INSTANCES)
           .scoreMode(ChildScoreMode.None)
@@ -166,7 +162,7 @@ public final class ModelElementFilterQueryUtilES {
         .getDefinitions()
         .forEach(
             definitionDto -> {
-              final BoolQuery.Builder flowNodeDefinitionQuery = new BoolQuery.Builder();
+              final var flowNodeDefinitionQuery = new BoolQuery.Builder();
               flowNodeDefinitionQuery.must(
                   m ->
                       NESTED_DEFINITION_QUERY_BUILDER.createNestedDocDefinitionQuery(
@@ -253,7 +249,7 @@ public final class ModelElementFilterQueryUtilES {
       final String nestedFieldReference,
       final List<String> flowNodeIds,
       final MembershipFilterOperator operator) {
-    final TermsQuery.Builder builder = new TermsQuery.Builder();
+    final var builder = new TermsQuery.Builder();
     builder.field(nestedFieldReference);
     builder.terms(tt -> tt.value(flowNodeIds.stream().map(FieldValue::of).toList()));
     if (IN.equals(operator)) {
@@ -417,7 +413,7 @@ public final class ModelElementFilterQueryUtilES {
       throw new OptimizeValidationException("Filter values are not allowed to be empty.");
     }
 
-    final AtomicBoolean includeNull = new AtomicBoolean(false);
+    final var includeNull = new AtomicBoolean(false);
     final Set<String> nonNullValues =
         identityFilter.getValues().stream()
             .peek(

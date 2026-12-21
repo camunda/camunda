@@ -107,7 +107,7 @@ public final class RecordVersionTest {
   }
 
   private void deployProcess(final BpmnModelInstance process) {
-    final ByteArrayOutputStream outStream = new ByteArrayOutputStream();
+    final var outStream = new ByteArrayOutputStream();
     Bpmn.writeModelToStream(outStream, process);
     final byte[] resource = outStream.toByteArray();
 

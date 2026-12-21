@@ -404,8 +404,7 @@ public class ElasticsearchEngineClient implements SearchEngineClient {
 
   @Override
   public void deleteIndex(final String indexName) {
-    final DeleteIndexRequest deleteIndexRequest =
-        new DeleteIndexRequest.Builder().index(indexName).build();
+    final var deleteIndexRequest = new DeleteIndexRequest.Builder().index(indexName).build();
     try {
       final AcknowledgedResponse deleteIndexResponse = client.indices().delete(deleteIndexRequest);
       LOG.debug("Delete index acknowledged: {}", deleteIndexResponse.acknowledged());
@@ -431,7 +430,7 @@ public class ElasticsearchEngineClient implements SearchEngineClient {
 
   @Override
   public void truncateIndex(final String indexName) {
-    final DeleteByQueryRequest deleteByQueryRequest =
+    final var deleteByQueryRequest =
         new DeleteByQueryRequest.Builder()
             .waitForCompletion(true)
             .slices(AUTO_SLICES)
@@ -541,8 +540,7 @@ public class ElasticsearchEngineClient implements SearchEngineClient {
   @Override
   public void upsertDocument(
       final String indexName, final String documentId, final Map<String, Object> document) {
-    final IndexRequest<Map<String, Object>> request =
-        IndexRequest.of(i -> i.index(indexName).id(documentId).document(document));
+    final var request = IndexRequest.of(i -> i.index(indexName).id(documentId).document(document));
     try {
       client.index(request);
       LOG.debug("Document [{}] was successfully upserted in index [{}]]", documentId, indexName);

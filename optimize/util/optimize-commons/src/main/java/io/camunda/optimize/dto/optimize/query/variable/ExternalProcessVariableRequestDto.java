@@ -30,8 +30,7 @@ public class ExternalProcessVariableRequestDto implements OptimizeDto {
     return variableDtos.stream()
         .map(
             varDto -> {
-              final ExternalProcessVariableDto externalProcessVariableDto =
-                  new ExternalProcessVariableDto();
+              final var externalProcessVariableDto = new ExternalProcessVariableDto();
               externalProcessVariableDto.setIngestionTimestamp(ingestionTimestamp);
               externalProcessVariableDto.setVariableId(varDto.getId());
               externalProcessVariableDto.setVariableName(varDto.getName());
@@ -116,7 +115,7 @@ public class ExternalProcessVariableRequestDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExternalProcessVariableRequestDto that = (ExternalProcessVariableRequestDto) o;
+    final var that = (ExternalProcessVariableRequestDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(value, that.value)

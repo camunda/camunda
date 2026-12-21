@@ -32,7 +32,7 @@ class BinaryUpdateOperationWrapperTest {
   @Test
   void shouldSerializeWrappedDocumentAsRawJsonInBulkPayload() {
     // given
-    final Map<String, Object> doc = Map.of("name", "alice", "age", 42);
+    final var doc = Map.of("name", "alice", "age", 42);
     final BinaryUpdateOperationWrapper wrapper =
         new BinaryUpdateOperationWrapper(jsonpMapper).document(doc);
     final UpdateOperation<BinaryData> op = wrapper.build("idx", "id-1", null, 3);
@@ -54,8 +54,8 @@ class BinaryUpdateOperationWrapperTest {
   @Test
   void shouldSerializeUpsertAndDocumentTogether() {
     // given
-    final Map<String, Object> doc = Map.of("a", 1);
-    final Map<String, Object> upsert = Map.of("b", 2);
+    final var doc = Map.of("a", 1);
+    final var upsert = Map.of("b", 2);
     final BinaryUpdateOperationWrapper wrapper =
         new BinaryUpdateOperationWrapper(jsonpMapper).document(doc).upsert(upsert);
     final UpdateOperation<BinaryData> op = wrapper.build("idx", "id-1", "route-1", 3);
@@ -73,7 +73,7 @@ class BinaryUpdateOperationWrapperTest {
   @Test
   void shouldKeepScriptUnwrapped() {
     // given
-    final Script script = Script.of(s -> s.inline(i -> i.source("ctx._source.x = 1")));
+    final var script = Script.of(s -> s.inline(i -> i.source("ctx._source.x = 1")));
     final BinaryUpdateOperationWrapper wrapper =
         new BinaryUpdateOperationWrapper(jsonpMapper).script(script);
     final UpdateOperation<BinaryData> op = wrapper.build("idx", "id-1", null, 3);
@@ -88,8 +88,8 @@ class BinaryUpdateOperationWrapperTest {
   @Test
   void shouldReportPayloadBytesAsSumOfBinarySizes() {
     // given
-    final Map<String, Object> doc = Map.of("a", 1);
-    final Map<String, Object> upsert = Map.of("b", 2);
+    final var doc = Map.of("a", 1);
+    final var upsert = Map.of("b", 2);
     final long expectedDocBytes = BinaryData.of(doc, jsonpMapper).size();
     final long expectedUpsertBytes = BinaryData.of(upsert, jsonpMapper).size();
 
@@ -104,7 +104,7 @@ class BinaryUpdateOperationWrapperTest {
   @Test
   void shouldReportZeroPayloadBytesForScriptOnlyWrapper() {
     // given
-    final Script script = Script.of(s -> s.inline(i -> i.source("ctx._source.x = 1")));
+    final var script = Script.of(s -> s.inline(i -> i.source("ctx._source.x = 1")));
 
     // when
     final BinaryUpdateOperationWrapper wrapper =
@@ -115,7 +115,7 @@ class BinaryUpdateOperationWrapperTest {
   }
 
   private String serialize(final UpdateOperation<BinaryData> op) {
-    final ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    final var baos = new ByteArrayOutputStream();
     final var serializables = op._serializables();
     while (serializables.hasNext()) {
       final Object item = serializables.next();

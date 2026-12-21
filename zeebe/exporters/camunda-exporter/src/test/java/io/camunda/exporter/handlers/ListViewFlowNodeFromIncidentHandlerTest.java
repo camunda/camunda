@@ -106,8 +106,7 @@ public class ListViewFlowNodeFromIncidentHandlerTest {
     final Record<IncidentRecordValue> incidentRecord =
         createIncidentRecordWithIntent(IncidentIntent.CREATED);
     // when
-    final FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity =
-        new FlowNodeInstanceForListViewEntity();
+    final var flowNodeInstanceForListViewEntity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(incidentRecord, flowNodeInstanceForListViewEntity);
     // then
     assertThat(flowNodeInstanceForListViewEntity.getId())
@@ -136,8 +135,7 @@ public class ListViewFlowNodeFromIncidentHandlerTest {
     final Record<IncidentRecordValue> incidentRecord =
         createIncidentRecordWithIntent(IncidentIntent.RESOLVED);
     // when
-    final FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity =
-        new FlowNodeInstanceForListViewEntity();
+    final var flowNodeInstanceForListViewEntity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(incidentRecord, flowNodeInstanceForListViewEntity);
     // then
     assertThat(flowNodeInstanceForListViewEntity.getErrorMessage()).isNull();
@@ -203,7 +201,7 @@ public class ListViewFlowNodeFromIncidentHandlerTest {
             r -> r.withIntent(IncidentIntent.CREATED).withValue(incidentRecordValue));
 
     // when
-    final FlowNodeInstanceForListViewEntity entity = new FlowNodeInstanceForListViewEntity();
+    final var entity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(incidentRecord, entity);
 
     // then
@@ -217,7 +215,7 @@ public class ListViewFlowNodeFromIncidentHandlerTest {
         factory.generateRecord(ValueType.INCIDENT, r -> r.withIntent(IncidentIntent.CREATED));
 
     // when
-    final FlowNodeInstanceForListViewEntity entity = new FlowNodeInstanceForListViewEntity();
+    final var entity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(incidentRecord, entity);
 
     // then

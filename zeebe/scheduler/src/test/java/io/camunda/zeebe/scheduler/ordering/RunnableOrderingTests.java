@@ -30,7 +30,7 @@ public final class RunnableOrderingTests {
   @Test
   public void shouldRunAllActionsInAnyOrder() {
     // given
-    final ActionRecordingActor actor =
+    final var actor =
         new ActionRecordingActor() {
           @Override
           protected void onActorStarted() {
@@ -52,7 +52,7 @@ public final class RunnableOrderingTests {
   @Test
   public void shouldFinishCurrentRunnableAfterExecutingNext() {
     // given
-    final ActionRecordingActor actor =
+    final var actor =
         new ActionRecordingActor() {
           @Override
           protected void onActorStarted() {
@@ -78,7 +78,7 @@ public final class RunnableOrderingTests {
   @Test
   public void submitTest() {
     // given
-    final ActionRecordingActor actor =
+    final var actor =
         new ActionRecordingActor() {
           @Override
           protected void onActorStarted() {
@@ -110,7 +110,7 @@ public final class RunnableOrderingTests {
   public void runOnCompletionFutureTest() {
     // given
     final CompletableActorFuture<Void> future = CompletableActorFuture.completed(null);
-    final ActionRecordingActor actor =
+    final var actor =
         new ActionRecordingActor() {
           @Override
           protected void onActorStarted() {
@@ -142,7 +142,7 @@ public final class RunnableOrderingTests {
   public void blockPhaseUntilCompletionFutureTest() {
     // given
     final CompletableActorFuture<Void> future = CompletableActorFuture.completed(null);
-    final ActionRecordingActor actor =
+    final var actor =
         new ActionRecordingActor() {
           @Override
           protected void onActorStarted() {
@@ -174,7 +174,7 @@ public final class RunnableOrderingTests {
   public void conditionTest() {
     // given
     final CompletableActorFuture<ActorCondition> conditionFuture = new CompletableActorFuture<>();
-    final ActionRecordingActor actor =
+    final var actor =
         new ActionRecordingActor() {
           @Override
           protected void onActorStarted() {
@@ -216,7 +216,7 @@ public final class RunnableOrderingTests {
   public void timerTest() {
     // given
     schedulerRule.getClock().setCurrentTime(100);
-    final ActionRecordingActor actor =
+    final var actor =
         new ActionRecordingActor() {
           @Override
           protected void onActorStarted() {
@@ -255,7 +255,7 @@ public final class RunnableOrderingTests {
   public void callTest() {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final ActionRecordingActor actor =
+    final var actor =
         new ActionRecordingActor() {
           @Override
           protected void onActorStarted() {
@@ -299,7 +299,7 @@ public final class RunnableOrderingTests {
   public void callWithBlockingPhaseTest() {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final ActionRecordingActor actor =
+    final var actor =
         new ActionRecordingActor() {
           @Override
           protected void onActorStarted() {

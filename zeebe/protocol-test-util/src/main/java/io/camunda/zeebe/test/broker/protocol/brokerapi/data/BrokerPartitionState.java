@@ -49,7 +49,7 @@ public final class BrokerPartitionState {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BrokerPartitionState that = (BrokerPartitionState) o;
+    final var that = (BrokerPartitionState) o;
     return partitionId == that.partitionId
         && replicationFactor == that.replicationFactor
         && Objects.equals(state, that.state);

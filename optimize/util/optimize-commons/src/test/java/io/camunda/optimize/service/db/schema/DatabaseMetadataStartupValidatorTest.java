@@ -37,7 +37,7 @@ class DatabaseMetadataStartupValidatorTest {
   @Test
   void shouldRetryUntilMetadataCanBeRead() {
     // given
-    final AtomicInteger attempts = new AtomicInteger();
+    final var attempts = new AtomicInteger();
     final DatabaseMetadataStartupValidator validator = validator(Duration.ofMinutes(10));
 
     // when
@@ -56,8 +56,8 @@ class DatabaseMetadataStartupValidatorTest {
   @Test
   void shouldFailFastOnSchemaVersionMismatch() {
     // given
-    final AtomicInteger attempts = new AtomicInteger();
-    final OptimizeRuntimeException versionMismatch =
+    final var attempts = new AtomicInteger();
+    final var versionMismatch =
         new OptimizeRuntimeException("The database Optimize schema version [1] doesn't match");
     final DatabaseMetadataStartupValidator validator = validator(Duration.ofMinutes(10));
 
@@ -77,7 +77,7 @@ class DatabaseMetadataStartupValidatorTest {
   @Test
   void shouldGiveUpOnceMaxWaitIsExceeded() {
     // given
-    final Duration maxWait = Duration.ofSeconds(10);
+    final var maxWait = Duration.ofSeconds(10);
     final DatabaseMetadataStartupValidator validator = validator(maxWait);
 
     // when / then
@@ -97,7 +97,7 @@ class DatabaseMetadataStartupValidatorTest {
   @Test
   void shouldNotRetryWhenMaxWaitIsZero() {
     // given
-    final AtomicInteger attempts = new AtomicInteger();
+    final var attempts = new AtomicInteger();
     final DatabaseMetadataStartupValidator validator = validator(Duration.ZERO);
 
     // when / then
@@ -116,7 +116,7 @@ class DatabaseMetadataStartupValidatorTest {
   @Test
   void shouldStopRetryingWhenInterrupted() {
     // given
-    final DatabaseMetadataStartupValidator validator =
+    final var validator =
         new DatabaseMetadataStartupValidator(
             new BackoffCalculator(30, 1000),
             Duration.ofMinutes(10),

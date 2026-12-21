@@ -117,7 +117,7 @@ public final class SnapshotArchive {
     }
 
     final var metadata = snapshot.getMetadata();
-    final SnapshotManifest manifest =
+    final var manifest =
         new SnapshotManifest(
             snapshotId,
             snapshot.getIndex(),

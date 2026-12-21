@@ -613,7 +613,7 @@ public class LongPollingActivateJobsRestTest {
     verify(request.getResponseObserver(), never()).onCompleted();
 
     assertThat(throwableCaptor.getValue()).isInstanceOf(ServiceException.class);
-    final ServiceException exception = (ServiceException) throwableCaptor.getValue();
+    final var exception = (ServiceException) throwableCaptor.getValue();
     assertThat(exception.getStatus()).isEqualTo(Status.RESOURCE_EXHAUSTED);
 
     final CompletableFuture<ResponseEntity<Object>> result =
@@ -765,7 +765,7 @@ public class LongPollingActivateJobsRestTest {
     final ArgumentCaptor<Throwable> throwableCaptor = ArgumentCaptor.forClass(Throwable.class);
     verify(request.getResponseObserver(), times(1)).onError(throwableCaptor.capture());
     assertThat(throwableCaptor.getValue()).isInstanceOf(ServiceException.class);
-    final ServiceException exception = (ServiceException) throwableCaptor.getValue();
+    final var exception = (ServiceException) throwableCaptor.getValue();
     assertThat(exception.getStatus()).isEqualTo(Status.RESOURCE_EXHAUSTED);
 
     assertThat(request.hasScheduledTimer()).isFalse();

@@ -322,7 +322,7 @@ final class ComparingMappingResolverTest {
 
     final Expression combinedExpression = mock(Expression.class);
 
-    final InputMappings inputMappings =
+    final var inputMappings =
         new InputMappings(
             List.of(new InputMapping(sourceExpression, List.of("a"))),
             combinedExpression,
@@ -355,7 +355,7 @@ final class ComparingMappingResolverTest {
 
     final Expression combinedExpression = mock(Expression.class);
 
-    final OutputMappings outputMappings =
+    final var outputMappings =
         new OutputMappings(
             combinedExpression, List.of(new OutputMapping(sourceExpression, List.of("a"))));
 

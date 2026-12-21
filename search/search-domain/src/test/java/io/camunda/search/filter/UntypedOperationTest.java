@@ -18,7 +18,7 @@ class UntypedOperationTest {
   @Test
   void shouldCreateUntypedOperation() {
     final Operation<String> operation = new Operation<>(Operator.EQUALS, List.of("value"));
-    final UntypedOperation untypedOperation = UntypedOperation.of(operation);
+    final var untypedOperation = UntypedOperation.of(operation);
 
     assertThat(untypedOperation).isNotNull();
     assertThat(untypedOperation.operator()).isEqualTo(Operator.EQUALS);
@@ -30,7 +30,7 @@ class UntypedOperationTest {
   void shouldMatchIntegerBeyondLongRangeByItsExactText() {
     final Operation<String> operation =
         new Operation<>(Operator.EQUALS, List.of("18446744073709551615"));
-    final UntypedOperation untypedOperation = UntypedOperation.of(operation);
+    final var untypedOperation = UntypedOperation.of(operation);
 
     assertThat(untypedOperation.type()).isEqualTo(ValueTypeEnum.STRING);
     assertThat(untypedOperation.value()).isEqualTo("18446744073709551615");
@@ -40,7 +40,7 @@ class UntypedOperationTest {
   void shouldMapEachValueOfInOperationIndividually() {
     final Operation<String> operation =
         new Operation<>(Operator.IN, List.of("1", "18446744073709551615"));
-    final UntypedOperation untypedOperation = UntypedOperation.of(operation);
+    final var untypedOperation = UntypedOperation.of(operation);
 
     assertThat(untypedOperation.values()).containsExactly(1L, "18446744073709551615");
     // the operation type comes from the first value only, the other values keep their own type
@@ -71,7 +71,7 @@ class UntypedOperationTest {
   @Test
   void shouldCreateUntypedOperationWithLikeOperator() {
     final Operation<String> operation = new Operation<>(Operator.LIKE, List.of("value"));
-    final UntypedOperation untypedOperation = UntypedOperation.of(operation);
+    final var untypedOperation = UntypedOperation.of(operation);
 
     assertThat(untypedOperation).isNotNull();
     assertThat(untypedOperation.operator()).isEqualTo(Operator.LIKE);

@@ -55,7 +55,7 @@ public class ListViewFlowNodeFromProcessInstanceHandlerTest {
 
   @Test
   public void testHandlesRecord() {
-    final Set<ProcessInstanceIntent> intents2Handle =
+    final var intents2Handle =
         Set.of(
             ProcessInstanceIntent.ELEMENT_ACTIVATING,
             ProcessInstanceIntent.ELEMENT_COMPLETED,
@@ -88,7 +88,7 @@ public class ListViewFlowNodeFromProcessInstanceHandlerTest {
 
   @Test
   public void shouldNotHandleRecord() {
-    final Set<ProcessInstanceIntent> intents2Handle =
+    final var intents2Handle =
         Set.of(
             ProcessInstanceIntent.ELEMENT_ACTIVATING,
             ProcessInstanceIntent.ELEMENT_COMPLETED,
@@ -235,8 +235,7 @@ public class ListViewFlowNodeFromProcessInstanceHandlerTest {
                     .withValue(processInstanceRecordValue));
 
     // when
-    final FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity =
-        new FlowNodeInstanceForListViewEntity();
+    final var flowNodeInstanceForListViewEntity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, flowNodeInstanceForListViewEntity);
 
     // then
@@ -283,7 +282,7 @@ public class ListViewFlowNodeFromProcessInstanceHandlerTest {
                     .withValue(processInstanceRecordValue));
 
     // when then
-    final FlowNodeInstanceForListViewEntity entity = new FlowNodeInstanceForListViewEntity();
+    final var entity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, entity);
 
     assertThat(entity.getActivityState()).isEqualTo(FlowNodeState.COMPLETED);
@@ -307,7 +306,7 @@ public class ListViewFlowNodeFromProcessInstanceHandlerTest {
                     .withValue(processInstanceRecordValue));
 
     // when then
-    final FlowNodeInstanceForListViewEntity entity = new FlowNodeInstanceForListViewEntity();
+    final var entity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, entity);
 
     assertThat(entity.getActivityState()).isEqualTo(FlowNodeState.TERMINATED);
@@ -328,7 +327,7 @@ public class ListViewFlowNodeFromProcessInstanceHandlerTest {
                             .build()));
 
     // when
-    final FlowNodeInstanceForListViewEntity entity = new FlowNodeInstanceForListViewEntity();
+    final var entity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, entity);
 
     // then
@@ -350,7 +349,7 @@ public class ListViewFlowNodeFromProcessInstanceHandlerTest {
                             .build()));
 
     // when
-    final FlowNodeInstanceForListViewEntity entity = new FlowNodeInstanceForListViewEntity();
+    final var entity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, entity);
 
     // then

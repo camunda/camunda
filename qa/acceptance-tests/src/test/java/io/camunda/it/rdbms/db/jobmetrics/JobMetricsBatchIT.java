@@ -113,7 +113,7 @@ public class JobMetricsBatchIT {
     final var metric2 =
         JobMetricsBatchFixtures.createRandomized(b -> b.tenantId(TENANT1).incompleteBatch(false));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metric1, metric2);
+    final var metrics = List.of(metric1, metric2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when
@@ -138,7 +138,7 @@ public class JobMetricsBatchIT {
 
     final var metricTenant2 = JobMetricsBatchFixtures.createRandomized(b -> b.tenantId(TENANT2));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricTenant1, metricTenant2);
+    final var metrics = List.of(metricTenant1, metricTenant2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when
@@ -163,7 +163,7 @@ public class JobMetricsBatchIT {
 
     final var metricJobTypeB = JobMetricsBatchFixtures.createRandomized(b -> b.jobType(JOB_TYPE_B));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricJobTypeA, metricJobTypeB);
+    final var metrics = List.of(metricJobTypeA, metricJobTypeB);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when
@@ -190,7 +190,7 @@ public class JobMetricsBatchIT {
     final var metricWorker2 =
         JobMetricsBatchFixtures.createRandomized(b -> b.tenantId(TENANT1).worker(WORKER_2));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricWorker1, metricWorker2);
+    final var metrics = List.of(metricWorker1, metricWorker2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when
@@ -221,7 +221,7 @@ public class JobMetricsBatchIT {
         JobMetricsBatchFixtures.createRandomized(
             b -> b.startTime(NOW.minusMinutes(10)).endTime(NOW));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricOld, metricMiddle, metricRecent);
+    final var metrics = List.of(metricOld, metricMiddle, metricRecent);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - filter to only get middle batch
@@ -248,7 +248,7 @@ public class JobMetricsBatchIT {
     final var metricJobTypeB =
         JobMetricsBatchFixtures.createRandomized(b -> b.tenantId(TENANT1).jobType(JOB_TYPE_B));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricJobTypeA, metricJobTypeB);
+    final var metrics = List.of(metricJobTypeA, metricJobTypeB);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - filter by JOB_TYPE_A only
@@ -273,7 +273,7 @@ public class JobMetricsBatchIT {
     final var metric1 = JobMetricsBatchFixtures.createRandomized(b -> b);
     final var metric2 = JobMetricsBatchFixtures.createRandomized(b -> b);
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metric1, metric2);
+    final var metrics = List.of(metric1, metric2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when
@@ -300,7 +300,7 @@ public class JobMetricsBatchIT {
     final var metricIncomplete =
         JobMetricsBatchFixtures.createRandomized(b -> b.incompleteBatch(true));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricComplete, metricIncomplete);
+    final var metrics = List.of(metricComplete, metricIncomplete);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when
@@ -371,7 +371,7 @@ public class JobMetricsBatchIT {
 
     final var metricTenant2 = JobMetricsBatchFixtures.createRandomized(b -> b.tenantId(TENANT2));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricTenant1, metricTenant2);
+    final var metrics = List.of(metricTenant1, metricTenant2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - only authorize TENANT1
@@ -753,7 +753,7 @@ public class JobMetricsBatchIT {
 
     final var metric3 = JobMetricsBatchFixtures.createRandomized(b -> b.jobType(JOB_TYPE_A));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metric1, metric2, metric3);
+    final var metrics = List.of(metric1, metric2, metric3);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when
@@ -816,7 +816,7 @@ public class JobMetricsBatchIT {
         JobMetricsBatchFixtures.createRandomized(
             b -> b.startTime(NOW.minusMinutes(10)).endTime(NOW));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricOld, metricMiddle);
+    final var metrics = List.of(metricOld, metricMiddle);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - filter to only get middle batch
@@ -846,7 +846,7 @@ public class JobMetricsBatchIT {
         JobMetricsBatchFixtures.createRandomized(
             b -> b.tenantId(TENANT1).jobType(JOB_TYPE_B).worker(WORKER_1));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricJobTypeA, metricJobTypeB);
+    final var metrics = List.of(metricJobTypeA, metricJobTypeB);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - filter by JOB_TYPE_A only
@@ -879,8 +879,7 @@ public class JobMetricsBatchIT {
     final var metricProcessPayment =
         JobMetricsBatchFixtures.createRandomized(b -> b.jobType("process-payment"));
 
-    final List<JobMetricsBatchDbModel> metrics =
-        List.of(metricFetchOrders, metricFetchCustomers, metricProcessPayment);
+    final var metrics = List.of(metricFetchOrders, metricFetchCustomers, metricProcessPayment);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - filter using like operation (use * wildcard, not %)
@@ -916,7 +915,7 @@ public class JobMetricsBatchIT {
         JobMetricsBatchFixtures.createRandomized(
             b -> b.tenantId(TENANT1).jobType("jobTypeC").worker(WORKER_1));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricA, metricB, metricC);
+    final var metrics = List.of(metricA, metricB, metricC);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - filter using in operation
@@ -952,7 +951,7 @@ public class JobMetricsBatchIT {
         JobMetricsBatchFixtures.createRandomized(
             b -> b.tenantId(TENANT1).jobType(JOB_TYPE_A).worker(WORKER_2));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricWorker1, metricWorker2);
+    final var metrics = List.of(metricWorker1, metricWorker2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when
@@ -996,7 +995,7 @@ public class JobMetricsBatchIT {
     final var metric3 =
         JobMetricsBatchFixtures.createRandomized(b -> b.jobType(JOB_TYPE_A).worker(WORKER_1));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metric1, metric2, metric3);
+    final var metrics = List.of(metric1, metric2, metric3);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when
@@ -1029,7 +1028,7 @@ public class JobMetricsBatchIT {
         JobMetricsBatchFixtures.createRandomized(
             b -> b.tenantId(TENANT1).jobType(JOB_TYPE_B).worker(WORKER_2));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricWorkerA, metricWorkerB);
+    final var metrics = List.of(metricWorkerA, metricWorkerB);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - filter by JOB_TYPE_A only
@@ -1069,7 +1068,7 @@ public class JobMetricsBatchIT {
                     .startTime(NOW.minusMinutes(10))
                     .endTime(NOW));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricOld, metricRecent);
+    final var metrics = List.of(metricOld, metricRecent);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - filter to only get the recent batch
@@ -1100,7 +1099,7 @@ public class JobMetricsBatchIT {
         JobMetricsBatchFixtures.createRandomized(
             b -> b.tenantId(TENANT2).jobType(JOB_TYPE_A).worker(WORKER_2));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricTenant1, metricTenant2);
+    final var metrics = List.of(metricTenant1, metricTenant2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - only authorize TENANT1
@@ -1204,7 +1203,7 @@ public class JobMetricsBatchIT {
     final var metric2 =
         JobMetricsBatchFixtures.createRandomized(b -> b.jobType(JOB_TYPE_A).worker(WORKER_1));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metric1, metric2);
+    final var metrics = List.of(metric1, metric2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when
@@ -1235,7 +1234,7 @@ public class JobMetricsBatchIT {
         JobMetricsBatchFixtures.createRandomized(
             b -> b.tenantId(TENANT2).jobType(JOB_TYPE_A).worker(WORKER_1));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metricTenant1, metricTenant2);
+    final var metrics = List.of(metricTenant1, metricTenant2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when - both tenants authorized
@@ -1309,7 +1308,7 @@ public class JobMetricsBatchIT {
                     .endTime(base.plusMinutes(45))
                     .incompleteBatch(false));
 
-    final List<JobMetricsBatchDbModel> metrics = List.of(metric1, metric2);
+    final var metrics = List.of(metric1, metric2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, metrics);
 
     // when — 1-hour resolution
@@ -1445,7 +1444,7 @@ public class JobMetricsBatchIT {
     final var metric2 =
         JobMetricsBatchFixtures.createRandomized(
             b -> b.tenantId(TENANT1).jobType(JOB_TYPE_B).worker(WORKER_1).incompleteBatch(false));
-    final List<JobMetricsBatchDbModel> allMetrics = List.of(metric1, metric2);
+    final var allMetrics = List.of(metric1, metric2);
     JobMetricsBatchFixtures.createAndSaveMetrics(rdbmsWriters, allMetrics);
 
     // when — filter by JOB_TYPE_A only

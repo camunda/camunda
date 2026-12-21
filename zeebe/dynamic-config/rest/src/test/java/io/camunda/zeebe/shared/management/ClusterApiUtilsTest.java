@@ -256,7 +256,7 @@ final class ClusterApiUtilsTest {
     final var globalOperation = new MemberJoinOperation(member(1));
     final var tenantAOperation = new DeleteHistoryOperation(member(1));
     final var tenantBOperation = new DeleteHistoryOperation(member(2));
-    final List<Phase> phases =
+    final var phases =
         List.<Phase>of(
             new GlobalPhase(List.of(globalOperation)),
             PartitionGroupPhase.sequential(
@@ -1083,7 +1083,7 @@ final class ClusterApiUtilsTest {
   }
 
   private static CurrentClusterConfiguration getConfigWithTwoPartitions(final State exporterState) {
-    final DynamicPartitionConfig partitionConfig =
+    final var partitionConfig =
         new DynamicPartitionConfig(
             new ExportingConfig(
                 ExportingState.EXPORTING,
@@ -1197,7 +1197,7 @@ final class ClusterApiUtilsTest {
     final MemberId memberId1 = member(1);
     final MemberId memberId2 = member(2);
     final SortedSet<Integer> partitionSet = new TreeSet<>(Set.of(1, 2, 3));
-    final Set<MemberId> memberCollection = Set.of(memberId1, memberId2);
+    final var memberCollection = Set.of(memberId1, memberId2);
     final Optional<RoutingState> emptyRoutingState = Optional.empty();
     final Optional<String> emptyExporterId = Optional.empty();
     final Optional<DynamicPartitionConfig> emptyConfig = Optional.empty();
@@ -1325,7 +1325,7 @@ final class ClusterApiUtilsTest {
     final var join1Id = graphBuilder.add(new PartitionJoinOperation(member1, 1, 1, true));
     graphBuilder.add(new PartitionJoinOperation(member1, 2, 1, true), Set.of(join1Id));
     final var groupGraph = graphBuilder.build();
-    final List<Phase> phases =
+    final var phases =
         List.<Phase>of(
             new GlobalPhase(List.of(new MemberJoinOperation(member1))),
             new PartitionGroupPhase(Map.of(CurrentClusterConfiguration.DEFAULT_GROUP, groupGraph)),
@@ -1474,7 +1474,7 @@ final class ClusterApiUtilsTest {
   void shouldMapPendingOperationsOfInProgressChange() {
     // given
     final var memberId1 = member(1);
-    final List<Phase> phases =
+    final var phases =
         List.<Phase>of(
             PartitionGroupPhase.sequential(
                 Map.of("default", List.of(new PartitionJoinOperation(memberId1, 1, 3, true)))),
@@ -1515,7 +1515,7 @@ final class ClusterApiUtilsTest {
                 1, 0, Map.of(), Optional.empty(), Optional.empty(), Optional.empty())
             .startGraphConfigurationChange(graphBuilder.build())
             .completeOperation(joinId, UnaryOperator.identity());
-    final List<Phase> phases =
+    final var phases =
         List.<Phase>of(
             new PartitionGroupPhase(
                 Map.of("tenant-a", tenantGroup.pendingChanges().orElseThrow().graph())),
@@ -1570,8 +1570,7 @@ final class ClusterApiUtilsTest {
   @Test
   void shouldReturn404WhenChangeIdIsUnknown() {
     // given
-    final List<Phase> phases =
-        List.<Phase>of(new GlobalPhase(List.of(new MemberJoinOperation(member(1)))));
+    final var phases = List.<Phase>of(new GlobalPhase(List.of(new MemberJoinOperation(member(1)))));
     final var config =
         configWithPhasedChangeState(
             new PhasedChangeState(

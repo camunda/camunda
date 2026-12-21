@@ -85,7 +85,7 @@ public class GatewayErrorMapperTest {
   @Test
   void shouldMapCamundaSearchExceptionWhenNoReason() {
     // given
-    final CamundaSearchException cse = new CamundaSearchException("No reason");
+    final var cse = new CamundaSearchException("No reason");
 
     // when
     final ProblemDetail problemDetail =
@@ -100,7 +100,7 @@ public class GatewayErrorMapperTest {
   @Test
   void shouldMapCamundaSearchExceptionWhenNotFound() {
     // given
-    final CamundaSearchException cse =
+    final var cse =
         new CamundaSearchException("Item not found", CamundaSearchException.Reason.NOT_FOUND);
 
     // when
@@ -116,7 +116,7 @@ public class GatewayErrorMapperTest {
   @Test
   void shouldMapCamundaSearchExceptionWhenNotUnique() {
     // given
-    final CamundaSearchException cse =
+    final var cse =
         new CamundaSearchException("Item not unique", CamundaSearchException.Reason.NOT_UNIQUE);
 
     // when
@@ -132,7 +132,7 @@ public class GatewayErrorMapperTest {
   @Test
   void shouldMapCamundaSearchExceptionWhenESClientCannotConnect() {
     // given
-    final CamundaSearchException cse =
+    final var cse =
         new CamundaSearchException(
             "Request failed",
             new ConnectException("No connection"),
@@ -152,7 +152,7 @@ public class GatewayErrorMapperTest {
   @Test
   void shouldMapCamundaSearchExceptionWhenESClientIOException() {
     // given
-    final CamundaSearchException cse =
+    final var cse =
         new CamundaSearchException(
             "Request failed",
             new IOException("Generic IO Error"),
@@ -172,7 +172,7 @@ public class GatewayErrorMapperTest {
   @Test
   void shouldMapCamundaSearchExceptionWhenOSClientCannotConnect() {
     // given
-    final CamundaSearchException cse =
+    final var cse =
         new CamundaSearchException(
             "Request failed",
             new ConnectException("No connection"),
@@ -192,7 +192,7 @@ public class GatewayErrorMapperTest {
   @Test
   void shouldMapCamundaSearchExceptionWhenOSClientIOException() {
     // given
-    final CamundaSearchException cse =
+    final var cse =
         new CamundaSearchException(
             "Request failed",
             new IOException("Generic IO Error"),
@@ -212,7 +212,7 @@ public class GatewayErrorMapperTest {
   @Test
   void shouldMapCamundaSearchExceptionWhenInvalidArgument() {
     // given
-    final CamundaSearchException cse =
+    final var cse =
         new CamundaSearchException(
             "Invalid argument provided",
             new IllegalArgumentException("Illegal argument"),

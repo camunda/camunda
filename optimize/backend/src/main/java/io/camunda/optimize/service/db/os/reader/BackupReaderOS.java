@@ -71,8 +71,7 @@ public class BackupReaderOS extends AbstractBackupReader {
       LOG.error(reason);
       throw new OptimizeConfigurationException(reason);
     } else {
-      final GetRepositoryRequest getRepositoriesRequest =
-          GetRepositoryRequest.of(b -> b.name(repositoryName));
+      final var getRepositoriesRequest = GetRepositoryRequest.of(b -> b.name(repositoryName));
       try {
         osClient.verifyRepositoryExists(getRepositoriesRequest);
       } catch (final OpenSearchException e) {
@@ -133,7 +132,7 @@ public class BackupReaderOS extends AbstractBackupReader {
   }
 
   private List<SnapshotInfo> getOptimizeSnapshots(final String[] snapshots) {
-    final GetSnapshotRequest snapshotsStatusRequest =
+    final var snapshotsStatusRequest =
         GetSnapshotRequest.of(
             b -> b.repository(getRepositoryName()).snapshot(Arrays.stream(snapshots).toList()));
     final GetSnapshotResponse response;

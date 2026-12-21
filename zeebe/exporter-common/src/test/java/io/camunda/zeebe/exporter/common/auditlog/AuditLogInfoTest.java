@@ -133,7 +133,7 @@ class AuditLogInfoTest {
     final Record<UserTaskRecordValue> record =
         factory.generateRecord(ValueType.USER_TASK, r -> r.withIntent(UserTaskIntent.ASSIGNED));
 
-    final UserTaskRecordValue value = (UserTaskRecordValue) record.getValue();
+    final var value = (UserTaskRecordValue) record.getValue();
 
     // then
     final var info = AuditLogInfo.of(record);
@@ -153,7 +153,7 @@ class AuditLogInfoTest {
         factory.generateRecord(
             ValueType.USER_TASK, r -> r.withIntent(UserTaskIntent.ASSIGNED).withValue(recordValue));
 
-    final UserTaskRecordValue value = (UserTaskRecordValue) record.getValue();
+    final var value = (UserTaskRecordValue) record.getValue();
 
     // then
     final var info = AuditLogInfo.of(record);
@@ -173,7 +173,7 @@ class AuditLogInfoTest {
         factory.generateRecord(
             ValueType.USER_TASK, r -> r.withIntent(UserTaskIntent.ASSIGNED).withValue(recordValue));
 
-    final UserTaskRecordValue value = (UserTaskRecordValue) record.getValue();
+    final var value = (UserTaskRecordValue) record.getValue();
 
     // then
     final var info = AuditLogInfo.of(record);
@@ -251,7 +251,7 @@ class AuditLogInfoTest {
     for (final java.lang.reflect.Field field : fields) {
       if (field.getType().equals(TransformerConfig.class)) {
         field.setAccessible(true);
-        final TransformerConfig config = (TransformerConfig) field.get(null);
+        final var config = (TransformerConfig) field.get(null);
         final String configName = field.getName();
 
         // Validate ValueType has OperationCategory mapping
@@ -303,13 +303,13 @@ class AuditLogInfoTest {
 
   private AuditLogOperationCategory getOperationCategoryForValueType(final ValueType valueType) {
     final Record<?> record = factory.generateRecord(valueType);
-    final AuditLogInfo info = AuditLogInfo.of(record);
+    final var info = AuditLogInfo.of(record);
     return info.category();
   }
 
   private AuditLogEntityType getEntityTypeForValueType(final ValueType valueType) {
     final Record<?> record = factory.generateRecord(valueType);
-    final AuditLogInfo info = AuditLogInfo.of(record);
+    final var info = AuditLogInfo.of(record);
     return info.entityType();
   }
 
@@ -320,12 +320,12 @@ class AuditLogInfoTest {
           ImmutableUserTaskRecordValue.builder().withAssignee("test-user").build();
       final Record<?> record =
           factory.generateRecord(ValueType.USER_TASK, r -> r.withIntent(intent).withValue(value));
-      final AuditLogInfo info = AuditLogInfo.of(record);
+      final var info = AuditLogInfo.of(record);
       return info.operationType();
     }
 
     final Record<?> record = factory.generateRecord(ValueType.JOB, r -> r.withIntent(intent));
-    final AuditLogInfo info = AuditLogInfo.of(record);
+    final var info = AuditLogInfo.of(record);
     return info.operationType();
   }
 }

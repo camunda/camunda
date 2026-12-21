@@ -21,7 +21,7 @@ class AgentDefinitionReaderTest {
   @Test
   void shouldKeepOnlyKeysWhoseAgentIsOnAGivenTenant() {
     // given
-    final List<AgentDefinitionDto> agentDefinitions =
+    final var agentDefinitions =
         List.of(
             agentDefinition("visible", "tenant-a"),
             agentDefinition("hidden", "tenant-b"),
@@ -53,7 +53,7 @@ class AgentDefinitionReaderTest {
   }
 
   private static AgentDefinitionDto agentDefinition(final String key, final String tenantId) {
-    final AgentDefinitionDto definition = new AgentDefinitionDto();
+    final var definition = new AgentDefinitionDto();
     definition.setProcessDefinitionKey(key);
     definition.setTenantId(tenantId);
     return definition;

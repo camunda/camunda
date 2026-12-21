@@ -58,7 +58,7 @@ public class HistoryDeletionServiceIT extends ProcessInstanceHistory {
     processInstanceAndRelatedRecordsExist(testApplication, processInstanceKey);
     processInstanceAndRelatedRecordsExist(testApplication, otherProcessInstanceKey);
 
-    final HistoryDeletionDbModel deletionDbModel =
+    final var deletionDbModel =
         new HistoryDeletionDbModel.Builder()
             .resourceKey(processInstanceKey)
             .resourceType(HistoryDeletionDbModel.HistoryDeletionTypeDbModel.PROCESS_INSTANCE)
@@ -99,7 +99,7 @@ public class HistoryDeletionServiceIT extends ProcessInstanceHistory {
 
     processInstanceAndRelatedRecordsExist(testApplication, processInstanceKey);
 
-    final HistoryDeletionDbModel deletionDbModel =
+    final var deletionDbModel =
         new HistoryDeletionDbModel.Builder()
             .resourceKey(processInstanceKey)
             .resourceType(HistoryDeletionDbModel.HistoryDeletionTypeDbModel.PROCESS_INSTANCE)

@@ -33,7 +33,7 @@ public class BrokerClockPinRequest extends BrokerExecuteCommand<ClockRecord> {
 
   @Override
   protected ClockRecord toResponseDto(final DirectBuffer buffer) {
-    final ClockRecord responseDto = new ClockRecord();
+    final var responseDto = new ClockRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

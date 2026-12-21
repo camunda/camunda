@@ -566,7 +566,7 @@ public class AnnotationUtilTest {
       assertThat(values).hasSize(1);
       assertThat(values.get(0)).isInstanceOf(MethodClusterVariablesValue.class);
       assertThat(values.get(0).getTenantId()).isNull();
-      final MethodClusterVariablesValue methodValue = (MethodClusterVariablesValue) values.get(0);
+      final var methodValue = (MethodClusterVariablesValue) values.get(0);
       assertThat(methodValue.getVariableSupplier().get()).isEqualTo(Map.of("key", "value"));
     }
 

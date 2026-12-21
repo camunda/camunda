@@ -245,7 +245,7 @@ class ZeebeAgentRunImportServiceTest {
       final long position,
       final long secondsAfterStart,
       final AgentInstanceStatus status) {
-    final ZeebeAgentInstanceDataDto value = new ZeebeAgentInstanceDataDto();
+    final var value = new ZeebeAgentInstanceDataDto();
     value.setAgentInstanceKey(runKey);
     value.setElementId("agent");
     value.setElementInstanceKey(7L);
@@ -256,11 +256,11 @@ class ZeebeAgentRunImportServiceTest {
     value.setRootProcessInstanceKey(4L);
     value.setProcessInstanceKey(5L);
     value.setStatus(status);
-    final AgentDefinitionValueDto definition = new AgentDefinitionValueDto();
+    final var definition = new AgentDefinitionValueDto();
     definition.setModel("claude");
     definition.setProvider("anthropic");
     value.setDefinition(definition);
-    final ZeebeAgentInstanceRecordDto record = new ZeebeAgentInstanceRecordDto();
+    final var record = new ZeebeAgentInstanceRecordDto();
     record.setKey(runKey);
     record.setIntent(intent);
     record.setPosition(position);
@@ -278,7 +278,7 @@ class ZeebeAgentRunImportServiceTest {
       final long cacheRead,
       final int modelCalls,
       final int toolCalls) {
-    final AgentMetricsValueDto metrics = new AgentMetricsValueDto();
+    final var metrics = new AgentMetricsValueDto();
     metrics.setInputTokens(input);
     metrics.setOutputTokens(output);
     metrics.setReasoningTokenCount(reasoning);
@@ -294,7 +294,7 @@ class ZeebeAgentRunImportServiceTest {
       final long maxTokens,
       final int maxModelCalls,
       final int maxToolCalls) {
-    final AgentLimitsValueDto limits = new AgentLimitsValueDto();
+    final var limits = new AgentLimitsValueDto();
     limits.setMaxTokens(maxTokens);
     limits.setMaxModelCalls(maxModelCalls);
     limits.setMaxToolCalls(maxToolCalls);

@@ -139,7 +139,7 @@ public final class StringValue extends BaseValue {
       return false;
     }
 
-    final StringValue that = (StringValue) o;
+    final var that = (StringValue) o;
     return getLength() == that.getLength() && Objects.equals(bytes, that.bytes);
   }
 }

@@ -115,7 +115,7 @@ public final class NetworkCfg {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final NetworkCfg that = (NetworkCfg) o;
+    final var that = (NetworkCfg) o;
     return port == that.port
         && Objects.equals(host, that.host)
         && Objects.equals(minKeepAliveInterval, that.minKeepAliveInterval)

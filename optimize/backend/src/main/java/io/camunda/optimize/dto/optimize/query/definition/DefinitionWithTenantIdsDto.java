@@ -72,7 +72,7 @@ public class DefinitionWithTenantIdsDto extends SimpleDefinitionDto {
     if (!super.equals(o)) {
       return false;
     }
-    final DefinitionWithTenantIdsDto that = (DefinitionWithTenantIdsDto) o;
+    final var that = (DefinitionWithTenantIdsDto) o;
     return Objects.equals(tenantIds, that.tenantIds);
   }
 

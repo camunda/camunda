@@ -95,7 +95,7 @@ public class AtomixTransportTest {
 
   @Parameters(name = "{0}")
   public static Collection<Object[]> data() {
-    final SnowflakeIdGenerator requestIdGenerator = new SnowflakeIdGenerator(0);
+    final var requestIdGenerator = new SnowflakeIdGenerator(0);
     return Arrays.asList(
         new Object[][] {
           {
@@ -502,7 +502,7 @@ public class AtomixTransportTest {
 
   @Test
   public void shouldCreateUniqueRequestsIds() {
-    final DirectlyResponder directlyResponder = new DirectlyResponder();
+    final var directlyResponder = new DirectlyResponder();
 
     serverTransport.subscribe(partitionId, RequestType.COMMAND, directlyResponder).join();
 

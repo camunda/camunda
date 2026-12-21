@@ -62,7 +62,7 @@ public final class MsgPackUtil {
   }
 
   public static DirectBuffer asMsgPack(final Map<String, Object> map) {
-    final ObjectMapper objectMapper = new ObjectMapper(new MessagePackFactory());
+    final var objectMapper = new ObjectMapper(new MessagePackFactory());
 
     try {
       final byte[] msgPackBytes = objectMapper.writeValueAsBytes(map);

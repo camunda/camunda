@@ -411,7 +411,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       return;
     }
 
-    final ExporterContainer container =
+    final var container =
         new ExporterContainer(
             descriptor,
             partitionId,

@@ -124,7 +124,7 @@ public final class ActorJob {
 
   @Override
   public String toString() {
-    final StringBuilder sb = new StringBuilder("ActorJob{");
+    final var sb = new StringBuilder("ActorJob{");
     sb.append("schedulingState=").append(schedulingState);
     sb.append(", task=").append(task);
     if (callable != null) {

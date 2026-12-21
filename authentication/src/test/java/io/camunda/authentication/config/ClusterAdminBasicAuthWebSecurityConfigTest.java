@@ -166,7 +166,7 @@ public class ClusterAdminBasicAuthWebSecurityConfigTest extends AbstractWebSecur
   }
 
   private static HttpHeaders basicAuth(final String username, final String password) {
-    final HttpHeaders headers = new HttpHeaders();
+    final var headers = new HttpHeaders();
     headers.add(
         HttpHeaders.AUTHORIZATION,
         "Basic "

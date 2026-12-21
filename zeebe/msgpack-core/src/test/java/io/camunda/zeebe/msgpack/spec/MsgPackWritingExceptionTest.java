@@ -57,7 +57,7 @@ public final class MsgPackWritingExceptionTest {
   @Test
   public void shouldNotReadNegativeSize() throws Exception {
     // given
-    final MsgPackWriter writer = new MsgPackWriter();
+    final var writer = new MsgPackWriter();
     writer.wrap(actualValueBuffer, WRITE_OFFSET);
 
     // then

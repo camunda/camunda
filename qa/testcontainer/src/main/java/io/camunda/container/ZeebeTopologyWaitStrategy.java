@@ -194,7 +194,7 @@ public class ZeebeTopologyWaitStrategy extends AbstractWaitStrategy {
 
   @Override
   protected void waitUntilReady() {
-    final TopologyHolder latestTopology = new TopologyHolder();
+    final var latestTopology = new TopologyHolder();
 
     try (final CamundaClient client = newCamundaClient(waitStrategyTarget)) {
       final String containerName = waitStrategyTarget.getContainerInfo().getName();
@@ -229,7 +229,7 @@ public class ZeebeTopologyWaitStrategy extends AbstractWaitStrategy {
 
   private CamundaClient newCamundaClient(final WaitStrategyTarget waitStrategyTarget) {
     //noinspection HttpUrlsUsage
-    final URI gatewayAddress =
+    final var gatewayAddress =
         URI.create(
             "http://"
                 + waitStrategyTarget.getHost()

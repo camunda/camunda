@@ -102,7 +102,7 @@ public class BusinessValueTargetDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BusinessValueTargetDto that = (BusinessValueTargetDto) o;
+    final var that = (BusinessValueTargetDto) o;
     return Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(tenantId, that.tenantId)
         && Objects.equals(cycleTimeTargetMillis, that.cycleTimeTargetMillis)

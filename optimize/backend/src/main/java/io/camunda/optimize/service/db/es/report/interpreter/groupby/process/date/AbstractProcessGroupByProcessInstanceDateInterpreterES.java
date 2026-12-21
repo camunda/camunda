@@ -55,8 +55,7 @@ public abstract class AbstractProcessGroupByProcessInstanceDateInterpreterES
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context,
       final Query baseQuery) {
     if (context.getReportData().getGroupBy().getValue() instanceof DateGroupByValueDto) {
-      final DateGroupByValueDto groupByDate =
-          (DateGroupByValueDto) context.getReportData().getGroupBy().getValue();
+      final var groupByDate = (DateGroupByValueDto) context.getReportData().getGroupBy().getValue();
       if (AggregateByDateUnit.AUTOMATIC.equals(groupByDate.getUnit())) {
         return Optional.of(getMinMaxDateStats(context, baseQuery));
       }
@@ -89,7 +88,7 @@ public abstract class AbstractProcessGroupByProcessInstanceDateInterpreterES
       final AggregateByDateUnit unit) {
     final MinMaxStatDto stats = getMinMaxDateStats(context, Query.of(q -> q.bool(boolQuery)));
 
-    final DateAggregationContextES dateAggContext =
+    final var dateAggContext =
         DateAggregationContextES.builder()
             .aggregateByDateUnit(unit)
             .dateField(getDateField())

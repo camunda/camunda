@@ -40,9 +40,9 @@ final class ActorFutureTest {
   void shouldInvokeCallbackOnFutureCompletion() {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final AtomicInteger callbackInvocations = new AtomicInteger(0);
+    final var callbackInvocations = new AtomicInteger(0);
 
-    final Actor waitingActor =
+    final var waitingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -54,7 +54,7 @@ final class ActorFutureTest {
           }
         };
 
-    final Actor completingActor =
+    final var completingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -77,9 +77,9 @@ final class ActorFutureTest {
   void shouldInvokeCallbackOnBlockPhaseForFutureCompletion() {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final AtomicInteger callbackInvocations = new AtomicInteger(0);
+    final var callbackInvocations = new AtomicInteger(0);
 
-    final Actor waitingActor =
+    final var waitingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -88,7 +88,7 @@ final class ActorFutureTest {
           }
         };
 
-    final Actor completingActor =
+    final var completingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -116,7 +116,7 @@ final class ActorFutureTest {
     final List<Throwable> invocations = new ArrayList<>();
     final List<String> results = new ArrayList<>();
 
-    final Actor waitingActor =
+    final var waitingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -131,7 +131,7 @@ final class ActorFutureTest {
           }
         };
 
-    final Actor completingActor =
+    final var completingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -159,7 +159,7 @@ final class ActorFutureTest {
 
     final List<Throwable> invocations = new ArrayList<>();
 
-    final Actor waitingActor =
+    final var waitingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -182,7 +182,7 @@ final class ActorFutureTest {
 
     final List<Throwable> invocations = new ArrayList<>();
 
-    final Actor waitingActor =
+    final var waitingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -190,7 +190,7 @@ final class ActorFutureTest {
           }
         };
 
-    final Actor completingActor =
+    final var completingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -214,7 +214,7 @@ final class ActorFutureTest {
   @Test
   void shouldNotBlockExecutionWhenRegisteredOnFuture() {
     // given
-    final BlockedCallActor actor = new BlockedCallActor();
+    final var actor = new BlockedCallActor();
     schedulerRule.submitActor(actor);
     actor.waitOnFuture(); // actor is waiting on future
     schedulerRule.workUntilDone();
@@ -231,7 +231,7 @@ final class ActorFutureTest {
   @Test
   void shouldNotBlockExecutionOnRunOnCompletion() {
     // given
-    final BlockedCallActorWithRunOnCompletion actor = new BlockedCallActorWithRunOnCompletion();
+    final var actor = new BlockedCallActorWithRunOnCompletion();
     schedulerRule.submitActor(actor);
     actor.waitOnFuture(); // actor is waiting on future
     schedulerRule.workUntilDone();
@@ -302,7 +302,7 @@ final class ActorFutureTest {
   @Test
   void shouldReturnCompletedFuture() {
     // given
-    final Object result = new Object();
+    final var result = new Object();
 
     // when
     final CompletableActorFuture<Object> completed = CompletableActorFuture.completed(result);
@@ -315,7 +315,7 @@ final class ActorFutureTest {
   @Test
   void shouldReturnCompletedExceptionallyFuture() {
     // given
-    final RuntimeException result = new RuntimeException("Something bad happened!");
+    final var result = new RuntimeException("Something bad happened!");
 
     // when
     final CompletableActorFuture<Object> completed =
@@ -334,10 +334,10 @@ final class ActorFutureTest {
     final CompletableActorFuture<Object> f1 = new CompletableActorFuture<>();
     final CompletableActorFuture<Object> f2 = new CompletableActorFuture<>();
 
-    final Object result1 = new Object();
-    final Object result2 = new Object();
+    final var result1 = new Object();
+    final var result2 = new Object();
 
-    final TestActor actor = new TestActor();
+    final var actor = new TestActor();
 
     schedulerRule.submitActor(actor);
 
@@ -373,7 +373,7 @@ final class ActorFutureTest {
   void joinShouldThrowExecutionException() {
     // given
     final CompletableActorFuture<Object> future = new CompletableActorFuture<>();
-    final RuntimeException throwable = new RuntimeException();
+    final var throwable = new RuntimeException();
 
     // when
     future.completeExceptionally(throwable);
@@ -511,9 +511,9 @@ final class ActorFutureTest {
   @Test
   void shouldRunOnComplete() {
     // given
-    final ActorB actorB = new ActorB();
+    final var actorB = new ActorB();
     schedulerRule.submitActor(actorB);
-    final ActorA actorA = new ActorA(actorB);
+    final var actorA = new ActorA(actorB);
     schedulerRule.submitActor(actorA);
 
     // when
@@ -529,12 +529,12 @@ final class ActorFutureTest {
   void shouldInvokeCallbackOnFutureCompletionIfCallerIsNotActor() {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final AtomicInteger callbackInvocations = new AtomicInteger(0);
+    final var callbackInvocations = new AtomicInteger(0);
 
     future.onComplete((r, t) -> callbackInvocations.incrementAndGet());
     future.onSuccess((r) -> callbackInvocations.incrementAndGet());
 
-    final Actor completingActor =
+    final var completingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -554,9 +554,9 @@ final class ActorFutureTest {
   void shouldInvokeCallbackOnFutureCompletionOnProvidedExecutor() {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final AtomicInteger callbackInvocations = new AtomicInteger(0);
+    final var callbackInvocations = new AtomicInteger(0);
 
-    final AtomicInteger executorCount = new AtomicInteger(0);
+    final var executorCount = new AtomicInteger(0);
     final Executor decoratedExecutor =
         runnable -> {
           executorCount.getAndIncrement();
@@ -566,7 +566,7 @@ final class ActorFutureTest {
     future.onComplete((r, t) -> callbackInvocations.incrementAndGet(), decoratedExecutor);
     future.onSuccess((r) -> callbackInvocations.incrementAndGet(), decoratedExecutor);
 
-    final Actor completingActor =
+    final var completingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -593,7 +593,7 @@ final class ActorFutureTest {
     future.onComplete((r, t) -> callBackError.set(t));
     future.onError(callBackErrorOnError::set);
 
-    final Actor completingActor =
+    final var completingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -621,7 +621,7 @@ final class ActorFutureTest {
     final AtomicReference<Throwable> callBackError = new AtomicReference<>();
     final AtomicReference<Throwable> callBackErrorOnError = new AtomicReference<>();
 
-    final AtomicInteger executorCount = new AtomicInteger(0);
+    final var executorCount = new AtomicInteger(0);
     final Executor decoratedExecutor =
         runnable -> {
           executorCount.getAndIncrement();
@@ -631,7 +631,7 @@ final class ActorFutureTest {
     future.onComplete((r, t) -> callBackError.set(t), decoratedExecutor);
     future.onError(callBackErrorOnError::set, decoratedExecutor);
 
-    final Actor completingActor =
+    final var completingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -657,10 +657,10 @@ final class ActorFutureTest {
   void shouldInvokeCallbackAddedAfterCompletionIfCallerIsNonActor() {
     // given
     final CompletableActorFuture<Integer> future = new CompletableActorFuture<>();
-    final AtomicInteger futureResult = new AtomicInteger();
-    final AtomicInteger futureResultOnSuccess = new AtomicInteger();
+    final var futureResult = new AtomicInteger();
+    final var futureResultOnSuccess = new AtomicInteger();
 
-    final Actor completingActor =
+    final var completingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -672,7 +672,7 @@ final class ActorFutureTest {
     schedulerRule.workUntilDone();
 
     // when
-    final AtomicInteger executorCount = new AtomicInteger(0);
+    final var executorCount = new AtomicInteger(0);
     final Executor decoratedExecutor =
         runnable -> {
           executorCount.getAndIncrement();
@@ -695,7 +695,7 @@ final class ActorFutureTest {
     final AtomicReference<Throwable> futureResult = new AtomicReference<>();
     final AtomicReference<Throwable> futureResultOnError = new AtomicReference<>();
 
-    final Actor completingActor =
+    final var completingActor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -708,7 +708,7 @@ final class ActorFutureTest {
 
     // when
 
-    final AtomicInteger executorCount = new AtomicInteger(0);
+    final var executorCount = new AtomicInteger(0);
     final Executor decoratedExecutor =
         runnable -> {
           executorCount.getAndIncrement();
@@ -731,7 +731,7 @@ final class ActorFutureTest {
   @Test
   void shouldChainWithAndThen() {
     // given
-    final AtomicInteger executorCount = new AtomicInteger(0);
+    final var executorCount = new AtomicInteger(0);
     final Executor decoratedExecutor =
         runnable -> {
           executorCount.getAndIncrement();
@@ -766,7 +766,7 @@ final class ActorFutureTest {
   @Test
   void shouldChainWithAndThenWithBifunction() {
     // given
-    final AtomicInteger executorCount = new AtomicInteger(0);
+    final var executorCount = new AtomicInteger(0);
     final Executor decoratedExecutor =
         runnable -> {
           executorCount.getAndIncrement();

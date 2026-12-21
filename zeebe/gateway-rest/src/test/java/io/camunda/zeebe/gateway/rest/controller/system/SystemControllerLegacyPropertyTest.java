@@ -77,7 +77,7 @@ public class SystemControllerLegacyPropertyTest extends RestControllerTest {
     @Bean
     @Primary
     public WebappConfiguration testWebappConfiguration() {
-      final WebappConfiguration config = new WebappConfiguration();
+      final var config = new WebappConfiguration();
       final WebappConfiguration.Cloud cloud = config.getCloud();
       cloud.setStage("dev");
       return config;

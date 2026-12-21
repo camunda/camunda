@@ -75,7 +75,7 @@ class ExporterArgsOverlayCharacterizationTest {
         "tenanta-admin");
     environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
 
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(camunda));
 
     // when the tenant configuration is resolved

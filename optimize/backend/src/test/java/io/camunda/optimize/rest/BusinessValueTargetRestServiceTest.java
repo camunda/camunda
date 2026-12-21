@@ -54,7 +54,7 @@ class BusinessValueTargetRestServiceTest {
   @Test
   void shouldDelegateGetToService() {
     // given
-    final BusinessValueTargetResponseDto expected =
+    final var expected =
         new BusinessValueTargetResponseDto(TENANT, PROCESS_KEY, null, 85, null, null);
     when(targetService.readTarget(USER, TENANT, PROCESS_KEY)).thenReturn(expected);
 
@@ -70,10 +70,10 @@ class BusinessValueTargetRestServiceTest {
   @Test
   void shouldDelegatePutToService() {
     // given
-    final BusinessValueTargetUpsertRequestDto body =
+    final var body =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(8L, TargetValueUnit.HOURS, null), 85);
-    final BusinessValueTargetResponseDto expected =
+    final var expected =
         new BusinessValueTargetResponseDto(
             TENANT,
             PROCESS_KEY,
@@ -97,9 +97,8 @@ class BusinessValueTargetRestServiceTest {
   @Test
   void shouldDelegatePutWithClearBody() {
     // given — both fields null is a valid "clear both" upsert
-    final BusinessValueTargetUpsertRequestDto clear =
-        new BusinessValueTargetUpsertRequestDto(null, null);
-    final BusinessValueTargetResponseDto expected =
+    final var clear = new BusinessValueTargetUpsertRequestDto(null, null);
+    final var expected =
         new BusinessValueTargetResponseDto(TENANT, PROCESS_KEY, null, null, null, USER);
     when(targetService.upsertTarget(USER, TENANT, PROCESS_KEY, clear)).thenReturn(expected);
 
@@ -128,8 +127,7 @@ class BusinessValueTargetRestServiceTest {
   @Test
   void shouldPropagateNotFoundFromService() {
     // given
-    final BusinessValueTargetUpsertRequestDto body =
-        new BusinessValueTargetUpsertRequestDto(null, 50);
+    final var body = new BusinessValueTargetUpsertRequestDto(null, 50);
     when(targetService.upsertTarget(USER, TENANT, "ghost", body))
         .thenThrow(new NotFoundException("no such definition"));
 
@@ -141,7 +139,7 @@ class BusinessValueTargetRestServiceTest {
   @Test
   void shouldPropagateBadRequestFromService() {
     // given — service-level semantic validation (cross-field, unit-subset, overflow)
-    final BusinessValueTargetUpsertRequestDto invalid =
+    final var invalid =
         new BusinessValueTargetUpsertRequestDto(new CycleTimeTargetDto(8L, null, null), null);
     when(targetService.upsertTarget(USER, TENANT, PROCESS_KEY, invalid))
         .thenThrow(new BadRequestException("value and unit must both be set or null"));

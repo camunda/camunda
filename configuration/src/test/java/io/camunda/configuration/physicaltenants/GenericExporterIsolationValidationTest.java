@@ -217,7 +217,7 @@ class GenericExporterIsolationValidationTest {
   void shouldRejectAMergerThatMutatesTheArgsItIsGiven() {
     // given a merger that writes into the args map it is handed — which is the resolved
     // configuration object graph itself
-    final GenericExporterIsolationValidation mutating =
+    final var mutating =
         new GenericExporterIsolationValidation(
             () ->
                 List.of(
@@ -263,7 +263,7 @@ class GenericExporterIsolationValidationTest {
     // given a merger that hands out a mutable identity map and later edits the one it already
     // returned — the identity is used as a grouping key, so an unfrozen map would move the entry
     // out from under its own hash and the collision would go unreported
-    final GenericExporterIsolationValidation leaky =
+    final var leaky =
         new GenericExporterIsolationValidation(() -> List.of(new IdentityMutatingMerger()));
     final Map<String, Camunda> resolved =
         tenants(
@@ -280,7 +280,7 @@ class GenericExporterIsolationValidationTest {
   @Test
   void shouldReportAMergerThatFailsWhileDeclaringItsClaims() {
     // given a merger whose isolationClaims throws
-    final GenericExporterIsolationValidation failing =
+    final var failing =
         new GenericExporterIsolationValidation(
             () ->
                 List.of(
@@ -360,7 +360,7 @@ class GenericExporterIsolationValidationTest {
       final @Nullable String className,
       final @Nullable String indexKey,
       final @Nullable String lifecycleKey) {
-    final Exporter e = new Exporter();
+    final var e = new Exporter();
     e.setClassName(className);
     final Map<String, Object> args = new HashMap<>();
     if (indexKey != null) {
@@ -374,7 +374,7 @@ class GenericExporterIsolationValidationTest {
   }
 
   private static Camunda camunda(final IdentifiedExporter... exporters) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final Map<String, Exporter> map = new LinkedHashMap<>();
     for (final IdentifiedExporter e : exporters) {
       map.put(e.id(), e.exporter());

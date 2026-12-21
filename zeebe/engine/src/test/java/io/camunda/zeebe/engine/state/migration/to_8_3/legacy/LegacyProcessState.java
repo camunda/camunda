@@ -180,7 +180,7 @@ public final class LegacyProcessState {
     final MutableDirectBuffer buffer = new UnsafeBuffer(bytes);
     persistedProcess.write(buffer, 0);
 
-    final PersistedProcess copiedProcess = new PersistedProcess();
+    final var copiedProcess = new PersistedProcess();
     copiedProcess.wrap(buffer, 0, persistedProcess.getLength());
 
     final BpmnModelInstance modelInstance =
@@ -193,7 +193,7 @@ public final class LegacyProcessState {
             .findFirst()
             .orElseThrow();
 
-    final DeployedProcess deployedProcess = new DeployedProcess(executableProcess, copiedProcess);
+    final var deployedProcess = new DeployedProcess(executableProcess, copiedProcess);
 
     addProcessToInMemoryState(deployedProcess);
 

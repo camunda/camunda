@@ -195,7 +195,7 @@ public class AgentInsightsDashboardService {
   // Total tokens of completed agent runs per day, split by model. Hub sends the date unit (day or
   // week) with every evaluation; day is only the default.
   private DashboardReportTileDto buildTokensByModelOverTimeTile() {
-    final EndDateGroupByDto groupBy = new EndDateGroupByDto();
+    final var groupBy = new EndDateGroupByDto();
     groupBy.setValue(new DateGroupByValueDto(AggregateByDateUnit.DAY));
     final ProcessReportDataDto reportData =
         reportData(
@@ -292,7 +292,7 @@ public class AgentInsightsDashboardService {
       final ProcessGroupByDto<?> groupBy,
       final ProcessReportDistributedByDto<?> distributedBy,
       final ProcessVisualization visualization) {
-    final SingleReportConfigurationDto configuration = new SingleReportConfigurationDto();
+    final var configuration = new SingleReportConfigurationDto();
     if (!aggregations.isEmpty()) {
       configuration.setAggregationTypes(aggregations.toArray(AggregationDto[]::new));
     }
@@ -335,7 +335,7 @@ public class AgentInsightsDashboardService {
 
   private static DashboardDefinitionRestDto buildDashboard(
       final List<DashboardReportTileDto> tiles) {
-    final DashboardDefinitionRestDto dashboard = new DashboardDefinitionRestDto();
+    final var dashboard = new DashboardDefinitionRestDto();
     dashboard.setId(AGENT_INSIGHTS_DASHBOARD_ID);
     dashboard.setName(AGENT_INSIGHTS_DASHBOARD_NAME);
     dashboard.setAgentInsightsDashboard(true);
@@ -345,7 +345,7 @@ public class AgentInsightsDashboardService {
   }
 
   private static DashboardDefinitionUpdateDto toUpdateDto(final DashboardDefinitionRestDto source) {
-    final DashboardDefinitionUpdateDto updateDto = new DashboardDefinitionUpdateDto();
+    final var updateDto = new DashboardDefinitionUpdateDto();
     updateDto.setName(source.getName());
     updateDto.setTiles(source.getTiles());
     return updateDto;

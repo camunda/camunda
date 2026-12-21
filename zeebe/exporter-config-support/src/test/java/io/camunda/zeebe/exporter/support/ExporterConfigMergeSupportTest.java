@@ -19,8 +19,8 @@ final class ExporterConfigMergeSupportTest {
   @Test
   void shouldCollapseRelaxedPropertyKeySpellingsBeforeMerging() {
     // given — root and tenant spell the same property differently
-    final Map<String, Object> rootArgs = Map.<String, Object>of("index-prefix", "root");
-    final Map<String, Object> tenantArgs = Map.<String, Object>of("indexPrefix", "tenant");
+    final var rootArgs = Map.<String, Object>of("index-prefix", "root");
+    final var tenantArgs = Map.<String, Object>of("indexPrefix", "tenant");
 
     // when
     final var merged = ExporterConfigMergeSupport.merge(SampleConfig.class, rootArgs, tenantArgs);
@@ -32,10 +32,10 @@ final class ExporterConfigMergeSupportTest {
   @Test
   void shouldRecurseIntoNestedPojoProperties() {
     // given — a nested POJO property partially overridden by the tenant
-    final Map<String, Object> rootArgs =
+    final var rootArgs =
         Map.<String, Object>of(
             "nested", Map.of("size", 1000, "delay", 5), "url", "http://root:9200");
-    final Map<String, Object> tenantArgs = Map.<String, Object>of("nested", Map.of("delay", 9));
+    final var tenantArgs = Map.<String, Object>of("nested", Map.of("delay", 9));
 
     // when
     final var merged = ExporterConfigMergeSupport.merge(SampleConfig.class, rootArgs, tenantArgs);
@@ -49,10 +49,9 @@ final class ExporterConfigMergeSupportTest {
   @Test
   void shouldReplaceMapTypedPropertiesWholesale() {
     // given — a Map-typed property whose keys are user data
-    final Map<String, Object> rootArgs =
+    final var rootArgs =
         Map.<String, Object>of("userData", Map.of("Root-Key", "a", "shared", "root"));
-    final Map<String, Object> tenantArgs =
-        Map.<String, Object>of("userData", Map.of("Tenant-Key", "b"));
+    final var tenantArgs = Map.<String, Object>of("userData", Map.of("Tenant-Key", "b"));
 
     // when
     final var merged = ExporterConfigMergeSupport.merge(SampleConfig.class, rootArgs, tenantArgs);
@@ -64,7 +63,7 @@ final class ExporterConfigMergeSupportTest {
   @Test
   void shouldPreserveMapTypedPropertyKeysWhenNormalizing() {
     // given — only the root sets the user-data map
-    final Map<String, Object> rootArgs =
+    final var rootArgs =
         Map.<String, Object>of("user-data", Map.of("Kebab-Cased-User-Key", "kept"));
 
     // when
@@ -78,9 +77,8 @@ final class ExporterConfigMergeSupportTest {
   @Test
   void shouldReplaceScalarsAndLists() {
     // given
-    final Map<String, Object> rootArgs =
-        Map.<String, Object>of("url", "http://root:9200", "hosts", List.of("a"));
-    final Map<String, Object> tenantArgs =
+    final var rootArgs = Map.<String, Object>of("url", "http://root:9200", "hosts", List.of("a"));
+    final var tenantArgs =
         Map.<String, Object>of("url", "http://tenant:9200", "hosts", List.of("b", "c"));
 
     // when
@@ -95,8 +93,8 @@ final class ExporterConfigMergeSupportTest {
   @Test
   void shouldReplaceUnknownKeysWithoutRecursion() {
     // given — keys that match no property of the config class (cannot be introspected)
-    final Map<String, Object> rootArgs = Map.<String, Object>of("unknown", Map.of("a", 1, "b", 2));
-    final Map<String, Object> tenantArgs = Map.<String, Object>of("unknown", Map.of("b", 99));
+    final var rootArgs = Map.<String, Object>of("unknown", Map.of("a", 1, "b", 2));
+    final var tenantArgs = Map.<String, Object>of("unknown", Map.of("b", 99));
 
     // when
     final var merged = ExporterConfigMergeSupport.merge(SampleConfig.class, rootArgs, tenantArgs);
@@ -108,9 +106,8 @@ final class ExporterConfigMergeSupportTest {
   @Test
   void shouldKeepRootEntriesTheTenantDoesNotTouch() {
     // given
-    final Map<String, Object> rootArgs =
-        Map.<String, Object>of("url", "http://root:9200", "indexPrefix", "root");
-    final Map<String, Object> tenantArgs = Map.<String, Object>of("indexPrefix", "tenant");
+    final var rootArgs = Map.<String, Object>of("url", "http://root:9200", "indexPrefix", "root");
+    final var tenantArgs = Map.<String, Object>of("indexPrefix", "tenant");
 
     // when
     final var merged = ExporterConfigMergeSupport.merge(SampleConfig.class, rootArgs, tenantArgs);

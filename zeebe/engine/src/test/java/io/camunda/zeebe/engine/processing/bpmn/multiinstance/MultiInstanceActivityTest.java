@@ -274,8 +274,7 @@ public final class MultiInstanceActivityTest {
   @Test
   public void shouldCompleteBodyWhenCompleteConditionEvaluateTrue() {
     // given
-    final Map<String, Object> variables =
-        Map.of(INPUT_COLLECTION_EXPRESSION, INPUT_COLLECTION, "x", true);
+    final var variables = Map.of(INPUT_COLLECTION_EXPRESSION, INPUT_COLLECTION, "x", true);
     ENGINE
         .deployment()
         .withXmlResource(
@@ -330,8 +329,7 @@ public final class MultiInstanceActivityTest {
   @Test
   public void shouldCompleteBodyWhenLastInstanceCompleteConditionEvaluateTrue() {
     // given
-    final Map<String, Object> variables =
-        Map.of(INPUT_COLLECTION_EXPRESSION, List.of(10, 20), "x", false);
+    final var variables = Map.of(INPUT_COLLECTION_EXPRESSION, List.of(10, 20), "x", false);
     ENGINE
         .deployment()
         .withXmlResource(
@@ -427,8 +425,7 @@ public final class MultiInstanceActivityTest {
   @Test
   public void shouldCompleteBodyWhenCompleteConditionEvaluateFalse() {
     // given
-    final Map<String, Object> variables =
-        Map.of(INPUT_COLLECTION_EXPRESSION, INPUT_COLLECTION, "x", false);
+    final var variables = Map.of(INPUT_COLLECTION_EXPRESSION, INPUT_COLLECTION, "x", false);
     ENGINE
         .deployment()
         .withXmlResource(
@@ -1450,8 +1447,7 @@ public final class MultiInstanceActivityTest {
 
     // given: completing the FIRST instance satisfies the completion condition, so the other two
     // are cancelled before ever writing their own outputElement value
-    final Map<String, Object> variables =
-        Map.of(INPUT_COLLECTION_EXPRESSION, INPUT_COLLECTION, "x", true);
+    final var variables = Map.of(INPUT_COLLECTION_EXPRESSION, INPUT_COLLECTION, "x", true);
     ENGINE
         .deployment()
         .withXmlResource(

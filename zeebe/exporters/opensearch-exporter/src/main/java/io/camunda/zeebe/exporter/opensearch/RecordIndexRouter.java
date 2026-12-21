@@ -38,7 +38,7 @@ public final class RecordIndexRouter {
    * followed by the value type, the current broker version, and then the current date.
    */
   String indexFor(final Record<?> record) {
-    final Instant timestamp = Instant.ofEpochMilli(record.getTimestamp());
+    final var timestamp = Instant.ofEpochMilli(record.getTimestamp());
     return (indexPrefixForValueType(record.getValueType(), record.getBrokerVersion())
             + INDEX_DELIMITER)
         + formatter.format(timestamp);

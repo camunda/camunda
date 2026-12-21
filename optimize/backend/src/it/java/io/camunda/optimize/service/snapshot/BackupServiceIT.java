@@ -33,7 +33,7 @@ public class BackupServiceIT extends AbstractCCSMIT {
         getSnapshotName(BackupPriority.PRIORITY1, VALID_BACKUP_ID),
         databaseIntegrationTestExtension.getIndexNames());
 
-    final DatabaseBackup databaseBackup = new DatabaseBackup();
+    final var databaseBackup = new DatabaseBackup();
     databaseBackup.setSnapshotRepositoryName(VALID_REPOSITORY_NAME);
     embeddedOptimizeExtension
         .getConfigurationService()

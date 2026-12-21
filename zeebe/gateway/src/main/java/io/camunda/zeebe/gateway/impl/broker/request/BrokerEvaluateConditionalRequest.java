@@ -44,7 +44,7 @@ public final class BrokerEvaluateConditionalRequest
 
   @Override
   protected ConditionalEvaluationRecord toResponseDto(final DirectBuffer buffer) {
-    final ConditionalEvaluationRecord responseDto = new ConditionalEvaluationRecord();
+    final var responseDto = new ConditionalEvaluationRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

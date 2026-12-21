@@ -29,10 +29,8 @@ public class DecisionGroupByDtoCreator {
 
   public static DecisionGroupByDto createGroupDecisionByEvaluationDateTime(
       final AggregateByDateUnit groupByDateUnit) {
-    final DecisionGroupByEvaluationDateTimeDto groupByDto =
-        new DecisionGroupByEvaluationDateTimeDto();
-    final DecisionGroupByEvaluationDateTimeValueDto valueDto =
-        new DecisionGroupByEvaluationDateTimeValueDto();
+    final var groupByDto = new DecisionGroupByEvaluationDateTimeDto();
+    final var valueDto = new DecisionGroupByEvaluationDateTimeValueDto();
     valueDto.setUnit(groupByDateUnit);
     groupByDto.setValue(valueDto);
 
@@ -45,11 +43,11 @@ public class DecisionGroupByDtoCreator {
 
   public static DecisionGroupByDto createGroupDecisionByInputVariable(
       final String variableId, final String variableName, final VariableType variableType) {
-    final DecisionGroupByVariableValueDto groupByValueDto = new DecisionGroupByVariableValueDto();
+    final var groupByValueDto = new DecisionGroupByVariableValueDto();
     groupByValueDto.setId(variableId);
     groupByValueDto.setName(variableName);
     groupByValueDto.setType(variableType);
-    final DecisionGroupByInputVariableDto groupByDto = new DecisionGroupByInputVariableDto();
+    final var groupByDto = new DecisionGroupByInputVariableDto();
     groupByDto.setValue(groupByValueDto);
     return groupByDto;
   }
@@ -60,11 +58,11 @@ public class DecisionGroupByDtoCreator {
 
   public static DecisionGroupByDto createGroupDecisionByOutputVariable(
       final String variableId, final String variableName, final VariableType variableType) {
-    final DecisionGroupByVariableValueDto groupByValueDto = new DecisionGroupByVariableValueDto();
+    final var groupByValueDto = new DecisionGroupByVariableValueDto();
     groupByValueDto.setId(variableId);
     groupByValueDto.setName(variableName);
     groupByValueDto.setType(variableType);
-    final DecisionGroupByOutputVariableDto groupByDto = new DecisionGroupByOutputVariableDto();
+    final var groupByDto = new DecisionGroupByOutputVariableDto();
     groupByDto.setValue(groupByValueDto);
     return groupByDto;
   }

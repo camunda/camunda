@@ -31,8 +31,8 @@ class DecisionInstanceDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(decisionInstanceMapper.count(any())).thenReturn(21L);
 
-    final DecisionInstanceQuery query = DecisionInstanceQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = DecisionInstanceQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = decisionInstanceDbReader.search(query, resourceAccessChecks);

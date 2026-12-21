@@ -78,7 +78,7 @@ public class ExtendedOpenSearchClient extends OpenSearchClient {
   }
 
   private String json(final SearchRequest request) {
-    final ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    final var baos = new ByteArrayOutputStream();
     final JsonGenerator generator = transport.jsonpMapper().jsonProvider().createGenerator(baos);
     request.serialize(generator, transport.jsonpMapper());
     generator.close();
@@ -138,9 +138,8 @@ public class ExtendedOpenSearchClient extends OpenSearchClient {
   private String extractQuery(final SearchRequest searchRequest) {
     try {
       final JsonpMapper jsonpMapper = new JacksonJsonpMapper(OPTIMIZE_MAPPER);
-      final StringWriter writer = new StringWriter();
-      final JacksonJsonpGenerator generator =
-          new JacksonJsonpGenerator(new JsonFactory().createGenerator(writer));
+      final var writer = new StringWriter();
+      final var generator = new JacksonJsonpGenerator(new JsonFactory().createGenerator(writer));
       searchRequest.serialize(generator, jsonpMapper);
       generator.flush();
       return writer.toString();

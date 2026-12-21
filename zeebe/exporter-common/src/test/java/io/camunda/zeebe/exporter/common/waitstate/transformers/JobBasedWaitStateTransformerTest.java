@@ -85,7 +85,7 @@ class JobBasedWaitStateTransformerTest {
   @SuppressWarnings("unchecked")
   void shouldSupportJobCreatedEvent() {
     // given
-    final Record<JobRecordValue> record =
+    final var record =
         (Record<JobRecordValue>)
             (Record<?>)
                 factory.generateRecord(
@@ -246,13 +246,13 @@ class JobBasedWaitStateTransformerTest {
   @SuppressWarnings("unchecked")
   void shouldTriggerRemovalOnJobCompletedAndCanceled() {
     // given
-    final Record<JobRecordValue> completed =
+    final var completed =
         (Record<JobRecordValue>)
             (Record<?>)
                 factory.generateRecord(
                     ValueType.JOB,
                     r -> r.withRecordType(RecordType.EVENT).withIntent(JobIntent.COMPLETED));
-    final Record<JobRecordValue> canceled =
+    final var canceled =
         (Record<JobRecordValue>)
             (Record<?>)
                 factory.generateRecord(
@@ -273,7 +273,7 @@ class JobBasedWaitStateTransformerTest {
   @SuppressWarnings("unchecked")
   void shouldTriggerUpdateForSentinelRiskIntents(final JobIntent intent) {
     // given
-    final Record<JobRecordValue> record =
+    final var record =
         (Record<JobRecordValue>)
             (Record<?>)
                 factory.generateRecord(
@@ -292,7 +292,7 @@ class JobBasedWaitStateTransformerTest {
   @SuppressWarnings("unchecked")
   void shouldClearElementIdForSentinelRiskIntents(final JobIntent intent) {
     // given
-    final Record<JobRecordValue> record =
+    final var record =
         (Record<JobRecordValue>)
             (Record<?>)
                 factory.generateRecord(

@@ -136,7 +136,7 @@ public class FlowNodeInstanceNameFromAdHocActivityHandlerTest {
         createRecord(ProcessInstanceIntent.ELEMENT_ACTIVATING, "listUsers", 222L, 999L);
 
     // when
-    final FlowNodeInstanceEntity entity = new FlowNodeInstanceEntity();
+    final var entity = new FlowNodeInstanceEntity();
     underTest.updateEntity(record, entity);
 
     // then

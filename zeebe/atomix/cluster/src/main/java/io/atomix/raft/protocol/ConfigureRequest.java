@@ -124,7 +124,7 @@ public class ConfigureRequest extends AbstractRaftRequest {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ConfigureRequest that = (ConfigureRequest) o;
+    final var that = (ConfigureRequest) o;
     return term == that.term
         && index == that.index
         && timestamp == that.timestamp

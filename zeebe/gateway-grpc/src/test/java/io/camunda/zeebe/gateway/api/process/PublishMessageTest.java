@@ -28,12 +28,12 @@ public final class PublishMessageTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final PublishMessageStub stub = new PublishMessageStub();
+    final var stub = new PublishMessageStub();
     stub.registerWith(brokerClient);
 
     final String variables = JsonUtil.toJson(Collections.singletonMap("key", "value"));
 
-    final PublishMessageRequest request =
+    final var request =
         PublishMessageRequest.newBuilder()
             .setCorrelationKey("correlate")
             .setName("message")

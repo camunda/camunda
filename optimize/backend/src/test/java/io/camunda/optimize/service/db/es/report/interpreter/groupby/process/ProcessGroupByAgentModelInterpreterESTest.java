@@ -50,7 +50,7 @@ class ProcessGroupByAgentModelInterpreterESTest {
   @SuppressWarnings("unchecked")
   void shouldGroupByModelKeyLabelledWithModelInBucketOrder() {
     // given
-    final Map<String, Aggregate> claudeAggregations = Map.of("view", sum(1));
+    final var claudeAggregations = Map.of("view", sum(1));
     final ResponseBody<?> response = mock(ResponseBody.class);
     when(response.aggregations())
         .thenReturn(
@@ -63,7 +63,7 @@ class ProcessGroupByAgentModelInterpreterESTest {
                     bucket(UNKNOWN, Map.of(MODEL_AGGREGATION, terms(bucket(UNKNOWN, Map.of())))))));
     final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context =
         mock(ExecutionContext.class);
-    final List<DistributedByResult> claudeDistributions = List.of(mock(DistributedByResult.class));
+    final var claudeDistributions = List.of(mock(DistributedByResult.class));
     when(distributedByInterpreter.retrieveResult(eq(response), any(), eq(context)))
         .thenReturn(List.of());
     when(distributedByInterpreter.retrieveResult(response, claudeAggregations, context))

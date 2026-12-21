@@ -32,7 +32,7 @@ public class PercentileAggregationES extends AggregationStrategyES<Builder> {
   protected Pair<String, Aggregation.Builder.ContainerBuilder>
       createAggregationBuilderForAggregation(
           final String customIdentifier, final Script script, final String... field) {
-    final Aggregation.Builder builder = new Aggregation.Builder();
+    final var builder = new Aggregation.Builder();
     return Pair.of(
         createAggregationName(
             customIdentifier, String.valueOf(percentileValue), PERCENTILE_AGGREGATION),

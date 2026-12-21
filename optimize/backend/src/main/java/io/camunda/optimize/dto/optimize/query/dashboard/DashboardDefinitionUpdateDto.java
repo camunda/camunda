@@ -105,7 +105,7 @@ public class DashboardDefinitionUpdateDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DashboardDefinitionUpdateDto that = (DashboardDefinitionUpdateDto) o;
+    final var that = (DashboardDefinitionUpdateDto) o;
     return Objects.equals(name, that.name)
         && Objects.equals(description, that.description)
         && Objects.equals(lastModified, that.lastModified)

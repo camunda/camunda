@@ -240,7 +240,7 @@ public class AgenticControlDashboardService {
   }
 
   private DashboardReportTileDto buildCompletedInstancesReport() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.FREQUENCY))
@@ -276,7 +276,7 @@ public class AgenticControlDashboardService {
   }
 
   private DashboardReportTileDto buildAvgDurationReport() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.DURATION))
@@ -312,7 +312,7 @@ public class AgenticControlDashboardService {
   }
 
   private DashboardReportTileDto buildIncidentRateReport() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.PERCENTAGE))
@@ -376,14 +376,14 @@ public class AgenticControlDashboardService {
     // Surface the human-readable description as the tile subtitle instead of the auto-derived
     // "Agent instance Total tokens". Reuses the description localization key (single source of
     // text).
-    final SingleReportConfigurationDto configuration =
+    final var configuration =
         SingleReportConfigurationDto.builder()
             .aggregationTypes(new LinkedHashSet<>(Collections.singletonList(aggregation)))
             .precision(2)
             .valueFormat("compact")
             .subtitle(descriptionKey)
             .build();
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.AGENT_INSTANCE, ViewProperty.TOTAL_TOKENS))
@@ -424,7 +424,7 @@ public class AgenticControlDashboardService {
   // A single multi-measure report (input + output tokens) renders both series as separate lines,
   // which is the supported way to combine measures — combined reports were removed from Optimize.
   private ProcessReportDataDto buildTokenTrendReportData() {
-    final EndDateGroupByDto groupBy = new EndDateGroupByDto();
+    final var groupBy = new EndDateGroupByDto();
     groupBy.setValue(new DateGroupByValueDto(AggregateByDateUnit.WEEK));
     return ProcessReportDataDto.builder()
         .definitions(Collections.emptyList())
@@ -456,10 +456,10 @@ public class AgenticControlDashboardService {
   // shaded outlier bands. Reuses the multi-percentile-in-one-report support (see the duration
   // stability report) and mirrors the token-trend tile's weekly date grouping.
   private DashboardReportTileDto buildTokenOutlierBandsReport() {
-    final EndDateGroupByDto groupBy = new EndDateGroupByDto();
+    final var groupBy = new EndDateGroupByDto();
     groupBy.setValue(new DateGroupByValueDto(AggregateByDateUnit.WEEK));
 
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.AGENT_INSTANCE, ViewProperty.TOTAL_TOKENS))
@@ -574,11 +574,11 @@ public class AgenticControlDashboardService {
       final String nameKey,
       final String descriptionKey,
       final PositionDto position) {
-    final SingleReportConfigurationDto config = new SingleReportConfigurationDto();
+    final var config = new SingleReportConfigurationDto();
     config.setAggregationTypes(new AggregationDto(AggregationType.PERCENTILE, percentile));
     // Surface the description as the tile subtitle instead of the auto-derived label.
     config.setSubtitle(descriptionKey);
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .configuration(config)
@@ -605,12 +605,12 @@ public class AgenticControlDashboardService {
   }
 
   private DashboardReportTileDto buildDurationStabilityReport() {
-    final EndDateGroupByDto groupBy = new EndDateGroupByDto();
-    final DateGroupByValueDto groupByValue = new DateGroupByValueDto();
+    final var groupBy = new EndDateGroupByDto();
+    final var groupByValue = new DateGroupByValueDto();
     groupByValue.setUnit(AggregateByDateUnit.AUTOMATIC);
     groupBy.setValue(groupByValue);
 
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.DURATION))
@@ -649,7 +649,7 @@ public class AgenticControlDashboardService {
   }
 
   private DashboardReportTileDto buildFailureRateByVersionReport() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.PERCENTAGE))
@@ -691,7 +691,7 @@ public class AgenticControlDashboardService {
   // tile is visible in both scopes: at L0 it totals across all agent-bearing instances; at L1 the
   // frontend's process scope narrows it to the selected definition.
   private DashboardReportTileDto buildTotalToolCallsReport() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.AGENT_INSTANCE, ViewProperty.TOOL_CALLS))
@@ -737,7 +737,7 @@ public class AgenticControlDashboardService {
   // single process definition is selected (L1) because heatmaps require BPMN XML from a concrete
   // definition; the dashboard's process-scope filter supplies that definition + XML at render time.
   private DashboardReportTileDto buildToolCallsHeatmapReport() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.FLOW_NODE, ViewProperty.TOOL_CALLS))
@@ -785,7 +785,7 @@ public class AgenticControlDashboardService {
   // definition, which the dashboard's process-scope filter supplies at render time. Duration is
   // aggregated across all flow nodes of completed, agent-bearing instances.
   private DashboardReportTileDto buildDurationHeatmapReport() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.FLOW_NODE, ViewProperty.DURATION))
@@ -824,7 +824,7 @@ public class AgenticControlDashboardService {
   }
 
   private DashboardDefinitionRestDto buildAgentDashboard(final List<DashboardReportTileDto> tiles) {
-    final DashboardDefinitionRestDto dashboard = new DashboardDefinitionRestDto();
+    final var dashboard = new DashboardDefinitionRestDto();
     dashboard.setId(AGENTIC_DASHBOARD_ID);
     dashboard.setName(AGENTIC_DASHBOARD_NAME);
     dashboard.setAgenticControlDashboard(true);
@@ -835,12 +835,12 @@ public class AgenticControlDashboardService {
   }
 
   private List<DashboardFilterDto<?>> buildAvailableFilters() {
-    final DashboardInstanceEndDateFilterDto endDateFilter = new DashboardInstanceEndDateFilterDto();
-    final RollingDateFilterDataDto rolling =
+    final var endDateFilter = new DashboardInstanceEndDateFilterDto();
+    final var rolling =
         new RollingDateFilterDataDto(
             new RollingDateFilterStartDto(INSTANCE_END_DATE_ROLLING_DAYS, DateUnit.DAYS));
     endDateFilter.setData(new DashboardDateFilterDataDto(rolling));
-    final DashboardProcessScopeFilterDto processScopeFilter = new DashboardProcessScopeFilterDto();
+    final var processScopeFilter = new DashboardProcessScopeFilterDto();
     processScopeFilter.setData(new DashboardProcessScopeFilterDataDto(null));
     final List<DashboardFilterDto<?>> availableFilters = new ArrayList<>();
     availableFilters.add(endDateFilter);
@@ -868,7 +868,7 @@ public class AgenticControlDashboardService {
   }
 
   private DashboardDefinitionUpdateDto toUpdateDto(final DashboardDefinitionRestDto source) {
-    final DashboardDefinitionUpdateDto updateDto = new DashboardDefinitionUpdateDto();
+    final var updateDto = new DashboardDefinitionUpdateDto();
     updateDto.setName(source.getName());
     updateDto.setTiles(source.getTiles());
     updateDto.setAvailableFilters(source.getAvailableFilters());

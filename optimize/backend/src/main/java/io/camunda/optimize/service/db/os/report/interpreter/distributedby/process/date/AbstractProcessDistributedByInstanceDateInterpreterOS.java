@@ -56,7 +56,7 @@ public abstract class AbstractProcessDistributedByInstanceDateInterpreterOS
         context.getPlan().getDistributedBy().getDto();
     final MinMaxStatDto stats = getMinMaxStats(context, baseQuery);
 
-    final DateAggregationContextOS dateAggContext =
+    final var dateAggContext =
         DateAggregationContextOS.builder()
             .aggregateByDateUnit(unit)
             .dateField(getDateField())

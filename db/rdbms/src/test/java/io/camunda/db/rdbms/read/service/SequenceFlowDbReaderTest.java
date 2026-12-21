@@ -26,8 +26,8 @@ class SequenceFlowDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final SequenceFlowQuery query = SequenceFlowQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = SequenceFlowQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(RequiredAuthorization.of(a -> a.processDefinition().read())),
             TenantCheck.disabled());
@@ -38,8 +38,8 @@ class SequenceFlowDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final SequenceFlowQuery query = SequenceFlowQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = SequenceFlowQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = sequenceFlowDbReader.search(query, resourceAccessChecks).items();

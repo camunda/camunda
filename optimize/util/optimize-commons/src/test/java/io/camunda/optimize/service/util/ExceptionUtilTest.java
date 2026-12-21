@@ -22,7 +22,7 @@ class ExceptionUtilTest {
   @Test
   void shouldDetectConcurrentSnapshotExecutionExceptionFromElasticsearchException() {
     // given
-    final ElasticsearchException exception =
+    final var exception =
         new ElasticsearchException(
             "snapshot",
             ErrorResponse.of(
@@ -41,7 +41,7 @@ class ExceptionUtilTest {
   @Test
   void shouldDetectConcurrentSnapshotExecutionExceptionFromOpenSearchException() {
     // given
-    final OpenSearchException exception =
+    final var exception =
         new OpenSearchException(
             new org.opensearch.client.opensearch._types.ErrorResponse.Builder()
                 .status(503)
@@ -59,7 +59,7 @@ class ExceptionUtilTest {
   @Test
   void shouldDetectConcurrentSnapshotExecutionExceptionWrappedInCompletionException() {
     // given
-    final OpenSearchException cause =
+    final var cause =
         new OpenSearchException(
             new org.opensearch.client.opensearch._types.ErrorResponse.Builder()
                 .status(503)
@@ -69,7 +69,7 @@ class ExceptionUtilTest {
                         .reason("a snapshot is already running")
                         .build())
                 .build());
-    final CompletionException wrapped = new CompletionException(cause);
+    final var wrapped = new CompletionException(cause);
 
     // when + then
     assertThat(ExceptionUtil.isConcurrentSnapshotExecutionException(wrapped)).isTrue();
@@ -78,7 +78,7 @@ class ExceptionUtilTest {
   @Test
   void shouldNotDetectConcurrentSnapshotExecutionExceptionForUnrelatedElasticsearchException() {
     // given
-    final ElasticsearchException exception =
+    final var exception =
         new ElasticsearchException(
             "too_many_buckets_exception",
             ErrorResponse.of(
@@ -97,7 +97,7 @@ class ExceptionUtilTest {
   @Test
   void shouldNotDetectConcurrentSnapshotExecutionExceptionForUnrelatedThrowable() {
     // given
-    final IOException exception = new IOException("connection reset");
+    final var exception = new IOException("connection reset");
 
     // when + then
     assertThat(ExceptionUtil.isConcurrentSnapshotExecutionException(exception)).isFalse();
@@ -106,7 +106,7 @@ class ExceptionUtilTest {
   @Test
   void shouldReturnRootThrowableUnchangedWhenNotACompletionOrExecutionException() {
     // given
-    final IOException exception = new IOException("connection reset");
+    final var exception = new IOException("connection reset");
 
     // when + then
     assertThat(ExceptionUtil.unwrapCompletionCause(exception)).isSameAs(exception);
@@ -115,8 +115,8 @@ class ExceptionUtilTest {
   @Test
   void shouldUnwrapNestedCompletionExceptions() {
     // given
-    final IOException rootCause = new IOException("connection reset");
-    final CompletionException wrapped = new CompletionException(new CompletionException(rootCause));
+    final var rootCause = new IOException("connection reset");
+    final var wrapped = new CompletionException(new CompletionException(rootCause));
 
     // when + then
     assertThat(ExceptionUtil.unwrapCompletionCause(wrapped)).isSameAs(rootCause);

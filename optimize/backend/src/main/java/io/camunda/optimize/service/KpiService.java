@@ -76,7 +76,7 @@ public class KpiService {
         getValidKpiReportsForProcessDefinition(processDefinitionKey);
     final List<KpiResultDto> kpiResponseDtos = new ArrayList<>();
     for (final SingleProcessReportDefinitionRequestDto report : kpiReports) {
-      final SingleReportEvaluationResult<?> evaluationResult =
+      final var evaluationResult =
           (SingleReportEvaluationResult<?>)
               reportEvaluationHandler
                   .evaluateReport(
@@ -84,9 +84,9 @@ public class KpiService {
                   .getEvaluationResult();
       if (evaluationResult.getFirstCommandResult().getFirstMeasureData() instanceof Double
           || evaluationResult.getFirstCommandResult().getFirstMeasureData() == null) {
-        final Double evaluationValue =
+        final var evaluationValue =
             (Double) evaluationResult.getFirstCommandResult().getFirstMeasureData();
-        final KpiResultDto kpiResponseDto = new KpiResultDto();
+        final var kpiResponseDto = new KpiResultDto();
         kpiResponseDto.setReportId(report.getId());
         kpiResponseDto.setCollectionId(report.getCollectionId());
         if (evaluationValue != null) {
@@ -111,7 +111,7 @@ public class KpiService {
       // the results
       if (lastKpiEvaluationResults.containsKey(report.getId())) {
         ReportRestMapper.localizeReportData(report, locale, localizationService);
-        final KpiResultDto kpiResponseDto = new KpiResultDto();
+        final var kpiResponseDto = new KpiResultDto();
         kpiResponseDto.setValue(lastKpiEvaluationResults.get(report.getId()));
         getTargetAndUnit(report)
             .ifPresent(
@@ -277,7 +277,7 @@ public class KpiService {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final TargetAndUnit that = (TargetAndUnit) o;
+      final var that = (TargetAndUnit) o;
       return Objects.equals(target, that.target) && targetValueUnit == that.targetValueUnit;
     }
 

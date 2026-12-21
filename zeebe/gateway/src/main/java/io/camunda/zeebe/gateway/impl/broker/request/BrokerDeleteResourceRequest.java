@@ -56,7 +56,7 @@ public final class BrokerDeleteResourceRequest
 
   @Override
   protected ResourceDeletionRecord toResponseDto(final DirectBuffer buffer) {
-    final ResourceDeletionRecord responseDto = new ResourceDeletionRecord();
+    final var responseDto = new ResourceDeletionRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

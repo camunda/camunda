@@ -92,7 +92,7 @@ public abstract class AbstractProcessGroupByProcessInstanceDateInterpreterOS
       final AggregateByDateUnit unit) {
     final MinMaxStatDto stats = getMinMaxDateStats(context, query);
 
-    final DateAggregationContextOS dateAggContext =
+    final var dateAggContext =
         DateAggregationContextOS.builder()
             .aggregateByDateUnit(unit)
             .dateField(getDateField())

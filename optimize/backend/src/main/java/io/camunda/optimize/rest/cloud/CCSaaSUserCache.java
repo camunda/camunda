@@ -62,8 +62,7 @@ public class CCSaaSUserCache {
   }
 
   public Optional<CloudUserDto> getUserById(final String userId) {
-    final Optional<CloudUserDto> cloudUser =
-        Optional.ofNullable(cloudUsersCache.getIfPresent(userId));
+    final var cloudUser = Optional.ofNullable(cloudUsersCache.getIfPresent(userId));
     if (cloudUser.isPresent()) {
       return cloudUser;
     }

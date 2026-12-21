@@ -110,7 +110,7 @@ class SearchQueryResponseMapperTest {
   @Test
   void shouldConvertBatchOperationItemEntity() {
     // given
-    final BatchOperationItemEntity item =
+    final var item =
         new BatchOperationItemEntity(
             "batchOperationKey",
             BatchOperationType.MIGRATE_PROCESS_INSTANCE,
@@ -140,7 +140,7 @@ class SearchQueryResponseMapperTest {
   @Test
   void shouldHandleNullOptionalFieldsInBatchOperationItemEntity() {
     // given — all optional fields null, required fields populated per OpenAPI contract
-    final BatchOperationItemEntity item =
+    final var item =
         new BatchOperationItemEntity(
             "batch-1",
             BatchOperationType.CANCEL_PROCESS_INSTANCE,
@@ -1682,7 +1682,7 @@ class SearchQueryResponseMapperTest {
   @Test
   void shouldMapJobSearchResultWithBeforeAllListenerEventType() {
     // given
-    final JobEntity job =
+    final var job =
         new JobEntity.Builder()
             .jobKey(1L)
             .type("before-all-job")
@@ -1718,7 +1718,7 @@ class SearchQueryResponseMapperTest {
   void shouldMapAllListenerEventTypesToJobSearchResult() {
     // given / when / then
     for (final ListenerEventType type : ListenerEventType.values()) {
-      final JobEntity job =
+      final var job =
           new JobEntity.Builder()
               .jobKey(1L)
               .type("job")
@@ -1754,7 +1754,7 @@ class SearchQueryResponseMapperTest {
   @EnumSource(JobKind.class)
   void shouldMapAllJobKindsToJobSearchResult(final JobKind jobKind) {
     // given
-    final JobEntity job =
+    final var job =
         new JobEntity.Builder()
             .jobKey(1L)
             .type("job")

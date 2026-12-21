@@ -101,7 +101,7 @@ public final class LargeMessageSizeTest {
     final var processDefinitionKey = clientRule.deployProcess(process(jobType));
 
     // when
-    final Map<String, Object> largeVariables = Map.of("largeVariable", LARGE_TEXT);
+    final var largeVariables = Map.of("largeVariable", LARGE_TEXT);
 
     final var processInstanceEvent =
         clientRule
@@ -130,7 +130,7 @@ public final class LargeMessageSizeTest {
             .join();
 
     // when
-    final Map<String, Object> largeVariables = Map.of("largeVariable", LARGE_TEXT);
+    final var largeVariables = Map.of("largeVariable", LARGE_TEXT);
 
     clientRule
         .getClient()

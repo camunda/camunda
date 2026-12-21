@@ -30,7 +30,7 @@ public class BackupRequestValidationTest {
     // when
     final ValidatorFactory factory = Validation.buildDefaultValidatorFactory();
     final Validator validator = factory.getValidator();
-    final BackupRequestDto backupRequestDto = new BackupRequestDto(invalidBackupId);
+    final var backupRequestDto = new BackupRequestDto(invalidBackupId);
     final Set<ConstraintViolation<BackupRequestDto>> violations =
         validator.validate(backupRequestDto);
 

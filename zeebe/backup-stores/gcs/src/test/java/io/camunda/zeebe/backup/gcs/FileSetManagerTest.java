@@ -236,14 +236,14 @@ final class FileSetManagerTest {
     final var backupIdentifier = new BackupIdentifierImpl(1, 2, 3);
     final var fileSet =
         new FileSet(List.of(new NamedFile("snapshotFile"), new NamedFile("snapshotFile2")));
-    final Path restorePath = Path.of("restorePath");
+    final var restorePath = Path.of("restorePath");
 
     // when
     final var namedFileSet = manager.restore(backupIdentifier, "filesetName", fileSet, restorePath);
 
     // then
-    final Path expectedPath1 = Path.of("restorePath/snapshotFile");
-    final Path expectedPath2 = Path.of("restorePath/snapshotFile2");
+    final var expectedPath1 = Path.of("restorePath/snapshotFile");
+    final var expectedPath2 = Path.of("restorePath/snapshotFile2");
 
     Assertions.assertThat(namedFileSet.namedFiles())
         .isEqualTo(Map.of("snapshotFile", expectedPath1, "snapshotFile2", expectedPath2));
@@ -258,7 +258,7 @@ final class FileSetManagerTest {
     final var backupIdentifier = new BackupIdentifierImpl(1, 2, 3);
     final var fileSet =
         new FileSet(List.of(new NamedFile("snapshotFile"), new NamedFile("snapshotFile2")));
-    final Path restorePath = Path.of("restorePath");
+    final var restorePath = Path.of("restorePath");
     doThrow(new StorageException(412, "expected")).when(storage).downloadTo(any(), any(Path.class));
 
     // when - then throw

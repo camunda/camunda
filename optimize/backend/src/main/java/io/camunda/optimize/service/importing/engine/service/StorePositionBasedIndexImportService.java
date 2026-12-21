@@ -52,7 +52,7 @@ public class StorePositionBasedIndexImportService
   public void executeImport(
       final List<PositionBasedImportIndexDto> importIndexesToStore,
       final Runnable importCompleteCallback) {
-    final StorePositionBasedIndexDatabaseImportJob storeIndexesImportJob =
+    final var storeIndexesImportJob =
         new StorePositionBasedIndexDatabaseImportJob(
             importIndexWriter, importCompleteCallback, databaseClient);
     storeIndexesImportJob.setEntitiesToImport(importIndexesToStore);

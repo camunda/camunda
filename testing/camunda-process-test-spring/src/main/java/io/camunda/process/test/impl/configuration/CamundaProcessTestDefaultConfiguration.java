@@ -92,10 +92,9 @@ public class CamundaProcessTestDefaultConfiguration {
     // and we reuse this executor across all clients within the test class.
     final ScheduledExecutorService scheduledExecutor =
         Executors.newScheduledThreadPool(clientProperties.getExecutionThreads());
-    final CamundaClientExecutorService executorService =
-        new CamundaClientExecutorService(scheduledExecutor, false);
+    final var executorService = new CamundaClientExecutorService(scheduledExecutor, false);
 
-    final SpringCamundaClientConfiguration configuration =
+    final var configuration =
         new SpringCamundaClientConfiguration(
             clientProperties,
             jsonMapper,

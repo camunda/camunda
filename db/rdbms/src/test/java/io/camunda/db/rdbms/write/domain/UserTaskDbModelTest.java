@@ -19,7 +19,7 @@ public class UserTaskDbModelTest {
   @Test
   public void testBuilder() {
     final OffsetDateTime now = OffsetDateTime.now();
-    final UserTaskDbModel model =
+    final var model =
         new UserTaskDbModel.Builder()
             .userTaskKey(1L)
             .elementId("flowNodeBpmnId")
@@ -74,7 +74,7 @@ public class UserTaskDbModelTest {
   @Test
   public void testToBuilder() {
     final OffsetDateTime now = OffsetDateTime.now();
-    final UserTaskDbModel model =
+    final var model =
         new UserTaskDbModel.Builder()
             .userTaskKey(1L)
             .elementId("flowNodeBpmnId")
@@ -131,7 +131,7 @@ public class UserTaskDbModelTest {
 
   @Test
   public void testDisplayNameIsNullWhenUnset() {
-    final UserTaskDbModel model = new UserTaskDbModel.Builder().userTaskKey(1L).build();
+    final var model = new UserTaskDbModel.Builder().userTaskKey(1L).build();
 
     assertThat(model.displayName()).isNull();
   }

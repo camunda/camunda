@@ -29,8 +29,8 @@ class ClusterVariableDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final ClusterVariableQuery query = ClusterVariableQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = ClusterVariableQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(RequiredAuthorization.of(a -> a.system().read())),
             TenantCheck.disabled());
@@ -43,8 +43,8 @@ class ClusterVariableDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(clusterVariableMapper.count(any())).thenReturn(21L);
 
-    final ClusterVariableQuery query = ClusterVariableQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = ClusterVariableQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = clusterVariableDbReader.search(query, resourceAccessChecks);

@@ -359,7 +359,7 @@ class OidcClientSecretBasicKeycloakTest {
     final String issuer = "http://localhost:" + wireMock.getPort() + "/realms/" + REALM;
     final var now = new java.util.Date();
     final var exp = new java.util.Date(now.getTime() + 3600_000L);
-    final JWTClaimsSet claims =
+    final var claims =
         new JWTClaimsSet.Builder()
             .issuer(issuer)
             .audience(CLIENT_ID)
@@ -371,7 +371,7 @@ class OidcClientSecretBasicKeycloakTest {
             .claim("nonce", nonceHash)
             .build();
 
-    final SignedJWT signedJWT =
+    final var signedJWT =
         new SignedJWT(
             new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(rsaJwk.getKeyID()).build(), claims);
     try {

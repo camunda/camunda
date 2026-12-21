@@ -58,8 +58,7 @@ public class OpensearchDataStoreClientTest {
     when(client.search(searchRequestCaptor.capture(), eq(TestDocument.class)))
         .thenReturn(searchResponse);
 
-    final SearchQueryRequest request =
-        SearchQueryRequest.of(b -> b.index("operate-list-view-8.3.0_").size(1));
+    final var request = SearchQueryRequest.of(b -> b.index("operate-list-view-8.3.0_").size(1));
 
     // when
     searchClient.search(request, TestDocument.class);
@@ -76,8 +75,7 @@ public class OpensearchDataStoreClientTest {
     when(client.search(searchRequestCaptor.capture(), eq(TestDocument.class)))
         .thenReturn(searchResponse);
 
-    final SearchQueryRequest request =
-        SearchQueryRequest.of(b -> b.index("operate-list-view-8.3.0_").size(1));
+    final var request = SearchQueryRequest.of(b -> b.index("operate-list-view-8.3.0_").size(1));
 
     // when
     final var response = searchClient.search(request, TestDocument.class);
@@ -177,8 +175,7 @@ public class OpensearchDataStoreClientTest {
     when(client.search(searchRequestCaptor.capture(), eq(TestDocument.class)))
         .thenReturn(searchResponse);
 
-    final SearchQueryRequest request =
-        SearchQueryRequest.of(b -> b.index("operate-list-view-8.3.0_").size(1));
+    final var request = SearchQueryRequest.of(b -> b.index("operate-list-view-8.3.0_").size(1));
 
     // when
     final SearchQueryResponse<TestDocument> response =
@@ -195,8 +192,7 @@ public class OpensearchDataStoreClientTest {
     final var searchResponse = createDefaultSearchResponse(CAPPED_HITS, CAPPED_HITS_RELATION);
     when(client.search((SearchRequest) any(), eq(TestDocument.class))).thenReturn(searchResponse);
 
-    final SearchQueryRequest request =
-        SearchQueryRequest.of(b -> b.index("operate-list-view-8.3.0_").size(1));
+    final var request = SearchQueryRequest.of(b -> b.index("operate-list-view-8.3.0_").size(1));
 
     // when
     final SearchQueryResponse<TestDocument> response =

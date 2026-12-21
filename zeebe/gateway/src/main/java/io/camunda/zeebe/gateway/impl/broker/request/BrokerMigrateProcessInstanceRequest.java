@@ -62,7 +62,7 @@ public final class BrokerMigrateProcessInstanceRequest
 
   @Override
   protected ProcessInstanceMigrationRecord toResponseDto(final DirectBuffer buffer) {
-    final ProcessInstanceMigrationRecord responseDto = new ProcessInstanceMigrationRecord();
+    final var responseDto = new ProcessInstanceMigrationRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

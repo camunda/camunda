@@ -100,8 +100,7 @@ public class VirtualThreadsAutoConfiguration {
     @Bean
     CamundaClientExecutorService camundaClientExecutorService(
         @Lazy final MeterRegistry meterRegistry) {
-      final VirtualThreadCamundaClientExecutorService delegate =
-          VirtualThreadCamundaClientExecutorService.create();
+      final var delegate = VirtualThreadCamundaClientExecutorService.create();
       return new MeteredVirtualThreadCamundaClientExecutorService(
           delegate.getScheduledExecutor(), delegate.getJobHandlingExecutor(), meterRegistry);
     }

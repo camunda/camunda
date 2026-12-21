@@ -85,7 +85,7 @@ public class DecisionEvaluationHandler
     }
 
     final EvaluatedDecisionValue decision = evaluatedDecisions.get(decisionIndex - 1);
-    final OffsetDateTime timestamp =
+    final var timestamp =
         OffsetDateTime.ofInstant(Instant.ofEpochMilli(record.getTimestamp()), ZoneOffset.UTC);
     final DecisionInstanceState state = getState(record, evaluatedDecisions.size(), decisionIndex);
     entity

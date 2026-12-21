@@ -107,7 +107,7 @@ public class ProcessDefinitionSearchMultiTenantsIT {
     deployResourceForTenant(camundaClient, "form/form.form", TENANT_ID_1);
     deployResourceForTenant(camundaClient, "form/form_v2.form", TENANT_ID_1);
 
-    final List<String> forms = List.of("form.form", "form_v2.form");
+    final var forms = List.of("form.form", "form_v2.form");
     forms.forEach(form -> deployResource(adminClient, "form/" + form));
 
     Stream.concat(PROCESSES_IN_DEFAULT_TENANT.stream(), PROCESSES_IN_TENANT_1.stream())

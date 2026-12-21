@@ -78,7 +78,7 @@ public class PageResultDto<T> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PageResultDto<?> that = (PageResultDto<?>) o;
+    final var that = (PageResultDto<?>) o;
     return limit == that.limit
         && Objects.equals(pagingState, that.pagingState)
         && Objects.equals(entities, that.entities);

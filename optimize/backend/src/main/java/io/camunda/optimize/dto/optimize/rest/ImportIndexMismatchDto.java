@@ -54,7 +54,7 @@ public class ImportIndexMismatchDto implements Serializable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ImportIndexMismatchDto that = (ImportIndexMismatchDto) o;
+    final var that = (ImportIndexMismatchDto) o;
     return sourceIndexVersion == that.sourceIndexVersion
         && targetIndexVersion == that.targetIndexVersion
         && Objects.equals(indexName, that.indexName);
