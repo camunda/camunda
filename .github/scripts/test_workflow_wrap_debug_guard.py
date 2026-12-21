@@ -11,8 +11,15 @@ import yaml
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 WRAP = "vault-wrapped-secrets/wrap@"
 GUARD_IF = re.compile(r"^\s*(\$\{\{\s*)?runner\.debug == '1'(\s*\}\})?\s*$")
-# A step condition with one of these runs after an earlier step failed.
-RUNS_AFTER_FAILURE = re.compile(r"\b(always|failure|cancelled)\(\)")
+# Any status function in a step condition replaces the implicit success()
+# check, so the step can run after an earlier step failed: !success() does.
+STATUS_FUNCTION = re.compile(r"\b(always|failure|cancelled|success)\s*\(")
+# A guard's script: messages, then an exit no branch can skip.
+GUARD_LINE = re.compile(r"""^echo "[^"$`\\]*"$""")
+REQUIRED = ("each wrap job needs, before its first wrap step, a step with "
+            "if: runner.debug == '1' whose run is only echo lines and a final exit 1, "
+            "without continue-on-error or another shell, and no wrap step whose if "
+            "uses always(), failure(), cancelled() or success()")
 
 
 def is_wrap(step):
@@ -20,10 +27,13 @@ def is_wrap(step):
 
 
 def is_guard(step):
-    """A step gated on runner.debug that exits 1 and stops the job."""
-    return (isinstance(step, dict)
-            and GUARD_IF.match(str(step.get("if") or "")) is not None
-            and any(line.strip() == "exit 1" for line in str(step.get("run") or "").split("\n"))
+    """A step gated on runner.debug that always exits 1 and stops the job."""
+    if not isinstance(step, dict) or GUARD_IF.match(str(step.get("if") or "")) is None:
+        return False
+    lines = [line.strip() for line in str(step.get("run") or "").split("\n") if line.strip()]
+    return (bool(lines) and lines[-1] == "exit 1"
+            and all(GUARD_LINE.match(line) for line in lines[:-1])
+            and step.get("shell", "bash") == "bash"
             and step.get("continue-on-error", False) is False)
 
 
@@ -36,7 +46,7 @@ def guarded_before_wrap(job):
     wraps = [i for i, s in enumerate(steps) if is_wrap(s)]
     if not wraps:
         return WRAP not in yaml.safe_dump(job)
-    if any(RUNS_AFTER_FAILURE.search(str(steps[i].get("if") or "")) for i in wraps):
+    if any(STATUS_FUNCTION.search(str(steps[i].get("if") or "")) for i in wraps):
         return False
     return any(is_guard(s) for s in steps[:wraps[0]])
 
@@ -81,7 +91,7 @@ def test_there_are_wrap_jobs_to_check():
 
 def test_every_wrap_job_refuses_debug_logging_before_it_wraps():
     unguarded = [f"{wf}: {name}" for wf, name, j in wrap_jobs() if not guarded_before_wrap(j)]
-    assert unguarded == []
+    assert unguarded == [], REQUIRED
 
 
 def test_a_guard_before_the_wrap_counts():
@@ -98,7 +108,7 @@ def test_a_guard_that_may_fail_without_stopping_the_job_does_not_count():
 
 
 def test_a_wrap_that_runs_after_a_failed_step_does_not_count():
-    for condition in ("always()", "${{ !cancelled() }}", "failure() || success()"):
+    for condition in ("always()", "${{ !cancelled() }}", "failure() || success()", "${{ !success() }}"):
         assert not guarded_before_wrap(job(GUARD, WRAP_STEP + f"        if: {condition}\n"))
 
 
@@ -133,3 +143,19 @@ def test_jobs_are_found_past_comments_and_trailing_comments():
     assert set(found) == {"first", "second"}
     assert not guarded_before_wrap(found["first"])
     assert guarded_before_wrap(found["second"])
+
+
+def test_a_guard_whose_exit_a_branch_can_skip_does_not_count():
+    for script in ("if false; then\n            exit 1\n          fi", "true || exit 1",
+                   "echo x; exit 0\n          exit 1", 'echo "$(id)"\n          exit 1'):
+        guard = GUARD.replace("exit 1", script)
+        assert not guarded_before_wrap(job(guard, WRAP_STEP)), script
+
+
+def test_a_guard_in_another_shell_does_not_count():
+    assert not guarded_before_wrap(job(GUARD + "        shell: python\n", WRAP_STEP))
+
+
+def test_the_workflow_guards_have_the_accepted_form():
+    guards = [s for _, _, j in wrap_jobs() for s in j["steps"] if is_guard(s)]
+    assert len(guards) >= 5

@@ -1135,12 +1135,13 @@ jobs:
         id: final
         env:
           # success: the attempt completed, including a patch the publish
-          # checks rejected. failure: it broke for any other reason, or its
-          # secrets job failed (a debug re-run, Vault) so the agent never ran.
+          # checks rejected. failure: it broke for any other reason. A secrets
+          # job that failed (a debug re-run, Vault) or was cancelled passes its
+          # result on, since the agent never ran.
           FIX_RESULTS: >-
             ${{ format('{0},{1}',
-              needs.fix1.result != 'skipped' && ((needs.fix1.result == 'success' || needs.fix1.outputs.rejected == 'true') && 'success' || 'failure') || (needs.fix1-secrets.result == 'failure' && 'failure' || ''),
-              needs.fix2.result != 'skipped' && ((needs.fix2.result == 'success' || needs.fix2.outputs.rejected == 'true') && 'success' || 'failure') || (needs.fix2-secrets.result == 'failure' && 'failure' || '')) }}
+              needs.fix1.result != 'skipped' && ((needs.fix1.result == 'success' || needs.fix1.outputs.rejected == 'true') && 'success' || 'failure') || ((needs.fix1-secrets.result == 'failure' || needs.fix1-secrets.result == 'cancelled') && needs.fix1-secrets.result || ''),
+              needs.fix2.result != 'skipped' && ((needs.fix2.result == 'success' || needs.fix2.outputs.rejected == 'true') && 'success' || 'failure') || ((needs.fix2-secrets.result == 'failure' || needs.fix2-secrets.result == 'cancelled') && needs.fix2-secrets.result || '')) }}
         run: |
           set -euo pipefail
           o="$RUNNER_TEMP/out"
@@ -1379,7 +1380,9 @@ jobs:
               gh pr edit "$pr_url" --repo "$REPO" --add-label do-not-close
               echo "Held: ${BEST} is green, do-not-close applied"
             fi
-          elif [[ "$branch_exists" == "true" ]]; then
+          # A blocked run proved nothing, so its branch stays for the next run;
+          # the stale-branch cleanup removes it after two days.
+          elif [[ "$branch_exists" == "true" && "$ACTION" != "blocked" ]]; then
             gh api -X DELETE "repos/${REPO}/git/refs/heads/${BRANCH}"
             echo "Deleted ${BRANCH}: ${REASON}"
           fi
