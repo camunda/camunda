@@ -23,10 +23,11 @@ import io.camunda.zeebe.backup.schedule.Schedule.NoneSchedule;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg.BackupStoreFactory;
+import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg.BackupStoreType;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.SchedulingHints;
-import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.AllCompletedFutureConsumer;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
@@ -37,7 +38,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,6 +62,7 @@ public class CheckpointSchedulingService extends Actor implements ClusterMembers
   private final MeterRegistry meterRegistry;
   private final BrokerClient brokerClient;
   private final List<PhysicalTenantSchedulers> tenantSchedulers = new ArrayList<>();
+  private boolean stoppingSchedulers;
 
   public CheckpointSchedulingService(
       final ClusterMembershipService membershipService,
@@ -77,38 +79,26 @@ public class CheckpointSchedulingService extends Actor implements ClusterMembers
 
   @Override
   protected void onActorStarting() {
-    membershipService.addListener(this);
     backupCfgByPhysicalTenant.forEach(
         (physicalTenantId, backupCfg) -> {
-          final var schedulers = createSchedulers(physicalTenantId, backupCfg);
-          if (schedulers != null) {
-            tenantSchedulers.add(schedulers);
+          if (shouldRegisterRetentionJob(backupCfg)
+              && backupCfg.getStore() == BackupStoreType.NONE) {
+            throw new IllegalStateException(
+                "No backup store configured for physical tenant " + physicalTenantId);
           }
         });
   }
 
   @Override
   protected void onActorStarted() {
-    checkedStartSchedulers();
+    membershipService.addListener(this);
+    reconcileSchedulers();
   }
 
   @Override
   protected void onActorCloseRequested() {
     membershipService.removeListener(this);
-    final List<ActorFuture<Void>> shutdownFutures =
-        schedulerActors().stream()
-            .filter(actor -> !actor.isActorClosed())
-            .map(Actor::closeAsync)
-            .collect(Collectors.toCollection(ArrayList::new));
-
-    actor.runOnCompletion(
-        shutdownFutures,
-        (error) -> {
-          if (error != null) {
-            LOG.error("Failed to close checkpoint scheduling actors", error);
-          }
-          closeMeterRegistries();
-        });
+    stopSchedulers();
   }
 
   @Override
@@ -118,14 +108,25 @@ public class CheckpointSchedulingService extends Actor implements ClusterMembers
 
   @Override
   public void event(final ClusterMembershipEvent event) {
-    switch (event.type()) {
-      case MEMBER_ADDED -> {
-        checkedStopSchedulers();
-        checkedStartSchedulers();
-      }
-      case MEMBER_REMOVED -> checkedStartSchedulers();
-      default -> {}
+    actor.run(this::reconcileSchedulers);
+  }
+
+  private void reconcileSchedulers() {
+    if (stoppingSchedulers) {
+      // Once the old actors have closed we check the latest membership again.
+      return;
     }
+    final var localMemberId = membershipService.getLocalMember().id();
+    membershipService.getMembers().stream()
+        .min(Comparator.comparing(Member::id, MemberId::compareTo))
+        .ifPresent(
+            lowestMember -> {
+              if (lowestMember.id().equals(localMemberId)) {
+                startSchedulers();
+              } else {
+                stopSchedulers();
+              }
+            });
   }
 
   private @Nullable PhysicalTenantSchedulers createSchedulers(
@@ -167,15 +168,10 @@ public class CheckpointSchedulingService extends Actor implements ClusterMembers
     BackupRetention backupRetentionJob = null;
     if (withRetention) {
       final var retentionCfg = backupCfg.getRetention();
-      final var backupStore = BackupStoreFactory.createStore(backupCfg);
-      if (backupStore == null) {
-        throw new IllegalStateException(
-            "No backup store configured for physical tenant " + physicalTenantId);
-      }
       backupRetentionJob =
           new BackupRetention(
               physicalTenantId,
-              () -> backupStore,
+              () -> Objects.requireNonNull(BackupStoreFactory.createStore(backupCfg)),
               brokerClient,
               retentionCfg.getCleanupSchedule(),
               retentionCfg.getWindow(),
@@ -187,20 +183,44 @@ public class CheckpointSchedulingService extends Actor implements ClusterMembers
         physicalTenantId, tenantMeterRegistry, checkpointScheduler, backupRetentionJob);
   }
 
-  private void checkedStopSchedulers() {
-    if (!shouldStopSchedulers()) {
+  private void startSchedulers() {
+    if (!tenantSchedulers.isEmpty()) {
       return;
     }
-    schedulerActors().stream().filter(actor -> !actor.isActorClosed()).forEach(Actor::close);
+    backupCfgByPhysicalTenant.forEach(
+        (physicalTenantId, backupCfg) -> {
+          final var schedulers = createSchedulers(physicalTenantId, backupCfg);
+          if (schedulers != null) {
+            tenantSchedulers.add(schedulers);
+          }
+        });
+    schedulerActors()
+        .forEach(actor -> actorScheduler.submitActor(actor, SchedulingHints.ioBound()));
   }
 
-  private void checkedStartSchedulers() {
-    if (!shouldStartSchedulers()) {
+  private void stopSchedulers() {
+    if (stoppingSchedulers || tenantSchedulers.isEmpty()) {
       return;
     }
-    schedulerActors().stream()
-        .filter(Actor::isActorClosed)
-        .forEach(actor -> actorScheduler.submitActor(actor, SchedulingHints.ioBound()));
+    stoppingSchedulers = true;
+    final var actors = schedulerActors();
+    final var allClosed =
+        new AllCompletedFutureConsumer<Void>(actors.size(), this::onSchedulersStopped);
+    for (final var scheduler : actors) {
+      actor.runOnCompletionBlockingCurrentPhase(scheduler.closeAsync(), allClosed);
+    }
+  }
+
+  private void onSchedulersStopped(final @Nullable Throwable error) {
+    if (error != null) {
+      LOG.error("Failed to close checkpoint scheduling actors", error);
+    }
+    closeMeterRegistries();
+    tenantSchedulers.clear();
+    stoppingSchedulers = false;
+    if (!isActorClosed()) {
+      reconcileSchedulers();
+    }
   }
 
   /** All physical tenants' scheduling actors, in configuration order. */
@@ -211,22 +231,6 @@ public class CheckpointSchedulingService extends Actor implements ClusterMembers
 
   private void closeMeterRegistries() {
     tenantSchedulers.forEach(schedulers -> MicrometerUtil.close(schedulers.meterRegistry()));
-  }
-
-  private boolean shouldStartSchedulers() {
-    final var localMemberId = membershipService.getLocalMember().id();
-    return membershipService.getMembers().stream()
-        .min(Comparator.comparing(Member::id, MemberId::compareTo))
-        .map(lowestMember -> lowestMember.id().equals(localMemberId))
-        .orElse(false);
-  }
-
-  private boolean shouldStopSchedulers() {
-    final var localMemberId = membershipService.getLocalMember().id();
-    return membershipService.getMembers().stream()
-        .min(Comparator.comparing(Member::id, MemberId::compareTo))
-        .map(lowestMember -> !lowestMember.id().equals(localMemberId))
-        .orElse(false);
   }
 
   private boolean shouldRegisterRetentionJob(final BackupCfg backupCfg) {
