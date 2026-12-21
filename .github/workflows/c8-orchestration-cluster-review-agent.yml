@@ -108,7 +108,7 @@ jobs:
 
       - name: Install Claude Code CLI
         run: |
-          npm install -g @anthropic-ai/claude-code@2.1.156
+          npm install -g @anthropic-ai/claude-code@2.1.352
           claude --version
 
       # Nothing the agent can read may grant write access -- the same boundary

@@ -183,7 +183,7 @@ jobs:
 
       - name: Install Claude Code CLI
         run: |
-          npm install -g @anthropic-ai/claude-code@2.1.156
+          npm install -g @anthropic-ai/claude-code@2.1.352
           claude --version
 
       - name: Stage the workspace manifest and agent manual
