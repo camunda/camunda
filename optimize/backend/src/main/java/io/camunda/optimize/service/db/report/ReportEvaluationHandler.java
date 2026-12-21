@@ -222,6 +222,7 @@ public abstract class ReportEvaluationHandler {
       if (processReportData.isAgenticControlReport()
           || processReportData.isBusinessValueReport()
           || processReportData.isAgentInsightsReport()) {
+        requireUser(reportEvaluationInfo);
         final List<ReportDataDefinitionDto> scopedDefinitions =
             Optional.ofNullable(reportEvaluationInfo.getAdditionalFilters())
                 .map(AdditionalProcessReportEvaluationFilterDto::getDefinitions)
@@ -260,6 +261,7 @@ public abstract class ReportEvaluationHandler {
           processReportData.setDefinitions(allFullyImportedProcessDefinitions());
         }
       } else if (processReportData.isManagementReport()) {
+        requireUser(reportEvaluationInfo);
         processReportData.setDefinitions(allFullyImportedProcessDefinitions());
       } else if (processReportData.isInstantPreviewReport()
           && !reportEvaluationInfo.isSharedReport()) {
@@ -294,6 +296,16 @@ public abstract class ReportEvaluationHandler {
         .map(ProcessDefinitionOptimizeDto.class::cast)
         .map(ProcessDefinitionOptimizeDto::getBpmn20Xml)
         .ifPresent(xml -> processReportData.getConfiguration().setXml(xml));
+  }
+
+  /**
+   * System-generated reports span every definition the user can see, so they are evaluated for a
+   * user only: without one (shares, public API exports) the evaluation is rejected.
+   */
+  private static void requireUser(final ReportEvaluationInfo reportEvaluationInfo) {
+    if (reportEvaluationInfo.getUserId() == null) {
+      throw new ForbiddenException("userId is null");
+    }
   }
 
   private List<ReportDataDefinitionDto> allFullyImportedProcessDefinitions() {

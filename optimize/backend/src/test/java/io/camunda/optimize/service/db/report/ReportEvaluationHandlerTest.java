@@ -366,6 +366,20 @@ class ReportEvaluationHandlerTest {
   }
 
   @ParameterizedTest(name = "{0}")
+  @MethodSource("seededSystemReports")
+  void shouldRejectSystemReportEvaluatedWithoutUser(
+      final String flavor, final ProcessReportDataDto reportData) {
+    // given an evaluation without a user, as for a share or a public API export
+    final ReportEvaluationInfo withoutUser =
+        ReportEvaluationInfo.builder(new SingleProcessReportDefinitionRequestDto(reportData))
+            .build();
+
+    // when + then
+    assertThatThrownBy(() -> underTest.evaluateReport(withoutUser))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
+  @ParameterizedTest(name = "{0}")
   @MethodSource("processScopedSystemReports")
   void shouldLeaveDefinitionsEmptyWhenSelectedProcessIsUnknown(
       final String flavor, final ProcessReportDataDto reportData) {
