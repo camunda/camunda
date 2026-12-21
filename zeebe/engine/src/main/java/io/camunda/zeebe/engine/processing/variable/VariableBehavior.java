@@ -14,7 +14,6 @@ import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.state.immutable.ElementInstanceState;
 import io.camunda.zeebe.engine.state.immutable.VariableState;
-import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.variable.DocumentEntry;
 import io.camunda.zeebe.engine.state.variable.IndexedDocument;
 import io.camunda.zeebe.engine.state.variable.VariableInstance;
@@ -43,8 +42,14 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class VariableBehavior {
 
+  private static final long NO_STAMPED_SCOPE = -1L;
+
   private final VariableState variableState;
   private final ElementInstanceState elementInstanceState;
+
+  /** The scope whose type {@link #variableRecord} carries; reset at the start of each call. */
+  private long stampedScopeKey = NO_STAMPED_SCOPE;
+
   private final StateWriter stateWriter;
   private final BpmnConditionalBehavior conditionalBehavior;
   private final KeyGenerator keyGenerator;
@@ -155,9 +160,9 @@ public final class VariableBehavior {
     if (indexedDocument.isEmpty()) {
       return;
     }
+    stampedScopeKey = NO_STAMPED_SCOPE;
     variableRecord
         .setScopeKey(scopeKey)
-        .setScopeBpmnElementType(scopeBpmnElementType(scopeKey))
         .setProcessDefinitionKey(processDefinitionKey)
         .setProcessInstanceKey(processInstanceKey)
         .setRootProcessInstanceKey(rootProcessInstanceKey)
@@ -338,6 +343,7 @@ public final class VariableBehavior {
     long parentScope;
     final List<VariableEvent> variableEvents = new ArrayList<>();
 
+    stampedScopeKey = NO_STAMPED_SCOPE;
     variableRecord
         .setProcessDefinitionKey(processDefinitionKey)
         .setProcessInstanceKey(processInstanceKey)
@@ -349,9 +355,7 @@ public final class VariableBehavior {
     while ((parentScope = variableState.getParentScopeKey(currentScope)) > 0) {
       final Iterator<DocumentEntry> entryIterator = indexedDocument.iterator();
 
-      variableRecord
-          .setScopeKey(currentScope)
-          .setScopeBpmnElementType(scopeBpmnElementType(currentScope));
+      variableRecord.setScopeKey(currentScope);
       while (entryIterator.hasNext()) {
         final DocumentEntry entry = entryIterator.next();
         final VariableInstance variableInstance =
@@ -364,6 +368,7 @@ public final class VariableBehavior {
         final boolean valueChanged = !variableInstance.getValue().equals(entry.getValue());
         if (valueChanged) {
           applyEntryToRecord(entry);
+          stampScopeType(variableRecord);
           stateWriter.appendFollowUpEvent(
               variableInstance.getKey(), VariableIntent.UPDATED, variableRecord);
           variableEvents.add(
@@ -386,9 +391,7 @@ public final class VariableBehavior {
       currentScope = parentScope;
     }
 
-    variableRecord
-        .setScopeKey(currentScope)
-        .setScopeBpmnElementType(scopeBpmnElementType(currentScope));
+    variableRecord.setScopeKey(currentScope);
     // For the remaining entries in the document, we create new variables in the parent scope
     for (final DocumentEntry entry : indexedDocument) {
       applyEntryToRecord(entry);
@@ -465,9 +468,9 @@ public final class VariableBehavior {
       final int valueLength,
       final VariableSourceRecord source) {
 
+    stampedScopeKey = NO_STAMPED_SCOPE;
     variableRecord
         .setScopeKey(scopeKey)
-        .setScopeBpmnElementType(scopeBpmnElementType(scopeKey))
         .setProcessDefinitionKey(processDefinitionKey)
         .setProcessInstanceKey(processInstanceKey)
         .setRootProcessInstanceKey(rootProcessInstanceKey)
@@ -490,11 +493,13 @@ public final class VariableBehavior {
         variableState.getVariableInstanceLocal(record.getScopeKey(), record.getNameBuffer());
     if (variableInstance == null) {
       final long key = keyGenerator.nextKey();
+      stampScopeType(record);
       stateWriter.appendFollowUpEvent(key, VariableIntent.CREATED, record);
       event =
           Optional.of(
               new VariableEvent(record.getScopeKey(), VariableIntent.CREATED, record.getName()));
     } else if (!variableInstance.getValue().equals(record.getValueBuffer())) {
+      stampScopeType(record);
       stateWriter.appendFollowUpEvent(variableInstance.getKey(), VariableIntent.UPDATED, record);
       event =
           Optional.of(
@@ -504,9 +509,18 @@ public final class VariableBehavior {
     return event;
   }
 
-  private BpmnElementType scopeBpmnElementType(final long scopeKey) {
-    final ElementInstance scope = elementInstanceState.getInstance(scopeKey);
-    return scope == null ? BpmnElementType.UNSPECIFIED : scope.getValue().getBpmnElementType();
+  /**
+   * Sets the BPMN element type of the record's scope just before a record is written, so scopes
+   * that write no record cost no lookup. The type is looked up once per scope within one call.
+   */
+  private void stampScopeType(final VariableRecord record) {
+    final long scopeKey = record.getScopeKey();
+    if (scopeKey == stampedScopeKey) {
+      return;
+    }
+    final BpmnElementType type = elementInstanceState.getInstanceBpmnElementType(scopeKey);
+    record.setScopeBpmnElementType(type == null ? BpmnElementType.UNSPECIFIED : type);
+    stampedScopeKey = scopeKey;
   }
 
   private void applyEntryToRecord(final DocumentEntry entry) {
