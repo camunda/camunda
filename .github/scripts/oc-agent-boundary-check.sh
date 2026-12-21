@@ -123,7 +123,39 @@ if [ ! -s /etc/oc-agent/claude-settings.json ] || [ ! -d /etc/oc-agent/cwd ] \
   problem "the Claude Code tool hook is not in place"
 fi
 
+# 7. Claude Code's own process reaches the model endpoint through the egress
+#    proxy and nothing else: no other host, no direct connection, no DNS, and
+#    neither the resolver's sockets nor Docker's (oc-agent-netns).
+in_claude_ns() { sudo -n "$bin/oc-agent-netns" -- "$@"; }
+if [ ! -x "$bin/oc-agent-netns" ]; then
+  problem "the launcher that limits Claude Code's network is missing"
+else
+  code=$(in_claude_ns curl -sS -m 30 -o /dev/null -w '%{http_code}' https://api.anthropic.com/v1/models 2>/dev/null)
+  if ! [[ "$code" =~ ^[1-5][0-9][0-9]$ ]]; then
+    problem "Claude Code cannot reach the model endpoint through the egress proxy"
+  fi
+  if in_claude_ns curl -sS -m 10 -o /dev/null https://github.com 2>/dev/null; then
+    problem "Claude Code reaches github.com"
+  fi
+  if in_claude_ns curl --noproxy '*' -sS -m 10 -o /dev/null https://api.anthropic.com 2>/dev/null; then
+    problem "Claude Code connects without the egress proxy"
+  fi
+  if in_claude_ns getent hosts github.com >/dev/null 2>&1; then
+    problem "Claude Code resolves host names"
+  fi
+  for target in 1.1.1.1/443 8.8.8.8/53 2606:4700:4700::1111/443 169.254.169.254/80 168.63.129.16/80; do
+    if in_claude_ns timeout 10 bash -c 'exec 3<>"/dev/tcp/${1%/*}/${1##*/}"' _ "$target" 2>/dev/null; then
+      problem "Claude Code connects to ${target%/*}"
+    fi
+  done
+  for sock in /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket /run/docker.sock; do
+    if [ -S "$sock" ] && in_claude_ns test -S "$sock"; then
+      problem "Claude Code can reach ${sock}"
+    fi
+  done
+fi
+
 if [ "$fail" -eq 0 ]; then
-  echo "Agent credential boundary: no OIDC token, no credential in the environment or git config, sandbox closed."
+  echo "Agent credential boundary: no OIDC token, no credential in the environment or git config, sandbox closed, Claude Code's network limited to the model endpoint."
 fi
 exit "$fail"

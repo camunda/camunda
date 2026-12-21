@@ -367,10 +367,12 @@ jobs:
             "Edit(//**/CLAUDE.local.md)" "Write(//**/CLAUDE.local.md)"
             "Edit(//**/.git/**)" "Write(//**/.git/**)" "Edit(//**/.git)" "Write(//**/.git)"
           )
+          # Claude Code reaches the model endpoint and no other host (oc-agent-netns).
           cd /etc/oc-agent/cwd
           # The transcript stays on this runner: job logs and artifacts are public.
           install -m 600 /dev/null /tmp/flaky-agent-output.md
           timeout $(( deadline - $(date -u +%s) )) \
+            sudo -n -E /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
             claude -p "$prompt" \
               --tools Read,Edit,Write,Bash \
               --permission-mode dontAsk \

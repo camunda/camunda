@@ -1,0 +1,165 @@
+"""Tests for the egress proxy and bridge that limit Claude Code's network.
+
+The proxy's request handling is driven over a socket pair, with the upstream
+connection replaced by a local echo server, so no test leaves the machine.
+"""
+
+import importlib.util
+import socket
+import threading
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parent
+ALLOW = frozenset({"api.anthropic.com"})
+
+
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / file)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+proxy = load("oc_agent_egress_proxy", "oc-agent-egress-proxy.py")
+bridge = load("oc_agent_egress_bridge", "oc-agent-egress-bridge.py")
+
+
+def echo_server(family=socket.AF_INET, path=None):
+    server = socket.socket(family, socket.SOCK_STREAM)
+    server.bind(path if path else ("127.0.0.1", 0))
+    server.listen(4)
+
+    def serve():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            with conn:
+                while data := conn.recv(4096):
+                    conn.sendall(b"echo:" + data)
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server
+
+
+def recv_head(sock):
+    head = b""
+    while b"\r\n\r\n" not in head:
+        data = sock.recv(4096)
+        if not data:
+            break
+        head += data
+    return head
+
+
+def run_handle(request, connect):
+    client, server_side = socket.socketpair()
+    worker = threading.Thread(target=proxy.handle, args=(server_side, ALLOW, connect), daemon=True)
+    worker.start()
+    client.sendall(request)
+    return client, worker
+
+
+@pytest.mark.parametrize("line", [
+    "CONNECT api.anthropic.com:443 HTTP/1.1",
+    "CONNECT API.Anthropic.com:443 HTTP/1.0",
+])
+def test_the_model_endpoint_is_tunnelled(line):
+    assert proxy.target_of(f"{line}\r\nHost: x\r\n\r\n".encode(), ALLOW) == ("api.anthropic.com", 443)
+
+
+@pytest.mark.parametrize("line", [
+    "CONNECT github.com:443 HTTP/1.1",
+    "CONNECT api.anthropic.com:80 HTTP/1.1",
+    "CONNECT api.anthropic.com HTTP/1.1",
+    "CONNECT api.anthropic.com.evil.example:443 HTTP/1.1",
+    "CONNECT 160.79.104.10:443 HTTP/1.1",
+    "CONNECT [::1]:443 HTTP/1.1",
+    "GET http://api.anthropic.com/ HTTP/1.1",
+    "CONNECT api.anthropic.com:443",
+    "CONNECT api.anthropic.com:443 SPDY/3",
+])
+def test_anything_else_is_refused(line):
+    assert proxy.target_of(f"{line}\r\n\r\n".encode(), ALLOW) is None
+
+
+def test_a_tunnel_carries_bytes_both_ways():
+    upstream = echo_server()
+    port = upstream.getsockname()[1]
+    seen = []
+
+    def connect(target, timeout):
+        seen.append(target)
+        return socket.create_connection(("127.0.0.1", port), timeout=timeout)
+
+    client, worker = run_handle(b"CONNECT api.anthropic.com:443 HTTP/1.1\r\n\r\nearly", connect)
+    assert recv_head(client).startswith(b"HTTP/1.1 200")
+    assert client.recv(4096) == b"echo:early"
+    client.sendall(b"hello")
+    assert client.recv(4096) == b"echo:hello"
+    client.close()
+    worker.join(5)
+    upstream.close()
+    assert seen == [("api.anthropic.com", 443)]
+
+
+def test_a_refused_host_is_never_connected_to(capsys):
+    def connect(target, timeout):
+        raise AssertionError(f"connected to {target}")
+
+    client, worker = run_handle(b"CONNECT github.com:443 HTTP/1.1\r\n\r\n", connect)
+    assert recv_head(client).startswith(b"HTTP/1.1 403")
+    worker.join(5)
+    assert "refused CONNECT github.com:443" in capsys.readouterr().err
+
+
+def test_an_unreachable_endpoint_is_a_bad_gateway():
+    def connect(target, timeout):
+        raise OSError("unreachable")
+
+    client, worker = run_handle(b"CONNECT api.anthropic.com:443 HTTP/1.1\r\n\r\n", connect)
+    assert recv_head(client).startswith(b"HTTP/1.1 502")
+    worker.join(5)
+
+
+def test_an_oversized_request_head_is_dropped():
+    def connect(target, timeout):
+        raise AssertionError("connected")
+
+    client, worker = run_handle(b"CONNECT " + b"a" * (proxy.MAX_HEAD + 10), connect)
+    worker.join(5)
+    assert not worker.is_alive()
+    assert client.recv(4096) == b""
+
+
+def test_the_proxy_socket_is_closed_to_other_users(tmp_path):
+    path = str(tmp_path / "proxy.sock")
+    threading.Thread(target=proxy.serve, args=(path, ALLOW), daemon=True).start()
+    for _ in range(100):
+        if Path(path).exists():
+            break
+        threading.Event().wait(0.02)
+    assert Path(path).stat().st_mode & 0o077 == 0
+
+
+def test_the_bridge_forwards_to_the_proxy_socket(tmp_path):
+    path = str(tmp_path / "proxy.sock")
+    upstream = echo_server(socket.AF_UNIX, path)
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def accept_one():
+        conn, _ = server.accept()
+        bridge.handle(conn, path)
+
+    threading.Thread(target=accept_one, daemon=True).start()
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+        client.sendall(b"ping")
+        assert client.recv(4096) == b"echo:ping"
+    server.close()
+    upstream.close()

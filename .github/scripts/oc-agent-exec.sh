@@ -6,8 +6,10 @@
 # iptables refuses DNS for the agent user, but the local resolver also answers
 # over its varlink socket and D-Bus, which iptables never sees. So the command
 # runs in a mount namespace of its own where those sockets are hidden. With
-# --no-network it also gets a network namespace with no interface up; test runs
-# go without it, since the environment they test listens on the host's loopback.
+# --no-network it also gets a network namespace with no interface up. Without
+# it the command runs in the host's network namespace, also when called from
+# Claude Code's own (oc-agent-netns): test runs need the environment they test,
+# which listens on the host's loopback, and iptables holds the agent user there.
 #
 # /usr, /opt and /etc are read-only in that namespace. Hosted images leave
 # directories there writable by everyone, some behind symlinks (the cached JDK
@@ -27,10 +29,11 @@ set -euo pipefail
 
 usage() { echo "usage: oc-agent-exec [--no-network] [--private-tmp] -- <command> [args]..." >&2; exit 2; }
 unshare_args=(--mount --propagation private)
+enter=(nsenter --net=/proc/1/ns/net)
 private_tmp=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --no-network) unshare_args+=(--net) ;;
+    --no-network) unshare_args+=(--net); enter=() ;;
     --private-tmp) private_tmp=1 ;;
     --) shift; break ;;
     *) break ;;
@@ -41,7 +44,7 @@ done
 [ "$(id -u)" = 0 ] || { echo "oc-agent-exec: must run as root, through sudo" >&2; exit 1; }
 
 # shellcheck disable=SC2016 # expanded by the inner shell
-exec unshare "${unshare_args[@]}" -- /bin/bash -c '
+exec "${enter[@]}" unshare "${unshare_args[@]}" -- /bin/bash -c '
   if [ "$0" = 1 ]; then
     for spec in /tmp:2g:100k /var/tmp:256m:10k /dev/shm:1g:10k; do
       IFS=: read -r dir size inodes <<< "$spec"

@@ -264,10 +264,13 @@ jobs:
             "Edit(/${suite_dir}/v2-stateless-tests/request-validation-test-generator/**)"
             "Write(/${suite_dir}/v2-stateless-tests/request-validation-test-generator/**)"
           )
+          # Claude Code reaches the model endpoint and no other host (oc-agent-netns).
           cd /etc/oc-agent/cwd
           claude_rc=0
           # The transcript stays on this runner: job logs and artifacts are public.
           install -m 600 /dev/null /tmp/claude-review-response.md
+          # shellcheck disable=SC2024 # this user writes the transcript, not root
+          sudo -n -E /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
           claude -p "$prompt" \
             --tools Read,Edit,Write,Bash \
             --permission-mode dontAsk \

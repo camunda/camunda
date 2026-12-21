@@ -14,6 +14,10 @@
 # The agent user has no credential, cannot read the runner user's home or
 # processes, cannot write to the workspace, and can reach nothing but loopback.
 #
+# Claude Code itself starts through oc-agent-netns, in a network namespace
+# whose only way out is the egress proxy started here: it tunnels to the model
+# endpoint and refuses every other host.
+#
 # Claude Code starts with --settings /etc/oc-agent/claude-settings.json, whose
 # hook (oc-agent-tool-hook) refuses shell syntax the runner's shell would act
 # on, and from /etc/oc-agent/cwd, a directory the agent cannot write.
@@ -66,6 +70,9 @@ sudo install -o root -g root -m 755 "$scripts/oc-agent-kill.sh" "$bin/oc-agent-k
 sudo install -o root -g root -m 755 "$scripts/oc-agent-git.sh" "$bin/agent-git"
 sudo install -o root -g root -m 755 "$scripts/oc-agent-tool-hook.py" "$bin/oc-agent-tool-hook"
 sudo install -o root -g root -m 755 "$scripts/oc-agent-copy-regular.py" "$bin/oc-agent-copy-regular"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-netns.sh" "$bin/oc-agent-netns"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-egress-proxy.py" "$bin/oc-agent-egress-proxy"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-egress-bridge.py" "$bin/oc-agent-egress-bridge"
 # Later steps, Claude Code's included, find the wrappers here before anything else.
 [ -z "${GITHUB_PATH:-}" ] || echo "$bin" >> "$GITHUB_PATH"
 
@@ -93,7 +100,10 @@ for dir in "${protected[@]}"; do
 done | sudo tee /etc/oc-agent/protected >/dev/null
 
 sudo install -d -m 755 /etc/oc-agent/cwd
-jq -n '{hooks: {PreToolUse: [{matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
+# Without telemetry, error reports and update checks, the model endpoint is the
+# only host Claude Code needs, so it is the only one the egress proxy allows.
+jq -n '{env: {CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1"},
+        hooks: {PreToolUse: [{matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
                               hooks: [{type: "command", command: "/usr/libexec/oc-agent/oc-agent-tool-hook"}]}]}}' \
   | sudo tee /etc/oc-agent/claude-settings.json >/dev/null
 
@@ -120,6 +130,20 @@ for ipt in iptables ip6tables; do
     sudo "$ipt" -I OUTPUT 1 -m owner --uid-owner agent -j AGENT_OUT
   fi
 done
+
+# Only root can reach the proxy's socket. Its log, which names refused hosts,
+# stays on the runner.
+egress=/run/oc-agent-egress
+sudo install -d -o root -g root -m 700 "$egress"
+if ! sudo test -S "$egress/proxy.sock"; then
+  sudo setsid -f /bin/sh -c 'exec /usr/bin/python3 -I "$1" "$2/proxy.sock" api.anthropic.com >>"$2/proxy.log" 2>&1' \
+    _ "$bin/oc-agent-egress-proxy" "$egress" </dev/null
+  for _ in $(seq 50); do
+    sudo test -S "$egress/proxy.sock" && break
+    sleep 0.1
+  done
+  sudo test -S "$egress/proxy.sock" || { echo "::error::the egress proxy did not start"; exit 1; }
+fi
 
 if sudo -n "$bin/oc-agent-exec" -- env -i PATH=/usr/bin:/bin curl -sS -m 10 -o /dev/null https://github.com 2>/dev/null; then
   echo "::error::the agent user can still reach the network"
