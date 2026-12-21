@@ -107,7 +107,7 @@ public class ProcessOverviewRepositoryOS implements ProcessOverviewRepository {
   public void updateProcessDigestResults(
       final String processDefKey, final ProcessDigestDto processDigestDto) {
     final Map<String, Object> params =
-        Map.of("kpiReportResults", processDigestDto.getKpiReportResults());
+        Map.<String, Object>of("kpiReportResults", processDigestDto.getKpiReportResults());
     final UpdateRequest.Builder<Void, ProcessOverviewDto> requestBuilder =
         new UpdateRequest.Builder<Void, ProcessOverviewDto>()
             .index(indexNameService.getOptimizeIndexAliasForIndex(PROCESS_OVERVIEW_INDEX_NAME))
@@ -129,7 +129,7 @@ public class ProcessOverviewRepositoryOS implements ProcessOverviewRepository {
       final String ownerId,
       final ProcessOverviewDto processOverviewDto) {
     final Map<String, Object> params =
-        Map.of(
+        Map.<String, Object>of(
             "owner", ownerId,
             "processDefinitionKey", processDefinitionKey);
     final UpdateRequest.Builder<ProcessOverviewDto, ProcessOverviewDto> requestBuilder =

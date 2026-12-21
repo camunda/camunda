@@ -149,7 +149,7 @@ final class ExporterConfigurationTest {
   @Test
   void shouldNotExposeArgValueInExceptionForInvalidValue() {
     // given
-    final Map<String, Object> args = Map.of("port", "s3cr3t-password");
+    final Map<String, Object> args = Map.<String, Object>of("port", "s3cr3t-password");
 
     // when / then
     assertThatCode(() -> ExporterConfiguration.fromArgs(PortConfig.class, args))
@@ -162,7 +162,7 @@ final class ExporterConfigurationTest {
   @Test
   void shouldNotExposeArgValueInExceptionForScalarSuppliedForObject() {
     // given
-    final Map<String, Object> args = Map.of("index", "s3cr3t-password");
+    final Map<String, Object> args = Map.<String, Object>of("index", "s3cr3t-password");
 
     // when / then
     assertThatCode(() -> ExporterConfiguration.fromArgs(ObjectConfig.class, args))

@@ -78,7 +78,7 @@ public class UpdatePartitionDistributionTransformer implements ConfigurationChan
   private Either<Exception, List<Phase>> phases(
       final CurrentClusterConfiguration configuration, final ZoneAwareConfig zoneAwareConfig) {
     final List<GlobalChangeOperation> persistConfig =
-        List.of(
+        List.<GlobalChangeOperation>of(
             new UpdatePartitionDistributorConfigOperation(
                 ClusterConfigurationCoordinatorSupplier.from(() -> configuration)
                     .getDefaultCoordinator(),

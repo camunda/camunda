@@ -30,7 +30,7 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
   @Test
   public void shouldReturnEmptyResultWhenByErrorAggregationMissing() {
     // given
-    final Map<String, AggregationResult> input = Map.of();
+    final Map<String, AggregationResult> input = Map.<String, AggregationResult>of();
 
     // when
     final IncidentProcessInstanceStatisticsByErrorAggregationResult result =

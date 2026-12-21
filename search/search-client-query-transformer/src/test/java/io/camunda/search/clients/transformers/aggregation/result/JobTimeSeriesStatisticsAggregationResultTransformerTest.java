@@ -31,7 +31,7 @@ public class JobTimeSeriesStatisticsAggregationResultTransformerTest {
   @Test
   public void shouldReturnEmptyListWhenAggregationsEmpty() {
     // given
-    final Map<String, AggregationResult> input = Map.of();
+    final Map<String, AggregationResult> input = Map.<String, AggregationResult>of();
 
     // when
     final var result = transformer.apply(input);

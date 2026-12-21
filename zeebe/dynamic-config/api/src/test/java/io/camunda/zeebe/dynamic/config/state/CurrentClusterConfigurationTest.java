@@ -385,7 +385,8 @@ class CurrentClusterConfigurationTest {
     @Test
     void shouldDelegatePhasedChangeStateMerge() {
       // given — same plan id, this at phase 0, other at phase 1
-      final List<Phase> phases = List.of(new GlobalPhase(List.of()), new GlobalPhase(List.of()));
+      final List<Phase> phases =
+          List.<Phase>of(new GlobalPhase(List.of()), new GlobalPhase(List.of()));
       final var atPhase0 = PhasedChangeState.empty().initPlan(phases);
       final var atPhase1 = atPhase0.withAdvancedPlan(atPhase0.onlyPending().withNextPhase());
       final var left = config(global(1, Map.of()), Map.of(), atPhase0);

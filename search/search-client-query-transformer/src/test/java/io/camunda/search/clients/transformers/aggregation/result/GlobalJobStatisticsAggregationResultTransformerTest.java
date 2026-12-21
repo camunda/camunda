@@ -30,7 +30,7 @@ public class GlobalJobStatisticsAggregationResultTransformerTest {
   @Test
   public void shouldReturnZeroCountsWhenAggregationsEmpty() {
     // given
-    final Map<String, AggregationResult> input = Map.of();
+    final Map<String, AggregationResult> input = Map.<String, AggregationResult>of();
 
     // when
     final var result = transformer.apply(input);

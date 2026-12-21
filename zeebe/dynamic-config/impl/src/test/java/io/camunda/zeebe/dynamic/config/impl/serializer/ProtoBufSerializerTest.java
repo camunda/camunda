@@ -558,7 +558,7 @@ final class ProtoBufSerializerTest {
   void shouldEncodeAndDecodeTopologyChangeResponse() {
     // given
     final List<ClusterConfigurationChangeOperation> plannedChanges =
-        List.of(
+        List.<ClusterConfigurationChangeOperation>of(
             new MemberLeaveOperation(MemberId.from("1")),
             new PartitionJoinOperation(MemberId.from("2"), 1, 2, true),
             new ModeChangeOperation(MemberId.from("2"), Mode.RECOVERING),
@@ -572,7 +572,7 @@ final class ProtoBufSerializerTest {
                 1,
                 new PartitionRestore(new TreeSet<>(List.of(1L, 2L)), OptionalLong.of(150L))));
     final List<Phase> phases =
-        List.of(
+        List.<Phase>of(
             new GlobalPhase(List.of(new MemberLeaveOperation(MemberId.from("1")))),
             PartitionGroupPhase.sequential(
                 Map.of(

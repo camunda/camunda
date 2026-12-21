@@ -130,7 +130,7 @@ class DecisionInstanceSearchClientBasedQueryExecutorTest {
     // And our search client returns stuff
     final SearchQueryResponse<io.camunda.webapps.schema.entities.dmn.DecisionInstanceEntity>
         decisionInstanceEntityResponse =
-            SearchQueryResponse.of(
+            SearchQueryResponse.<io.camunda.webapps.schema.entities.dmn.DecisionInstanceEntity>of(
                 b ->
                     b.hits(
                         List.of(

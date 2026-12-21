@@ -257,7 +257,7 @@ final class ClusterApiUtilsTest {
     final var tenantAOperation = new DeleteHistoryOperation(member(1));
     final var tenantBOperation = new DeleteHistoryOperation(member(2));
     final List<Phase> phases =
-        List.of(
+        List.<Phase>of(
             new GlobalPhase(List.of(globalOperation)),
             PartitionGroupPhase.sequential(
                 Map.of(
@@ -1326,7 +1326,7 @@ final class ClusterApiUtilsTest {
     graphBuilder.add(new PartitionJoinOperation(member1, 2, 1, true), Set.of(join1Id));
     final var groupGraph = graphBuilder.build();
     final List<Phase> phases =
-        List.of(
+        List.<Phase>of(
             new GlobalPhase(List.of(new MemberJoinOperation(member1))),
             new PartitionGroupPhase(Map.of(CurrentClusterConfiguration.DEFAULT_GROUP, groupGraph)),
             new GlobalPhase(
@@ -1475,7 +1475,7 @@ final class ClusterApiUtilsTest {
     // given
     final var memberId1 = member(1);
     final List<Phase> phases =
-        List.of(
+        List.<Phase>of(
             PartitionGroupPhase.sequential(
                 Map.of("default", List.of(new PartitionJoinOperation(memberId1, 1, 3, true)))),
             new GlobalPhase(List.of(new MemberLeaveOperation(memberId1))));
@@ -1516,7 +1516,7 @@ final class ClusterApiUtilsTest {
             .startGraphConfigurationChange(graphBuilder.build())
             .completeOperation(joinId, UnaryOperator.identity());
     final List<Phase> phases =
-        List.of(
+        List.<Phase>of(
             new PartitionGroupPhase(
                 Map.of("tenant-a", tenantGroup.pendingChanges().orElseThrow().graph())),
             new GlobalPhase(List.of(new MemberLeaveOperation(memberId1))));
@@ -1571,7 +1571,7 @@ final class ClusterApiUtilsTest {
   void shouldReturn404WhenChangeIdIsUnknown() {
     // given
     final List<Phase> phases =
-        List.of(new GlobalPhase(List.of(new MemberJoinOperation(member(1)))));
+        List.<Phase>of(new GlobalPhase(List.of(new MemberJoinOperation(member(1)))));
     final var config =
         configWithPhasedChangeState(
             new PhasedChangeState(

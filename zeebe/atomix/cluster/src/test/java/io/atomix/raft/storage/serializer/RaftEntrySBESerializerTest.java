@@ -151,7 +151,7 @@ public class RaftEntrySBESerializerTest {
   public void shouldCalculateActualConfigurationEntrySize() {
     // given
     final Set<RaftMember> members =
-        Set.of(
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(
                 MemberId.from("222"), Type.PASSIVE, Instant.ofEpochMilli(123457L)),
@@ -231,7 +231,7 @@ public class RaftEntrySBESerializerTest {
   public void shouldWriteConfigurationEntry() {
     // given
     final Set<RaftMember> members =
-        Set.of(
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(MemberId.from("2"), Type.PASSIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(
@@ -255,7 +255,7 @@ public class RaftEntrySBESerializerTest {
     // given
     final int offset = 10;
     final Set<RaftMember> members =
-        Set.of(
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(MemberId.from("2"), Type.PASSIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(
@@ -279,12 +279,12 @@ public class RaftEntrySBESerializerTest {
   public void shouldWriteConfigurationEntryWithChangedMembers() {
     // given
     final Set<RaftMember> oldMembers =
-        Set.of(
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("3"), Type.ACTIVE, Instant.ofEpochMilli(123458L)));
     final Set<RaftMember> newMembers =
-        Set.of(
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("3"), Type.ACTIVE, Instant.ofEpochMilli(123458L)),
@@ -309,13 +309,13 @@ public class RaftEntrySBESerializerTest {
   public void shouldCalculateActualConfigurationEntrySizeWithOldAndNewMembers() {
     // given
     final Set<RaftMember> oldMembers =
-        Set.of(
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(MemberId.from("2"), Type.PASSIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("3"), Type.PASSIVE, Instant.ofEpochMilli(123457L)));
 
     final Set<RaftMember> newMembers =
-        Set.of(
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("3"), Type.ACTIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("4"), Type.ACTIVE, Instant.ofEpochMilli(123457L)),

@@ -186,7 +186,7 @@ public class ElasticsearchBatchOperationUpdateRepository extends ElasticsearchRe
 
   private BulkOperation createUpdateOperation(final DocumentUpdate update) {
     final Map<String, Object> params =
-        Map.of(
+        Map.<String, Object>of(
             OPERATIONS_FINISHED_COUNT,
             update.finishedOperationsCount(),
             OPERATIONS_FAILED_COUNT,

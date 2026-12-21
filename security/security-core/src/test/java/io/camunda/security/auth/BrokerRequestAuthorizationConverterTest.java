@@ -100,7 +100,7 @@ public class BrokerRequestAuthorizationConverterTest {
   @Test
   void shouldContainTokenClaims() {
     // given
-    final Map<String, Object> claims = Map.of("sub", "foo");
+    final Map<String, Object> claims = Map.<String, Object>of("sub", "foo");
     final var authentication = CamundaAuthentication.of(b -> b.claims(claims));
     final var converter =
         new BrokerRequestAuthorizationConverter(EngineSecurityConfigurations.defaultConfig());

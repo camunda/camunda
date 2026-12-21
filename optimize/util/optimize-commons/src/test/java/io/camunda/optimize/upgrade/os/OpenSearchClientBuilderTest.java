@@ -144,7 +144,8 @@ class OpenSearchClientBuilderTest {
     final var host = new DatabaseConnectionNodeConfiguration();
     host.setHost("localhost");
     host.setHttpPort(9876);
-    final Map<String, PluginConfiguration> pluginConfigurations = Map.of();
+    final Map<String, PluginConfiguration> pluginConfigurations =
+        Map.<String, PluginConfiguration>of();
 
     Mockito.when(config.getOpenSearchConfiguration()).thenReturn(osConfig);
     Mockito.when(osConfig.getInterceptorPlugins()).thenReturn(pluginConfigurations);
@@ -224,7 +225,8 @@ class OpenSearchClientBuilderTest {
     host.setHttpPort(9876);
     final ProxyConfiguration proxyConfig =
         new ProxyConfiguration(true, "localhost", 8090, false, null, null);
-    final Map<String, PluginConfiguration> pluginConfigurations = Map.of();
+    final Map<String, PluginConfiguration> pluginConfigurations =
+        Map.<String, PluginConfiguration>of();
 
     Mockito.when(config.getOpenSearchConfiguration()).thenReturn(osConfig);
     Mockito.when(osConfig.getInterceptorPlugins()).thenReturn(pluginConfigurations);
@@ -265,7 +267,8 @@ class OpenSearchClientBuilderTest {
     host.setHttpPort(9876);
     final ProxyConfiguration proxyConfig =
         new ProxyConfiguration(true, "localhost", 8090, false, "proxyUser", "proxyPass");
-    final Map<String, PluginConfiguration> pluginConfigurations = Map.of();
+    final Map<String, PluginConfiguration> pluginConfigurations =
+        Map.<String, PluginConfiguration>of();
 
     Mockito.when(config.getOpenSearchConfiguration()).thenReturn(osConfig);
     Mockito.when(osConfig.getInterceptorPlugins()).thenReturn(pluginConfigurations);
@@ -309,7 +312,8 @@ class OpenSearchClientBuilderTest {
     // Proxy disabled, even though credentials are set - should not add header
     final ProxyConfiguration proxyConfig =
         new ProxyConfiguration(false, "localhost", 8090, false, "proxyUser", "proxyPass");
-    final Map<String, PluginConfiguration> pluginConfigurations = Map.of();
+    final Map<String, PluginConfiguration> pluginConfigurations =
+        Map.<String, PluginConfiguration>of();
 
     Mockito.when(config.getOpenSearchConfiguration()).thenReturn(osConfig);
     Mockito.when(osConfig.getInterceptorPlugins()).thenReturn(pluginConfigurations);

@@ -156,7 +156,7 @@ class SearchClientBasedQueryExecutorTest {
 
     // And our search client returns stuff
     final SearchQueryResponse<ProcessInstanceForListViewEntity> processInstanceEntityResponse =
-        SearchQueryResponse.of(
+        SearchQueryResponse.<ProcessInstanceForListViewEntity>of(
             b ->
                 b.hits(
                     List.of(

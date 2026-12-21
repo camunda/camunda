@@ -53,7 +53,7 @@ final class BrokerAdminServiceImplTest {
   void shouldRestartAnExporterOnThePartitionsOfThePartitionManager() {
     // given
     final var partitionManager = mock(PartitionManager.class);
-    final Map<String, Object> args = Map.of("password", "new");
+    final Map<String, Object> args = Map.<String, Object>of("password", "new");
     when(partitionManager.restartExporter("exporter", args))
         .thenReturn(CompletableActorFuture.completed(null));
     final var service = new BrokerAdminServiceImpl(() -> partitionManager);
