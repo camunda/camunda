@@ -21,6 +21,11 @@ public class LoadTesterApplication {
     application().run(args);
   }
 
+  /**
+   * The application with the listener that logs the effective configuration. The listener has to be
+   * added here, as it reacts to an event that is published before any bean exists, so it cannot be
+   * a bean itself.
+   */
   static SpringApplication application() {
     final var application = new SpringApplication(LoadTesterApplication.class);
     application.addListeners(new EffectiveConfigListener());

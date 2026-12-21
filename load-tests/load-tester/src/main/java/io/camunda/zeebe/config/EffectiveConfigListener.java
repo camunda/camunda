@@ -121,14 +121,27 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
           Duration.class,
           DataSize.class,
           URI.class);
+
+  /**
+   * The text that is printed as it is: letters, digits and a few separators. It has no line break
+   * and no colon or at sign, so the user information of an address does not pass for it.
+   */
   private static final Pattern PLAIN = Pattern.compile("[\\p{L}\\p{N} ._/,<>-]*");
+
   private static final Pattern KEY = Pattern.compile("[A-Za-z0-9._-]+");
   private static final Pattern WORD_BOUNDARY = Pattern.compile("([a-z0-9])([A-Z])");
   private static final int MAX_PORT = 65_535;
   private static final String MASKED = "****";
   private static final String UNSET = "<unset>";
+
+  /** Stands for the value of a setting whose getter threw, which is printed masked. */
   private static final Object UNREADABLE = new Object();
 
+  /**
+   * Logs the effective configuration. A configuration that cannot be described does not stop the
+   * application: it is logged as a warning with the type of the error only, as the message of the
+   * error could hold the value of a setting.
+   */
   @Override
   public void onApplicationEvent(final ApplicationPreparedEvent event) {
     try {
@@ -138,14 +151,25 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     }
   }
 
+  /** Logs that the configuration could not be described, and of which type the error was. */
   void logFailure(final String errorType) {
     LOGGER.warn("Could not describe the effective configuration: {}", errorType);
   }
 
+  /** Logs the description as the one line that holds the configuration. */
   void log(final String description) {
     LOGGER.info("Effective config: {}", description);
   }
 
+  /**
+   * Describes the configuration of the environment as {@code key=value} entries, sorted by key and
+   * separated by a comma. The keys of the load tester start with {@code load-tester.}, those of the
+   * shared client with {@code camunda.client.} and those of a named client with {@code
+   * camunda.clients.<name>.}.
+   *
+   * @param environment the environment of the application that is prepared
+   * @return the entries on one line, without any line break
+   */
   static String describe(final ConfigurableEnvironment environment) {
     final var binder = Binder.get(environment);
     final var entries = new TreeMap<String, String>();
@@ -217,6 +241,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
             });
   }
 
+  /**
+   * The settings of a client that are printed. The authentication method is added to them, as it is
+   * the one setting of the sections that are not printed that is.
+   */
   private static Map<String, String> printedOfClient(final CamundaClientProperties client) {
     final var settings = printed(client);
     Optional.ofNullable(client.getAuth().getMethod())
@@ -243,6 +271,11 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     return settings;
   }
 
+  /**
+   * Adds the settings of the bean to the result, and those of its sections, which are the
+   * properties of a type that {@link #isSection} accepts and the entries of a map of such a type,
+   * named after their key.
+   */
   private static void walk(final Object bean, final String path, final Settings settings) {
     for (final var property : BeanUtils.getPropertyDescriptors(bean.getClass())) {
       final var getter = property.getReadMethod();
@@ -272,6 +305,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     }
   }
 
+  /** Whether a setting of this type is printed: a plain type, or a collection of one. */
   private static boolean isPlain(final ResolvableType type) {
     final var raw = type.resolve(Object.class);
     if (Collection.class.isAssignableFrom(raw)) {
@@ -287,6 +321,11 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
         || PLAIN_TYPES.stream().anyMatch(plain -> plain.isAssignableFrom(type));
   }
 
+  /**
+   * Whether a type holds settings that are walked into: a class of the load tester, or one of the
+   * client in {@link #CLIENT_SECTIONS}. This is what keeps the sections of the client that are not
+   * listed from being printed.
+   */
   private static boolean isSection(final @Nullable Class<?> type) {
     return type != null
         && !type.isEnum()
@@ -294,6 +333,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
             || CLIENT_SECTIONS.contains(type));
   }
 
+  /**
+   * The value of a setting, or {@link #UNREADABLE} when its getter throws, as the getter of a
+   * derived setting can fail on a value that is not valid.
+   */
   private static @Nullable Object read(final Object bean, final Method getter) {
     try {
       return getter.invoke(bean);
@@ -302,6 +345,11 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     }
   }
 
+  /**
+   * The value as it is printed, or empty when the setting is not set. A list is printed as its
+   * entries separated by a comma, or masked as a whole when an entry has a comma of its own, as the
+   * entries could not be told apart.
+   */
   private static Optional<String> render(final String name, final @Nullable Object value) {
     if (value == null) {
       return Optional.empty();
@@ -331,6 +379,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
         });
   }
 
+  /**
+   * Text that is printed as it is when it is plain, and as an address otherwise. The setting of an
+   * address is printed as one even when its value is plain.
+   */
   private static String text(final String name, final String value) {
     final var last = name.substring(name.lastIndexOf('.') + 1);
     if (ADDRESS_SUFFIXES.stream().anyMatch(last::endsWith) || !PLAIN.matcher(value).matches()) {
@@ -339,10 +391,16 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     return value;
   }
 
+  /** The number without an exponent and without trailing zeros, such as {@code 0.0001}. */
   private static String plain(final BigDecimal number) {
     return number.stripTrailingZeros().toPlainString();
   }
 
+  /**
+   * The duration in the largest unit that holds it in whole numbers, such as {@code 90s}, {@code
+   * 2h} or {@code 0ms}. A duration with a fraction of a millisecond is printed in its ISO form, as
+   * the unit would round it.
+   */
   private static String compact(final Duration duration) {
     if (duration.getNano() % 1_000_000 != 0) {
       return duration.toString();
@@ -360,6 +418,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     return millis + "ms";
   }
 
+  /** The name of an enum constant in kebab case, as it is written in a property. */
   private static String kebab(final String name) {
     return WORD_BOUNDARY
         .matcher(name)
@@ -373,6 +432,13 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     return KEY.matcher(name).matches() ? name : MASKED;
   }
 
+  /**
+   * The address as {@code scheme://host[:port]}, with {@code /****} for a path that is not empty or
+   * {@code /}, so that the user information, the path and the query are never printed. The value is
+   * masked when it is not an address with a scheme and a host, when its port is out of range, or
+   * when it has an at sign that is not the one that ends the user information, as such a value
+   * could be read differently by a client.
+   */
   private static String addressWithoutCredentials(final String value) {
     try {
       final var uri = new URI(value.strip());
