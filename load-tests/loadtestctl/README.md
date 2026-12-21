@@ -311,6 +311,24 @@ window ends at a different time, `--reference-end`. The command uses the same
 - The service names and ports are those of 8.8 and later, 8.7 has separate Operate and Tasklist services.
 - Optimize shows `No static resource for request '/'` when its image was built without the frontend (`build-frontend=false`, the dispatch default).
 
+### profile
+
+`loadtestctl profile` profiles the Java process of a pod with [async-profiler](https://github.com/async-profiler/async-profiler) and copies the HTML flame graph to a local directory. It uses the current `kubectl` context and namespace.
+
+```bash
+./loadtestctl profile <pod> [--event cpu|wall|alloc] [--duration <sec>] [--prefix <prefix>] [--output-dir <dir>] [--profiler-options <flags>]
+```
+
+- It copies `asprof` and `libasyncProfiler.so` (async-profiler 4.0, downloaded on demand) into the data directory of the pod, `/usr/local/camunda/data`, or `/usr/local/zeebe/data` on older images. A profiler already on the pod is reused.
+- It profiles the only process whose command contains `java`, for `--duration` seconds (default `100`), and fails if there is none or more than one.
+- `--event` is `cpu` (default), `wall` or `alloc`. `wall` always adds `-t` to split the profile by thread.
+- `--profiler-options` passes [additional async-profiler flags](https://github.com/async-profiler/async-profiler/blob/master/docs/ProfilerOptions.md), split like a shell command line, for example `--profiler-options "--minwidth 0.5 --title 'My title'"`.
+- The report is `<output-dir>/<prefix><event>.html`, by default `profiling/flamegraph-cpu.html`. On success `report=<path>` is printed to stdout; progress goes to stderr. The exit code is `0` on success and `1` on failure.
+- The profiler and the report are removed from the pod afterwards, also when profiling fails. A failed cleanup only logs a warning.
+- Every option can also be set through `LOADTESTCTL_PROFILE_<OPTION>`. The duration and the output directory are also read from `PROFILING_DURATION` and `OUTPUT_DIR`, the variables of the script it replaces.
+
+async-profiler allows one session per JVM and the files on the pod have fixed names, so do not profile the same pod twice at the same time.
+
 ## Development
 
 ### Test
