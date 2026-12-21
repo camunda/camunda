@@ -301,7 +301,7 @@ jobs:
       - name: Install Claude Code CLI
         if: ${{ steps.need.outputs.agent == 'true' }}
         run: |
-          npm install -g @anthropic-ai/claude-code@2.1.156
+          npm install -g @anthropic-ai/claude-code@2.1.352
           claude --version
 
       # Fails the job if it can reach a credential the agent must not have
