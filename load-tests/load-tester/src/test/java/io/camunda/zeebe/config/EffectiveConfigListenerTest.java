@@ -157,6 +157,24 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldDescribeADurationWithAFractionOfAMillisecondWithoutRoundingIt() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.rate-duration", "PT0.0015S")
+            .withProperty("load-tester.starter.with-results-timeout", "PT0.0005S");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .contains(
+            "load-tester.starter.rate-duration=PT0.0015S",
+            "load-tester.starter.with-results-timeout=PT0.0005S");
+  }
+
+  @Test
   void shouldDescribeASettingOnceUnderItsDashedNameWhicheverWayItIsSpelled() {
     // given
     final var spellings =
@@ -446,6 +464,27 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldDescribeASettingThatANamedClientClearsAsUnset() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.physical-tenant-id", "finance")
+            .withProperty("camunda.clients.main.primary", "true")
+            .withProperty("camunda.clients.main.physical-tenant-id", " ")
+            .withProperty("camunda.clients.query.primary", "false");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .contains(
+            "camunda.client.physical-tenant-id=finance",
+            "camunda.clients.main.physical-tenant-id=<unset>")
+        .noneMatch(entry -> entry.startsWith("camunda.clients.query.physical-tenant-id"));
+  }
+
+  @Test
   void shouldNotDescribeNamedClientsWhenOnlyTheSharedClientIsConfigured() {
     // given
     final var environment =
@@ -581,6 +620,27 @@ class EffectiveConfigListenerTest {
             "load-tester.starter.rate-duration=10s");
     assertThat(entriesOf(EffectiveConfigListener.describe(open)))
         .contains("load-tester.starter.max-in-flight-requests=100");
+  }
+
+  @Test
+  void shouldDescribeTheSettingsWhenTheRateDurationIsZero() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.rate", "100")
+            .withProperty("load-tester.starter.rate-duration", "0s")
+            .withProperty("camunda.client.rest-address", "http://gateway:8080");
+    environment.setActiveProfiles("starter");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .contains(
+            "load-tester.starter.rate-per-second=Infinity",
+            "load-tester.starter.rate-duration=0ms",
+            "camunda.client.rest-address=http://gateway:8080");
   }
 
   @Test

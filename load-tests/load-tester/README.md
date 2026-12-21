@@ -40,7 +40,9 @@ workload model and ten times that for the open one. In the starter the settings 
 `load-tester.worker` are left out, and in the worker those of `load-tester.starter`.
 
 The settings of a named client (`camunda.clients.<name>`) are printed when they differ from the
-shared `camunda.client` ones, next to `camunda.clients.<name>.primary`.
+shared `camunda.client` ones, next to `camunda.clients.<name>.primary`. A shared setting that a named
+client clears, such as a blank `physical-tenant-id`, is printed as `<unset>` for that client, so it
+is not taken for an inherited one.
 
 A setting that nothing reads is not printed, so a misspelled name does not show up: the property is
 not printed because the application ignores it.
@@ -69,8 +71,9 @@ scheme, host and port, with its path shown as `/****` unless it is empty or `/`.
 has no scheme or host, a port above 65535, or an `@` that is not its single user info separator, and
 so is a value that cannot be resolved. A list is printed with its entries separated by commas, so a
 list with an entry that holds a comma is `****` as a whole: its entries could not be told apart in
-the line. Durations are printed in their largest whole unit (`90s`, `2h`), and enums as they are
-configured (`self-managed`). The name of a worker override that is not made of letters, digits,
+the line. Durations are printed in their largest whole unit (`90s`, `2h`), or in ISO form
+(`PT0.0015S`) when they have a fraction of a millisecond, and enums as they are configured
+(`self-managed`). The name of a worker override that is not made of letters, digits,
 dots, dashes and underscores is printed as `****`.
 
 The value of a printed setting is the value the application resolves. A credential written into a
