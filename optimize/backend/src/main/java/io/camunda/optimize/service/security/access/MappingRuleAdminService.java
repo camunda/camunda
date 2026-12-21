@@ -91,6 +91,10 @@ public class MappingRuleAdminService {
     AccessStoreValidation.requireNoViolations(
         validation.validateMappingRuleUpdate(
             mappingRule.claimName(), mappingRule.claimValue(), mappingRule.name()));
+    if (mappingRuleRepository.get(mappingRule.mappingRuleId()).isEmpty()) {
+      throw notFound(mappingRule.mappingRuleId());
+    }
+    // like on create, an update racing another to the same claim can pass this check too
     mappingRuleRepository
         .getByClaim(mappingRule.claimName(), mappingRule.claimValue())
         .filter(other -> !other.mappingRuleId().equals(mappingRule.mappingRuleId()))

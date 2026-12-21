@@ -240,6 +240,17 @@ class MappingRuleAdminServiceTest {
   }
 
   @Test
+  void shouldAnswerNotFoundForUpdatingAMissingMappingRuleToAClaimInUse() {
+    // given
+    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+
+    // when / then
+    assertThatThrownBy(
+            () -> service.updateMappingRule(new MappingRuleDto("ghost", "groups", "ops", "Ghost")))
+        .isInstanceOf(io.camunda.optimize.rest.exceptions.NotFoundException.class);
+  }
+
+  @Test
   void shouldDeleteTheMappingRuleTogetherWithItsAuthorizations() {
     // given
     service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
