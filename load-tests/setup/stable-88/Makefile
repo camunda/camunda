@@ -11,7 +11,4 @@ physical_tenants_supported = false
 scenario_stress_override_key = orchestration.extraConfiguration.application-override\.yml=
 cluster_rebalance_supported = false
 
-# 8.8 configures the Camunda Exporter through Spring properties, so the archiver wait for the
-# stress scenario is set in values/camunda-platform-override-values.yaml, not with a helm flag.
-scenario_stress_archive_wait_flag =
 include ../common.mk
