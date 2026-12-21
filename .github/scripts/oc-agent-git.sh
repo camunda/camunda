@@ -74,7 +74,16 @@ if ! { exec 9>>/run/oc-agent/git.lock && flock 9; }; then
   exit 1
 fi
 cd "$repo" || exit 1
-exec env -i HOME=/nonexistent PATH=/usr/bin:/bin LANG=C.UTF-8 \
-  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_EDITOR=true GIT_TERMINAL_PROMPT=0 \
-  git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never \
-      -c submodule.recurse=false "$sub" "$@"
+safe_git() {
+  env -i HOME=/nonexistent PATH=/usr/bin:/bin LANG=C.UTF-8 \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_EDITOR=true GIT_TERMINAL_PROMPT=0 \
+    git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never \
+        -c submodule.recurse=false -c diff.ignoreSubmodules=all "$@"
+}
+# A staged nested repository is a submodule, and checking whether one changed
+# runs git inside it, with its own config: filters run as the runner.
+if grep -q '^160000 ' < <(safe_git ls-files --stage); then
+  echo "agent-git: the index holds a nested repository; refusing to run git" >&2
+  exit 1
+fi
+safe_git "$sub" "$@"

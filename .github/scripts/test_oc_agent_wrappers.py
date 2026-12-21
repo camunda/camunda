@@ -512,3 +512,19 @@ def test_agent_git_holds_the_git_lock_while_git_runs(box):
             subprocess.run([str(wrapper), "branch", "--show-current"], capture_output=True,
                            env={"PATH": f"{box.bin}:/usr/bin:/bin", "HOME": str(box.root)}, timeout=2)
     assert box.run(wrapper, "branch", "--show-current").returncode == 0
+
+
+def test_agent_git_refuses_an_index_that_holds_a_nested_repository(box):
+    wrapper = git_repo(box)
+    nested = box.repo / "nested"
+    subprocess.run(["git", "init", "-q", str(nested)], check=True)
+    for key, value in (("user.name", "N"), ("user.email", "n@example.invalid")):
+        subprocess.run(["git", "-C", str(nested), "config", key, value], check=True)
+    (nested / "f").write_text("x\n")
+    subprocess.run(["git", "-C", str(nested), "add", "f"], check=True)
+    subprocess.run(["git", "-C", str(nested), "commit", "-qm", "n"], check=True)
+    assert box.run(wrapper, "add", "-A").returncode == 0
+    result = box.run(wrapper, "commit", "-a", "-m", "fix: x")
+    assert result.returncode == 1
+    assert "nested repository" in result.stderr
+    assert head_subject(box) == ""

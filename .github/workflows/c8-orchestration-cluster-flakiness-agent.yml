@@ -403,6 +403,9 @@ jobs:
           for user in oc-claude agent; do
             /usr/libexec/oc-agent/oc-agent-kill "$user" || { echo "::error::processes of ${user} survived the agent run"; exit 1; }
           done
+          # agent-git runs git as the runner and holds this lock until git ends.
+          exec 9>>/run/oc-agent/git.lock
+          flock -w 300 9 || { echo "::error::a git call the agent started is still running"; exit 1; }
           git -C "$WS_DIR" add -A
           # Written straight to RUNNER_TEMP, which the sandbox user cannot reach.
           stage="$RUNNER_TEMP/agent-artifact/flaky-agent-iter${ITERATION}"
