@@ -181,7 +181,9 @@ jobs:
   property-tests:
     name: "Unit - Property Tests"
     runs-on: gcp-perf-core-8-default
-    timeout-minutes: 20
+    # Unified CI ceiling for a required job (docs/monorepo-docs/ci.md); do not raise.
+    # Typical runtime is 15-17 min; if it nears 25 min, use a bigger runner or split the tests.
+    timeout-minutes: 30
     permissions:
       id-token: write # Vault JWT login
     env:
