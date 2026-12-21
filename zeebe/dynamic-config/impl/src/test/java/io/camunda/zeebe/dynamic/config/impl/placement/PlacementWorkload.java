@@ -8,6 +8,7 @@
 package io.camunda.zeebe.dynamic.config.impl.placement;
 
 import static io.camunda.zeebe.dynamic.config.util.PhysicalTenantFixtures.partitionsOf;
+import static io.camunda.zeebe.dynamic.config.util.ZoneFixtures.bareNodes;
 
 import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
@@ -65,12 +66,22 @@ record PlacementWorkload(Map<String, Double> shares, Set<PartitionId> partitions
     return totalLoad(replicationFactor) / brokerCount + maxShare();
   }
 
+  double peakLoadOn(final ZoneState current) {
+    final var updated = new ZoneState(current.brokers(), shares, current.placement());
+    return PlacementInvariants.maxLoad(PlacementInvariants.loadsOf(updated));
+  }
+
+  DesiredZone zoneWithHeadroom(final int brokerCount, final int rf) {
+    return toDesiredZone(
+        bareNodes(brokerCount), capacityWithOneMaxShareHeadroom(brokerCount, rf), rf);
+  }
+
   DesiredZone toDesiredZone(
       final Set<MemberId> brokers, final double capacity, final int replicationFactor) {
     return new DesiredZone(brokers, capacity, replicationFactor, shares, partitions);
   }
 
-  ZonePlacement placeSequentially(
+  ZoneState placeSequentially(
       final IncrementalPlacementStrategy strategy, final Set<MemberId> brokers, final int rf) {
     var current = new ZoneState(brokers, Map.of(), ZonePlacement.empty());
     final var sharesSoFar = new LinkedHashMap<String, Double>();
@@ -86,6 +97,6 @@ record PlacementWorkload(Map<String, Double> shares, Set<PartitionId> partitions
           new DesiredZone(brokers, Double.MAX_VALUE / 4.0, rf, sharesSoFar, partitionsSoFar);
       current = desired.toState(strategy.plan(current, desired));
     }
-    return current.placement();
+    return current;
   }
 }
