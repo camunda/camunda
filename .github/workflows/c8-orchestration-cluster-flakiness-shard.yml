@@ -96,6 +96,14 @@ jobs:
             .github/actions
             .ci/scripts/ci/observe-build-status
 
+      # The wrap token stays unmasked so it can cross to the run job, and step
+      # debug logging would print it in this public log, still redeemable.
+      - name: Refuse to wrap with debug logging on
+        if: runner.debug == '1'
+        run: |
+          echo "::error::re-run without debug logging: it would print the Docker Hub wrap token"
+          exit 1
+
       # The run job unwraps the token before any of the ref's code runs; the
       # TTL covers the wait for a runner when a pass has many shards.
       - name: Wrap the Docker Hub secrets
@@ -125,9 +133,12 @@ jobs:
 
   # A reusable workflow so the wrap token crosses a secrets boundary: as a plain
   # job output it would be printed in the unwrap step's inputs.
+  # Also after a failed secrets job, so the shard still uploads its metadata
+  # and the score's summary counts its stack as not up.
   run:
     name: Run
     needs: [secrets]
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     uses: ./.github/workflows/c8-orchestration-cluster-flakiness-shard-run.yml

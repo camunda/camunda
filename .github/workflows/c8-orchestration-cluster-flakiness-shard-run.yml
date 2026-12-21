@@ -58,8 +58,10 @@ on:
         required: true
         type: number
     secrets:
+      # Empty when the shard's secrets job failed: the job still runs, to
+      # upload the shard's metadata for the score.
       WRAP_TOKEN:
-        required: true
+        required: false
       VAULT_ADDR:
         required: true
 
@@ -203,18 +205,41 @@ jobs:
             echo "COMPOSE_DATABASE=${compose_database}"
           } >> "$GITHUB_ENV"
 
-      - name: Unwrap the Docker Hub secrets
-        id: unwrap
-        uses: camunda/infra-global-github-actions/vault-wrapped-secrets/unwrap@9547751e1748d096c559639f012fd6c20315e8ab # vault-wrapped-secrets-1.0.3
-        with:
-          vault-url: ${{ secrets.VAULT_ADDR }}
-          wrap-token: ${{ secrets.WRAP_TOKEN }}
-
+      # Unwrapped here, not with vault-wrapped-secrets/unwrap, and logged in
+      # without docker/login-action: the action leaves the values in the job's
+      # output files and the login action hands them to a post step after the
+      # tests, both readable by the ref's test code, which runs as this user.
+      # The token checks follow vault-wrapped-secrets/unwrap 1.0.3.
       - name: Log in to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ fromJSON(steps.unwrap.outputs.secrets).DOCKERHUB_USERNAME }}
-          password: ${{ fromJSON(steps.unwrap.outputs.secrets).DOCKERHUB_TOKEN }}
+        env:
+          VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+          WRAP_TOKEN: ${{ secrets.WRAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ -n "$WRAP_TOKEN" ]] || { echo "::error::no Docker Hub secrets: the shard's secrets job failed"; exit 1; }
+          echo "::add-mask::${WRAP_TOKEN}"
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          vault_post() {
+            local args=(-sS --max-time 10 -o "$body" -w '%{http_code}' -X POST --data-binary @-)
+            [[ -z "${3:-}" ]] || args+=(-H "X-Vault-Token: $3")
+            curl "${args[@]}" "${VAULT_ADDR}/v1/$1" <<< "$2"
+          }
+          # Vault answers 400 for a token that is unknown, expired or redeemed.
+          status=$(vault_post sys/wrapping/lookup "$(jq -n --arg t "$WRAP_TOKEN" '{token: $t}')")
+          [[ "$status" == 200 ]] \
+            || { echo "::error::Vault rejected the wrapping token (HTTP ${status}). It is single-use: retry with 'Re-run all jobs'."; exit 1; }
+          [[ "$(jq -r .data.creation_path "$body")" == sys/wrapping/wrap ]] \
+            || { echo "::error::the wrapping token was not created by sys/wrapping/wrap"; exit 1; }
+          status=$(vault_post sys/wrapping/unwrap '{}' "$WRAP_TOKEN")
+          [[ "$status" == 200 ]] || { echo "::error::unwrapping returned HTTP ${status}"; exit 1; }
+          username=$(jq -r '.data.DOCKERHUB_USERNAME // empty' "$body")
+          password=$(jq -r '.data.DOCKERHUB_TOKEN // empty' "$body")
+          rm -f "$body"
+          [[ -n "$username" && -n "$password" ]] || { echo "::error::the wrapped secrets lack the Docker Hub values"; exit 1; }
+          echo "::add-mask::${username}"
+          echo "::add-mask::${password}"
+          docker login --username "$username" --password-stdin <<< "$password"
 
       - name: Start the stack
         working-directory: ${{ env.SUITE }}/config
