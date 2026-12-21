@@ -21,5 +21,25 @@ package io.camunda.zeebe.broker.system.configuration.partitioning;
  * priority will have its brokers assigned the highest Raft election priorities, so they win leader
  * elections first. If all brokers in the highest-priority region are unavailable, leadership fails
  * over to the next region automatically via Raft's priority-decrement mechanism.
+ *
+ * <p>A zone with the {@link ZoneRole#CONTROL} role has no replicas.
  */
-public record ZoneCfg(String name, int numberOfBrokers, int numberOfReplicas, int priority) {}
+public record ZoneCfg(
+    String name, int numberOfBrokers, int numberOfReplicas, int priority, ZoneRole role) {
+
+  public ZoneCfg {
+    role = role == null ? ZoneRole.DATA : role;
+  }
+
+  public ZoneCfg(
+      final String name,
+      final int numberOfBrokers,
+      final int numberOfReplicas,
+      final int priority) {
+    this(name, numberOfBrokers, numberOfReplicas, priority, ZoneRole.DATA);
+  }
+
+  public boolean isControl() {
+    return role == ZoneRole.CONTROL;
+  }
+}
