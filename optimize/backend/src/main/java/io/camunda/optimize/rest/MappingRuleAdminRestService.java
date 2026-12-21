@@ -47,8 +47,9 @@ public class MappingRuleAdminRestService {
     this.service = service;
   }
 
-  @GetMapping
-  public Page<MappingRuleDto> getMappingRules(@Valid final PaginationRequestDto pagination) {
+  @PostMapping("/search")
+  public Page<MappingRuleDto> getMappingRules(
+      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
     return service.getMappingRules(pagination);
   }
 

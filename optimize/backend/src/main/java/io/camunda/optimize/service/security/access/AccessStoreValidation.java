@@ -165,12 +165,16 @@ public class AccessStoreValidation {
   }
 
   /**
-   * The requested offset, or {@link #DEFAULT_PAGE_OFFSET} when the caller sent none. Rejects a page
-   * that ends past {@link io.camunda.optimize.service.db.DatabaseConstants#MAX_RESPONSE_SIZE_LIMIT}
-   * results, which the database refuses to read.
+   * The requested offset, or {@link #DEFAULT_PAGE_OFFSET} when the caller sent none or no page.
+   * Rejects a page that ends past {@link
+   * io.camunda.optimize.service.db.DatabaseConstants#MAX_RESPONSE_SIZE_LIMIT} results, which the
+   * database refuses to read.
    */
   public static int offsetOf(final PaginationRequestDto pagination) {
-    final int offset = Optional.ofNullable(pagination.getOffset()).orElse(DEFAULT_PAGE_OFFSET);
+    final int offset =
+        Optional.ofNullable(pagination)
+            .map(PaginationRequestDto::getOffset)
+            .orElse(DEFAULT_PAGE_OFFSET);
     if ((long) offset + limitOf(pagination) > MAX_RESPONSE_SIZE_LIMIT) {
       throw new BadRequestException(
           "offset + limit must not exceed " + MAX_RESPONSE_SIZE_LIMIT + " results");
@@ -178,9 +182,11 @@ public class AccessStoreValidation {
     return offset;
   }
 
-  /** The requested limit, or {@link #DEFAULT_PAGE_LIMIT} when the caller sent none. */
+  /** The requested limit, or {@link #DEFAULT_PAGE_LIMIT} when the caller sent none or no page. */
   public static int limitOf(final PaginationRequestDto pagination) {
-    return Optional.ofNullable(pagination.getLimit()).orElse(DEFAULT_PAGE_LIMIT);
+    return Optional.ofNullable(pagination)
+        .map(PaginationRequestDto::getLimit)
+        .orElse(DEFAULT_PAGE_LIMIT);
   }
 
   /** Rejects a request with these violations as a bad request; a no-op when there are none. */

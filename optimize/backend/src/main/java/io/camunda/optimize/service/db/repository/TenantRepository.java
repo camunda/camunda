@@ -54,8 +54,9 @@ public interface TenantRepository {
 
   List<TenantMemberDto> getMembers(String tenantId);
 
-  /** One page of the members of the tenant, ordered by member id and then member type. */
-  Page<TenantMemberDto> searchMembers(String tenantId, int offset, int limit);
+  /** One page of the members of the tenant with this type, ordered by member id. */
+  Page<TenantMemberDto> searchMembers(
+      String tenantId, EntityType memberType, int offset, int limit);
 
   /**
    * The members of the tenant, or none when the tenant does not exist, so members left without

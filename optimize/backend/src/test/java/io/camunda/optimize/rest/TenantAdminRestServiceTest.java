@@ -12,7 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -55,13 +55,16 @@ class TenantAdminRestServiceTest {
   }
 
   @Test
-  void shouldListThePageOfTenantsGivenInTheQuery() throws Exception {
+  void shouldSearchThePageOfTenantsGivenInTheBody() throws Exception {
     // given
     when(service.getTenants(new PaginationRequestDto(10, 20)))
         .thenReturn(new Page<>(20, 10, 25L, "tenantId", SortOrder.ASC, List.of()));
 
     // when / then
-    mvc.perform(get("/api/admin/tenants").param("offset", "20").param("limit", "10"))
+    mvc.perform(
+            post("/api/admin/tenants/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"offset\":20,\"limit\":10}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.offset").value(20))
         .andExpect(jsonPath("$.limit").value(10))
@@ -69,9 +72,9 @@ class TenantAdminRestServiceTest {
   }
 
   @Test
-  void shouldListThePageOfMembersGivenInTheQuery() throws Exception {
+  void shouldSearchThePageOfMembersOfTheTypeInThePath() throws Exception {
     // given
-    when(service.getMembers("finance", new PaginationRequestDto(10, 0)))
+    when(service.getMembers("finance", EntityType.USER, new PaginationRequestDto(10, 0)))
         .thenReturn(
             new Page<>(
                 0,
@@ -82,7 +85,10 @@ class TenantAdminRestServiceTest {
                 List.of(new TenantMemberDto(EntityType.USER, "alice"))));
 
     // when / then
-    mvc.perform(get("/api/admin/tenants/finance/members").param("limit", "10").param("offset", "0"))
+    mvc.perform(
+            post("/api/admin/tenants/finance/users/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"limit\":10,\"offset\":0}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.results[0].memberId").value("alice"))
         .andExpect(jsonPath("$.total").value(1));

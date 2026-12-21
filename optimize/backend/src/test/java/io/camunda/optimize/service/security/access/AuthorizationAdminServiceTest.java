@@ -14,7 +14,6 @@ import static org.assertj.core.api.Assertions.tuple;
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.optimize.dto.optimize.access.AuthorizationSearchRequest;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -55,9 +54,7 @@ class AuthorizationAdminServiceTest {
     service.grant(AuthorizationOwnerType.ROLE, "admin", "optimize");
 
     // when
-    final var page =
-        service.search(
-            new AuthorizationSearchRequest(null, "admin", null), new PaginationRequestDto(1, 1));
+    final var page = service.search(new AuthorizationSearchRequest(null, "admin", null, 1, 1));
 
     // then
     assertThat(page.getResults()).hasSize(1);
@@ -309,9 +306,7 @@ class AuthorizationAdminServiceTest {
       final String ownerId,
       final List<String> resourceIds) {
     return service
-        .search(
-            new AuthorizationSearchRequest(ownerType, ownerId, resourceIds),
-            new PaginationRequestDto(100, 0))
+        .search(new AuthorizationSearchRequest(ownerType, ownerId, resourceIds, 100, 0))
         .getResults();
   }
 }

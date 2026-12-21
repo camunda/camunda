@@ -22,7 +22,9 @@ import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class RoleAdminServiceTest {
@@ -194,15 +196,16 @@ class RoleAdminServiceTest {
   }
 
   @Test
-  void shouldReturnTheRequestedPageOfMembers() {
+  void shouldReturnTheRequestedPageOfTheMembersOfOneType() {
     // given
     service.createRole(new RoleDto("ops", "Ops", null));
     service.addMember("ops", EntityType.USER, "carol");
     service.addMember("ops", EntityType.USER, "alice");
     service.addMember("ops", EntityType.USER, "bob");
+    service.addMember("ops", EntityType.CLIENT, "alice");
 
     // when
-    final var page = service.getMembers("ops", new PaginationRequestDto(2, 1));
+    final var page = service.getMembers("ops", EntityType.USER, new PaginationRequestDto(2, 1));
 
     // then
     assertThat(page.getResults())
@@ -354,6 +357,15 @@ class RoleAdminServiceTest {
   }
 
   private List<RoleMemberDto> membersOf(final String roleId) {
-    return service.getMembers(roleId, new PaginationRequestDto(100, 0)).getResults();
+    return Stream.of(EntityType.values())
+        .flatMap(
+            type ->
+                service
+                    .getMembers(roleId, type, new PaginationRequestDto(100, 0))
+                    .getResults()
+                    .stream())
+        .sorted(
+            Comparator.comparing(RoleMemberDto::memberId).thenComparing(RoleMemberDto::memberType))
+        .toList();
   }
 }

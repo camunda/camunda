@@ -200,11 +200,12 @@ public class RoleRepositoryES implements RoleRepository {
   }
 
   @Override
-  public Page<RoleMemberDto> searchMembers(final String roleId, final int offset, final int limit) {
+  public Page<RoleMemberDto> searchMembers(
+      final String roleId, final EntityType memberType, final int offset, final int limit) {
     return ElasticsearchReaderUtil.searchPage(
         esClient,
         ROLE_INDEX_NAME,
-        membersOf(roleId),
+        and(membersOf(roleId), term(MEMBER_TYPE, memberType.name())),
         List.of(MEMBER_ID, MEMBER_TYPE),
         offset,
         limit,

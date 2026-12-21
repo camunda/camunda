@@ -338,16 +338,17 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
-  void shouldReturnOnePageOfMembersOrderedByMemberId() {
+  void shouldReturnOnePageOfTheMembersOfOneTypeOrderedByMemberId() {
     // given
     final String tenantId = uniqueId("tenant");
     tenantRepository.upsert(new TenantDto(tenantId, "Finance", null));
     tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, "carol"));
     tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, "alice"));
     tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, "bob"));
+    tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.CLIENT, "alice"));
 
     // when
-    final var page = tenantRepository.searchMembers(tenantId, 1, 1);
+    final var page = tenantRepository.searchMembers(tenantId, EntityType.USER, 1, 1);
 
     // then
     assertThat(page.getResults()).extracting(TenantMemberDto::memberId).containsExactly("bob");

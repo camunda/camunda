@@ -13,7 +13,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -98,13 +97,16 @@ class MappingRuleAdminRestServiceTest {
   }
 
   @Test
-  void shouldListThePageOfMappingRulesGivenInTheQuery() throws Exception {
+  void shouldSearchThePageOfMappingRulesGivenInTheBody() throws Exception {
     // given
     when(service.getMappingRules(new PaginationRequestDto(10, 20)))
         .thenReturn(new Page<>(20, 10, 25L, "mappingRuleId", SortOrder.ASC, List.of(RULE)));
 
     // when / then
-    mvc.perform(get("/api/admin/mapping-rules").param("offset", "20").param("limit", "10"))
+    mvc.perform(
+            post("/api/admin/mapping-rules/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"offset\":20,\"limit\":10}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.offset").value(20))
         .andExpect(jsonPath("$.total").value(25))

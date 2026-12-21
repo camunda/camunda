@@ -199,16 +199,17 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
-  void shouldReturnOnePageOfMembersOrderedByMemberId() {
+  void shouldReturnOnePageOfTheMembersOfOneTypeOrderedByMemberId() {
     // given
     final String roleId = uniqueId("role");
     roleRepository.upsert(new RoleDto(roleId, "Analysts", null));
     roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "carol"));
     roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "alice"));
     roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "bob"));
+    roleRepository.addMember(roleId, new RoleMemberDto(EntityType.CLIENT, "alice"));
 
     // when
-    final var page = roleRepository.searchMembers(roleId, 1, 1);
+    final var page = roleRepository.searchMembers(roleId, EntityType.USER, 1, 1);
 
     // then
     assertThat(page.getResults()).extracting(RoleMemberDto::memberId).containsExactly("bob");

@@ -190,16 +190,17 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
-  void shouldReturnOnePageOfMembersOrderedByMemberId() {
+  void shouldReturnOnePageOfTheMembersOfOneTypeOrderedByMemberId() {
     // given
     final String groupId = uniqueId("group");
     groupRepository.upsert(new GroupDto(groupId, "Analysts", null));
     groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, "carol"));
     groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, "alice"));
     groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, "bob"));
+    groupRepository.addMember(groupId, new GroupMemberDto(EntityType.CLIENT, "alice"));
 
     // when
-    final var page = groupRepository.searchMembers(groupId, 1, 1);
+    final var page = groupRepository.searchMembers(groupId, EntityType.USER, 1, 1);
 
     // then
     assertThat(page.getResults()).extracting(GroupMemberDto::memberId).containsExactly("bob");

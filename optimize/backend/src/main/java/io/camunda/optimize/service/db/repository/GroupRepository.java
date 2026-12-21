@@ -56,8 +56,8 @@ public interface GroupRepository {
 
   List<GroupMemberDto> getMembers(String groupId);
 
-  /** One page of the members of the group, ordered by member id and then member type. */
-  Page<GroupMemberDto> searchMembers(String groupId, int offset, int limit);
+  /** One page of the members of the group with this type, ordered by member id. */
+  Page<GroupMemberDto> searchMembers(String groupId, EntityType memberType, int offset, int limit);
 
   /**
    * The members of the group, or none when the group does not exist, so members left without their

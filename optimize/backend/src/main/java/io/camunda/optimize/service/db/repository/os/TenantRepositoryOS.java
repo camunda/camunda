@@ -155,11 +155,11 @@ public class TenantRepositoryOS implements TenantRepository {
 
   @Override
   public Page<TenantMemberDto> searchMembers(
-      final String tenantId, final int offset, final int limit) {
+      final String tenantId, final EntityType memberType, final int offset, final int limit) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         TENANT_INDEX_NAME,
-        membersOf(tenantId),
+        and(membersOf(tenantId), term(MEMBER_TYPE, memberType.name())),
         List.of(MEMBER_ID, MEMBER_TYPE),
         offset,
         limit,

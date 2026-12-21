@@ -101,10 +101,11 @@ public class RoleAdminService {
   }
 
   public Page<RoleMemberDto> getMembers(
-      final String roleId, final PaginationRequestDto pagination) {
+      final String roleId, final EntityType memberType, final PaginationRequestDto pagination) {
     getRole(roleId);
     return roleRepository.searchMembers(
         roleId,
+        memberType,
         AccessStoreValidation.offsetOf(pagination),
         AccessStoreValidation.limitOf(pagination));
   }

@@ -103,12 +103,11 @@ final class InMemoryAccessStore {
 
     @Override
     public Page<RoleMemberDto> searchMembers(
-        final String roleId, final int offset, final int limit) {
+        final String roleId, final EntityType memberType, final int offset, final int limit) {
       final List<RoleMemberDto> sorted =
           getMembers(roleId).stream()
-              .sorted(
-                  Comparator.comparing(RoleMemberDto::memberId)
-                      .thenComparing(RoleMemberDto::memberType))
+              .filter(member -> member.memberType() == memberType)
+              .sorted(Comparator.comparing(RoleMemberDto::memberId))
               .toList();
       return new Page<>(
           offset,
@@ -224,12 +223,11 @@ final class InMemoryAccessStore {
 
     @Override
     public Page<GroupMemberDto> searchMembers(
-        final String groupId, final int offset, final int limit) {
+        final String groupId, final EntityType memberType, final int offset, final int limit) {
       final List<GroupMemberDto> sorted =
           getMembers(groupId).stream()
-              .sorted(
-                  Comparator.comparing(GroupMemberDto::memberId)
-                      .thenComparing(GroupMemberDto::memberType))
+              .filter(member -> member.memberType() == memberType)
+              .sorted(Comparator.comparing(GroupMemberDto::memberId))
               .toList();
       return new Page<>(
           offset,
@@ -350,12 +348,11 @@ final class InMemoryAccessStore {
 
     @Override
     public Page<TenantMemberDto> searchMembers(
-        final String tenantId, final int offset, final int limit) {
+        final String tenantId, final EntityType memberType, final int offset, final int limit) {
       final List<TenantMemberDto> sorted =
           getMembers(tenantId).stream()
-              .sorted(
-                  Comparator.comparing(TenantMemberDto::memberId)
-                      .thenComparing(TenantMemberDto::memberType))
+              .filter(member -> member.memberType() == memberType)
+              .sorted(Comparator.comparing(TenantMemberDto::memberId))
               .toList();
       return new Page<>(
           offset,

@@ -81,10 +81,11 @@ public class TenantAdminService {
   }
 
   public Page<TenantMemberDto> getMembers(
-      final String tenantId, final PaginationRequestDto pagination) {
+      final String tenantId, final EntityType memberType, final PaginationRequestDto pagination) {
     getTenant(tenantId);
     return tenantRepository.searchMembers(
         tenantId,
+        memberType,
         AccessStoreValidation.offsetOf(pagination),
         AccessStoreValidation.limitOf(pagination));
   }

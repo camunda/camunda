@@ -13,7 +13,6 @@ import static io.camunda.optimize.service.security.access.CslAccessStoreInitiali
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.optimize.dto.optimize.access.AuthorizationSearchRequest;
 import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
@@ -59,16 +58,15 @@ public class AuthorizationAdminService {
   }
 
   /** One page of the authorizations matching every filter of the request */
-  public Page<AuthorizationDto> search(
-      final AuthorizationSearchRequest request, final PaginationRequestDto pagination) {
+  public Page<AuthorizationDto> search(final AuthorizationSearchRequest request) {
     final AuthorizationSearchRequest filters =
-        Optional.ofNullable(request).orElse(new AuthorizationSearchRequest(null, null, null));
+        Optional.ofNullable(request).orElseGet(AuthorizationSearchRequest::new);
     return authorizationRepository.search(
-        filters.ownerType(),
-        filters.ownerId(),
-        filters.resourceIds(),
-        AccessStoreValidation.offsetOf(pagination),
-        AccessStoreValidation.limitOf(pagination));
+        filters.getOwnerType(),
+        filters.getOwnerId(),
+        filters.getResourceIds(),
+        AccessStoreValidation.offsetOf(filters),
+        AccessStoreValidation.limitOf(filters));
   }
 
   /**

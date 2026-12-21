@@ -137,7 +137,8 @@ class TenantAdminServiceTest {
     service.createTenant(new TenantDto("finance", "Finance", null));
 
     // when / then
-    assertThatThrownBy(() -> service.getMembers("hr", new PaginationRequestDto()))
+    assertThatThrownBy(
+            () -> service.getMembers("hr", EntityType.CLIENT, new PaginationRequestDto()))
         .isInstanceOf(NotFoundException.class);
     assertThatThrownBy(() -> service.addMember("finance", EntityType.UNSPECIFIED, "alice"))
         .isInstanceOf(BadRequestException.class);

@@ -41,8 +41,9 @@ public class TenantAdminRestService {
     this.service = service;
   }
 
-  @GetMapping
-  public Page<TenantDto> getTenants(@Valid final PaginationRequestDto pagination) {
+  @PostMapping("/search")
+  public Page<TenantDto> getTenants(
+      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
     return service.getTenants(pagination);
   }
 
@@ -69,10 +70,12 @@ public class TenantAdminRestService {
     service.deleteTenant(tenantId);
   }
 
-  @GetMapping("/{tenantId}/members")
+  @PostMapping("/{tenantId}/{memberType:users|clients|groups|roles|mapping-rules}/search")
   public Page<TenantMemberDto> getMembers(
-      @PathVariable final String tenantId, @Valid final PaginationRequestDto pagination) {
-    return service.getMembers(tenantId, pagination);
+      @PathVariable final String tenantId,
+      @PathVariable final String memberType,
+      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
+    return service.getMembers(tenantId, AdminMemberPaths.memberType(memberType), pagination);
   }
 
   @PutMapping("/{tenantId}/{memberType:users|clients|groups|roles|mapping-rules}/{memberId}")

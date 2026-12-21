@@ -24,7 +24,9 @@ import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class GroupAdminServiceTest {
@@ -222,15 +224,16 @@ class GroupAdminServiceTest {
   }
 
   @Test
-  void shouldReturnTheRequestedPageOfMembers() {
+  void shouldReturnTheRequestedPageOfTheMembersOfOneType() {
     // given
     service.createGroup(new GroupDto("devs", "Devs", null));
     service.addMember("devs", EntityType.CLIENT, "carol");
     service.addMember("devs", EntityType.CLIENT, "alice");
     service.addMember("devs", EntityType.CLIENT, "bob");
+    service.addMember("devs", EntityType.USER, "alice");
 
     // when
-    final var page = service.getMembers("devs", new PaginationRequestDto(2, 1));
+    final var page = service.getMembers("devs", EntityType.CLIENT, new PaginationRequestDto(2, 1));
 
     // then
     assertThat(page.getResults())
@@ -305,6 +308,16 @@ class GroupAdminServiceTest {
   }
 
   private List<GroupMemberDto> membersOf(final String groupId) {
-    return service.getMembers(groupId, new PaginationRequestDto(100, 0)).getResults();
+    return Stream.of(EntityType.values())
+        .flatMap(
+            type ->
+                service
+                    .getMembers(groupId, type, new PaginationRequestDto(100, 0))
+                    .getResults()
+                    .stream())
+        .sorted(
+            Comparator.comparing(GroupMemberDto::memberId)
+                .thenComparing(GroupMemberDto::memberType))
+        .toList();
   }
 }

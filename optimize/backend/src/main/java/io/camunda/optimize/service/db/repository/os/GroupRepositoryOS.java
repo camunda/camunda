@@ -157,11 +157,11 @@ public class GroupRepositoryOS implements GroupRepository {
 
   @Override
   public Page<GroupMemberDto> searchMembers(
-      final String groupId, final int offset, final int limit) {
+      final String groupId, final EntityType memberType, final int offset, final int limit) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         GROUP_INDEX_NAME,
-        membersOf(groupId),
+        and(membersOf(groupId), term(MEMBER_TYPE, memberType.name())),
         List.of(MEMBER_ID, MEMBER_TYPE),
         offset,
         limit,

@@ -49,8 +49,9 @@ public class GroupAdminRestService {
     this.service = service;
   }
 
-  @GetMapping
-  public Page<GroupDto> getGroups(@Valid final PaginationRequestDto pagination) {
+  @PostMapping("/search")
+  public Page<GroupDto> getGroups(
+      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
     return service.getGroups(pagination);
   }
 
@@ -77,10 +78,12 @@ public class GroupAdminRestService {
     service.deleteGroup(groupId);
   }
 
-  @GetMapping("/{groupId}/members")
+  @PostMapping("/{groupId}/{memberType:users|clients|mapping-rules}/search")
   public Page<GroupMemberDto> getMembers(
-      @PathVariable final String groupId, @Valid final PaginationRequestDto pagination) {
-    return service.getMembers(groupId, pagination);
+      @PathVariable final String groupId,
+      @PathVariable final String memberType,
+      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
+    return service.getMembers(groupId, AdminMemberPaths.memberType(memberType), pagination);
   }
 
   @PutMapping("/{groupId}/{memberType:users|clients|mapping-rules}/{memberId}")

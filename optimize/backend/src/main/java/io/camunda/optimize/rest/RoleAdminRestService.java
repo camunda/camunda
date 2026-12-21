@@ -41,8 +41,9 @@ public class RoleAdminRestService {
     this.service = service;
   }
 
-  @GetMapping
-  public Page<RoleDto> getRoles(@Valid final PaginationRequestDto pagination) {
+  @PostMapping("/search")
+  public Page<RoleDto> getRoles(
+      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
     return service.getRoles(pagination);
   }
 
@@ -68,10 +69,12 @@ public class RoleAdminRestService {
     service.deleteRole(roleId);
   }
 
-  @GetMapping("/{roleId}/members")
+  @PostMapping("/{roleId}/{memberType:users|clients|groups|mapping-rules}/search")
   public Page<RoleMemberDto> getMembers(
-      @PathVariable final String roleId, @Valid final PaginationRequestDto pagination) {
-    return service.getMembers(roleId, pagination);
+      @PathVariable final String roleId,
+      @PathVariable final String memberType,
+      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
+    return service.getMembers(roleId, AdminMemberPaths.memberType(memberType), pagination);
   }
 
   @PutMapping("/{roleId}/{memberType:users|clients|groups|mapping-rules}/{memberId}")

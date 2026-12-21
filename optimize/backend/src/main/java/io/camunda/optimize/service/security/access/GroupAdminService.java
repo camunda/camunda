@@ -106,10 +106,11 @@ public class GroupAdminService {
   }
 
   public Page<GroupMemberDto> getMembers(
-      final String groupId, final PaginationRequestDto pagination) {
+      final String groupId, final EntityType memberType, final PaginationRequestDto pagination) {
     getGroup(groupId);
     return groupRepository.searchMembers(
         groupId,
+        memberType,
         AccessStoreValidation.offsetOf(pagination),
         AccessStoreValidation.limitOf(pagination));
   }

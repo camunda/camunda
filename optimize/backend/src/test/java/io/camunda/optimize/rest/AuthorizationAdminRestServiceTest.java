@@ -20,7 +20,6 @@ import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.optimize.dto.optimize.access.AuthorizationSearchRequest;
 import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
 import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
 import io.camunda.optimize.service.security.access.AuthorizationAdminService;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -91,8 +90,7 @@ class AuthorizationAdminRestServiceTest {
             Set.of(PermissionType.ACCESS));
     when(service.search(
             new AuthorizationSearchRequest(
-                AuthorizationOwnerType.ROLE, "admin", List.of("optimize")),
-            new PaginationRequestDto()))
+                AuthorizationOwnerType.ROLE, "admin", List.of("optimize"), null, null)))
         .thenReturn(new Page<>(0, 20, 1L, "id", SortOrder.ASC, List.of(grant)));
 
     // when / then
@@ -108,13 +106,16 @@ class AuthorizationAdminRestServiceTest {
   }
 
   @Test
-  void shouldSearchThePageGivenInTheQuery() throws Exception {
+  void shouldSearchThePageGivenInTheBody() throws Exception {
     // given
-    when(service.search(null, new PaginationRequestDto(10, 20)))
+    when(service.search(new AuthorizationSearchRequest(null, null, null, 10, 20)))
         .thenReturn(new Page<>(20, 10, 25L, "id", SortOrder.ASC, List.of()));
 
     // when / then
-    mvc.perform(post("/api/admin/authorizations/search").param("offset", "20").param("limit", "10"))
+    mvc.perform(
+            post("/api/admin/authorizations/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"offset\":20,\"limit\":10}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.offset").value(20))
         .andExpect(jsonPath("$.limit").value(10))

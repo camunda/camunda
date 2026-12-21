@@ -56,8 +56,8 @@ public interface RoleRepository {
 
   List<RoleMemberDto> getMembers(String roleId);
 
-  /** One page of the members of the role, ordered by member id and then member type. */
-  Page<RoleMemberDto> searchMembers(String roleId, int offset, int limit);
+  /** One page of the members of the role with this type, ordered by member id. */
+  Page<RoleMemberDto> searchMembers(String roleId, EntityType memberType, int offset, int limit);
 
   /**
    * The members of the role, or none when the role does not exist, so members left without their
