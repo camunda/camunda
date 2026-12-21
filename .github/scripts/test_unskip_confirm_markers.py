@@ -222,3 +222,17 @@ def test_one_repair_resolves_one_marker_only(tmp_path):
     result = confirm(tmp_path, [12, 12], [], NO_CHANGE, report(("m", 10, "expected")),
                      {}, pushed="false", verdict="", history=[publish_commit("abc", MARKER_TEST)])
     assert [r["resolved"] for r in result] == [True, False]
+
+
+def test_evidence_with_escaped_references_restores_the_exact_test(tmp_path):
+    title = "Fixes https://github.com/camunda/camunda/issues/1 @someone #7"
+    body = json.dumps({"path": SPEC, "line": 12, "file": "operate/x.spec.ts", "titles": [title]})
+    for ch, esc in (("@", "\\u0040"), ("#", "\\u0023"), ("/", "\\u002f")):
+        body = body.replace(ch, esc)
+    commit = publish_commit("abc")
+    commit["commit"]["message"] = (commit["commit"]["message"].rstrip("\n")
+                                   + "\n\nUnskip-Marker: " + body + "\n")
+    assert not any(c in body for c in "@#/")
+    result = confirm(tmp_path, [12], [], NO_CHANGE, report((title, 10, "expected")),
+                     {}, pushed="false", verdict="", history=[commit])
+    assert result[0]["resolved"] is True

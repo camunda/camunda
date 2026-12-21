@@ -169,7 +169,9 @@ publish_patch() {
     echo "The scoped specs of the ${CELL} cell failed ${baseline_failed} time(s)"
     echo "before this change and ${after_failed} after it, in ${RUN_URL}"
     # Last, in a paragraph of their own: the markers this change resolves,
-    # which later cells and runs read back (unskip-confirm-markers.py).
+    # which later cells and runs read back (unskip-confirm-markers.py). Test
+    # titles are the agent's, so @, # and / are JSON-escaped to keep mentions,
+    # issue refs and "Fixes <url>" inert.
     if [ -n "$evidence_lines" ]; then
       echo ""
       printf '%s\n' "$evidence_lines"
@@ -241,7 +243,8 @@ if [ "$run" = "true" ] && [ -s "$patch" ]; then
     sha_file=$(mktemp)
     evidence_lines=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patch" \
         "$baseline_results" "$after_results" true "$after" "$history_file" \
-      | jq -r '.[] | select(.test) | "Unskip-Marker: " + ({path, line, file: .test.file, titles: .test.titles} | tojson)')
+      | jq -r '.[] | select(.test) | "Unskip-Marker: " + ({path, line, file: .test.file, titles: .test.titles}
+               | tojson | gsub("@"; "\\u0040") | gsub("#"; "\\u0023") | gsub("/"; "\\u002f"))')
     if (publish_patch); then
       pushed=true
       reason=""
