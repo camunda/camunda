@@ -1145,10 +1145,10 @@
       "Batch Operations",
       "Suspend state persists after page reload (BE command reaches engine)"
     ],
-    "last_action": "delete_branch",
-    "last_reason": "the agent produced no fix",
-    "last_run": "https://github.com/camunda/camunda/actions/runs/50306563434",
-    "updated_at": "2026-12-18T14:20:37Z",
-    "cooldown_until": "2026-12-25T14:20:37Z"
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 20 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/50809668354",
+    "updated_at": "2026-12-21T13:52:25Z",
+    "cooldown_until": "2026-12-24T13:52:25Z"
   }
 }
