@@ -1007,6 +1007,68 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldRejectAMarkerOnlyTheUploadedLogOfPartition2HoldsWhenItsBackupHasMorePartitions()
+      throws IOException {
+    // given - as above, but partition 2 took backup 1 with 3 partitions where partition 1 took it
+    // with 2, and recorded no partition count for the marker
+    final var markerTime = BACKUP_TIME.plusSeconds(120);
+    final var laterBackupTime = BACKUP_TIME.plusSeconds(300);
+    stubPartition(
+        1,
+        new BackupMetadata(
+            BackupMetadata.VERSION,
+            1,
+            laterBackupTime,
+            List.of(
+                backupEntry(),
+                marker(MARKER_ID, MARKER_POSITION, markerTime, OptionalInt.of(2)),
+                new CheckpointEntry(
+                    LATER_BACKUP_ID,
+                    LATER_BACKUP_POSITION,
+                    laterBackupTime,
+                    CheckpointType.SCHEDULED_BACKUP,
+                    OptionalLong.of(1))),
+            List.of(new RangeEntry(BACKUP_ID, LATER_BACKUP_ID)),
+            Optional.of(CLUSTER_ID),
+            Optional.of(TENANT_ID)),
+        streamingBackup(2));
+    stubBackup(
+        1,
+        LATER_BACKUP_ID,
+        new BackupDescriptorImpl(
+            Optional.empty(),
+            OptionalLong.of(1),
+            LATER_BACKUP_POSITION,
+            2,
+            "8.11.0",
+            laterBackupTime,
+            CheckpointType.SCHEDULED_BACKUP,
+            Optional.of(HISTORY_ID),
+            Optional.of(CLUSTER_ID),
+            Optional.of(TENANT_ID)));
+    stubPartition(
+        2,
+        metadata(2, OptionalInt.empty(), Optional.of(CLUSTER_ID), BACKUP_TIME, markerTime),
+        streamingBackup(3));
+    uploadLog(2, HISTORY_ID, MARKER_POSITION + 10);
+    final var validator = new RestoreValidator(2, backupStore, null);
+
+    // when - to is the marker's time
+    final var result =
+        validator.validate(timeRangeRequest(BACKUP_TIME.toString(), markerTime.toString()));
+
+    // then - the validation reads the log of partition 2, resolving the marker, and rejects the
+    // backups that disagree on their partitions before they wipe anything
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft())
+        .isInstanceOfSatisfying(
+            RestoreFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUPS_INCONSISTENT))
+        .hasStackTraceContaining(
+            "backup 1 was taken with 2 partitions on partition 1, but with 3 on partition 2");
+  }
+
+  @Test
   void
       shouldNotReadTheUploadedLogWhenOnlyAMarkerBeforeTheLatestRangeIsCloserToTheEndOfTheTimeRange() {
     // given - the uploaded log cannot be read; the marker between the ranges is closest to `to`

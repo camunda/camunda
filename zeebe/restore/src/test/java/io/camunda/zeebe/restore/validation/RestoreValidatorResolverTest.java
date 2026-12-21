@@ -149,7 +149,7 @@ final class RestoreValidatorResolverTest {
             new BackupDescriptorImpl(
                 Optional.empty(),
                 OptionalLong.empty(),
-                100L,
+                backupId * 10,
                 partitionCount,
                 "8.10.0",
                 CHECKPOINT_TIMESTAMP,
@@ -1197,9 +1197,10 @@ final class RestoreValidatorResolverTest {
     }
 
     @Test
-    void shouldTakeTheTimeRangePartitionsFromTheMarkerWithoutExportedPositions() {
-      // given - marker 15 was taken with 2 partitions, while both backups record 3, so only the
-      // marker tells the partitions to restore
+    void shouldRejectABackupBeforeTheMarkerWithMorePartitionsThanTheMarker() {
+      // given - backup 10, which the restore starts from, was taken with 3 partitions, but marker
+      // 15 after it records 2, so the snapshot has a partition no restored partition can hold. The
+      // standalone restore rejects it only after it wiped the partitions.
       stubMetadata(1, markerBetweenBackups(1, 20, 2));
       stubMetadata(2, markerBetweenBackups(2, 20, 2));
       stubBackupPartitionCount(10L, 3);
@@ -1212,10 +1213,14 @@ final class RestoreValidatorResolverTest {
               noSecondaryStorageTimeRangeRequest(
                   CHECKPOINT_TIMESTAMP.plusSeconds(10), markerTimestamp()));
 
-      // then - partition 3, which the marker was not taken with, is not restored
-      final var restore =
-          new PartitionRestore(new TreeSet<>(List.of(10L, 20L)), OptionalLong.of(150L));
-      assertValid(result, Map.of(1, restore, 2, restore), false);
+      // then
+      assertThat(result.isLeft()).isTrue();
+      assertThat(result.getLeft())
+          .isInstanceOfSatisfying(
+              RestoreFailure.class,
+              failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUPS_INCONSISTENT))
+          .hasStackTraceContaining(
+              "backup 10, taken before the restored checkpoint, was taken with 3 partitions, but 2 partitions are expected");
     }
 
     @Test

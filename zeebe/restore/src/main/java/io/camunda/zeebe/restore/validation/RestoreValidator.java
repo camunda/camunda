@@ -550,6 +550,8 @@ public final class RestoreValidator
           if (lastBackups.contains(backupId)) {
             verifyPartitionCountsAgree(backupId, backupPartitionCount, expectedPartitionCount);
           }
+          verifyNoMorePartitionsBeforeCheckpoint(
+              backupId, statuses, restorableBackups, expectedPartitionCount);
           final var completedPartitions =
               statuses.stream()
                   .filter(status -> status.statusCode() == BackupStatusCode.COMPLETED)
@@ -565,6 +567,36 @@ public final class RestoreValidator
                     .formatted(missingPartitions, backupId));
           }
         });
+  }
+
+  /**
+   * A backup a partition restores from that was taken before the restored checkpoint may have fewer
+   * partitions than expected, as it was taken before a scale up, but never more: its snapshot has
+   * no partition to be restored into. The standalone restore rejects such a chain only after it
+   * wiped the partitions, so it is rejected here, before. A backup taken after the checkpoint only
+   * provides the log up to it, which the partitions it was taken with do not change.
+   */
+  private static void verifyNoMorePartitionsBeforeCheckpoint(
+      final long backupId,
+      final Collection<BackupStatus> statuses,
+      final RestorableBackups restorableBackups,
+      final int expectedPartitionCount) {
+    for (final var status : statuses) {
+      final var restore = restorableBackups.partitions().get(status.id().partitionId());
+      if (status.statusCode() != BackupStatusCode.COMPLETED
+          || restore == null
+          || restore.checkpointPosition().isEmpty()) {
+        continue;
+      }
+      final var descriptor = status.descriptor().orElseThrow();
+      if (descriptor.checkpointPosition() < restore.checkpointPosition().getAsLong()
+          && descriptor.numberOfPartitions() > expectedPartitionCount) {
+        throw new InvalidState(
+            Reason.BACKUPS_INCONSISTENT,
+            "Cannot restore: backup %d, taken before the restored checkpoint, was taken with %d partitions, but %d partitions are expected"
+                .formatted(backupId, descriptor.numberOfPartitions(), expectedPartitionCount));
+      }
+    }
   }
 
   /** The partition count the given partition recorded for the checkpoint, if any. */
