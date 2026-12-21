@@ -54,6 +54,7 @@ dependencies {
   testImplementation(libs.io.zeebe.zeebe.test.container.engine)
   testImplementation(project(":zeebe-atomix-messaging-api"))
   testImplementation(project(":zeebe-atomix-cluster"))
+  testImplementation(project(":zeebe-region-controller"))
   testImplementation(project(":zeebe-atomix-utils"))
   testImplementation(project(":dynamic-node-id-provider"))
   testImplementation(project(":document-store"))

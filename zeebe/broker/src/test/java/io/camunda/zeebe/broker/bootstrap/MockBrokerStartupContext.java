@@ -49,6 +49,7 @@ import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
+import io.camunda.zeebe.regioncontroller.RegionController;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
@@ -114,6 +115,7 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   private NodeIdProvider nodeIdProvider = mock(NodeIdProvider.class);
   private @Nullable SystemPartition systemPartition;
   private @Nullable SystemPartitionMetaStore metaStore;
+  private @Nullable RegionController regionController;
   private PhysicalTenantIds physicalTenantIds = PhysicalTenantIds.DEFAULT;
 
   @Override
@@ -532,5 +534,15 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   @Override
   public void setMetaStore(final @Nullable SystemPartitionMetaStore metaStore) {
     this.metaStore = metaStore;
+  }
+
+  @Override
+  public @Nullable RegionController getRegionController() {
+    return regionController;
+  }
+
+  @Override
+  public void setRegionController(final @Nullable RegionController regionController) {
+    this.regionController = regionController;
   }
 }

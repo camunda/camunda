@@ -57,6 +57,7 @@ final class RegionControllerStep extends AbstractBrokerStartupStep {
             return;
           }
           controller = newController;
+          brokerStartupContext.setRegionController(newController);
           brokerStartupContext.getClusterConfigurationService().addUpdateListener(newController);
           requireNonNull(brokerStartupContext.getSystemPartition())
               .raftPartition()
@@ -97,6 +98,7 @@ final class RegionControllerStep extends AbstractBrokerStartupStep {
         runningController.closeAsync(),
         (ok, error) -> {
           controller = null;
+          brokerShutdownContext.setRegionController(null);
           if (error != null) {
             shutdownFuture.completeExceptionally(error);
           } else {

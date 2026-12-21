@@ -14,6 +14,7 @@ import io.camunda.zeebe.broker.system.management.BrokerAdminService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
+import io.camunda.zeebe.regioncontroller.RegionController;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -48,4 +49,7 @@ public interface BrokerContext {
 
   /** Returns the cluster metadata store, or {@code null} if the system partition is disabled. */
   @Nullable SystemPartitionMetaStore getMetaStore();
+
+  /** Returns the region controller, or {@code null} if it is disabled. */
+  @Nullable RegionController getRegionController();
 }

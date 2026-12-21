@@ -122,6 +122,7 @@ public final class BrokerStartupProcess {
         bsc.getBrokerAdminService(PartitionManagerImpl.DEFAULT_GROUP_NAME),
         bsc.getApiMessagingService(),
         bsc.getSystemPartition(),
-        bsc.getMetaStore());
+        bsc.getMetaStore(),
+        bsc.getRegionController());
   }
 }

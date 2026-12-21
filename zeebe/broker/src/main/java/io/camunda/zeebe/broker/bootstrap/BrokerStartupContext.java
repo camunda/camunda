@@ -39,6 +39,7 @@ import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
+import io.camunda.zeebe.regioncontroller.RegionController;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.transport.impl.AtomixServerTransport;
@@ -224,6 +225,11 @@ public interface BrokerStartupContext {
   @Nullable SystemPartitionMetaStore getMetaStore();
 
   void setMetaStore(@Nullable SystemPartitionMetaStore metaStore);
+
+  /** Returns the region controller, or {@code null} if it is disabled or not started. */
+  @Nullable RegionController getRegionController();
+
+  void setRegionController(@Nullable RegionController regionController);
 
   /** Returns the physical tenant IDs this broker should run. */
   PhysicalTenantIds getPhysicalTenantIds();
