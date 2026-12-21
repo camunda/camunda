@@ -951,7 +951,7 @@ def configure_option_opaque(patch):
 
 
 def strip_comments(text):
-    """Drop // and /* */ comments, leaving string and template contents."""
+    """Drop // and /* */ comments, leaving string, template and regex contents."""
     out, i, n = [], 0, len(text)
     quote = None
     while i < n:
@@ -971,6 +971,15 @@ def strip_comments(text):
             out.append(c)
             i += 1
             continue
+        if c == "/" and not text.startswith("//", i) and not text.startswith("/*", i):
+            start = text.rfind("\n", 0, i) + 1
+            end = text.find("\n", i)
+            line = text[start:n if end < 0 else end]
+            if regex_allowed(line, i - start) and regex_end(line, i - start) > 0:
+                j = start + regex_end(line, i - start)
+                out.append(text[i:j])
+                i = j
+                continue
         if text.startswith("//", i):
             j = text.find("\n", i)
             i = n if j < 0 else j
@@ -1101,9 +1110,48 @@ def removal_exposes_code(patch):
     return False
 
 
+# A "/" starts a regex literal, not a division, after these (or at the start
+# of a line): otherwise a "/*" or a quote inside the regex reads as a comment
+# or string opener, and the line's real state is lost.
+_REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+_REGEX_KEYWORDS = {"return", "typeof", "case", "do", "else", "in", "of", "void",
+                   "yield", "await", "delete", "instanceof", "new", "throw"}
+
+
+def regex_end(line, i):
+    """Index just past the regex literal starting at line[i] == "/", or -1 if
+    it does not close on this line (regex literals cannot span lines)."""
+    j, n, in_class = i + 1, len(line), False
+    while j < n:
+        c = line[j]
+        if c == "\\":
+            j += 2
+            continue
+        if in_class:
+            in_class = c != "]"
+        elif c == "[":
+            in_class = True
+        elif c == "/":
+            return j + 1
+        j += 1
+    return -1
+
+
+def regex_allowed(line, i):
+    """Whether a "/" at line[i], in code, starts a regex literal."""
+    before = line[:i].rstrip()
+    if not before:
+        return True
+    if before[-1] in _REGEX_AFTER:
+        return True
+    word = re.search(r"[A-Za-z_$][\w$]*$", before)
+    return bool(word) and word.group(0) in _REGEX_KEYWORDS
+
+
 def lex_state(line, state):
     """The lexer state after one line: "code", "comment" (inside /* */) or
-    "template" (inside a template literal). Strings close on their line."""
+    "template" (inside a template literal). Strings and regex literals close
+    on their line."""
     i, n = 0, len(line)
     while i < n:
         if state == "comment":
@@ -1122,6 +1170,8 @@ def lex_state(line, state):
             return state
         elif line.startswith("/*", i):
             state, i = "comment", i + 2
+        elif line[i] == "/" and regex_allowed(line, i) and regex_end(line, i) > 0:
+            i = regex_end(line, i)
         elif line[i] == "`":
             state, i = "template", i + 1
         elif line[i] in "'\"":

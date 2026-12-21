@@ -121,3 +121,23 @@ def test_a_marker_the_agent_did_not_claim_keeps_its_outcome(tmp_path):
                      report(("m", 10, "skipped")), report(("m", 10, "expected")))
     assert result[0] == {"path": SPEC, "line": 12, "outcome": "not-reported",
                          "resolved": False, "note": ""}
+
+
+def test_a_new_test_whose_title_is_in_a_removed_skip_reason_does_not_resolve_it(tmp_path):
+    change = patch("@@ -20,4 +20,7 @@\n test('m', async () => {\n"
+                   "-  test.skip(condition, 'the modal does not open');\n"
+                   "+  test.skip(other, 'still skipped');\n   await a();\n });\n"
+                   "+test('modal', async () => {\n+  await c();\n+});\n")
+    result = confirm(tmp_path, [21], [21], change,
+                     report(("m", 20, "skipped")),
+                     report(("m", 20, "skipped"), ("modal", 24, "expected")))
+    assert result[0]["resolved"] is False
+
+
+def test_a_marker_below_lines_added_in_its_own_hunk_still_finds_its_test(tmp_path):
+    helpers = "".join(f"+const h{i} = {i};\n" for i in range(6))
+    change = patch(f"@@ -10,5 +10,10 @@\n{helpers} test('m', async () => {{\n   await a();\n"
+                   "-  test.skip(flag, 'bug');\n   await b();\n });\n")
+    result = confirm(tmp_path, [12], [12], change,
+                     report(("m", 10, "skipped")), report(("m", 16, "expected")))
+    assert result[0]["resolved"] is True

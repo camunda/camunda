@@ -12,8 +12,9 @@ marker's own test. That test is either
   - the nearest one declared above the marker, as moved by the patch, when the
     baseline already listed it and the patch removes the marker's own line, a
     live (not commented-out) skip or fixme call, or
-  - one declared in a hunk that changes the marker's line, whose title the hunk
-    removed (a commented-out test brought back).
+  - one declared in a hunk that changes the marker's line, whose exact title
+    a test declaration the hunk removed carried (a commented-out test brought
+    back).
 Each newly run test resolves at most one marker, and a new test resolves none.
 """
 
@@ -24,6 +25,8 @@ import sys
 CLAIMS = ("unskipped-green", "unskipped-fixed")
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 LIVE_SKIP = re.compile(r"^\s*(?!//|/\*|\*)\S.*\.\s*(?:skip|fixme)\s*\(")
+# A test declaration, commented out or not, with its title as the first argument.
+DECLARED = re.compile(r"^\s*(?://+|/\*+|\*+)?\s*test(?:\.\w+)?\s*\(\s*(['\"`])((?:\\.|(?!\1).)*)\1")
 
 
 def same(a, b):
@@ -63,7 +66,8 @@ def specs(results):
 
 def hunks(patch_text):
     """Per file of the patch, its hunks: old start and length, new start and
-    length, and the lines it removes, by their old line number."""
+    length, the lines it removes, by their old line number, and where each
+    old line of the hunk sits on the new side."""
     files, path, current = {}, None, None
     for line in patch_text.split("\n"):
         if line.startswith("diff --git "):
@@ -75,15 +79,21 @@ def hunks(patch_text):
             m = HUNK.match(line)
             if m:
                 a, b, c, d = (int(g) if g is not None else 1 for g in m.groups())
-                current = {"old": (a, b), "new": (c, d), "removed": [], "removed_at": {}}
+                current = {"old": (a, b), "new": (c, d), "removed": [], "removed_at": {},
+                           "new_at": {}}
                 files[path].append(current)
-                old_line = a
+                old_line, new_line = a, c
             elif current is not None and line.startswith("-"):
                 current["removed"].append(line[1:])
                 current["removed_at"][old_line] = line[1:]
+                current["new_at"][old_line] = new_line
                 old_line += 1
+            elif current is not None and line.startswith("+"):
+                new_line += 1
             elif current is not None and line.startswith(" "):
+                current["new_at"][old_line] = new_line
                 old_line += 1
+                new_line += 1
     return files
 
 
@@ -97,7 +107,7 @@ def locate(marker_line, file_hunks):
             offset += d - b
         elif a <= marker_line:
             touching.append(h)
-            return c + min(marker_line - a, max(d - 1, 0)), touching
+            return h["new_at"].get(marker_line, c + min(marker_line - a, max(d - 1, 0))), touching
     return marker_line + offset, touching
 
 
@@ -146,8 +156,9 @@ def main():
                 candidates.append(owner)
             for h in touching:
                 c, d = h["new"]
+                declared = {m.group(2) for m in map(DECLARED.match, h["removed"]) if m}
                 candidates += [s for s in in_file if c <= s["line"] < c + d and s["title"]
-                               and any(s["title"] in r for r in h["removed"])]
+                               and s["title"] in declared]
             for s in candidates:
                 if s in newly and s["key"] not in used:
                     used.add(s["key"])

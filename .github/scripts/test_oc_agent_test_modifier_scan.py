@@ -1126,3 +1126,69 @@ def test_a_member_access_left_open_in_code_is_still_refused(tmp_path):
         " skip('t', () => {});\n"
     )
     assert scan_with_root(tmp_path, root, body) == 1
+
+
+def _regex_target(tmp_path, regex_line):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(
+        f"{regex_line}\nnoop();\nskip('t', () => {{}});\n", encoding="utf-8")
+    return root
+
+
+def test_a_member_access_left_open_after_a_regex_with_a_comment_opener_is_refused(tmp_path):
+    root = _regex_target(tmp_path, "const matcher = /[/*]/;")
+    body = (
+        "@@ -2,2 +2,2 @@\n"
+        "-noop();\n"
+        "+test.\n"
+        " skip('t', () => {});\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+def test_a_member_access_left_open_after_a_regex_with_slashes_is_refused(tmp_path):
+    root = _regex_target(tmp_path, "const url = /https?:\\/\\/x/;")
+    body = (
+        "@@ -2,2 +2,2 @@\n"
+        "-noop();\n"
+        "+test.\n"
+        " skip('t', () => {});\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+def test_a_member_access_left_open_after_a_returned_regex_is_refused(tmp_path):
+    root = _regex_target(tmp_path, "const f = () => { return /[/*`]/; };")
+    body = (
+        "@@ -2,2 +2,2 @@\n"
+        "-noop();\n"
+        "+test.\n"
+        " skip('t', () => {});\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+def test_lex_state_reads_regex_literals_and_division():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "scanner", os.path.join(os.path.dirname(__file__), "oc-agent-test-modifier-scan.py"))
+    scanner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scanner)
+    assert scanner.lex_state("const m = /[/*]/;", "code") == "code"
+    assert scanner.lex_state("x = a / b /* c", "code") == "comment"
+    assert scanner.lex_state("x = (a) / 2; /* c */ y", "code") == "code"
+    assert scanner.lex_state("if (/`/.test(s)) {", "code") == "code"
+    assert scanner.lex_state("const r = /a\\/*b/; /* open", "code") == "comment"
+
+
+def test_a_member_access_left_open_after_an_added_regex_is_refused(tmp_path):
+    root = _regex_target(tmp_path, "const a = 1;")
+    body = (
+        "@@ -2,2 +2,2 @@\n"
+        "-noop();\n"
+        "+const m = /(\\/*)/; test.\n"
+        " skip('t', () => {});\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 1
