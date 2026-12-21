@@ -275,6 +275,24 @@ Variables are substituted in the raw query file before YAML decoding:
 - `$SAMPLE_STEP`: `--sample-step` evaluation resolution used by subqueries, for example
   in `quantile_over_time` or `avg_over_time`.
 
+### post-results
+
+`loadtestctl post-results` posts the results of a set of load test variants to a Slack incoming webhook as a table: one column per variant, one row per metric of [`report-queries-comparison-display.yaml`](src/loadtestctl/report/report-queries-comparison-display.yaml). Above the table it links the workflow run and a Grafana dashboard per variant; below it, the flamegraph links if given. The [publish results workflow](../../.github/workflows/load-test-publish-results.yml) runs it for the daily and the stable stress tests.
+
+```bash
+LOADTESTCTL_POST_RESULTS_SLACK_WEBHOOK_URL="$WEBHOOK" ./loadtestctl post-results \
+  --variants-file variants.json \
+  --benchmark medic-daily-2026-12-21-abc1234-test \
+  --repo camunda/camunda --run-id 123 \
+  --warmup-seconds 900 --metrics-window-seconds 1800
+```
+
+- The variants manifest is a JSON list with `label`, `namespace`, `soakEndEpoch` and `results` (metric name to value) per variant, written by the `aggregate-metrics` job of that workflow. Pass it as a file with `--variants-file` or as a string with `--variants-json`. An empty or missing manifest posts nothing and exits `0`.
+- A missing or non-numeric value renders as `n/a`. All Grafana links share the time range of the first variant.
+- `--dry-run` prints the Slack payload to stdout instead of posting it, and needs no webhook.
+- Progress and errors go to stderr, the Slack HTTP status to stdout. A rejected or failed post exits `1`.
+- Every option can be set through `LOADTESTCTL_POST_RESULTS_<OPTION>`. Pass the webhook that way, to keep it out of the process list.
+
 ### physical-tenants
 
 Preview the starter rate and worker count for each tenant before deployment:

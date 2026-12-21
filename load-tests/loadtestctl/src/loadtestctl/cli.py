@@ -2,6 +2,7 @@ import click
 
 from .open.cli import open_command
 from .physical_tenants.cli import physical_tenants
+from .post_results.cli import post_results
 from .prometheus.cli import prometheus
 from .report.cli import report
 from .verify.cli import verify
@@ -18,6 +19,7 @@ def cli() -> None:
 
 cli.add_command(open_command)
 cli.add_command(physical_tenants)
+cli.add_command(post_results)
 cli.add_command(prometheus)
 cli.add_command(report)
 cli.add_command(verify)
