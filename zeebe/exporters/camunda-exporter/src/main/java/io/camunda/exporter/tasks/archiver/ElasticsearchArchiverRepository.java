@@ -677,25 +677,9 @@ public final class ElasticsearchArchiverRepository extends ElasticsearchReposito
   private SearchRequest createStandaloneDecisionSearchRequest() {
     return createSearchRequest(
         decisionInstanceTemplateDescriptor.getFullQualifiedName(),
-        standaloneDecisionInstancesSearchQuery(config.getArchivingTimePoint(), partitionId),
+        ArchiverQueries.standaloneDecisionInstances(config.getArchivingTimePoint(), partitionId)
+            .toElasticsearchQuery(),
         DecisionInstanceTemplate.EVALUATION_DATE);
-  }
-
-  private Query standaloneDecisionInstancesSearchQuery(
-      final String archivingTimePoint, final int partitionId) {
-    final var endDateQ =
-        QueryBuilders.range(
-            q ->
-                q.date(
-                    d ->
-                        d.field(DecisionInstanceTemplate.EVALUATION_DATE).lte(archivingTimePoint)));
-    final var partitionQ =
-        QueryBuilders.term(q -> q.field(DecisionInstanceTemplate.PARTITION_ID).value(partitionId));
-    // standalone decision instances have processInstanceKey = -1
-    final var standaloneDecisionInstanceQ =
-        QueryBuilders.term(q -> q.field(DecisionInstanceTemplate.PROCESS_INSTANCE_KEY).value(-1));
-    return QueryBuilders.bool(
-        q -> q.filter(endDateQ).filter(partitionQ).filter(standaloneDecisionInstanceQ));
   }
 
   private SearchRequest createSearchRequest(

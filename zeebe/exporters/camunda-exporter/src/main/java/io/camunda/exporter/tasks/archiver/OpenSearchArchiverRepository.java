@@ -700,34 +700,9 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
   private SearchRequest createStandaloneDecisionSearchRequest() {
     return createSearchRequest(
         decisionInstanceTemplateDescriptor.getFullQualifiedName(),
-        standaloneDecisionInstancesSearchQuery(config.getArchivingTimePoint(), partitionId),
+        ArchiverQueries.standaloneDecisionInstances(config.getArchivingTimePoint(), partitionId)
+            .toOpenSearchQuery(),
         DecisionInstanceTemplate.EVALUATION_DATE);
-  }
-
-  private Query standaloneDecisionInstancesSearchQuery(
-      final String archivingTimePoint, final int partitionId) {
-    final var endDateQ =
-        QueryBuilders.range()
-            .field(DecisionInstanceTemplate.EVALUATION_DATE)
-            .lte(JsonData.of(archivingTimePoint))
-            .build();
-    final var partitionQ =
-        QueryBuilders.term()
-            .field(DecisionInstanceTemplate.PARTITION_ID)
-            .value(FieldValue.of(partitionId))
-            .build();
-    // standalone decision instances have processInstanceKey = -1
-    final var standaloneDecisionInstanceQ =
-        QueryBuilders.term()
-            .field(DecisionInstanceTemplate.PROCESS_INSTANCE_KEY)
-            .value(FieldValue.of(-1))
-            .build();
-    return QueryBuilders.bool()
-        .filter(endDateQ.toQuery())
-        .filter(partitionQ.toQuery())
-        .filter(standaloneDecisionInstanceQ.toQuery())
-        .build()
-        .toQuery();
   }
 
   private ProcessInstanceArchiveBatch createProcessInstanceBatch(
