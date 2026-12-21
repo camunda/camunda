@@ -146,6 +146,24 @@ if [ "$run" = "true" ] && [ -n "$start_sha" ] \
     history_error=unavailable
   fi
 fi
+# Per marker file, the commits that changed it, newest first: a repair counts
+# only while no later commit but the publish job's changed its file. Marker
+# paths are relative to the suite (unskip-scope.py).
+file_history=$(mktemp)
+echo '{}' > "$file_history"
+if [ -z "$history_error" ] && [ "$(jq 'if type == "array" then length else 0 end' "$history_file" 2>/dev/null || echo 0)" -gt 0 ]; then
+  while IFS= read -r marker_path; do
+    uri=$(jq -rn --arg p "qa/c8-orchestration-cluster-e2e-test-suite/${marker_path}" '$p | @uri')
+    if ! shas=$(gh api "repos/${REPO}/commits?sha=${start_sha}&per_page=100&path=${uri}" --jq '[.[].sha]') \
+       || ! jq -e 'type == "array"' <<< "$shas" >/dev/null 2>&1; then
+      echo "::warning::could not list the commits that changed ${marker_path}; its earlier marker repairs cannot be confirmed in this cell"
+      history_error=unavailable
+      continue
+    fi
+    jq --arg p "$marker_path" --argjson s "$shas" '. + {($p): $s}' "$file_history" > "$file_history.new" \
+      && mv "$file_history.new" "$file_history"
+  done < <(jq -r '[.manual_markers[]?.path | select(type == "string" and . != "")] | unique[]' <<< "$plan")
+fi
 
 publish_patch() {
   # Called in an if, where set -e does not apply: every step checks itself.
@@ -250,8 +268,8 @@ if [ "$run" = "true" ] && [ -s "$patch" ]; then
     # A change pushed because it fails less can still restore a marker's test;
     # each test recorded must be green itself, while this cell reads partial.
     evidence_lines=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patch" \
-        "$baseline_results" "$after_results" true green "$history_file" \
-      | jq -r '.[] | select(.test) | "Unskip-Marker: " + ({path, line, file: .test.file, titles: .test.titles}
+        "$baseline_results" "$after_results" true green "$history_file" "" "$file_history" \
+      | jq -r '.[] | select(.tests) | "Unskip-Marker: " + ({path, line, file: .tests[0].file, tests: [.tests[].titles]}
                | tojson | gsub("@"; "\\u0040") | gsub("#"; "\\u0023") | gsub("/"; "\\u002f"))')
     if (publish_patch); then
       pushed=true
@@ -302,7 +320,7 @@ fi
 # it ran green here. An unresolved marker keeps the cell from reading green or
 # fixed.
 markers=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patch" \
-  "$baseline_results" "$after_results" "$pushed" "$after" "$history_file" "$measured_sha")
+  "$baseline_results" "$after_results" "$pushed" "$after" "$history_file" "$measured_sha" "$file_history")
 if [ "$(jq 'if type == "array" then length else 0 end' "$history_file" 2>/dev/null || echo 0)" -ge 100 ] \
    && [ "$(jq '[.[] | select(.resolved | not)] | length' <<< "$markers")" -gt 0 ]; then
   echo "::warning::only the latest 100 commits of ${start_sha} were read; an older marker repair would not be found"
@@ -417,8 +435,8 @@ jq -n \
                                     outcome: (.outcome | clean), note: (.note | clean),
                                     commit: (if (.commit // "" | test("^[0-9a-f]{40}$"))
                                              then .commit else null end),
-                                    test: (if .test then {file: (.test.file | clean),
-                                           titles: [.test.titles[] | clean]} else null end)}],
+                                    tests: [(.tests // [])[] | {file: (.file | clean),
+                                            titles: [.titles[] | clean]}]}],
     meta: {root_cause: ($meta.root_cause // "" | clean), note: ($meta.note // "" | clean)},
     plan: {spec_paths: ($plan.spec_paths // []),
            unskipped_tests: ($plan.unskipped_tests // []),

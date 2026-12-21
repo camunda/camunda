@@ -20,9 +20,15 @@ CHANGE = (f"diff --git a/{PATCHED} b/{PATCHED}\n--- a/{PATCHED}\n+++ b/{PATCHED}
 # gh lists no reviews and, unless told otherwise, no earlier commits.
 GH = """#!/bin/sh
 case "$*" in
+  *"/commits?"*"&path="*)
+    [ -n "$GH_FAIL_FILE" ] && { echo "HTTP 502" >&2; exit 1; }
+    echo "$*" >> "$GH_LOG"
+    echo "${GH_FILE_SHAS:-[]}" ;;
   *"/commits?"*)
     [ -n "$GH_FAIL_COMMITS" ] && { echo "HTTP 502" >&2; exit 1; }
-    if [ -n "$GH_FULL_PAGE" ]; then
+    if [ -n "$GH_HISTORY" ]; then
+      printf "%s\n" "$GH_HISTORY"
+    elif [ -n "$GH_FULL_PAGE" ]; then
       python3 -c 'import json; print(json.dumps([{"sha": "%040d" % i, "commit": {}} for i in range(100)]))'
     else
       echo '[]'
@@ -44,7 +50,7 @@ def git(*args, cwd=None):
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
 
-def publish(tmp_path, after="green", env_extra=None):
+def publish(tmp_path, after="green", env_extra=None, baseline="skipped"):
     origin = tmp_path / "origin.git"
     work = tmp_path / "seed"
     git("init", "--quiet", "--bare", str(origin))
@@ -65,7 +71,7 @@ def publish(tmp_path, after="green", env_extra=None):
         "cell-plan.json": {"spec_paths": [SPEC], "unskipped_tests": [], "manual_markers": [marker]},
         "unskip-meta.json": {"root_cause": "the skip hid a fixed bug",
                              "manual_markers": [dict(marker, outcome="unskipped-green")]},
-        "baseline-results.json": report("skipped") | {"stats": {"expected": 0, "unexpected": 1}},
+        "baseline-results.json": report(baseline) | {"stats": {"expected": 0, "unexpected": 1}},
     }
     if after:
         files["after-results.json"] = report("expected")
@@ -83,7 +89,7 @@ def publish(tmp_path, after="green", env_extra=None):
         "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.file://{origin}.insteadOf",
         "GIT_CONFIG_VALUE_0": f"https://github.com/{REPO}.git",
-        "GH_TOKEN": "x", "GIT_PUSH_HEADER": "X-Test: 1", "REPO": REPO, "BRANCH": BRANCH,
+        "GH_TOKEN": "x", "GH_LOG": str(tmp_path / "gh.log"), "GIT_PUSH_HEADER": "X-Test: 1", "REPO": REPO, "BRANCH": BRANCH,
         "PR_NUMBER": "1", "VERSION": "main", "CELL": "es", "CATEGORY": "e2e", "DATABASE": "es",
         "TASKLIST_MODE": "v2", "RUN_URL": "https://example.com/run", "AGENT_RESULT": "success",
     })
@@ -101,9 +107,10 @@ def test_the_cell_that_pushes_a_repair_records_its_test_and_commit(tmp_path):
     assert tip != start
     assert result["manual_markers"] == [{
         "path": SPEC, "line": 12, "resolved": True, "outcome": "unskipped-green", "note": "",
-        "commit": tip, "test": {"file": "operate/x.spec.ts", "titles": ["m"]}}]
+        "commit": tip, "tests": [{"file": "operate/x.spec.ts", "titles": ["m"]}]}]
     message = git("--git-dir", str(origin), "log", "-1", "--format=%B", tip)
-    assert message.splitlines()[-1].startswith("Unskip-Marker: ")
+    assert json.loads(message.splitlines()[-1].removeprefix("Unskip-Marker: ")) == {
+        "path": SPEC, "line": 12, "file": "operate/x.spec.ts", "tests": [["m"]]}
 
 
 def test_a_cell_that_cannot_list_the_commits_warns(tmp_path):
@@ -123,3 +130,35 @@ def test_a_full_history_page_with_a_marker_unresolved_is_reported(tmp_path):
 def test_a_readable_history_records_no_history_error(tmp_path):
     result, _, _, _, _ = publish(tmp_path)
     assert result["history_error"] is None
+
+
+def earlier_repair(sha):
+    who = {"name": "qa-processes[bot]", "email": "x@example.com"}
+    evidence = {"path": SPEC, "line": 12, "file": "operate/x.spec.ts", "tests": [["m"]]}
+    return {"sha": sha, "author": {"login": "qa-processes[bot]"}, "committer": {"login": "qa-processes[bot]"},
+            "commit": {"author": who, "committer": who,
+                       "message": "test: repair stale un-skipped tests (unskip main, es)\n\nx\n\n"
+                                  "Unskip-Marker: " + json.dumps(evidence) + "\n"}}
+
+
+def test_an_earlier_repair_counts_until_a_person_changes_its_file(tmp_path):
+    history = json.dumps([{"sha": "revert", "commit": {}}, earlier_repair("abc")])
+    (tmp_path / "kept").mkdir()
+    (tmp_path / "reverted").mkdir()
+    kept, _, _, _, _ = publish(tmp_path / "kept", after="", baseline="expected",
+                               env_extra={"GH_HISTORY": history, "GH_FILE_SHAS": '["abc"]'})
+    assert kept["manual_markers"][0]["outcome"] == "repaired-earlier"
+    assert "path=qa%2Fc8-orchestration-cluster-e2e-test-suite%2Ftests%2Foperate%2Fx.spec.ts" in (
+        tmp_path / "kept" / "gh.log").read_text()
+    reverted, _, _, _, _ = publish(tmp_path / "reverted", after="", baseline="expected",
+                                   env_extra={"GH_HISTORY": history, "GH_FILE_SHAS": '["revert", "abc"]'})
+    assert reverted["manual_markers"][0]["resolved"] is False
+
+
+def test_a_cell_that_cannot_list_a_marker_files_commits_warns(tmp_path):
+    result, stdout, _, _, _ = publish(tmp_path, after="", baseline="expected",
+                                      env_extra={"GH_HISTORY": json.dumps([earlier_repair("abc")]),
+                                                 "GH_FAIL_FILE": "1"})
+    assert f"::warning::could not list the commits that changed {SPEC}" in stdout
+    assert result["manual_markers"][0]["resolved"] is False
+    assert result["history_error"] == "unavailable"

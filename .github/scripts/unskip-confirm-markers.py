@@ -3,10 +3,10 @@
 
 Usage: unskip-confirm-markers.py <plan-json> <meta-json> <patch> <baseline-results>
                                  <after-results> <pushed> <after-verdict> [<history>
-                                 [<pushed-sha>]]
+                                 [<pushed-sha> [<file-history>]]]
 
 Prints a JSON list with one {path, line, outcome, resolved, note} per marker of
-the plan; a marker resolved by this cell's change also carries its test and,
+the plan; a marker resolved by this cell's change also carries its tests and,
 given <pushed-sha>, that commit; one resolved by an earlier repair carries the
 commit that holds it.
 
@@ -23,6 +23,8 @@ which must still be green itself. That test is either
     a test declaration the hunk removed carried (a commented-out test brought
     back).
 Each newly run test resolves at most one marker, and a new test resolves none.
+A test declared in a loop gives one test per pass, all on the declaration's
+line: the marker is resolved only when every one of them ran green.
 
 A marker an earlier cell or run already resolved is no longer new here: its
 test ran in the baseline. <history> is the GitHub API list of the commits the
@@ -32,6 +34,13 @@ resolved it; the marker is resolved here when that test ran green in this
 cell's own run. The agent writes no commit message line of that paragraph, and
 the PR body is not read. A commit counts only when the publish job's bot is
 both its author and its committer, by name and by GitHub login.
+
+<file-history> maps each marker's path to the commits that changed that file,
+newest first, from the measured commit back. A repair counts only while every
+later commit that changed its file is the publish job's too: a person's revert
+can bring back a conditional skip that does not fire in this run, which would
+leave the test green with the skip still in place. Without it, no earlier
+repair counts.
 """
 
 import json
@@ -134,17 +143,30 @@ def locate(marker_line, file_hunks):
     return marker_line + offset, touching
 
 
+def published(c):
+    """Whether a commit of <history> is one the publish job pushed."""
+    commit = (c.get("commit") if isinstance(c, dict) else None) or {}
+    names = {str((commit.get(k) or {}).get("name")) for k in ("author", "committer")}
+    # The name is only git config; the login is the account GitHub matched.
+    logins = {str((c.get(k) or {}).get("login")) for k in ("author", "committer")}
+    return str(commit.get("message") or "").startswith(PUBLISH_SUBJECT) and names | logins == {PUBLISHER}
+
+
+def still_holds(sha, path, file_history, publisher_shas):
+    """Whether no commit after <sha> by anyone but the publish job changed <path>."""
+    changed = next((v for p, v in file_history.items() if same(p, path)), None)
+    if not isinstance(changed, list) or sha not in changed:
+        return False
+    return all(later in publisher_shas for later in changed[:changed.index(sha)])
+
+
 def evidence(history):
     """The markers the publish job's commits in <history> say they resolved."""
     found = []
     for c in history if isinstance(history, list) else []:
-        commit = (c.get("commit") if isinstance(c, dict) else None) or {}
-        message = str(commit.get("message") or "")
-        names = {str((commit.get(k) or {}).get("name")) for k in ("author", "committer")}
-        # The name is only git config; the login is the account GitHub matched.
-        logins = {str((c.get(k) or {}).get("login")) for k in ("author", "committer")}
-        if not message.startswith(PUBLISH_SUBJECT) or names | logins != {PUBLISHER}:
+        if not published(c):
             continue
+        message = str(c["commit"].get("message") or "")
         lines = message.rstrip("\n").split("\n\n")[-1].split("\n")
         if not all(line.startswith(EVIDENCE) for line in lines):
             continue
@@ -155,10 +177,11 @@ def evidence(history):
                 continue
             if (isinstance(e, dict) and isinstance(e.get("path"), str)
                     and isinstance(e.get("line"), int) and isinstance(e.get("file"), str)
-                    and isinstance(e.get("titles"), list)
-                    and all(isinstance(t, str) for t in e["titles"])):
+                    and isinstance(e.get("tests"), list) and e["tests"]
+                    and all(isinstance(t, list) and all(isinstance(x, str) for x in t)
+                            for t in e["tests"])):
                 found.append({"path": e["path"], "line": e["line"],
-                              "key": (e["file"], tuple(e["titles"])),
+                              "keys": [(e["file"], tuple(t)) for t in e["tests"]],
                               "commit": str(c.get("sha") or "")})
     return found
 
@@ -173,8 +196,12 @@ def main():
         patch_text = ""
     baseline, after = specs(load(sys.argv[4])), specs(load(sys.argv[5]))
     pushed, green = sys.argv[6] == "true", sys.argv[7] == "green"
-    earlier = evidence(load(sys.argv[8])) if len(sys.argv) > 8 else []
+    history = load(sys.argv[8]) if len(sys.argv) > 8 else []
+    earlier = evidence(history)
+    publisher_shas = {str(c.get("sha")) for c in history if published(c)} if isinstance(history, list) else set()
     pushed_sha = sys.argv[9] if len(sys.argv) > 9 and pushed else ""
+    file_history = load(sys.argv[10]) if len(sys.argv) > 10 else {}
+    file_history = file_history if isinstance(file_history, dict) else {}
 
     listed_before = {s["key"] for s in baseline}
     ran_before = {s["key"] for s in baseline if s["ran"]}
@@ -198,7 +225,7 @@ def main():
                        if r.get("path") == m.get("path") and str(r.get("line")) == str(m.get("line"))), {})
         claimed = str(report.get("outcome") or "not-reported")
         file_hunks = next((h for p, h in patch_files.items() if same(p, path)), None)
-        confirmed, test, commit = False, None, None
+        confirmed, tests, commit = False, [], None
         if claimed in CLAIMS and pushed and green and file_hunks is not None:
             moved, touching = locate(line, file_hunks)
             in_file = [s for s in after if same(s["file"], path)]
@@ -216,16 +243,19 @@ def main():
                 candidates += [s for s in in_file if c <= s["line"] < c + d and s["title"]
                                and s["title"] in declared]
             for s in candidates:
-                if s in newly and s["green"] and s["key"] not in used:
-                    used.add(s["key"])
-                    confirmed, test = True, s["key"]
+                instances = [x for x in after if x["file"] == s["file"] and x["line"] == s["line"]]
+                if (s in newly and all(x["ran"] and x["green"] for x in instances)
+                        and not any(x["key"] in used for x in instances)):
+                    used.update(x["key"] for x in instances)
+                    confirmed, tests = True, [x["key"] for x in instances]
                     break
         outcome = claimed if confirmed or claimed not in CLAIMS else "unconfirmed"
         if not confirmed:
             for e in earlier:
                 if (same(e["path"], path) and e["line"] == line
-                        and e["key"] in green_now and e["key"] not in used):
-                    used.add(e["key"])
+                        and all(k in green_now and k not in used for k in e["keys"])
+                        and still_holds(e["commit"], path, file_history, publisher_shas)):
+                    used.update(e["keys"])
                     confirmed, commit, outcome = True, e["commit"], "repaired-earlier"
                     break
         entry = {
@@ -235,8 +265,8 @@ def main():
             "resolved": confirmed,
             "note": str(report.get("note") or ""),
         }
-        if test:
-            entry["test"] = {"file": test[0], "titles": list(test[1])}
+        if tests:
+            entry["tests"] = [{"file": f, "titles": list(t)} for f, t in tests]
             commit = commit or pushed_sha or None
         if commit:
             entry["commit"] = commit

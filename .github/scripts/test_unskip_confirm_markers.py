@@ -25,7 +25,7 @@ def patch(*hunks):
 
 
 def confirm(tmp_path, markers, claims, patch_text, baseline, after, pushed="true", verdict="green",
-            history=None, pushed_sha=None):
+            history=None, pushed_sha=None, file_history=None):
     files = {}
     for name, data in (("baseline.json", baseline), ("after.json", after)):
         files[name] = tmp_path / name
@@ -37,9 +37,10 @@ def confirm(tmp_path, markers, claims, patch_text, baseline, after, pushed="true
     out = subprocess.run([sys.executable, "-I", str(SCRIPT), json.dumps(plan), json.dumps(meta),
                           str(tmp_path / "change.patch"), str(files["baseline.json"]),
                           str(files["after.json"]), pushed, verdict]
-                         + ([str(_write(tmp_path / "history.json", history))]
-                            if history is not None or pushed_sha is not None else [])
-                         + ([pushed_sha] if pushed_sha is not None else []),
+                         + [str(_write(tmp_path / "history.json", history or [])), pushed_sha or "",
+                            # By default every listed commit changed the marker's file.
+                            str(_write(tmp_path / "files.json", file_history if file_history is not None
+                                       else {SPEC: [c["sha"] for c in history or []]}))],
                          capture_output=True, text=True, check=True).stdout
     return json.loads(out)
 
@@ -164,14 +165,14 @@ def test_a_marker_below_lines_added_in_its_own_hunk_still_finds_its_test(tmp_pat
     assert result[0]["resolved"] is True
 
 
-MARKER_TEST = {"path": SPEC, "line": 12, "file": "operate/x.spec.ts", "titles": ["m"]}
+MARKER_TEST = {"path": SPEC, "line": 12, "file": "operate/x.spec.ts", "tests": [["m"]]}
 NO_CHANGE = ""
 
 
 def test_a_confirmed_marker_records_its_test(tmp_path):
     result = confirm(tmp_path, [12], [12], CONDITIONAL,
                      report(("m", 10, "skipped")), report(("m", 10, "expected")))
-    assert result[0]["test"] == {"file": "operate/x.spec.ts", "titles": ["m"]}
+    assert result[0]["tests"] == [{"file": "operate/x.spec.ts", "titles": ["m"]}]
     assert "commit" not in result[0]
 
 
@@ -199,7 +200,27 @@ def test_a_rerun_accepts_the_repair_on_its_branch_when_the_agent_claims_nothing(
                                            "committer": {"name": "a"}}},
                publish_commit("abc123", MARKER_TEST)]
     result = confirm(tmp_path, [12], [12], NO_CHANGE, report(("m", 10, "expected")),
-                     {}, pushed="false", verdict="", history=history)
+                     {}, pushed="false", verdict="", history=history,
+                     file_history={SPEC: ["abc123"]})
+    assert result[0]["resolved"] is True
+
+
+def test_a_repair_a_later_commit_by_a_person_changed_does_not_count(tmp_path):
+    # A revert can bring back a conditional skip that does not fire in this run.
+    revert = {"sha": "revert", "commit": {"message": "Revert x", "author": {"name": "a"},
+                                          "committer": {"name": "a"}}}
+    later_repair = publish_commit("def456")
+    for history, changed in (([revert, publish_commit("abc123", MARKER_TEST)], ["revert", "abc123"]),
+                             ([publish_commit("abc123", MARKER_TEST)], ["unlisted"]),
+                             ([publish_commit("abc123", MARKER_TEST)], None)):
+        result = confirm(tmp_path, [12], [], NO_CHANGE, report(("m", 10, "expected")),
+                         {}, pushed="false", verdict="", history=history,
+                         file_history={} if changed is None else {SPEC: changed})
+        assert result[0]["resolved"] is False
+    # A later repair by the publish job itself keeps the earlier one.
+    result = confirm(tmp_path, [12], [], NO_CHANGE, report(("m", 10, "expected")), {},
+                     pushed="false", verdict="",
+                     history=[later_repair, publish_commit("abc123", MARKER_TEST)])
     assert result[0]["resolved"] is True
 
 
@@ -222,7 +243,8 @@ def test_only_the_publish_jobs_own_evidence_counts(tmp_path):
         # The agent's text sits above the last paragraph, never in it.
         publish_commit("b", MARKER_TEST, extra="\n\nThe scoped specs failed 0 time(s)"),
         publish_commit("c", dict(MARKER_TEST, line=13)),
-        publish_commit("d", dict(MARKER_TEST, titles=["other"])),
+        publish_commit("d", dict(MARKER_TEST, tests=[["other"]])),
+        publish_commit("f", dict(MARKER_TEST, tests=[])),
         {"sha": "e", "commit": {"message": "fix: x\n\nUnskip-Marker: " + json.dumps(MARKER_TEST),
                                 "author": {"name": "qa-processes[bot]"},
                                 "committer": {"name": "qa-processes[bot]"}}},
@@ -253,7 +275,7 @@ def test_one_repair_resolves_one_marker_only(tmp_path):
 
 def test_evidence_with_escaped_references_restores_the_exact_test(tmp_path):
     title = "Fixes https://github.com/camunda/camunda/issues/1 @someone #7"
-    body = json.dumps({"path": SPEC, "line": 12, "file": "operate/x.spec.ts", "titles": [title]})
+    body = json.dumps({"path": SPEC, "line": 12, "file": "operate/x.spec.ts", "tests": [[title]]})
     for ch, esc in (("@", "\\u0040"), ("#", "\\u0023"), ("/", "\\u002f")):
         body = body.replace(ch, esc)
     commit = publish_commit("abc")
@@ -269,7 +291,7 @@ def test_a_restored_test_that_fails_does_not_resolve_its_marker(tmp_path):
     result = confirm(tmp_path, [12], [12], CONDITIONAL,
                      report(("m", 10, "skipped")), report(("m", 10, "unexpected")))
     assert result[0]["resolved"] is False
-    assert "test" not in result[0]
+    assert "tests" not in result[0]
 
 
 def test_a_partial_push_records_a_marker_test_that_passes_on_its_own(tmp_path):
@@ -277,7 +299,31 @@ def test_a_partial_push_records_a_marker_test_that_passes_on_its_own(tmp_path):
     after = report(("m", 10, "expected"), ("other", 30, "unexpected"))
     evidence = confirm(tmp_path, [12], [12], CONDITIONAL,
                        report(("m", 10, "skipped"), ("other", 30, "unexpected")), after)
-    assert evidence[0]["test"] == {"file": "operate/x.spec.ts", "titles": ["m"]}
+    assert evidence[0]["tests"] == [{"file": "operate/x.spec.ts", "titles": ["m"]}]
     verdict = confirm(tmp_path, [12], [12], CONDITIONAL,
                       report(("m", 10, "skipped"), ("other", 30, "unexpected")), after, verdict="red")
     assert verdict[0]["resolved"] is False
+
+
+def test_a_test_declared_in_a_loop_resolves_its_marker_only_when_every_pass_ran_green(tmp_path):
+    # Each pass of the loop is its own test, all on the declaration's line.
+    before = report(("m a", 10, "skipped"), ("m b", 10, "skipped"))
+    result = confirm(tmp_path, [12], [12], CONDITIONAL, before,
+                     report(("m a", 10, "expected"), ("m b", 10, "expected")))
+    assert result[0]["resolved"] is True
+    assert [t["titles"] for t in result[0]["tests"]] == [["m a"], ["m b"]]
+    for status in ("skipped", "unexpected"):
+        result = confirm(tmp_path, [12], [12], CONDITIONAL, before,
+                         report(("m a", 10, "expected"), ("m b", 10, status)))
+        assert result[0]["resolved"] is False
+
+
+def test_an_earlier_repair_of_a_loop_needs_every_pass_green_here(tmp_path):
+    repair = publish_commit("abc", dict(MARKER_TEST, tests=[["m a"], ["m b"]]))
+    green = confirm(tmp_path, [12], [], NO_CHANGE, report(("m a", 10, "expected"), ("m b", 10, "expected")),
+                    {}, pushed="false", verdict="", history=[repair])
+    assert green[0]["resolved"] is True
+    one_skipped = confirm(tmp_path, [12], [], NO_CHANGE,
+                          report(("m a", 10, "expected"), ("m b", 10, "skipped")),
+                          {}, pushed="false", verdict="", history=[repair])
+    assert one_skipped[0]["resolved"] is False
