@@ -14,12 +14,14 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /** Shared validation, load accounting, and metric helpers for zone-local placement. */
 final class PlacementSupport {
@@ -30,16 +32,22 @@ final class PlacementSupport {
 
   private PlacementSupport() {}
 
-  record NormalizedZone(Set<MemberId> brokers, Map<String, Double> tenantShares) {}
+  record NormalizedZone(SortedSet<MemberId> brokers, SortedMap<String, Double> tenantShares) {}
 
   static NormalizedZone normalizeZone(
-      final Set<MemberId> brokers, final Map<String, Double> tenantShares) {
+      final Collection<MemberId> brokers, final Map<String, Double> tenantShares) {
     return new NormalizedZone(sortedBrokers(brokers), validatedShares(tenantShares));
   }
 
-  static Set<MemberId> sortedBrokers(final Set<MemberId> brokers) {
-    return Collections.unmodifiableSet(
-        new LinkedHashSet<>(brokers.stream().sorted(MemberId.ID_COMPARATOR).toList()));
+  static SortedSet<MemberId> sortedBrokers(final Collection<MemberId> brokers) {
+    final var sorted = new TreeSet<>(MemberId.ID_COMPARATOR);
+    sorted.addAll(brokers);
+    return Collections.unmodifiableSortedSet(sorted);
+  }
+
+  static SortedSet<PartitionId> sortedPartitions(final Collection<PartitionId> partitions) {
+    final var sorted = new TreeSet<>(partitions);
+    return Collections.unmodifiableSortedSet(sorted);
   }
 
   /**
@@ -57,7 +65,7 @@ final class PlacementSupport {
     return load.compareTo(capacity.add(tolerance)) > 0;
   }
 
-  static Map<String, Double> validatedShares(final Map<String, Double> shares) {
+  static SortedMap<String, Double> validatedShares(final Map<String, Double> shares) {
     shares.forEach(
         (tenant, share) -> {
           if (!Double.isFinite(share) || share <= 0.0) {
@@ -65,7 +73,7 @@ final class PlacementSupport {
                 "Tenant '" + tenant + "' share must be finite and > 0, but was " + share);
           }
         });
-    return Collections.unmodifiableMap(new TreeMap<>(shares));
+    return Collections.unmodifiableSortedMap(new TreeMap<>(shares));
   }
 
   static void validateSharesForPartitions(
@@ -134,16 +142,29 @@ final class PlacementSupport {
         .toList();
   }
 
+  static Map<MemberId, Double> computeLoads(final ZoneState state) {
+    return computeLoads(state.brokers(), state.placement().assignments(), state.tenantShares());
+  }
+
+  static Map<MemberId, Double> computeLoads(
+      final ZonePlacement placement, final DesiredZone desired) {
+    return computeLoads(desired.brokers(), placement.assignments(), desired.tenantShares());
+  }
+
   static Map<MemberId, Double> computeLoads(
       final Collection<MemberId> brokers,
-      final Map<PartitionId, Set<MemberId>> layout,
-      final DesiredZone desired) {
+      final Map<PartitionId, ? extends Set<MemberId>> layout,
+      final Map<String, Double> tenantShares) {
     final var loads = new LinkedHashMap<MemberId, Double>(brokers.size());
     for (final var broker : brokers) {
       loads.put(broker, 0.0);
     }
     for (final var entry : layout.entrySet()) {
-      final var share = desired.shareOf(entry.getKey());
+      final var share = tenantShares.get(entry.getKey().group());
+      if (share == null) {
+        throw new IllegalArgumentException(
+            "Missing share for tenant '" + entry.getKey().group() + "'");
+      }
       for (final var host : entry.getValue()) {
         final var current = loads.get(host);
         if (current == null) {
@@ -216,7 +237,7 @@ final class PlacementSupport {
             "Partition " + entry.getKey() + " uses brokers outside desired zone");
       }
     }
-    final var loads = computeLoads(desired.brokers(), target.assignments(), desired);
+    final var loads = computeLoads(target, desired);
     final var peak = maxLoad(loads);
     if (exceedsCapacity(peak, desired.brokerCapacity())) {
       throw new IllegalStateException(

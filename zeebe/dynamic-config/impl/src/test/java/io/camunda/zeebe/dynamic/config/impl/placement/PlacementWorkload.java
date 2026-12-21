@@ -7,48 +7,74 @@
  */
 package io.camunda.zeebe.dynamic.config.impl.placement;
 
+import static io.camunda.zeebe.dynamic.config.util.PhysicalTenantFixtures.partitionsOf;
+
 import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
+import java.util.Objects;
 import java.util.Set;
 
 record PlacementWorkload(Map<String, Double> shares, Set<PartitionId> partitions) {
-  private static final int[] PARTITION_COUNTS = {1, 3, 6, 12};
 
-  static PlacementWorkload generate(
-      final Random rng, final int tenantCount, final List<Double> shareChoices) {
-    return new PlacementWorkload(Map.of(), Set.of()).addTenants(rng, tenantCount, shareChoices);
+  record TenantSpec(double share, int partitionCount) {}
+
+  static PlacementWorkload fromSpecs(final List<TenantSpec> specs) {
+    return new PlacementWorkload(Map.of(), Set.of()).addTenants(specs);
   }
 
-  PlacementWorkload addTenants(final Random rng, final int count, final List<Double> shareChoices) {
+  PlacementWorkload addTenants(final List<TenantSpec> specs) {
     final var nextShares = new LinkedHashMap<>(shares);
-    final var nextPartitions = new LinkedHashSet<>(partitions);
-    for (int i = 0; i < count; i++) {
+    final var nextPartitions = new HashSet<>(partitions);
+    for (final var spec : specs) {
       final var tenant = "t" + nextShares.size();
-      nextShares.put(tenant, shareChoices.get(rng.nextInt(shareChoices.size())));
-      final var partCount = PARTITION_COUNTS[rng.nextInt(PARTITION_COUNTS.length)];
-      for (int p = 1; p <= partCount; p++) {
-        nextPartitions.add(new PartitionId(tenant, p));
-      }
+      nextShares.put(tenant, spec.share());
+      nextPartitions.addAll(partitionsOf(tenant, spec.partitionCount()));
     }
     return new PlacementWorkload(nextShares, nextPartitions);
   }
 
-  Map<String, Double> doubledShare(final String tenant) {
+  String tenantAt(final int index) {
+    final var tenants = new ArrayList<>(shares.keySet());
+    return tenants.get(Math.floorMod(index, tenants.size()));
+  }
+
+  PlacementWorkload withDoubledShare(final String tenant) {
     final var updated = new LinkedHashMap<>(shares);
-    updated.computeIfPresent(tenant, (id, share) -> share * 2);
-    return updated;
+    updated.computeIfPresent(tenant, (id, share) -> share * 2.0);
+    return new PlacementWorkload(updated, partitions);
+  }
+
+  double maxShare() {
+    return shares.values().stream().mapToDouble(Double::doubleValue).max().orElse(0.0);
+  }
+
+  double totalLoad(final int replicationFactor) {
+    double total = 0.0;
+    for (final var partitionId : partitions) {
+      total += Objects.requireNonNull(shares.get(partitionId.group())) * replicationFactor;
+    }
+    return total;
+  }
+
+  double capacityWithOneMaxShareHeadroom(final int brokerCount, final int replicationFactor) {
+    return totalLoad(replicationFactor) / brokerCount + maxShare();
+  }
+
+  DesiredZone toDesiredZone(
+      final Set<MemberId> brokers, final double capacity, final int replicationFactor) {
+    return new DesiredZone(brokers, capacity, replicationFactor, shares, partitions);
   }
 
   ZonePlacement placeSequentially(
       final IncrementalPlacementStrategy strategy, final Set<MemberId> brokers, final int rf) {
-    ZoneState current = new ZoneState(brokers, Map.of(), ZonePlacement.empty());
+    var current = new ZoneState(brokers, Map.of(), ZonePlacement.empty());
     final var sharesSoFar = new LinkedHashMap<String, Double>();
-    final var partitionsSoFar = new LinkedHashSet<PartitionId>();
+    final var partitionsSoFar = new HashSet<PartitionId>();
     for (final var entry : shares.entrySet()) {
       sharesSoFar.put(entry.getKey(), entry.getValue());
       for (final var partition : partitions) {

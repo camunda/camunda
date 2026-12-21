@@ -7,14 +7,22 @@
  */
 package io.camunda.zeebe.dynamic.config.impl.placement;
 
+import static io.camunda.zeebe.dynamic.config.util.PhysicalTenantFixtures.partitionsOf;
+import static io.camunda.zeebe.dynamic.config.util.ZoneFixtures.ZONE_A;
+import static io.camunda.zeebe.dynamic.config.util.ZoneFixtures.ZONE_B;
+import static io.camunda.zeebe.dynamic.config.util.ZoneFixtures.bareNodes;
+import static io.camunda.zeebe.dynamic.config.util.ZoneFixtures.zonedNodes;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.dynamic.config.impl.placement.InfeasiblePlacementException.Reason;
+import io.camunda.zeebe.dynamic.config.util.RoundRobinPartitionDistributor;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -33,14 +41,14 @@ final class PlacementStrategyTest {
   }
 
   private static ZoneState zone(final Map<String, Double> shares, final Broker... brokers) {
-    final var members = new LinkedHashSet<MemberId>();
-    final var hosts = new LinkedHashMap<PartitionId, Set<MemberId>>();
+    final var members = new HashSet<MemberId>();
+    final var hosts = new HashMap<PartitionId, Set<MemberId>>();
     for (final var broker : brokers) {
       if (!members.add(broker.id())) {
         throw new IllegalArgumentException("Duplicate broker " + broker.id());
       }
       for (final var partition : broker.partitions()) {
-        hosts.computeIfAbsent(partition, ignored -> new LinkedHashSet<>()).add(broker.id());
+        hosts.computeIfAbsent(partition, ignored -> new HashSet<>()).add(broker.id());
       }
     }
     return new ZoneState(members, shares, new ZonePlacement(hosts));
@@ -52,7 +60,7 @@ final class PlacementStrategyTest {
       final double capacity,
       final int replicationFactor) {
     return new DesiredZone(
-        brokers(brokerCount),
+        bareNodes(brokerCount),
         capacity,
         replicationFactor,
         current.tenantShares(),
@@ -61,8 +69,7 @@ final class PlacementStrategyTest {
 
   private static void assertBrokerLoads(
       final ZonePlacement placement, final DesiredZone desired, final double... expected) {
-    final var loads =
-        PlacementSupport.computeLoads(desired.brokers(), placement.assignments(), desired);
+    final var loads = PlacementSupport.computeLoads(placement, desired);
     assertThat(loads).hasSize(expected.length);
     for (int i = 0; i < expected.length; i++) {
       assertThat(loads.get(MemberId.from(i))).as("load on broker %d", i).isEqualTo(expected[i]);
@@ -77,8 +84,7 @@ final class PlacementStrategyTest {
           .hasSize(desired.replicationFactor())
           .isSubsetOf(desired.brokers());
     }
-    final var loads =
-        PlacementSupport.computeLoads(desired.brokers(), placement.assignments(), desired);
+    final var loads = PlacementSupport.computeLoads(placement, desired);
     assertThat(loads.values())
         .allSatisfy(
             load ->
@@ -86,54 +92,24 @@ final class PlacementStrategyTest {
                     .isFalse());
   }
 
-  private static Set<MemberId> brokers(final int count) {
-    final var set = new LinkedHashSet<MemberId>(count);
-    for (int i = 0; i < count; i++) {
-      set.add(MemberId.from(i));
-    }
-    return set;
-  }
-
-  private static Set<MemberId> zonedBrokers(final String zone, final int count) {
-    final var set = new LinkedHashSet<MemberId>(count);
-    for (int i = 0; i < count; i++) {
-      set.add(MemberId.from(zone, i));
-    }
-    return set;
-  }
-
-  private static Set<PartitionId> partitionsOf(final String tenant, final int count) {
-    final var set = new LinkedHashSet<PartitionId>(count);
-    for (int i = 1; i <= count; i++) {
-      set.add(new PartitionId(tenant, i));
-    }
-    return set;
-  }
-
-  private static Set<PartitionId> partitionsOf(
-      final String tenantA, final int countA, final String tenantB, final int countB) {
-    final var set = new LinkedHashSet<PartitionId>(countA + countB);
-    set.addAll(partitionsOf(tenantA, countA));
-    set.addAll(partitionsOf(tenantB, countB));
-    return set;
-  }
-
   @Nested
   class ReplicaSelection {
     @Test
     void shouldSupportFractionalSharesAndBrokerCapacity() {
       // given
-      final var shares = Map.of("a", 0.5, "b", 1.25);
-      final var brokers = brokers(3);
+      final var a = new PartitionId("a", 1);
+      final var b = new PartitionId("b", 1);
       final var desired =
-          new DesiredZone(
-              brokers, 2.0, 2, shares, Set.of(new PartitionId("a", 1), new PartitionId("b", 1)));
+          new DesiredZone(bareNodes(3), 1.75, 2, Map.of("a", 0.5, "b", 1.25), Set.of(a, b));
 
       // when
       final var target = incremental.planFromScratch(desired);
 
-      // then
+      // then — b (1.25) is placed first on brokers 0 and 1, then a (0.5) on brokers 2 and 0
       assertValidPlacement(target, desired);
+      assertThat(target.hostsOf(b)).containsExactlyInAnyOrder(MemberId.from(0), MemberId.from(1));
+      assertThat(target.hostsOf(a)).containsExactlyInAnyOrder(MemberId.from(0), MemberId.from(2));
+      assertBrokerLoads(target, desired, 1.75, 1.25, 0.5);
     }
 
     @Test
@@ -142,7 +118,11 @@ final class PlacementStrategyTest {
       final var shares = Map.of("a", 0.1, "b", 0.2);
       final var desired =
           new DesiredZone(
-              brokers(1), 0.3, 1, shares, Set.of(new PartitionId("a", 1), new PartitionId("b", 1)));
+              bareNodes(1),
+              0.3,
+              1,
+              shares,
+              Set.of(new PartitionId("a", 1), new PartitionId("b", 1)));
 
       // when
       final var target = incremental.planFromScratch(desired);
@@ -157,11 +137,11 @@ final class PlacementStrategyTest {
       // while the exact decimal total load is 4.8.
       final var desired =
           new DesiredZone(
-              brokers(3),
+              bareNodes(3),
               1.5999999999999999,
               2,
               Map.of("a", 0.2, "b", 0.1),
-              partitionsOf("a", 6, "b", 12));
+              partitionsOf(Map.of("a", 6, "b", 12)));
 
       // when
       final var target = incremental.planFromScratch(desired);
@@ -192,13 +172,9 @@ final class PlacementStrategyTest {
     @Test
     void shouldMatchFullGreedyOnInitialPlacement() {
       // given
-      final var brokers = brokers(6);
+      final var brokers = bareNodes(6);
       final var shares = Map.of("t1", 8.0, "t2", 4.0, "t3", 2.0, "t4", 1.0);
-      final var partitions = new LinkedHashSet<PartitionId>();
-      partitions.addAll(partitionsOf("t1", 3));
-      partitions.addAll(partitionsOf("t2", 3));
-      partitions.addAll(partitionsOf("t3", 3));
-      partitions.addAll(partitionsOf("t4", 3));
+      final var partitions = partitionsOf(Map.of("t1", 3, "t2", 3, "t3", 3, "t4", 3));
       final var desired = new DesiredZone(brokers, 50L, 3, shares, partitions);
 
       // when
@@ -216,16 +192,15 @@ final class PlacementStrategyTest {
     @Test
     void shouldBeDeterministicRegardlessOfInputIterationOrder() {
       // given
-      final var brokerList = new ArrayList<>(brokers(9));
-      final var partitionList = new ArrayList<PartitionId>();
-      partitionList.addAll(partitionsOf("alpha", 4));
-      partitionList.addAll(partitionsOf("beta", 4));
-      partitionList.addAll(partitionsOf("gamma", 4));
+      final var brokerList = new ArrayList<>(bareNodes(9));
+      final var partitionList =
+          new ArrayList<>(partitionsOf(Map.of("alpha", 4, "beta", 4, "gamma", 4)));
       final var sharesA = new LinkedHashMap<String, Double>();
       sharesA.put("alpha", 4.0);
       sharesA.put("beta", 2.0);
       sharesA.put("gamma", 8.0);
 
+      // Preserve two distinct input iteration orders to verify normalization into sorted records.
       final var desiredA =
           new DesiredZone(
               new LinkedHashSet<>(brokerList), 40L, 3, sharesA, new LinkedHashSet<>(partitionList));
@@ -258,17 +233,15 @@ final class PlacementStrategyTest {
     @Test
     void shouldNeverMoveExistingReplicasOnTenantAdd() {
       // given
-      final var brokers = brokers(6);
+      final var brokers = bareNodes(6);
       final var initialShares = Map.of("t1", 8.0, "t2", 2.0);
-      final var initialPartitions = new LinkedHashSet<PartitionId>();
-      initialPartitions.addAll(partitionsOf("t1", 3));
-      initialPartitions.addAll(partitionsOf("t2", 3));
+      final var initialPartitions = partitionsOf(Map.of("t1", 3, "t2", 3));
       final var initialDesired = new DesiredZone(brokers, 40L, 3, initialShares, initialPartitions);
       final var initialPlacement = incremental.plan(ZoneState.empty(), initialDesired);
       final var currentState = initialDesired.toState(initialPlacement);
 
       final var nextShares = Map.of("t1", 8.0, "t2", 2.0, "t3", 4.0);
-      final var nextPartitions = new LinkedHashSet<>(initialPartitions);
+      final var nextPartitions = new HashSet<>(initialPartitions);
       nextPartitions.addAll(partitionsOf("t3", 4));
       final var nextDesired = new DesiredZone(brokers, 40L, 3, nextShares, nextPartitions);
 
@@ -300,7 +273,7 @@ final class PlacementStrategyTest {
               6L,
               1,
               Map.of("existing", 2.0, "new", 3.0),
-              partitionsOf("existing", 6, "new", 1));
+              partitionsOf(Map.of("existing", 6, "new", 1)));
 
       // when / then
       assertThatThrownBy(() -> incremental.plan(current, desired))
@@ -313,11 +286,9 @@ final class PlacementStrategyTest {
     @Test
     void shouldDropRemovedTenantPartitionsWithoutMovingRemaining() {
       // given
-      final var brokers = brokers(4);
+      final var brokers = bareNodes(4);
       final var shares = Map.of("keep", 4.0, "drop", 6.0);
-      final var allPartitions = new LinkedHashSet<PartitionId>();
-      allPartitions.addAll(partitionsOf("keep", 3));
-      allPartitions.addAll(partitionsOf("drop", 3));
+      final var allPartitions = partitionsOf(Map.of("keep", 3, "drop", 3));
       final var initialDesired = new DesiredZone(brokers, 40L, 2, shares, allPartitions);
       final var initialPlacement = incremental.plan(ZoneState.empty(), initialDesired);
       final var current = initialDesired.toState(initialPlacement);
@@ -339,10 +310,14 @@ final class PlacementStrategyTest {
     @Test
     void shouldMakeZeroMovesWhenShareChangeStillFits() {
       // given
-      final var brokers = brokers(6);
+      final var brokers = bareNodes(6);
       final var initialDesired =
           new DesiredZone(
-              brokers, 50.0, 2, Map.of("t1", 2.0, "t2", 4.0), partitionsOf("t1", 3, "t2", 3));
+              brokers,
+              50.0,
+              2,
+              Map.of("t1", 2.0, "t2", 4.0),
+              partitionsOf(Map.of("t1", 3, "t2", 3)));
       final var initialPlacement = incremental.plan(ZoneState.empty(), initialDesired);
       final var current = initialDesired.toState(initialPlacement);
 
@@ -445,9 +420,7 @@ final class PlacementStrategyTest {
 
       // then
       assertValidPlacement(target, desired);
-      assertThat(
-              PlacementSupport.computeLoads(desired.brokers(), target.assignments(), desired)
-                  .values())
+      assertThat(PlacementSupport.computeLoads(target, desired).values())
           .containsExactlyInAnyOrder(3.0, 3.0, 2.0);
       assertThat(target.copiedReplicasFrom(current.placement())).isEqualTo(3);
     }
@@ -457,7 +430,11 @@ final class PlacementStrategyTest {
       // given
       final var initialDesired =
           new DesiredZone(
-              brokers(4), 40.0, 1, Map.of("t1", 4.0, "t2", 4.0), partitionsOf("t1", 6, "t2", 6));
+              bareNodes(4),
+              40.0,
+              1,
+              Map.of("t1", 4.0, "t2", 4.0),
+              partitionsOf(Map.of("t1", 6, "t2", 6)));
       final var initialPlacement = incremental.plan(ZoneState.empty(), initialDesired);
       final var current = initialDesired.toState(initialPlacement);
       final var removedBroker = MemberId.from(3);
@@ -511,17 +488,14 @@ final class PlacementStrategyTest {
     void shouldPopulateAllAddedBrokersOnMultipleBrokerAdditionsAtLowLoad() {
       // given — 6 brokers at ~3% utilization; adding 3 brokers already passes peak & variance
       // tolerances without moves, yet coverage requires populating all 3 new brokers.
-      final var oldBrokers = brokers(6);
+      final var oldBrokers = bareNodes(6);
       final var shares = Map.of("t1", 1.0, "t2", 2.0, "t3", 4.0);
-      final var partitions = new LinkedHashSet<PartitionId>();
-      partitions.addAll(partitionsOf("t1", 4));
-      partitions.addAll(partitionsOf("t2", 4));
-      partitions.addAll(partitionsOf("t3", 4));
+      final var partitions = partitionsOf(Map.of("t1", 4, "t2", 4, "t3", 4));
       final var initialDesired = new DesiredZone(oldBrokers, 500L, 3, shares, partitions);
       final var initialPlacement = incremental.plan(ZoneState.empty(), initialDesired);
       final var current = initialDesired.toState(initialPlacement);
 
-      final var scaledBrokers = brokers(9);
+      final var scaledBrokers = bareNodes(9);
       final var scaledDesired = new DesiredZone(scaledBrokers, 500L, 3, shares, partitions);
 
       // when
@@ -529,14 +503,34 @@ final class PlacementStrategyTest {
 
       // then
       assertValidPlacement(target, scaledDesired);
-      final var loads =
-          PlacementSupport.computeLoads(scaledBrokers, target.assignments(), scaledDesired);
+      final var loads = PlacementSupport.computeLoads(target, scaledDesired);
       for (final var added : Set.of(MemberId.from(6), MemberId.from(7), MemberId.from(8))) {
         assertThat(loads.get(added)).as("added broker %s must be populated", added).isPositive();
       }
       assertThat(target.copiedReplicasFrom(initialPlacement))
           .isLessThan(
               incremental.planFromScratch(scaledDesired).copiedReplicasFrom(initialPlacement));
+    }
+
+    @Test
+    void shouldPlanBrokerAdditionFromRoundRobinInitialLayout() {
+      // given — the existing zone was distributed by the standard round-robin distributor
+      final var oldBrokers = bareNodes(4);
+      final var shares = Map.of("t1", 4.0, "t2", 2.0, "t3", 1.0);
+      final var partitions = partitionsOf(Map.of("t1", 3, "t2", 3, "t3", 3));
+      final var distribution =
+          new RoundRobinPartitionDistributor()
+              .distributePartitions(oldBrokers, partitions.stream().sorted().toList(), 2);
+      final var current = new ZoneState(oldBrokers, shares, new ZonePlacement(distribution));
+      final var desired = new DesiredZone(bareNodes(5), 12.0, 2, shares, partitions);
+
+      // when
+      final var target = incremental.plan(current, desired);
+
+      // then
+      assertValidPlacement(target, desired);
+      final var loads = PlacementSupport.computeLoads(target, desired);
+      assertThat(loads.values()).allSatisfy(load -> assertThat(load).isPositive());
     }
 
     @Test
@@ -616,14 +610,10 @@ final class PlacementStrategyTest {
     @Test
     void shouldSupportMixedRfMultiZoneIndependentPlanning() {
       // given — Zone A (16 brokers, RF=2) and Zone B (8 brokers, RF=1) planned independently
-      final var zoneABrokers = zonedBrokers("zone-a", 16);
-      final var zoneBBrokers = zonedBrokers("zone-b", 8);
+      final var zoneABrokers = zonedNodes(ZONE_A, 16);
+      final var zoneBBrokers = zonedNodes(ZONE_B, 8);
       final var shares = Map.of("t1", 8.0, "t2", 4.0, "t3", 2.0, "t4", 1.0);
-      final var partitions = new LinkedHashSet<PartitionId>();
-      partitions.addAll(partitionsOf("t1", 6));
-      partitions.addAll(partitionsOf("t2", 6));
-      partitions.addAll(partitionsOf("t3", 6));
-      partitions.addAll(partitionsOf("t4", 6));
+      final var partitions = partitionsOf(Map.of("t1", 6, "t2", 6, "t3", 6, "t4", 6));
 
       final var zoneADesired1 = new DesiredZone(zoneABrokers, 40L, 2, shares, partitions);
       final var zoneBDesired1 = new DesiredZone(zoneBBrokers, 40L, 1, shares, partitions);
@@ -633,22 +623,16 @@ final class PlacementStrategyTest {
           zoneBDesired1.toState(incremental.plan(ZoneState.empty(), zoneBDesired1));
 
       // when — scale out Zone A (+2 brokers) and Zone B (+1 broker) independently
-      final var zoneADesired2 =
-          new DesiredZone(zonedBrokers("zone-a", 18), 40L, 2, shares, partitions);
-      final var zoneBDesired2 =
-          new DesiredZone(zonedBrokers("zone-b", 9), 40L, 1, shares, partitions);
+      final var zoneADesired2 = new DesiredZone(zonedNodes(ZONE_A, 18), 40L, 2, shares, partitions);
+      final var zoneBDesired2 = new DesiredZone(zonedNodes(ZONE_B, 9), 40L, 1, shares, partitions);
       final var zoneATarget2 = incremental.plan(zoneAState1, zoneADesired2);
       final var zoneBTarget2 = incremental.plan(zoneBState1, zoneBDesired2);
 
       // then
       assertValidPlacement(zoneATarget2, zoneADesired2);
       assertValidPlacement(zoneBTarget2, zoneBDesired2);
-      final var loadsA =
-          PlacementSupport.computeLoads(
-              zoneADesired2.brokers(), zoneATarget2.assignments(), zoneADesired2);
-      final var loadsB =
-          PlacementSupport.computeLoads(
-              zoneBDesired2.brokers(), zoneBTarget2.assignments(), zoneBDesired2);
+      final var loadsA = PlacementSupport.computeLoads(zoneATarget2, zoneADesired2);
+      final var loadsB = PlacementSupport.computeLoads(zoneBTarget2, zoneBDesired2);
       assertThat(loadsA.values()).allSatisfy(load -> assertThat(load).isPositive());
       assertThat(loadsB.values()).allSatisfy(load -> assertThat(load).isPositive());
     }
@@ -660,13 +644,13 @@ final class PlacementStrategyTest {
     void shouldReportProvenInfeasibilityDistinctly() {
       // given — fewer brokers than RF
       final var tooFewBrokers =
-          new DesiredZone(brokers(2), 100.0, 3, Map.of("t1", 1.0), partitionsOf("t1", 1));
+          new DesiredZone(bareNodes(2), 100.0, 3, Map.of("t1", 1.0), partitionsOf("t1", 1));
       // single share > broker capacity
       final var shareTooBig =
-          new DesiredZone(brokers(3), 10.0, 2, Map.of("t1", 11.0), partitionsOf("t1", 1));
+          new DesiredZone(bareNodes(3), 10.0, 2, Map.of("t1", 11.0), partitionsOf("t1", 1));
       // total load > total zone capacity
       final var totalTooBig =
-          new DesiredZone(brokers(3), 10.0, 2, Map.of("t1", 6.0), partitionsOf("t1", 3));
+          new DesiredZone(bareNodes(3), 10.0, 2, Map.of("t1", 6.0), partitionsOf("t1", 3));
 
       // when / then
       for (final var infeasible : List.of(tooFewBrokers, shareTooBig, totalTooBig)) {
@@ -712,14 +696,14 @@ final class PlacementStrategyTest {
     @Test
     void shouldStopWithFeasibleCoveredTargetWhenBudgetExhaustsAfterCoverage() {
       // given — A single scan can populate the new broker but cannot give it four replicas.
-      final var oldBrokers = brokers(4);
+      final var oldBrokers = bareNodes(4);
       final var shares = Map.of("t1", 4.0);
       final var partitions = partitionsOf("t1", 20);
       final var initialDesired = new DesiredZone(oldBrokers, 20L, 1, shares, partitions);
       final var current =
           initialDesired.toState(incremental.plan(ZoneState.empty(), initialDesired));
 
-      final var scaledDesired = new DesiredZone(brokers(5), 20L, 1, shares, partitions);
+      final var scaledDesired = new DesiredZone(bareNodes(5), 20L, 1, shares, partitions);
       final var oneStepBudget = new IncrementalPlacementStrategy(20L);
 
       // when
@@ -730,23 +714,21 @@ final class PlacementStrategyTest {
       assertThat(result.usedFullFallback()).isFalse();
       assertThat(result.candidateEvaluations()).isEqualTo(20L);
       assertValidPlacement(result.placement(), scaledDesired);
-      final var loads =
-          PlacementSupport.computeLoads(
-              scaledDesired.brokers(), result.placement().assignments(), scaledDesired);
+      final var loads = PlacementSupport.computeLoads(result.placement(), scaledDesired);
       assertThat(loads.get(MemberId.from(4))).isPositive();
     }
 
     @Test
     void shouldFallbackToFullGreedyWhenScaleOutBudgetExhaustsBeforeCoverage() {
       // given — budget = 0 on scale-out means coverage cannot be achieved by incremental search
-      final var oldBrokers = brokers(4);
+      final var oldBrokers = bareNodes(4);
       final var shares = Map.of("t1", 4.0);
       final var partitions = partitionsOf("t1", 8);
       final var initialDesired = new DesiredZone(oldBrokers, 20L, 1, shares, partitions);
       final var current =
           initialDesired.toState(incremental.plan(ZoneState.empty(), initialDesired));
 
-      final var scaledDesired = new DesiredZone(brokers(5), 20L, 1, shares, partitions);
+      final var scaledDesired = new DesiredZone(bareNodes(5), 20L, 1, shares, partitions);
       final var zeroBudget = new IncrementalPlacementStrategy(0L);
 
       // when
@@ -756,15 +738,13 @@ final class PlacementStrategyTest {
       assertThat(result.budgetExhausted()).isTrue();
       assertThat(result.usedFullFallback()).isTrue();
       assertValidPlacement(result.placement(), scaledDesired);
-      final var loads =
-          PlacementSupport.computeLoads(
-              scaledDesired.brokers(), result.placement().assignments(), scaledDesired);
+      final var loads = PlacementSupport.computeLoads(result.placement(), scaledDesired);
       assertThat(loads.get(MemberId.from(4))).isPositive();
     }
 
     @Test
     void shouldRejectInvalidInputs() {
-      final var brokers = brokers(3);
+      final var brokers = bareNodes(3);
       final var partitions = partitionsOf("t1", 1);
 
       assertThatThrownBy(() -> new DesiredZone(brokers, 0.0, 1, Map.of("t1", 1.0), partitions))

@@ -8,16 +8,22 @@
 package io.camunda.zeebe.dynamic.config.impl.placement;
 
 import io.atomix.cluster.MemberId;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
 
 /**
  * Current state of a single zone before planning: its member brokers, active per-tenant shares, and
  * current partition placement.
  */
-record ZoneState(Set<MemberId> brokers, Map<String, Double> tenantShares, ZonePlacement placement) {
+record ZoneState(
+    SortedSet<MemberId> brokers, SortedMap<String, Double> tenantShares, ZonePlacement placement) {
 
-  private static final ZoneState EMPTY = new ZoneState(Set.of(), Map.of(), ZonePlacement.empty());
+  private static final ZoneState EMPTY =
+      new ZoneState(
+          Collections.emptySortedSet(), Collections.emptySortedMap(), ZonePlacement.empty());
 
   ZoneState {
 
@@ -36,6 +42,16 @@ record ZoneState(Set<MemberId> brokers, Map<String, Double> tenantShares, ZonePl
         }
       }
     }
+  }
+
+  ZoneState(
+      final Set<MemberId> brokers,
+      final Map<String, Double> tenantShares,
+      final ZonePlacement placement) {
+    this(
+        PlacementSupport.sortedBrokers(brokers),
+        PlacementSupport.validatedShares(tenantShares),
+        placement);
   }
 
   static ZoneState empty() {

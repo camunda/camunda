@@ -9,21 +9,21 @@ package io.camunda.zeebe.dynamic.config.impl.placement;
 
 import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
-import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
+import java.util.SortedMap;
+import java.util.SortedSet;
 
 /**
  * Desired target specification for a single zone: equal usable broker capacity, zone-local
  * replication factor, per-tenant positive replica shares, and desired partition set.
  */
 record DesiredZone(
-    Set<MemberId> brokers,
+    SortedSet<MemberId> brokers,
     double brokerCapacity,
     int replicationFactor,
-    Map<String, Double> tenantShares,
-    Set<PartitionId> partitions) {
+    SortedMap<String, Double> tenantShares,
+    SortedSet<PartitionId> partitions) {
 
   DesiredZone {
 
@@ -40,10 +40,21 @@ record DesiredZone(
     brokers = normalized.brokers();
     tenantShares = normalized.tenantShares();
     PlacementSupport.validateSharesForPartitions(tenantShares, partitions, "desired");
+    partitions = PlacementSupport.sortedPartitions(partitions);
+  }
 
-    final var normalizedPartitions = new TreeSet<PartitionId>();
-    normalizedPartitions.addAll(partitions);
-    partitions = Collections.unmodifiableSet(normalizedPartitions);
+  DesiredZone(
+      final Set<MemberId> brokers,
+      final double brokerCapacity,
+      final int replicationFactor,
+      final Map<String, Double> tenantShares,
+      final Set<PartitionId> partitions) {
+    this(
+        PlacementSupport.sortedBrokers(brokers),
+        brokerCapacity,
+        replicationFactor,
+        PlacementSupport.validatedShares(tenantShares),
+        PlacementSupport.sortedPartitions(partitions));
   }
 
   double shareOf(final PartitionId partitionId) {

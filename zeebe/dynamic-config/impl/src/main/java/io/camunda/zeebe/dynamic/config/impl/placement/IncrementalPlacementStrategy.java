@@ -11,12 +11,15 @@ import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -75,7 +78,7 @@ final class IncrementalPlacementStrategy {
 
   private static Set<String> computeIncreasedShareTenants(
       final ZoneState current, final DesiredZone desired) {
-    final var increased = new LinkedHashSet<String>();
+    final var increased = new HashSet<String>();
     current
         .tenantShares()
         .forEach(
@@ -267,8 +270,8 @@ final class IncrementalPlacementStrategy {
       }
     }
 
-    private Set<PartitionId> partitionsOfIncreasedTenants() {
-      final var partitions = new LinkedHashSet<PartitionId>();
+    private SortedSet<PartitionId> partitionsOfIncreasedTenants() {
+      final var partitions = new TreeSet<PartitionId>();
       for (final var partition : desired.partitions()) {
         if (increasedShareTenants.contains(partition.group())) {
           partitions.add(partition);
@@ -278,7 +281,7 @@ final class IncrementalPlacementStrategy {
     }
 
     private @Nullable Move findBestRepairMove(
-        final WorkingState state, final Set<PartitionId> candidatePartitions) {
+        final WorkingState state, final SortedSet<PartitionId> candidatePartitions) {
       sortDestinations(state);
       final var capacity = desired.brokerCapacity();
       Move best = null;
@@ -466,15 +469,16 @@ final class IncrementalPlacementStrategy {
      * tenant shares.
      */
     private static WorkingState retainExisting(final ZoneState current, final DesiredZone desired) {
-      final var layout = new LinkedHashMap<PartitionId, Set<MemberId>>(desired.partitions().size());
+      final var layout = new HashMap<PartitionId, Set<MemberId>>(desired.partitions().size());
       for (final var partition : desired.partitions()) {
-        final var retained = new LinkedHashSet<>(current.placement().hostsOf(partition));
+        final var retained = new HashSet<>(current.placement().hostsOf(partition));
         retained.retainAll(desired.brokers());
         layout.put(partition, retained);
       }
       final var state =
           new WorkingState(
-              layout, PlacementSupport.computeLoads(desired.brokers(), layout, desired));
+              layout,
+              PlacementSupport.computeLoads(desired.brokers(), layout, desired.tenantShares()));
       state.trimExcessReplicas(desired);
       return state;
     }
@@ -513,9 +517,9 @@ final class IncrementalPlacementStrategy {
     }
 
     private WorkingState copy() {
-      final var layoutCopy = new LinkedHashMap<PartitionId, Set<MemberId>>(layout.size());
+      final var layoutCopy = new HashMap<PartitionId, Set<MemberId>>(layout.size());
       for (final var entry : layout.entrySet()) {
-        layoutCopy.put(entry.getKey(), new LinkedHashSet<>(entry.getValue()));
+        layoutCopy.put(entry.getKey(), new HashSet<>(entry.getValue()));
       }
       return new WorkingState(layoutCopy, new LinkedHashMap<>(loads));
     }
