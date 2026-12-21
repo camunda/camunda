@@ -240,10 +240,11 @@ For a full list of Prometheus metrics, SLO targets, and PromQL queries used to e
 ### Historical results archive (GCS)
 
 The daily stress-test workflow (`camunda-daily-load-tests.yml`, through the shared
-`load-test-publish-results.yml`) persists each run's aggregated metrics, variant manifest, and
-flamegraphs to
+`load-test-publish-results.yml`) persists each run's aggregated metrics, variant manifest, full
+`loadtestctl report` per variant, and flamegraphs to
 `gs://camunda-benchmark-load-test-results-prod/automated/daily/stress/<benchmark>/`, outliving both
-the 90-day GH Actions artifact retention and the Prometheus retention window.
+the 90-day GH Actions artifact retention and the Prometheus retention window. The workflow uploads
+them with [`loadtestctl archive`](loadtestctl/README.md#archive), which defines the layout.
 
 To list available runs and then download one for local analysis:
 
@@ -252,13 +253,26 @@ gcloud storage ls gs://camunda-benchmark-load-test-results-prod/automated/daily/
 gcloud storage cp -r gs://camunda-benchmark-load-test-results-prod/automated/daily/stress/<benchmark>/ ./<local-dir>/
 ```
 
-For more details:
+To backfill a run whose upload failed, download its artifacts (within their 90-day retention) and
+run the same command locally. It needs `gcloud` authenticated with write access to the bucket.
+Check the plan with `--dry-run` first:
+
+```bash
+run_id=<id of the camunda-daily-load-tests.yml run>
+benchmark=<benchmark>
+gh run download "$run_id" --repo camunda/camunda --name "daily-load-test-metrics-$benchmark" --dir data
+gh run download "$run_id" --repo camunda/camunda --pattern 'load-test-report-*' --dir reports
+gh run download "$run_id" --repo camunda/camunda --pattern 'flamegraph-*' --dir flamegraphs
+load-tests/loadtestctl/loadtestctl archive "$benchmark" --prefix automated/daily/stress \
+  --metrics-dir data --reports-dir reports --flamegraphs-dir flamegraphs --dry-run
+```
+
+For the stable stress tests, use the id of the `camunda-stable-stress-tests.yml` run, the
+`stable-stress-metrics-$benchmark` artifact and `--prefix automated/weekly/stress-stable`.
 
 See `camunda/infra-core`'s
 [`docs/benchmark/load-test-results-storage.md`](https://github.com/camunda/infra-core/blob/stage/docs/benchmark/load-test-results-storage.md)
-for bucket setup, and `camunda/team-reliability-testing`'s
-[`knowledge/load-tests/workflows.md`](https://github.com/camunda/team-reliability-testing/blob/main/knowledge/load-tests/workflows.md)
-for how to backfill a run if that failed.
+for the bucket setup.
 
 ### Accessing metrics via Claude Code (Grafana MCP)
 

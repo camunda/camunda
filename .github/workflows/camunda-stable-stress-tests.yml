@@ -5,7 +5,7 @@
 #              delegated to the reusable
 #              stress-load-test.yml. Only the setup differs: each stable branch is built and
 #              deployed with its own camunda-load-test.yml, everything else runs from main.
-#              Persists metrics and flamegraphs to the camunda-benchmark-load-test-results-prod GCS
+#              Persists metrics, full reports and flamegraphs to the camunda-benchmark-load-test-results-prod GCS
 #              bucket and posts a separate side-by-side summary to Slack (the scheduled run always
 #              posts; a manual run only when opted in via post-to-slack).
 #              Runs on Mondays only, since stable branches see few changes between runs.

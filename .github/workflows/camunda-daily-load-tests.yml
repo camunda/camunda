@@ -2,7 +2,7 @@
 #              and REST (both against Elasticsearch), and no-secondary-storage in both gRPC and
 #              REST flavors (exporters disabled). After a 45-minute soak (15-minute warmup plus a
 #              30-minute measured window): snapshots the metrics of that window as a GitHub artifact,
-#              profiles each variant via async-profiler, persists metrics and flamegraphs to the
+#              profiles each variant via async-profiler, persists metrics, full reports and flamegraphs to the
 #              camunda-benchmark-load-test-results-prod GCS bucket for long-term retention, posts a
 #              side-by-side summary table (with flamegraph links) to Slack (the scheduled run always
 #              posts; a manual run only when opted in via the post-to-slack input), then immediately
