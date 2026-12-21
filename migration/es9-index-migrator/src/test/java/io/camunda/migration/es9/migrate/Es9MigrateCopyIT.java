@@ -34,7 +34,6 @@ import io.camunda.migration.es9.es.SupersededException;
 import io.camunda.migration.es9.es.TestFences;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +44,6 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /** Runs the copy of {@code migrate} against Elasticsearch 8.19 with ES 7-created indices. */
 final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
@@ -58,7 +56,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   private static final int FIRST_ES8_VERSION = 8_000_000;
 
   @BeforeAll
-  static void createPre8IndicesOnEs7ThenStartEs8(@TempDir final Path repository) throws Exception {
+  static void createPre8IndicesOnEs7ThenStartEs8() throws Exception {
     // two shards and a strict mapping, so that a temp copy that Elasticsearch creates on its own
     // while reindexing cannot be mistaken for one created from the source
     final var definition =
@@ -67,8 +65,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
          "mappings":{"dynamic":"strict","properties":{"a":{"type":"keyword"}}}}\
         """;
     start(
-        new Fixtures(Map.of(DATED, "{\"a\":\"1\"}"), List.of(), DATED, Map.of(DATED, definition)),
-        repository);
+        new Fixtures(Map.of(DATED, "{\"a\":\"1\"}"), List.of(), DATED, Map.of(DATED, definition)));
   }
 
   @AfterEach

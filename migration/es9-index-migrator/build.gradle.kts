@@ -23,6 +23,7 @@ dependencies {
   testImplementation(libs.org.apache.logging.log4j.log4j.api)
   testImplementation(libs.org.apache.httpcomponents.core5.httpcore5)
   testImplementation(libs.org.awaitility.awaitility)
+  testImplementation(libs.com.github.docker.java.docker.java.api)
   testImplementation(libs.org.testcontainers.testcontainers)
   testImplementation(libs.org.testcontainers.testcontainers.elasticsearch)
   testImplementation(libs.org.assertj.assertj.core)

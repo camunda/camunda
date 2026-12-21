@@ -10,6 +10,9 @@ package io.camunda.migration.es9;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import com.github.dockerjava.api.command.CreateContainerCmd;
+import com.github.dockerjava.api.model.Bind;
+import com.github.dockerjava.api.model.Volume;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
 import io.camunda.zeebe.test.util.testcontainers.TestSearchContainers;
 import java.io.IOException;
@@ -18,17 +21,23 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
-import org.testcontainers.containers.BindMode;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.utility.DockerImageName;
+import org.testcontainers.utility.ResourceReaper;
 
 /**
  * Base of the ITs that run the migrator against Elasticsearch 8.19 with indices that an
@@ -41,29 +50,30 @@ public abstract class Es7MigratedClusterIT {
   protected static final String ES7 = "7.17.29";
   protected static ElasticsearchContainer elasticsearch;
   protected static ElasticsearchClient client;
+  private static String repositoryVolume;
 
   private static final String REPOSITORY_PATH = "/snapshots";
   private static final String ES8 = "8.19.23";
+  private static final Logger LOGGER = LoggerFactory.getLogger(Es7MigratedClusterIT.class);
   private static final HttpClient HTTP = HttpClient.newHttpClient();
 
-  protected static void start(final Fixtures fixtures, final Path repository) throws Exception {
-    start(fixtures, repository, es7Client -> null);
+  protected static void start(final Fixtures fixtures) throws Exception {
+    start(fixtures, es7Client -> null);
   }
 
   /**
-   * Like {@link #start(Fixtures, Path)}, and also runs {@code onEs7} against the Elasticsearch 7
-   * that the fixtures came from, before it stops.
+   * Like {@link #start(Fixtures)}, and also runs {@code onEs7} against the Elasticsearch 7 that the
+   * fixtures came from, before it stops.
    *
    * @return what {@code onEs7} returned
    */
-  protected static <T> T start(final Fixtures fixtures, final Path repository, final OnEs7<T> onEs7)
-      throws Exception {
+  protected static <T> T start(final Fixtures fixtures, final OnEs7<T> onEs7) throws Exception {
     final T onEs7Result;
-    Files.setPosixFilePermissions(repository, PosixFilePermissions.fromString("rwxrwxrwx"));
+    createRepositoryVolume();
 
-    final var es7 = container(ES7, repository);
-    es7.start();
+    final var es7 = container(ES7);
     try {
+      es7.start();
       final var url = "http://" + es7.getHttpHostAddress();
       for (final var fixture : fixtures.indices().entrySet()) {
         http(
@@ -107,7 +117,7 @@ public abstract class Es7MigratedClusterIT {
       es7.stop();
     }
 
-    elasticsearch = container(ES8, repository);
+    elasticsearch = container(ES8);
     elasticsearch.start();
     http(
         "PUT",
@@ -119,11 +129,18 @@ public abstract class Es7MigratedClusterIT {
 
   @AfterAll
   static void stopElasticsearch() throws IOException {
-    if (client != null) {
-      client._transport().close();
-    }
-    if (elasticsearch != null) {
-      elasticsearch.stop();
+    try {
+      if (client != null) {
+        client._transport().close();
+      }
+    } finally {
+      try {
+        if (elasticsearch != null) {
+          elasticsearch.stop();
+        }
+      } finally {
+        removeRepositoryVolume();
+      }
     }
   }
 
@@ -169,11 +186,66 @@ public abstract class Es7MigratedClusterIT {
     assertThat(response.statusCode()).as("%s %s: %s", method, url, response.body()).isLessThan(300);
   }
 
-  private static ElasticsearchContainer container(final String version, final Path repository) {
-    return TestSearchContainers.createElasticsearchContainer(
-            DockerImageName.parse("docker.elastic.co/elasticsearch/elasticsearch").withTag(version))
+  private static DockerImageName image(final String version) {
+    return DockerImageName.parse("docker.elastic.co/elasticsearch/elasticsearch").withTag(version);
+  }
+
+  /**
+   * A named volume instead of a bind mount of a temp directory: the Docker daemon of a CI runner
+   * does not necessarily see the test JVM's file system, and would mount an empty directory that
+   * Elasticsearch cannot write to.
+   */
+  private static void createRepositoryVolume() {
+    // labelled for the Testcontainers resource reaper, so a killed fork does not leave it behind
+    final var labels = new HashMap<>(DockerClientFactory.DEFAULT_LABELS);
+    labels.putAll(ResourceReaper.instance().getLabels());
+    final var volume = "es9-it-snapshots-" + UUID.randomUUID();
+    // set before anything below can fail, so that @AfterAll removes the volume in that case too
+    repositoryVolume = volume;
+    try (final var create = DockerClientFactory.lazyClient().createVolumeCmd()) {
+      create.withName(volume).withLabels(labels).exec();
+    }
+    // a new volume belongs to root, while Elasticsearch runs as another user
+    try (final var init =
+        new GenericContainer<>(image(ES7))
+            .withCreateContainerCmdModifier(
+                cmd ->
+                    mountRepository(cmd, volume)
+                        .withUser("root")
+                        .withEntrypoint("chmod")
+                        .withCmd("777", REPOSITORY_PATH))
+            .withStartupCheckStrategy(new OneShotStartupCheckStrategy())) {
+      init.start();
+    }
+  }
+
+  private static void removeRepositoryVolume() {
+    if (repositoryVolume != null) {
+      try {
+        DockerClientFactory.lazyClient().removeVolumeCmd(repositoryVolume).exec();
+      } catch (final RuntimeException e) {
+        // best effort, so that it cannot hide the failure of a test; the reaper removes leftovers
+        LOGGER.warn("Could not remove the volume {}", repositoryVolume, e);
+      } finally {
+        repositoryVolume = null;
+      }
+    }
+  }
+
+  private static ElasticsearchContainer container(final String version) {
+    return TestSearchContainers.createElasticsearchContainer(image(version))
         .withEnv("path.repo", REPOSITORY_PATH)
-        .withFileSystemBind(repository.toString(), REPOSITORY_PATH, BindMode.READ_WRITE);
+        .withCreateContainerCmdModifier(cmd -> mountRepository(cmd, repositoryVolume));
+  }
+
+  /** Adds the volume to the binds that the container already has, e.g. its startup options. */
+  private static CreateContainerCmd mountRepository(
+      final CreateContainerCmd cmd, final String volume) {
+    final var hostConfig = cmd.getHostConfig();
+    final var binds = new ArrayList<>(Arrays.asList(hostConfig.getBinds()));
+    binds.add(new Bind(volume, new Volume(REPOSITORY_PATH)));
+    hostConfig.withBinds(binds);
+    return cmd;
   }
 
   private static StandardEnvironment environment(final ElasticsearchContainer container) {

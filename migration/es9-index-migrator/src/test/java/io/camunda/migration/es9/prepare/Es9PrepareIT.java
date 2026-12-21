@@ -67,12 +67,11 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   @TempDir Path terminationDir;
 
   @BeforeAll
-  static void createPre8IndicesOnEs7ThenStartEs8(@TempDir final Path repository) throws Exception {
+  static void createPre8IndicesOnEs7ThenStartEs8(@TempDir final Path messageDir) throws Exception {
     resultOnEs7 =
         start(
             new Fixtures(FIXTURES, List.of(UNKNOWN_STREAM, DELETABLE_STREAM), "*," + SYSTEM_INDEX),
-            repository,
-            es7Client -> prepare(es7Client, repository.resolve("message")));
+            es7Client -> prepare(es7Client, messageDir.resolve("message")));
   }
 
   @AfterEach
