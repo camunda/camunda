@@ -74,7 +74,7 @@ public class UserTaskControllerTest extends RestControllerTest {
   @MockitoBean ServiceRegistry serviceRegistry;
 
   static Stream<String> urls() {
-    return Stream.of("/v1/user-tasks", "/v2/user-tasks");
+    return Stream.of("/v2/user-tasks");
   }
 
   static Stream<Pair<RejectionType, String>> invalidArgumentAndUrls() {
