@@ -46,6 +46,12 @@ is not taken for an inherited one. A setting that differs only in a part that is
 the path of an address, is printed all the same, so it shows the same text as the shared one. The
 `physical-tenant-id` is printed as the application uses it: trimmed, and not at all when it is blank.
 
+What a named client prints are its resolved settings, and the client library does not use all of them.
+The job worker defaults and overrides of the `@JobWorker` methods, which is how the worker of the load
+tester is defined, are always those of the shared `camunda.client.worker`, and when only one client is
+configured its executor is the shared one, sized by `camunda.client.execution-threads`. So for these
+settings the lines of the shared client show what runs, and those of a named client may not.
+
 A setting that nothing reads is not printed, so a misspelled name does not show up: the property is
 not printed because the application ignores it.
 
