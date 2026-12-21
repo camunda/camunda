@@ -100,6 +100,8 @@ public class ProcessDefinitionSuspendResumeBenchmark {
 
   /**
    * Each benchmark starts from the state it changes: suspend from active, resume from suspended.
+   * The log and the exporter are reset afterwards, so the measured command does not scan the
+   * records of the preparation.
    */
   @Setup(Level.Invocation)
   public void prepareInvocation(final BenchmarkParams params) {
@@ -110,6 +112,8 @@ public class ProcessDefinitionSuspendResumeBenchmark {
     } else if (!measuresResume && suspended) {
       resumeAllVersions();
     }
+    engine.reset();
+    RecordingExporter.setMaximumWaitTime(Duration.ofSeconds(30).toMillis());
   }
 
   @TearDown(Level.Invocation)
