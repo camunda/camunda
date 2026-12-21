@@ -21,6 +21,7 @@ import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.bulk.BulkOperation;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import co.elastic.clients.elasticsearch.core.bulk.UpdateOperation;
+import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.elasticsearch.core.search.SourceFilter;
 import co.elastic.clients.elasticsearch.indices.AnalyzeRequest;
 import co.elastic.clients.elasticsearch.indices.RefreshResponse;
@@ -35,11 +36,8 @@ import io.camunda.webapps.schema.entities.incident.IncidentState;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import io.camunda.webapps.schema.entities.operation.OperationState;
 import io.camunda.webapps.schema.entities.operation.OperationType;
-import io.camunda.webapps.schema.entities.post.PostImporterActionType;
 import io.camunda.zeebe.exporter.api.ExporterException;
-import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -97,8 +95,9 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
   }
 
   @Override
-  public CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition) {
-    final var query = createPendingIncidentsBatchQuery(fromPosition);
+  public CompletionStage<Integer> getCountOfPendingIncidentUpdates(
+      final IncidentQueueState queueState) {
+    final var query = createPendingIncidentsBatchQuery(queueState);
 
     final CountRequest countRequest =
         new CountRequest.Builder()
@@ -113,8 +112,8 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
 
   @Override
   public CompletionStage<PendingIncidentUpdateBatch> getPendingIncidentsBatch(
-      final long fromPosition, final int size) {
-    final var query = createPendingIncidentsBatchQuery(fromPosition);
+      final IncidentQueueState queueState, final int size) {
+    final var query = createPendingIncidentsBatchQuery(queueState);
     final var request = createPendingIncidentsBatchRequest(size, query);
 
     // Force a refresh of the post-importer-queue write index before reading the batch so that all
@@ -408,7 +407,8 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
             .includes(
                 PostImporterQueueTemplate.KEY,
                 PostImporterQueueTemplate.POSITION,
-                PostImporterQueueTemplate.INTENT)
+                PostImporterQueueTemplate.INTENT,
+                PostImporterQueueTemplate.STORAGE_ORDINAL)
             .build();
 
     return new SearchRequest.Builder()
@@ -423,52 +423,16 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
         .build();
   }
 
-  private Query createPendingIncidentsBatchQuery(final long fromPosition) {
-    final var positionQ =
-        QueryBuilders.range(
-            r ->
-                r.longNumber(
-                    n ->
-                        n.field(PostImporterQueueTemplate.POSITION)
-                            .gt(fromPosition)
-                            .lte(exportedPosition.getAsLong())));
-    final var typeQ =
-        QueryBuilders.term(
-            t ->
-                t.field(PostImporterQueueTemplate.ACTION_TYPE)
-                    .value(PostImporterActionType.INCIDENT.name()));
-    final var partitionQ =
-        QueryBuilders.term(t -> t.field(PostImporterQueueTemplate.PARTITION_ID).value(partitionId));
-    return QueryBuilders.bool(b -> b.must(positionQ, typeQ, partitionQ));
+  private Query createPendingIncidentsBatchQuery(final IncidentQueueState queueState) {
+    return IncidentUpdateTaskQueries.createPendingIncidentsBatchQuery(
+            partitionId, queueState, exportedPosition.getAsLong())
+        .toElasticsearchQuery();
   }
 
   private PendingIncidentUpdateBatch createPendingIncidentBatch(
       final SearchResponse<PendingIncidentUpdate> response) {
     final var hits = response.hits().hits();
-    final Map<Long, IncidentState> incidents = new HashMap<>();
-
-    // if there are multiple updates for a given incident, keep the latest one only; assuming no
-    // bugs in the engine, this means it can only be CREATED -> RESOLVED. Since our search results
-    // are sorted by position, we know the latest will necessarily be the actual "latest" (as in,
-    // wall clock) result
-    final var highestPosition = hits.isEmpty() ? -1L : hits.getLast().source().position();
-    for (final var hit : hits) {
-      final var entity = hit.source();
-      final var newState = IncidentState.createFrom(entity.intent());
-
-      if (newState == null) {
-        final var errMsg =
-            String.format(
-                "Pending incident has a new state of [%s], which is not a valid IncidentState, should be one of %s",
-                entity.intent(), Arrays.toString(IncidentState.values()));
-        throw new IllegalStateException(errMsg);
-      }
-
-      incidents.put(entity.key(), newState);
-    }
-
-    return new PendingIncidentUpdateBatch(highestPosition, incidents);
+    final var updates = hits.stream().map(Hit::source).toList();
+    return PendingIncidentUpdateBatch.from(updates);
   }
-
-  private record PendingIncidentUpdate(long key, long position, String intent) {}
 }

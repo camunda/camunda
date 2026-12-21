@@ -42,14 +42,15 @@ class ErrorInjectingIncidentUpdateRepository implements IncidentUpdateRepository
   }
 
   @Override
-  public CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition) {
-    return realUpdateRepository.getCountOfPendingIncidentUpdates(fromPosition);
+  public CompletionStage<Integer> getCountOfPendingIncidentUpdates(
+      final IncidentQueueState queueState) {
+    return realUpdateRepository.getCountOfPendingIncidentUpdates(queueState);
   }
 
   @Override
   public CompletionStage<PendingIncidentUpdateBatch> getPendingIncidentsBatch(
-      final long fromPosition, final int size) {
-    return realUpdateRepository.getPendingIncidentsBatch(fromPosition, size);
+      final IncidentQueueState queueState, final int size) {
+    return realUpdateRepository.getPendingIncidentsBatch(queueState, size);
   }
 
   @Override

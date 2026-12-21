@@ -17,12 +17,9 @@ import io.camunda.webapps.schema.entities.incident.IncidentState;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import io.camunda.webapps.schema.entities.operation.OperationState;
 import io.camunda.webapps.schema.entities.operation.OperationType;
-import io.camunda.webapps.schema.entities.post.PostImporterActionType;
 import io.camunda.zeebe.exporter.api.ExporterException;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,7 +31,6 @@ import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.WillCloseWhenClosed;
-import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
 import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.Refresh;
@@ -49,6 +45,7 @@ import org.opensearch.client.opensearch.core.SearchResponse;
 import org.opensearch.client.opensearch.core.bulk.BulkOperation;
 import org.opensearch.client.opensearch.core.bulk.BulkResponseItem;
 import org.opensearch.client.opensearch.core.bulk.UpdateOperation;
+import org.opensearch.client.opensearch.core.search.Hit;
 import org.opensearch.client.opensearch.core.search.SourceFilter;
 import org.opensearch.client.opensearch.indices.AnalyzeRequest;
 import org.opensearch.client.opensearch.indices.RefreshResponse;
@@ -99,8 +96,9 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
   }
 
   @Override
-  public CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition) {
-    final var query = createPendingIncidentsBatchQuery(fromPosition);
+  public CompletionStage<Integer> getCountOfPendingIncidentUpdates(
+      final IncidentQueueState queueState) {
+    final var query = createPendingIncidentsBatchQuery(queueState);
 
     final CountRequest request =
         new CountRequest.Builder()
@@ -119,7 +117,7 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
 
   @Override
   public CompletionStage<PendingIncidentUpdateBatch> getPendingIncidentsBatch(
-      final long fromPosition, final int size) {
+      final IncidentQueueState queueState, final int size) {
     // Force a refresh of the post-importer-queue write index before reading the batch so that all
     // of its shards expose their acknowledged writes. New entries are written with routing by
     // partition id, so a single partition's entries co-locate on one shard and cannot exhibit
@@ -133,7 +131,7 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
     // revisit it. See https://github.com/camunda/camunda/issues/56117. Expected to become removable
     // once routed writes are the norm.
     return refreshPostImporterQueueIndex()
-        .thenComposeAsync(ignored -> searchPendingIncidents(fromPosition, size), executor)
+        .thenComposeAsync(ignored -> searchPendingIncidents(queueState, size), executor)
         .thenApplyAsync(this::createPendingIncidentBatch, executor);
   }
 
@@ -351,8 +349,8 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
   }
 
   private CompletableFuture<SearchResponse<PendingIncidentUpdate>> searchPendingIncidents(
-      final long fromPosition, final int size) {
-    final var query = createPendingIncidentsBatchQuery(fromPosition);
+      final IncidentQueueState queueState, final int size) {
+    final var query = createPendingIncidentsBatchQuery(queueState);
     final var request = createPendingIncidentsBatchRequest(size, query);
     try {
       return client.search(request, PendingIncidentUpdate.class);
@@ -459,7 +457,8 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
             .includes(
                 PostImporterQueueTemplate.KEY,
                 PostImporterQueueTemplate.POSITION,
-                PostImporterQueueTemplate.INTENT)
+                PostImporterQueueTemplate.INTENT,
+                PostImporterQueueTemplate.STORAGE_ORDINAL)
             .build();
 
     return new SearchRequest.Builder()
@@ -474,56 +473,17 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
         .build();
   }
 
-  private Query createPendingIncidentsBatchQuery(final long fromPosition) {
-    final var positionQ =
-        QueryBuilders.range()
-            .field(PostImporterQueueTemplate.POSITION)
-            .gt(JsonData.of(fromPosition))
-            .lte(JsonData.of(exportedPosition.getAsLong()))
-            .build()
-            .toQuery();
-    final var typeQ =
-        QueryBuilders.term()
-            .field(PostImporterQueueTemplate.ACTION_TYPE)
-            .value(FieldValue.of(PostImporterActionType.INCIDENT.name()))
-            .build()
-            .toQuery();
-    final var partitionQ =
-        QueryBuilders.term()
-            .field(PostImporterQueueTemplate.PARTITION_ID)
-            .value(v -> v.longValue(partitionId))
-            .build()
-            .toQuery();
-    return QueryBuilders.bool().must(positionQ, typeQ, partitionQ).build().toQuery();
+  private Query createPendingIncidentsBatchQuery(final IncidentQueueState queueState) {
+    return IncidentUpdateTaskQueries.createPendingIncidentsBatchQuery(
+            partitionId, queueState, exportedPosition.getAsLong())
+        .toOpenSearchQuery();
   }
 
   private PendingIncidentUpdateBatch createPendingIncidentBatch(
       final SearchResponse<PendingIncidentUpdate> response) {
     final var hits = response.hits().hits();
-    final Map<Long, IncidentState> incidents = new HashMap<>();
+    final var updates = hits.stream().map(Hit::source).toList();
 
-    // if there are multiple updates for a given incident, keep the latest one only; assuming no
-    // bugs in the engine, this means it can only be CREATED -> RESOLVED. Since our search results
-    // are sorted by position, we know the latest will necessarily be the actual "latest" (as in,
-    // wall clock) result
-    final var highestPosition = hits.isEmpty() ? -1L : hits.getLast().source().position();
-    for (final var hit : hits) {
-      final var entity = hit.source();
-      final var newState = IncidentState.createFrom(entity.intent());
-
-      if (newState == null) {
-        final var errMsg =
-            String.format(
-                "Pending incident has a new state of [%s], which is not a valid IncidentState, should be one of %s",
-                entity.intent(), Arrays.toString(IncidentState.values()));
-        throw new IllegalStateException(errMsg);
-      }
-
-      incidents.put(entity.key(), newState);
-    }
-
-    return new PendingIncidentUpdateBatch(highestPosition, incidents);
+    return PendingIncidentUpdateBatch.from(updates);
   }
-
-  private record PendingIncidentUpdate(long key, long position, String intent) {}
 }
