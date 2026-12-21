@@ -19,6 +19,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -120,7 +121,7 @@ public final class ZoneAwarePartitionDistributor implements PartitionDistributor
     if (hasBareMembers(clusterMembers)) {
       ZoneSpecValidation.validateKnownZonedMembers(zoneSpecs, clusterMembers);
       return new RoundRobinPartitionDistributor(zoneSpecs.stream().map(ZoneSpec::name).toList())
-          .distributePartitions(clusterMembers, sortedPartitionIds, replicationFactor);
+          .distributePartitions(holdingData(clusterMembers), sortedPartitionIds, replicationFactor);
     }
 
     ZoneSpecValidation.validateZoneHasSufficientBrokers(zoneSpecs, clusterMembers);
@@ -128,7 +129,7 @@ public final class ZoneAwarePartitionDistributor implements PartitionDistributor
     // all zones have the same priority
     if (zoneSpecsByPriority.stream().map(ZoneSpec::priority).distinct().count() == 1) {
       return new RoundRobinPartitionDistributor(zoneSpecs.stream().map(ZoneSpec::name).toList())
-          .distributePartitions(clusterMembers, sortedPartitionIds, replicationFactor);
+          .distributePartitions(holdingData(clusterMembers), sortedPartitionIds, replicationFactor);
     }
 
     final var result = new HashSet<PartitionMetadata>();
@@ -176,6 +177,18 @@ public final class ZoneAwarePartitionDistributor implements PartitionDistributor
 
   public List<ZoneSpec> zoneSpecs() {
     return zoneSpecsByPriority;
+  }
+
+  /** The members that can hold replicas: those of zones without replicas hold no data. */
+  private Set<MemberId> holdingData(final Set<MemberId> clusterMembers) {
+    final var withoutReplicas =
+        zoneSpecs.stream()
+            .filter(spec -> spec.numberOfReplicas() == 0)
+            .map(ZoneSpec::name)
+            .collect(Collectors.toSet());
+    return clusterMembers.stream()
+        .filter(member -> member.zone() == null || !withoutReplicas.contains(member.zone()))
+        .collect(Collectors.toSet());
   }
 
   private boolean hasBareMembers(final Set<MemberId> clusterMembers) {

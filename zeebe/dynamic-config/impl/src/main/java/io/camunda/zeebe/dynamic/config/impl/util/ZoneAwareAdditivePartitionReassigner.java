@@ -124,8 +124,10 @@ public final class ZoneAwareAdditivePartitionReassigner implements PartitionReas
   public ZoneAwareAdditivePartitionReassigner(final List<ZoneSpec> zoneSpecs) {
     this.zoneSpecs = List.copyOf(zoneSpecs);
     ZoneSpecValidation.validateZoneSpecs(this.zoneSpecs);
+    // zones without replicas hold no data, so they take no part in the placement
     zoneSpecsByPriority =
         this.zoneSpecs.stream()
+            .filter(spec -> spec.numberOfReplicas() > 0)
             .sorted(Comparator.comparingInt(ZoneSpec::priority).reversed())
             .toList();
   }

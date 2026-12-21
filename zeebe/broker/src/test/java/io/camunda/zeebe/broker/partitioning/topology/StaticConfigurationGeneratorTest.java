@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.partitioning.topology;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
@@ -22,6 +23,8 @@ import io.camunda.zeebe.broker.system.configuration.PartitioningCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneAwareCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
+import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneRole;
+import io.camunda.zeebe.dynamic.config.StaticConfiguration;
 import io.camunda.zeebe.dynamic.config.state.ExporterState;
 import io.camunda.zeebe.dynamic.config.state.ExporterState.State;
 import java.io.IOException;
@@ -364,6 +367,94 @@ fixed:
     // Primary should be from the highest-priority zone (us-east)
     partitionDistribution.forEach(
         p -> assertThat(p.getPrimary().orElseThrow().isInZone("us-east")).isTrue());
+  }
+
+  @Test
+  void shouldNotPlaceAnyPartitionOnTheControlZone() {
+    // given two data zones and a control zone with one broker
+    final var brokerCfg =
+        controlZoneCluster(
+            3,
+            new ZoneCfg("zoneA", 3, 2, 1000),
+            new ZoneCfg("zoneB", 3, 2, 500),
+            new ZoneCfg("control", 1, 0, 1, ZoneRole.CONTROL));
+
+    // when
+    final var staticConfiguration = staticConfiguration(brokerCfg);
+    final var partitionDistribution = staticConfiguration.generatePartitionDistribution();
+
+    // then every partition has its 4 replicas in the data zones only
+    assertThat(partitionDistribution).hasSize(3);
+    partitionDistribution.forEach(
+        p -> {
+          assertThat(p.members()).hasSize(4);
+          assertThat(p.members()).noneMatch(m -> m.isInZone("control"));
+        });
+
+    // and the broker of the control zone is still a member of the cluster
+    assertThat(staticConfiguration.clusterMembers()).contains(MemberId.from("control", 0));
+  }
+
+  @Test
+  void shouldNotPlaceAnyPartitionOnTheControlZoneWhenTheDataZonesHaveTheSamePriority() {
+    // given zones of the same priority, so that the members are distributed round robin, and more
+    // partitions than the control broker is far from
+    final var brokerCfg =
+        controlZoneCluster(
+            6,
+            new ZoneCfg("zoneA", 3, 2, 1000),
+            new ZoneCfg("zoneB", 3, 2, 1000),
+            new ZoneCfg("control", 1, 0, 1000, ZoneRole.CONTROL));
+
+    // when
+    final var partitionDistribution =
+        staticConfiguration(brokerCfg).generatePartitionDistribution();
+
+    // then
+    assertThat(partitionDistribution).hasSize(6);
+    partitionDistribution.forEach(
+        p -> assertThat(p.members()).noneMatch(m -> m.isInZone("control")));
+  }
+
+  @Test
+  void shouldRejectAControlZoneWithTheNameOfADataZone() {
+    // given
+    final var brokerCfg =
+        controlZoneCluster(
+            3,
+            new ZoneCfg("zoneA", 3, 2, 1000),
+            new ZoneCfg("zoneB", 3, 2, 500),
+            new ZoneCfg("zoneA", 1, 0, 1, ZoneRole.CONTROL));
+
+    // when / then
+    assertThatThrownBy(() -> staticConfiguration(brokerCfg))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("unique");
+  }
+
+  private static BrokerCfg controlZoneCluster(final int partitions, final ZoneCfg... zones) {
+    final var partitioningCfg = new PartitioningCfg();
+    partitioningCfg.setScheme(Scheme.ZONE_AWARE);
+    partitioningCfg.setZoneAware(new ZoneAwareCfg(List.of(zones)));
+
+    final var clusterCfg = new ClusterCfg();
+    clusterCfg.setClusterSize(List.of(zones).stream().mapToInt(ZoneCfg::numberOfBrokers).sum());
+    clusterCfg.setPartitionsCount(partitions);
+    clusterCfg.setReplicationFactor(
+        List.of(zones).stream().mapToInt(ZoneCfg::numberOfReplicas).sum());
+
+    final var brokerCfg = new BrokerCfg();
+    brokerCfg.setCluster(clusterCfg);
+    brokerCfg.getExperimental().setPartitioning(partitioningCfg);
+    brokerCfg.setExporters(Map.of());
+    return brokerCfg;
+  }
+
+  private static StaticConfiguration staticConfiguration(final BrokerCfg brokerCfg) {
+    return StaticConfigurationGenerator.getStaticConfiguration(
+        brokerCfg,
+        Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, brokerCfg),
+        MemberId.from("zoneA", 0));
   }
 
   @Test

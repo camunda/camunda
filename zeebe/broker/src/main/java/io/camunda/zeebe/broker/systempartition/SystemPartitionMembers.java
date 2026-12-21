@@ -67,10 +67,10 @@ final class SystemPartitionMembers {
 
   /**
    * The zones with their default number of voters. In a zone, the voters are its replicas of the
-   * data partitions, or a single voter in a zone without replicas, such as the control zone of a
-   * cluster over two and a half regions. Without zones, they are the largest odd number that is not
-   * above the replication factor and the cluster size: an even number of voters tolerates no more
-   * failures than the odd number below it.
+   * data partitions, or a single voter in the control zone of a cluster over two and a half
+   * regions. Without zones, they are the largest odd number that is not above the replication
+   * factor and the cluster size: an even number of voters tolerates no more failures than the odd
+   * number below it.
    */
   static List<VotingZone> votingZones(final BrokerCfg brokerCfg) {
     final var partitioning = brokerCfg.getExperimental().getPartitioning();
@@ -79,7 +79,9 @@ final class SystemPartitionMembers {
           .map(
               zone ->
                   new VotingZone(
-                      zone.name(), zone.numberOfBrokers(), Math.max(1, zone.numberOfReplicas())))
+                      zone.name(),
+                      zone.numberOfBrokers(),
+                      zone.isControl() ? 1 : zone.numberOfReplicas()))
           .toList();
     }
     final var cluster = brokerCfg.getCluster();
