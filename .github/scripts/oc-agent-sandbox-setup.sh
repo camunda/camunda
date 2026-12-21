@@ -64,6 +64,7 @@ sudo install -d -m 755 /etc/oc-agent
 # which cannot hold it.
 sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 /run/oc-agent
 [ -f /run/oc-agent/sandbox.lock ] || install -m 600 /dev/null /run/oc-agent/sandbox.lock
+[ -f /run/oc-agent/git.lock ] || install -m 600 /dev/null /run/oc-agent/git.lock
 sudo setfacl -m u:oc-claude:x /run/oc-agent
 sudo setfacl -m u:oc-claude:rw /run/oc-agent/sandbox.lock
 printf '%s\n' "$suite" | sudo tee /etc/oc-agent/suite >/dev/null

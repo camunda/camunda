@@ -439,6 +439,9 @@ jobs:
           for user in oc-claude agent; do
             /usr/libexec/oc-agent/oc-agent-kill "$user" || { echo "::error::processes of ${user} survived the agent run"; exit 1; }
           done
+          # agent-git runs git as the runner and holds this lock until git ends.
+          exec 9>>/run/oc-agent/git.lock
+          flock -w 300 9 || { echo "::error::a git call the agent started is still running"; exit 1; }
           out="$RUNNER_TEMP/agent-output"
           mkdir -p "$out/changes"
           # /tmp is shared with the sandbox user: copy the manifest only if it is

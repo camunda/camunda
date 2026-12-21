@@ -67,6 +67,12 @@ for ((i = 0; i < ${#args[@]}; i++)); do
   esac
 done
 
+# The job takes this lock before it reads the workspace, so a git call still
+# running after Claude Code ends is waited for: git inherits the descriptor.
+if ! { exec 9>>/run/oc-agent/git.lock && flock 9; }; then
+  echo "agent-git: cannot take the git lock" >&2
+  exit 1
+fi
 cd "$repo" || exit 1
 exec env -i HOME=/nonexistent PATH=/usr/bin:/bin LANG=C.UTF-8 \
   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_EDITOR=true GIT_TERMINAL_PROMPT=0 \

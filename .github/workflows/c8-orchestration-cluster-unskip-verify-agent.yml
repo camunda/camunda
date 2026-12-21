@@ -258,6 +258,15 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/start-verify-env.sh "$DATABASE" "$TASKLIST_MODE"
+          # The H2 cell runs a JVM as the runner from files built after the sandbox
+          # setup, which inherited Claude Code's user's default ACL entries.
+          for dir in "$WS_DIR/dev-dist" "$WS_DIR/dist/target"; do
+            if [ -d "$dir" ]; then sudo setfacl -R -b "$dir"; fi
+          done
+          if [ -n "$(sudo -n -u oc-claude find "$WS_DIR/dev-dist" "$WS_DIR/dist/target" -writable -print -quit 2>/dev/null)" ]; then
+            echo "::error::Claude Code's user can still write the distribution the verify environment runs"
+            exit 1
+          fi
 
       # Reproduce gate: run the un-skipped specs untouched. Green here means the
       # closed bug really is fixed and the PR needs no code change at all.

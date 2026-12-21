@@ -501,3 +501,14 @@ def test_the_kill_helper_takes_only_the_two_sandbox_users():
     for user in ("root", "runner", "-1"):
         result = subprocess.run(["bash", str(script), user], capture_output=True, text=True)
         assert result.returncode == 2, user
+
+
+def test_agent_git_holds_the_git_lock_while_git_runs(box):
+    import fcntl
+    wrapper = git_repo(box)
+    with open(box.lock / "git.lock", "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with pytest.raises(subprocess.TimeoutExpired):
+            subprocess.run([str(wrapper), "branch", "--show-current"], capture_output=True,
+                           env={"PATH": f"{box.bin}:/usr/bin:/bin", "HOME": str(box.root)}, timeout=2)
+    assert box.run(wrapper, "branch", "--show-current").returncode == 0
