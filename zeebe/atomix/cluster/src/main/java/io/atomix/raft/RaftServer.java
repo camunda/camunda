@@ -385,6 +385,10 @@ public interface RaftServer {
    * <p>This method is typically called to remove a set of unreachable members when there is no
    * leader.
    *
+   * <p>In the system partition, the future fails with an {@link IllegalStateException} when the
+   * member has no term yet, is fenced (its incarnation is on the fence list of the committed or the
+   * pending configuration), or when the target is refused.
+   *
    * @param membersToRetain The members to retain in the partition
    * @return a future to be completed once the server has been force configured
    */
@@ -400,6 +404,10 @@ public interface RaftServer {
    * their answer is not waited for, so that a passive member that is down does not stop a recovery.
    * The server that makes the call can be a passive member, and a retry with the same target is
    * accepted.
+   *
+   * <p>In the system partition, the future fails with an {@link IllegalStateException} when the
+   * member has no term yet, is fenced (its incarnation is on the fence list of the committed or the
+   * pending configuration), or when the target is refused.
    *
    * @param members the members of the new configuration
    * @param fenced the fence entries to add
