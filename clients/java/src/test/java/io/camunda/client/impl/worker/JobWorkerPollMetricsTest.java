@@ -77,6 +77,48 @@ final class JobWorkerPollMetricsTest {
   }
 
   @Test
+  void shouldReportAPollAsCompletedBeforeTheJobsOfItsResponseRun() {
+    // given a worker whose job handler runs on the calling thread of the poll response, as with an
+    // executor that runs jobs inline
+    final CountingJobWorkerMetrics metrics = new CountingJobWorkerMetrics();
+    final AtomicInteger pollsCompletedWhenJobRan = new AtomicInteger(-1);
+    final JobPoller inlinePoller =
+        new JobPoller() {
+          @Override
+          public void poll(
+              final int maxJobsToActivate,
+              final Consumer<ActivatedJob> jobConsumer,
+              final IntConsumer doneCallback,
+              final Consumer<Throwable> errorCallback,
+              final BooleanSupplier openSupplier) {
+            throw new UnsupportedOperationException("the worker must use the response callback");
+          }
+
+          @Override
+          public void poll(
+              final int maxJobsToActivate,
+              final Consumer<ActivatedJob> jobConsumer,
+              final Runnable responseCallback,
+              final IntConsumer doneCallback,
+              final Consumer<Throwable> errorCallback,
+              final BooleanSupplier openSupplier) {
+            responseCallback.run();
+            pollsCompletedWhenJobRan.set(metrics.pollsCompleted.get());
+            doneCallback.accept(1);
+          }
+        };
+
+    try (final JobWorkerImpl ignored = createWorker(metrics, inlinePoller)) {
+      // when the poll gets its response, and the job runs before the done callback
+      executor.tick(POLL_INTERVAL.getSeconds(), TimeUnit.SECONDS);
+
+      // then the poll no longer counts as in flight while the job runs, and is ended only once
+      assertThat(pollsCompletedWhenJobRan).hasValue(1);
+      assertThat(metrics.pollsCompleted).hasValue(1);
+    }
+  }
+
+  @Test
   void shouldReportAPollAsCompletedWhenItFails() {
     // given
     final CountingJobWorkerMetrics metrics = new CountingJobWorkerMetrics();
