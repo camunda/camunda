@@ -9,6 +9,7 @@ package io.camunda.secretstore.hashicorpvault;
 
 import io.camunda.secretstore.SecretStoreUnavailableException;
 import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig.AuthMethod;
+import io.camunda.secretstore.hashicorpvault.RejectedCredential.Check;
 import io.github.jopenlibs.vault.Vault;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -31,22 +32,33 @@ import org.slf4j.LoggerFactory;
  * store, so each physical tenant has its own token.
  *
  * <p>{@link #start()} never blocks: a failed sign-in is retried on one daemon thread, waiting 1
- * second and doubling to about 30 seconds, each wait spread by up to 20% either way. A sign-in
- * Vault refuses (400, 401, 403) is retried only at the longest wait, as asking again soon counts
- * towards Vault's lockout of the role (camunda/camunda#71200). Until it works, {@link #client()}
- * reports the store unavailable. Once signed in, the session stops: renewing the token and signing
- * in again are camunda/camunda#71201 and camunda/camunda#71202.
+ * second and doubling to about 30 seconds, each wait spread by up to 20% either way. Vault refusing
+ * a sign-in (400, 401, 403) is retried at the longest wait, except an AppRole secret_id, see below.
+ * Until it works, {@link #client()} reports the store unavailable. Once signed in, the session
+ * stops: renewing the token and signing in again are camunda/camunda#71201 and
+ * camunda/camunda#71202.
  *
- * <p>The credential is read on every attempt, so a file that appears late is picked up. Logs hold
- * no credential, token or role, nor any part of Vault's answer: only HTTP statuses and the names of
- * files and variables. WARN when signing in starts to fail, DEBUG for each further failure, INFO
- * when it works.
+ * <p>Every refused AppRole sign-in counts towards Vault's lockout of the role, which then refuses
+ * the right secret_id too, on every node. So a refused secret_id is sent again only after 15
+ * minutes, Vault's default lockout and counter reset, without any sign-in attempt by this store,
+ * and a changed one only once two checks in a row saw it (see {@link RejectedCredential}). Each new
+ * secret_id still counts as an attempt. That is kept per store and per node: a role shared by N
+ * stores on M nodes is still tried N x M times per round, and a restart forgets it.
+ *
+ * <p>The credential is read on every attempt, so a file that appears late or is replaced is picked
+ * up, and an environment variable never changes while the process runs. Logs hold no credential,
+ * token or role, nor any part of Vault's answer: only HTTP statuses and the names of files and
+ * variables. WARN when signing in starts to fail, DEBUG for each further failure, INFO when it
+ * works.
  */
 final class HashiCorpVaultSession implements AutoCloseable {
 
   static final Duration MIN_RETRY_DELAY = Duration.ofSeconds(1);
   static final Duration MAX_RETRY_DELAY = Duration.ofSeconds(30);
+  static final Duration REFUSED_RETRY_DELAY = Duration.ofMinutes(15);
 
+  private static final String ROTATE_HINT =
+      "restart with a new secret_id, or use secret-id-file to rotate it";
   private static final Logger LOG = LoggerFactory.getLogger(HashiCorpVaultSession.class);
 
   private final HashiCorpVaultStoreConfig config;
@@ -54,6 +66,8 @@ final class HashiCorpVaultSession implements AutoCloseable {
   private final Function<String, @Nullable String> environment;
   private final Duration minRetryDelay;
   private final Duration maxRetryDelay;
+  private final RejectedCredential rejected;
+  private final String refusedRetryDelayText;
   private final ScheduledExecutorService scheduler =
       Executors.newSingleThreadScheduledExecutor(
           Thread.ofPlatform().daemon().name("secret-store-hashicorp-vault-session-").factory());
@@ -80,6 +94,21 @@ final class HashiCorpVaultSession implements AutoCloseable {
       final Function<String, @Nullable String> environment,
       final Duration minRetryDelay,
       final Duration maxRetryDelay) {
+    this(config, clients, environment, minRetryDelay, maxRetryDelay, REFUSED_RETRY_DELAY);
+  }
+
+  HashiCorpVaultSession(
+      final HashiCorpVaultStoreConfig config,
+      final HashiCorpVaultClients clients,
+      final Function<String, @Nullable String> environment,
+      final Duration minRetryDelay,
+      final Duration maxRetryDelay,
+      final Duration refusedRetryDelay) {
+    rejected = new RejectedCredential(refusedRetryDelay);
+    refusedRetryDelayText =
+        refusedRetryDelay.toMinutes() > 0
+            ? refusedRetryDelay.toMinutes() + " minutes"
+            : refusedRetryDelay.toSeconds() + " seconds";
     this.config = config;
     this.clients = clients;
     this.environment = environment;
@@ -129,8 +158,9 @@ final class HashiCorpVaultSession implements AutoCloseable {
   /**
    * The wait before the next attempt. Vault refusing the credential is not a passing outage: asking
    * again soon only counts towards its lockout of the role, which would then refuse the right
-   * credential too (camunda/camunda#71200), so a refusal waits the longest. Another failure after a
-   * refusal, such as Vault going down, starts again at the shortest wait.
+   * credential too, so a refusal waits the longest (for AppRole this is only how often the file is
+   * checked: the same secret_id is held back for longer, see {@link RejectedCredential}). Another
+   * failure after a refusal, such as Vault going down, starts again at the shortest wait.
    */
   static Duration delayAfterFailure(
       final Duration delay,
@@ -218,16 +248,59 @@ final class HashiCorpVaultSession implements AutoCloseable {
 
   private Vault signIn() {
     return switch (config.authMethod()) {
-      case APPROLE -> {
-        final var secretId = credential("secret_id", config.secretIdFile(), config.secretIdEnv());
-        yield clients.loginWithAppRole(role(), secretId);
-      }
+      case APPROLE -> signInWithAppRole(appRoleSecretId());
+      // not held back after a refusal: Vault's lockout does not cover Kubernetes, and a refusal
+      // is often fixed in Vault, with the same token
       case KUBERNETES ->
           clients.loginWithKubernetes(
               role(), credential("service account token", config.jwtPath(), null));
       // a token is used as it is: nothing to ask Vault until the store reads from it
       case TOKEN -> clients.create(credential("token", config.tokenFile(), config.tokenEnv()));
     };
+  }
+
+  /** A secret_id from an environment variable never changes while the process runs. */
+  private boolean secretIdFromFile() {
+    return config.secretIdFile() != null;
+  }
+
+  private String appRoleSecretId() {
+    try {
+      return credential("secret_id", config.secretIdFile(), config.secretIdEnv());
+    } catch (final SecretStoreUnavailableException e) {
+      rejected.unreadable();
+      throw e;
+    }
+  }
+
+  /** Signs in with AppRole, unless Vault refused this very secret_id and it should be left be. */
+  private Vault signInWithAppRole(final String secretId) {
+    final var check = rejected.check(secretId, System.nanoTime());
+    if (check == Check.UNCHANGED) {
+      throw new SignInRefusedException(
+          "HashiCorp Vault refused the secret_id, which has not changed since: "
+              + (secretIdFromFile()
+                  ? "it is sent again when it changes, or after " + refusedRetryDelayText
+                  : "it is sent again after " + refusedRetryDelayText + " (" + ROTATE_HINT + ")"),
+          true);
+    }
+    if (check == Check.CHANGED) {
+      // a new secret_id is on its way: if Vault refuses it too, the operator must hear of it
+      refusalLogged = false;
+      throw new SignInRefusedException(
+          "HashiCorp Vault refused the previous secret_id, which has changed since: the new one is"
+              + " sent once two checks in a row have seen it",
+          true);
+    }
+    final Vault vault;
+    try {
+      vault = clients.loginWithAppRole(role(), secretId);
+    } catch (final SignInRefusedException e) {
+      rejected.refused(secretId, System.nanoTime());
+      throw e;
+    }
+    rejected.accepted();
+    return vault;
   }
 
   /** The settings rules require one for AppRole and Kubernetes. */
@@ -242,6 +315,15 @@ final class HashiCorpVaultSession implements AutoCloseable {
         e instanceof SecretStoreUnavailableException || e instanceof SignInRefusedException
             ? e.getMessage()
             : "unexpected " + e.getClass().getSimpleName();
+    if (e instanceof SignInRefusedException refusal && refusal.heldBack()) {
+      // nothing new for the operator: Vault was not asked, and its last refusal was logged
+      LOG.debug(
+          "HashiCorp Vault store for '{}' did not try to sign in with {}: {}",
+          config.address(),
+          config.authMethod(),
+          reason);
+      return;
+    }
     // a refusal that follows an outage is news the operator must act on: log it too, once
     final var newRefusal = refused && !refusalLogged;
     refusalLogged = refused;
@@ -253,13 +335,25 @@ final class HashiCorpVaultSession implements AutoCloseable {
           reason);
     } else {
       failing = true;
+      final var retrying =
+          refused && config.authMethod() == AuthMethod.APPROLE
+              ? (secretIdFromFile()
+                  ? "The secret_id is not sent again until it changes, or after "
+                      + refusedRetryDelayText
+                      + " at the earliest"
+                  : "The secret_id is sent again after "
+                      + refusedRetryDelayText
+                      + " at the earliest ("
+                      + ROTATE_HINT
+                      + ")")
+              : "Retrying, backing off to about " + maxRetryDelay.toSeconds() + " seconds";
       LOG.warn(
-          "HashiCorp Vault store for '{}' failed to sign in with {}: {}. Retrying, backing off to"
-              + " about {} seconds between attempts; further failures are logged at DEBUG",
+          "HashiCorp Vault store for '{}' failed to sign in with {}: {}. {}; further failures are"
+              + " logged at DEBUG",
           config.address(),
           config.authMethod(),
           reason,
-          maxRetryDelay.toSeconds());
+          retrying);
     }
   }
 

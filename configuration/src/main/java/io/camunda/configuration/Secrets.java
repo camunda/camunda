@@ -1360,13 +1360,22 @@ public class Secrets {
 
     /**
      * AppRole: the file holding the {@code secret_id}. Exactly one of this and {@link #secretIdEnv}
-     * is required.
+     * is required. The file is read on every sign-in. A {@code secret_id} Vault refused is not sent
+     * again until the file changes (about a minute later), or after 15 minutes without any sign-in
+     * attempt by this store, which lets it recover from a lockout another node caused. Refused
+     * sign-ins count towards Vault's lockout of the role, and by default Vault forgets them only
+     * after 15 minutes without a sign-in, so it is not sent sooner. The 15 minutes are not a
+     * setting: if you tuned a longer lockout reset on the AppRole mount, rotate the {@code
+     * secret_id} instead of waiting for the resend.
      */
     private @Nullable String secretIdFile;
 
     /**
      * AppRole: the environment variable holding the {@code secret_id}. Exactly one of this and
-     * {@link #secretIdFile} is required.
+     * {@link #secretIdFile} is required. A variable does not change while the process runs, so a
+     * {@code secret_id} Vault refused is sent again only after 15 minutes, to recover from a
+     * lockout another node caused, and each of those counts towards the lockout. Use a file to
+     * rotate it.
      */
     private @Nullable String secretIdEnv;
 
@@ -1398,8 +1407,9 @@ public class Secrets {
      * How long a call to Vault is waited for, reading the whole answer included: past it the caller
      * stops waiting and requests an interrupt of the call. The background secret resolution calls
      * the store from an IO-bound actor thread shared with every partition's exporter, so a long
-     * call there stalls exporting broker-wide (camunda/camunda#62869). Must be positive. Defaults
-     * to 5 seconds.
+     * call there stalls exporting broker-wide (camunda/camunda#62869). A sign-in is such a call
+     * too: raise this if Vault is slow to answer one, for example while it verifies a Kubernetes
+     * token. Must be positive. Defaults to 5 seconds.
      */
     private Duration callTimeout = DEFAULT_CALL_TIMEOUT;
 
