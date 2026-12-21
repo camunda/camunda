@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -251,6 +252,28 @@ final class CpuBudgetScheduledThreadPoolExecutorTest {
     executor.shutdownNow();
     assertThat(executor.awaitTermination(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
     assertThat(task.isCancelled()).isTrue();
+  }
+
+  @Test
+  void shouldNotInvokeOriginalThreadRunWhenMovingWorkerToTenantGroup() {
+    // given
+    final var originalRunCalled = new AtomicBoolean();
+    executor.setThreadFactory(
+        task ->
+            new Thread(task) {
+              @Override
+              public void run() {
+                originalRunCalled.set(true);
+                super.run();
+              }
+            });
+
+    // when
+    final var workerGroup = executor.submit(() -> Thread.currentThread().getThreadGroup());
+
+    // then
+    assertThat(workerGroup).succeedsWithin(TIMEOUT).isSameAs(group);
+    assertThat(originalRunCalled).isFalse();
   }
 
   @Test

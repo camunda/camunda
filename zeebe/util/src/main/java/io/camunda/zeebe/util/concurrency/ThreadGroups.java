@@ -25,11 +25,11 @@ public final class ThreadGroups {
   }
 
   /**
-   * Returns a thread factory that creates every thread of the given factory in the given group,
-   * using plain {@link Thread} instances.
+   * Copies thread settings when changing groups, but runs the supplied task directly without
+   * delegating to the original thread's custom run method.
    */
   public static ThreadFactory inGroup(final ThreadGroup group, final ThreadFactory factory) {
-    return inGroup(group, factory, Thread::new);
+    return groupedFactory(group, factory, (thread, task) -> new Thread(group, task));
   }
 
   /**
