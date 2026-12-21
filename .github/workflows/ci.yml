@@ -3489,7 +3489,7 @@ jobs:
           persist-credentials: false
       - name: Install repository script test dependencies
         if: needs.detect-changes.outputs.scripts-changes == 'true'
-        run: python3 -m pip install --quiet pytest -r .github/actions/read-db-versions/requirements.txt -r .github/scripts/oc-api-design-review/requirements.txt
+        run: python3 -m pip install --quiet pytest -r .github/actions/read-db-versions/requirements.txt -r .github/scripts/oc-api-design-review/requirements.txt -r .github/scripts/oas-breaking-change-check/requirements.txt
       # setup-uv has no download timeout; bound each attempt, then fall back to GitHub Releases.
       - name: Install load-test script test dependencies (attempt 1 of 3)
         id: setup-uv-attempt-1
