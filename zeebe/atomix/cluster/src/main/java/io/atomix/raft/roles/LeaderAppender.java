@@ -388,8 +388,9 @@ final class LeaderAppender {
       final RaftMemberContext member,
       final ConfigureRequest request,
       final ConfigureResponse response) {
-    // Reset the member failure count and update the member's status if necessary.
-    succeedAttempt(member);
+    // The failure count is not reset here: a replica that answers a configuration but fails the
+    // next append would otherwise restart the count, and its log throttling, on every resend. An
+    // OK append or install response resets it.
 
     // Update the member's current configuration term and index according to the installed
     // configuration.
