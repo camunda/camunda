@@ -373,9 +373,10 @@ final class MigrateExecutorTest {
 
   @Test
   void shouldExitUncleanWhenIlmDoesNotStopAndCannotBeStartedAgain() throws IOException {
-    // given
+    // given: an index to copy, so that a run that went on would copy it
     when(ilm.stop()).thenReturn(false);
     when(ilm.start()).thenReturn(false);
+    classified(classification("operate-live", 5, Action.COPY, Group.OC));
 
     // when
     final var result = executor.run(Group.OC);
