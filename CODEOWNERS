@@ -286,6 +286,8 @@
 /.github/scripts/unskip-*                                                         @camunda/test-automation-team
 /.github/scripts/test_unskip_*                                                    @camunda/test-automation-team
 /.github/scripts/agent-output-secret-scan.sh                                      @camunda/test-automation-team
+/.github/scripts/agent-text-defang.*                                              @camunda/test-automation-team
+/.github/scripts/test_agent_text_defang.py                                        @camunda/test-automation-team
 /.github/scripts/oc-agent-*                                                       @camunda/test-automation-team
 /.github/scripts/test_oc_agent_*                                                  @camunda/test-automation-team
 /.github/scripts/test_nightly_fix_*                                               @camunda/test-automation-team
