@@ -15,8 +15,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -31,6 +37,11 @@ import org.springframework.mock.env.MockEnvironment;
 class EffectiveConfigListenerTest {
 
   private static final String SECRET = "s3cr3t-sentinel";
+  private static final String MASKED = "****";
+  private static final String REST = "camunda.client.rest-address";
+  private static final String GRPC = "camunda.client.grpc-address";
+  private static final String BASE_URL = "load-tester.optimize.base-url";
+  private static final String KEYCLOAK_URL = "load-tester.optimize.keycloak-url";
 
   @Test
   void shouldDescribeTheLoadTesterAndClientProperties() {
@@ -174,27 +185,24 @@ class EffectiveConfigListenerTest {
             "load-tester.starter.with-results-timeout=PT0.0005S");
   }
 
-  @Test
-  void shouldDescribeASettingOnceUnderItsDashedNameWhicheverWayItIsSpelled() {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "camunda.client.rest-address",
+        "camunda.client.restAddress",
+        "camunda.client.rest_address"
+      })
+  void shouldDescribeASettingOnceUnderItsDashedNameWhicheverWayItIsSpelled(final String spelling) {
     // given
-    final var spellings =
-        List.of(
-            "camunda.client.rest-address",
-            "camunda.client.restAddress",
-            "camunda.client.rest_address");
+    final var environment = new MockEnvironment().withProperty(spelling, "http://gateway:8080");
 
-    for (final var spelling : spellings) {
-      final var environment = new MockEnvironment().withProperty(spelling, "http://gateway:8080");
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
 
-      // when
-      final var description = EffectiveConfigListener.describe(environment);
-
-      // then
-      assertThat(entriesOf(description))
-          .as(spelling)
-          .filteredOn(entry -> entry.contains("rest-address"))
-          .containsExactly("camunda.client.rest-address=http://gateway:8080");
-    }
+    // then
+    assertThat(entriesOf(description))
+        .filteredOn(entry -> entry.contains("rest-address"))
+        .containsExactly("camunda.client.rest-address=http://gateway:8080");
   }
 
   @Test
@@ -555,29 +563,26 @@ class EffectiveConfigListenerTest {
     assertThat(description).doesNotContain("camunda.clients");
   }
 
-  @Test
-  void shouldNotLetTheNameOfAWorkerOverrideBreakTheLine() {
+  @ParameterizedTest(name = "unprintable name #{index}")
+  @ValueSource(strings = {"alpha\nbravo", "charlie delta"})
+  void shouldNotLetTheNameOfAWorkerOverrideBreakTheLine(final String name) {
     // given
-    final var names = List.of("alpha\nbravo", "charlie delta");
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.worker.override[" + name + "].max-jobs-active", "6")
+            .withProperty("camunda.client.worker.override.plain-task.max-jobs-active", "7");
 
-    for (final var name : names) {
-      final var environment =
-          new MockEnvironment()
-              .withProperty("camunda.client.worker.override[" + name + "].max-jobs-active", "6")
-              .withProperty("camunda.client.worker.override.plain-task.max-jobs-active", "7");
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
 
-      // when
-      final var description = EffectiveConfigListener.describe(environment);
-
-      // then
-      assertThat(description).doesNotContain("\n", "alpha", "bravo", "charlie delta");
-      assertThat(entriesOf(description))
-          .contains("camunda.client.worker.override.plain-task.max-jobs-active=7")
-          .anyMatch(
-              entry ->
-                  entry.matches(
-                      "camunda\\.client\\.worker\\.override\\.\\*{4}[0-9a-f]{8}\\.max-jobs-active=6"));
-    }
+    // then
+    assertThat(description).doesNotContain("\n", "alpha", "bravo", "charlie delta");
+    assertThat(entriesOf(description))
+        .contains("camunda.client.worker.override.plain-task.max-jobs-active=7")
+        .anyMatch(
+            entry ->
+                entry.matches(
+                    "camunda\\.client\\.worker\\.override\\.\\*{4}[0-9a-f]{8}\\.max-jobs-active=6"));
   }
 
   @Test
@@ -688,50 +693,26 @@ class EffectiveConfigListenerTest {
     assertThat(entriesOf(description)).contains("load-tester.starter.max-in-flight-requests=3000");
   }
 
-  @Test
-  void shouldDescribeTheMaxInFlightRequestsOfTheConfiguredWorkloadModel() {
+  @ParameterizedTest(name = "{0} model at 100 per {1} -> {2} in flight")
+  @CsvSource({"open,1s,1000", "closed,1s,100", "closed,10s,10", "open,10s,100"})
+  void shouldDescribeTheMaxInFlightRequestsOfTheWorkloadModelAndTheRatePerSecond(
+      final String workloadModel, final String rateDuration, final String maxInFlight) {
     // given
-    final var open =
+    final var environment =
         new MockEnvironment()
             .withProperty("load-tester.starter.rate", "100")
-            .withProperty("load-tester.starter.workload-model", "open");
-    final var closed =
-        new MockEnvironment()
-            .withProperty("load-tester.starter.rate", "100")
-            .withProperty("load-tester.starter.workload-model", "closed");
-    open.setActiveProfiles("starter");
-    closed.setActiveProfiles("starter");
+            .withProperty("load-tester.starter.rate-duration", rateDuration)
+            .withProperty("load-tester.starter.workload-model", workloadModel);
+    environment.setActiveProfiles("starter");
 
-    // when / then
-    assertThat(entriesOf(EffectiveConfigListener.describe(open)))
-        .contains("load-tester.starter.max-in-flight-requests=1000");
-    assertThat(entriesOf(EffectiveConfigListener.describe(closed)))
-        .contains("load-tester.starter.max-in-flight-requests=100");
-  }
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
 
-  @Test
-  void shouldDescribeTheMaxInFlightRequestsOfTheRatePerSecondOfTheRateDuration() {
-    // given
-    final var closed =
-        new MockEnvironment()
-            .withProperty("load-tester.starter.rate", "100")
-            .withProperty("load-tester.starter.rate-duration", "10s")
-            .withProperty("load-tester.starter.workload-model", "closed");
-    final var open =
-        new MockEnvironment()
-            .withProperty("load-tester.starter.rate", "100")
-            .withProperty("load-tester.starter.rate-duration", "10s")
-            .withProperty("load-tester.starter.workload-model", "open");
-    closed.setActiveProfiles("starter");
-    open.setActiveProfiles("starter");
-
-    // when / then
-    assertThat(entriesOf(EffectiveConfigListener.describe(closed)))
+    // then
+    assertThat(entriesOf(description))
         .contains(
-            "load-tester.starter.max-in-flight-requests=10",
-            "load-tester.starter.rate-duration=10s");
-    assertThat(entriesOf(EffectiveConfigListener.describe(open)))
-        .contains("load-tester.starter.max-in-flight-requests=100");
+            "load-tester.starter.max-in-flight-requests=" + maxInFlight,
+            "load-tester.starter.rate-duration=" + rateDuration);
   }
 
   @Test
@@ -832,42 +813,19 @@ class EffectiveConfigListenerTest {
         .contains("load-tester.starter.extra-bpmn-models=bpmn/first.bpmn,****");
   }
 
-  @Test
-  void shouldRemoveUserInfoFromAddresses() {
+  @ParameterizedTest(name = "{0}: {1} -> {2}")
+  @MethodSource("addresses")
+  void shouldPrintAnAddressWithoutAnythingThatCouldBeACredentialOrMaskIt(
+      final String setting, final String address, final String printed) {
     // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("camunda.client.grpc-address", "http://user:" + SECRET + "@gateway:26500")
-            .withProperty("camunda.client.rest-address", "https://" + SECRET + "@gateway:8080/api");
+    final var environment = new MockEnvironment().withProperty(setting, address);
 
     // when
     final var description = EffectiveConfigListener.describe(environment);
 
     // then
-    assertThat(description)
-        .doesNotContain(SECRET)
-        .contains("camunda.client.grpc-address=http://gateway:26500")
-        .contains("camunda.client.rest-address=https://gateway:8080/****");
-  }
-
-  @Test
-  void shouldRemoveQueryAndFragmentFromAddresses() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty(
-                "camunda.client.rest-address",
-                "https://gateway:8080/api?access_token=" + SECRET + "#" + SECRET)
-            .withProperty("camunda.client.grpc-address", "http://gateway:26500?key=" + SECRET);
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContain(SECRET)
-        .contains("camunda.client.rest-address=https://gateway:8080/****")
-        .contains("camunda.client.grpc-address=http://gateway:26500");
+    assertThat(entriesOf(description)).contains(setting + "=" + printed);
+    assertThat(description).doesNotContain(SECRET, "\n", "\r");
   }
 
   @Test
@@ -913,215 +871,33 @@ class EffectiveConfigListenerTest {
         .contains("load-tester.starter.payload-path=bpmn/big_payload.json");
   }
 
-  @Test
-  void shouldMaskAddressesWithAnAtSignThatIsNotUserInfo() {
+  @ParameterizedTest(name = "{0} = {1}")
+  @MethodSource("valuesOfAddressSettings")
+  void shouldMaskTheValueOfAnAddressSettingWhateverItsSyntax(
+      final String setting, final String value) {
     // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("camunda.client.rest-address", "https://gateway/api?token=x@" + SECRET)
-            .withProperty("camunda.client.grpc-address", "https://gateway:26500/#x@" + SECRET)
-            .withProperty("load-tester.optimize.base-url", "http://user:12345#tail@gateway:8080")
-            .withProperty(
-                "load-tester.optimize.keycloak-url", "http://user:12345?tail@keycloak:80");
+    final var environment = new MockEnvironment().withProperty(setting, value);
 
     // when
-    final var description = EffectiveConfigListener.describe(environment);
+    final var description = describeUnlessItCannotBeBound(environment);
 
     // then
-    assertThat(description)
-        .doesNotContain(SECRET, "12345", "tail")
-        .contains("camunda.client.rest-address=****")
-        .contains("camunda.client.grpc-address=****")
-        .contains("load-tester.optimize.base-url=****")
-        .contains("load-tester.optimize.keycloak-url=****");
+    assertThat(description).doesNotContain(SECRET);
   }
 
-  @Test
-  void shouldMaskAddressesWithMoreThanOneAtSign() {
+  @ParameterizedTest
+  @ValueSource(strings = {"48151623", "s3cr3tsentinel", "alpha@bravo#charlie"})
+  void shouldNeverPrintAPasswordPlacedInAnAddress(final String password) {
     // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty(
-                "camunda.client.rest-address", "https://user:alpha@bravo#charlie@gateway:1")
-            .withProperty(
-                "load-tester.optimize.base-url", "https://user:alpha@bravo/charlie@gateway")
-            .withProperty("load-tester.optimize.keycloak-url", "https://user:alpha@bravo@gateway");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContain("alpha", "bravo", "charlie")
-        .contains("camunda.client.rest-address=****")
-        .contains("load-tester.optimize.base-url=****")
-        .contains("load-tester.optimize.keycloak-url=****");
-  }
-
-  @Test
-  void shouldMaskAddressesThatHaveNoHost() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("load-tester.optimize.base-url", "http://user:" + SECRET + "?x=1")
-            .withProperty("load-tester.optimize.keycloak-url", "https://user:" + SECRET + "/api");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContain(SECRET)
-        .contains("load-tester.optimize.base-url=****")
-        .contains("load-tester.optimize.keycloak-url=****");
-  }
-
-  @Test
-  void shouldNotPrintTheNonRootPathOfAnAddress() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty(
-                "camunda.client.rest-address", "https://gateway:8080/api/access-token/" + SECRET)
-            .withProperty("camunda.client.grpc-address", "https://gateway:26500/line%0Abreak")
-            .withProperty("load-tester.optimize.base-url", "http://optimize/a;b=c/d");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContain(SECRET)
-        .contains("camunda.client.rest-address=https://gateway:8080/****")
-        .contains("camunda.client.grpc-address=https://gateway:26500/****")
-        .contains("load-tester.optimize.base-url=http://optimize/****")
-        .doesNotContain("\n");
-  }
-
-  @Test
-  void shouldPrintAddressesWithoutAPathOrWithTheRootPathAsTheyAre() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("camunda.client.rest-address", "http://gateway:8080")
-            .withProperty("camunda.client.grpc-address", "http://gateway:26500/");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(entriesOf(description))
-        .contains(
-            "camunda.client.grpc-address=http://gateway:26500/",
-            "camunda.client.rest-address=http://gateway:8080");
-  }
-
-  @Test
-  void shouldMaskTheValueOfAnAddressSettingWhateverItsSyntax() {
-    // given
-    final var names =
-        List.of(
-            "camunda.client.rest-address",
-            "camunda.client.grpc-address",
-            "camunda.clients.query.rest-address",
-            "load-tester.optimize.base-url",
-            "load-tester.optimize.keycloak-url");
-    final var values =
-        List.of("/api/access-token/" + SECRET, "api/" + SECRET, SECRET, "gateway:8080/" + SECRET);
-
-    // when
-    final var unmasked =
-        names.stream()
-            .flatMap(name -> values.stream().map(value -> Map.entry(name, value)))
-            .filter(
-                setting -> {
-                  final var environment =
-                      new MockEnvironment().withProperty(setting.getKey(), setting.getValue());
-                  return describeUnlessItCannotBeBound(environment).contains(SECRET);
-                })
-            .toList();
-
-    // then
-    assertThat(unmasked).isEmpty();
-  }
-
-  @Test
-  void shouldMaskAddressesWithAPortThatIsOutOfRange() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty("camunda.client.rest-address", "http://user:48151623")
-            .withProperty("camunda.client.grpc-address", "https://user:48151623/api")
-            .withProperty("load-tester.optimize.base-url", "http://user:65536")
-            .withProperty("load-tester.optimize.keycloak-url", "http://user:99999999999999999999");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContain("48151623", "65536", "99999999999999999999")
-        .contains("camunda.client.rest-address=****")
-        .contains("camunda.client.grpc-address=****")
-        .contains("load-tester.optimize.base-url=****")
-        .contains("load-tester.optimize.keycloak-url=****");
-  }
-
-  @Test
-  void shouldPrintAddressesWithTheHighestValidPort() {
-    // given
-    final var environment =
-        new MockEnvironment().withProperty("camunda.client.rest-address", "http://gateway:65535");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(entriesOf(description)).contains("camunda.client.rest-address=http://gateway:65535");
-  }
-
-  @Test
-  void shouldMaskAddressesThatHaveASchemeButNoSlashesAfterIt() {
-    // given
-    final var addresses =
-        List.of(
-            "https:/user:" + SECRET,
-            "https:alice:" + SECRET,
-            " https:/user:" + SECRET,
-            "//user:" + SECRET,
-            "user:" + SECRET);
+    final var passwordParts = List.of(password.split("[@#]"));
+    final var addresses = addressesContaining(password);
 
     // when
     final var leaks =
         addresses.stream()
             .filter(
                 address -> {
-                  final var single =
-                      new MockEnvironment().withProperty("load-tester.optimize.base-url", address);
-                  return !entriesOf(EffectiveConfigListener.describe(single))
-                      .contains("load-tester.optimize.base-url=****");
-                })
-            .toList();
-
-    // then
-    assertThat(leaks).isEmpty();
-  }
-
-  @Test
-  void shouldNeverPrintAPasswordPlacedInAnAddress() {
-    // given
-    final var passwords = List.of("48151623", "s3cr3tsentinel", "alpha@bravo#charlie");
-    final var passwordParts = List.of("48151623", "s3cr3tsentinel", "alpha", "bravo", "charlie");
-    final var addresses =
-        passwords.stream().flatMap(password -> addressesContaining(password).stream()).toList();
-
-    // when
-    final var leaks =
-        addresses.stream()
-            .filter(
-                address -> {
-                  final var environment =
-                      new MockEnvironment().withProperty("load-tester.optimize.base-url", address);
+                  final var environment = new MockEnvironment().withProperty(BASE_URL, address);
                   final var description = EffectiveConfigListener.describe(environment);
                   return passwordParts.stream().anyMatch(description::contains);
                 })
@@ -1129,27 +905,6 @@ class EffectiveConfigListenerTest {
 
     // then
     assertThat(leaks).isEmpty();
-  }
-
-  @Test
-  void shouldMaskAddressesThatCannotBeParsedSafely() {
-    // given
-    final var environment =
-        new MockEnvironment()
-            .withProperty(
-                "load-tester.optimize.base-url", "http://user:" + SECRET + "#tail@gateway:1")
-            .withProperty(
-                "load-tester.optimize.keycloak-url", "//user:" + SECRET + "@gateway:8080");
-
-    // when
-    final var description = EffectiveConfigListener.describe(environment);
-
-    // then
-    assertThat(description)
-        .doesNotContain(SECRET)
-        .doesNotContain("tail")
-        .contains("load-tester.optimize.base-url=****")
-        .contains("load-tester.optimize.keycloak-url=****");
   }
 
   @Test
@@ -1245,6 +1000,63 @@ class EffectiveConfigListenerTest {
       // then
       assertThat(events).containsExactly("configuration logged", "waiting for the cluster");
     }
+  }
+
+  /** An address setting, a value it is given, and the text that is printed for the value. */
+  static Stream<Arguments> addresses() {
+    return Stream.of(
+        // user info, query and fragment are never printed, a path only as a mask
+        Arguments.of(GRPC, "http://user:" + SECRET + "@gateway:26500", "http://gateway:26500"),
+        Arguments.of(REST, "https://" + SECRET + "@gateway:8080/api", "https://gateway:8080/****"),
+        Arguments.of(
+            REST,
+            "https://gateway:8080/api?access_token=" + SECRET + "#" + SECRET,
+            "https://gateway:8080/****"),
+        Arguments.of(GRPC, "http://gateway:26500?key=" + SECRET, "http://gateway:26500"),
+        Arguments.of(
+            REST, "https://gateway:8080/api/access-token/" + SECRET, "https://gateway:8080/****"),
+        Arguments.of(GRPC, "https://gateway:26500/line%0Abreak", "https://gateway:26500/****"),
+        Arguments.of(BASE_URL, "http://optimize/a;b=c/d", "http://optimize/****"),
+        // no path or the root path, and the highest valid port, are printed as they are
+        Arguments.of(REST, "http://gateway:8080", "http://gateway:8080"),
+        Arguments.of(GRPC, "http://gateway:26500/", "http://gateway:26500/"),
+        Arguments.of(REST, "http://gateway:65535", "http://gateway:65535"),
+        // an at sign that is not the end of the user info
+        Arguments.of(REST, "https://gateway/api?token=x@" + SECRET, MASKED),
+        Arguments.of(GRPC, "https://gateway:26500/#x@" + SECRET, MASKED),
+        Arguments.of(BASE_URL, "http://user:12345#tail@gateway:8080", MASKED),
+        Arguments.of(KEYCLOAK_URL, "http://user:12345?tail@keycloak:80", MASKED),
+        // more than one at sign
+        Arguments.of(REST, "https://user:alpha@bravo#charlie@gateway:1", MASKED),
+        Arguments.of(BASE_URL, "https://user:alpha@bravo/charlie@gateway", MASKED),
+        Arguments.of(KEYCLOAK_URL, "https://user:alpha@bravo@gateway", MASKED),
+        // no host
+        Arguments.of(BASE_URL, "http://user:" + SECRET + "?x=1", MASKED),
+        Arguments.of(KEYCLOAK_URL, "https://user:" + SECRET + "/api", MASKED),
+        // a port out of range, which is a password
+        Arguments.of(REST, "http://user:48151623", MASKED),
+        Arguments.of(GRPC, "https://user:48151623/api", MASKED),
+        Arguments.of(BASE_URL, "http://user:65536", MASKED),
+        Arguments.of(KEYCLOAK_URL, "http://user:99999999999999999999", MASKED),
+        // that a client could read differently
+        Arguments.of(BASE_URL, "http://user:" + SECRET + "#tail@gateway:1", MASKED),
+        Arguments.of(KEYCLOAK_URL, "//user:" + SECRET + "@gateway:8080", MASKED),
+        // a scheme without the slashes after it, or none
+        Arguments.of(BASE_URL, "https:/user:" + SECRET, MASKED),
+        Arguments.of(BASE_URL, "https:alice:" + SECRET, MASKED),
+        Arguments.of(BASE_URL, " https:/user:" + SECRET, MASKED),
+        Arguments.of(BASE_URL, "//user:" + SECRET, MASKED),
+        Arguments.of(BASE_URL, "user:" + SECRET, MASKED));
+  }
+
+  /** Every address setting with every value that no address has. */
+  static Stream<Arguments> valuesOfAddressSettings() {
+    final var settings =
+        List.of(REST, GRPC, "camunda.clients.query.rest-address", BASE_URL, KEYCLOAK_URL);
+    final var values =
+        List.of("/api/access-token/" + SECRET, "api/" + SECRET, SECRET, "gateway:8080/" + SECRET);
+    return settings.stream()
+        .flatMap(setting -> values.stream().map(value -> Arguments.of(setting, value)));
   }
 
   private static List<String> entriesOf(final String description) {
