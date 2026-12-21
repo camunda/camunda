@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useRef, useState} from 'react';
+import {useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {IconButton, Text} from '@camunda/design-system';
 import {Maximize2, Wrench} from '@camunda/design-system/icons';
@@ -15,6 +15,7 @@ import type {
 	AgentInstanceToolCall,
 	AgentTool,
 } from '@camunda/camunda-api-zod-schemas/8.11';
+import {findHandleBlocks} from '../documentHandles';
 import {DocumentChip} from './DocumentChip';
 import {ToolResultModal} from './ToolResultModal';
 
@@ -34,6 +35,7 @@ const ToolResultMessage: React.FC<ToolResultMessageProps> = ({availableTools, to
 	const {t} = useTranslation();
 	const [isExpanded, setIsExpanded] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
+	const handleBlocks = useMemo(() => findHandleBlocks(content), [content]);
 	const toolCall = toolCalls[0];
 
 	if (toolCall === undefined) {
@@ -68,6 +70,10 @@ const ToolResultMessage: React.FC<ToolResultMessageProps> = ({availableTools, to
 			<div className="mt-2 flex flex-col gap-2">
 				{content.length > 0 ? (
 					content.map((entry, index) => {
+						if (handleBlocks.some((handleBlock) => handleBlock.index === index)) {
+							return null;
+						}
+
 						switch (entry.contentType) {
 							case 'TEXT':
 								return <ResultPreview key={index}>{entry.text}</ResultPreview>;

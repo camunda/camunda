@@ -167,4 +167,51 @@ describe('<ToolResultMessage />', () => {
 			.element(dialog.getByRole('region', {name: 'Output'}))
 			.toHaveTextContent('OutputThe tool call did not return content.');
 	});
+
+	it('should hide the JSON block of a document handle in the preview and keep the card Expand', async () => {
+		const handle = {type: 'camunda.agenticai.documentHandle', id: 'doc_0123456789ab'};
+		const fullHandle = {...handle, fileName: 'forecast.pdf', contentType: 'application/pdf', size: 123};
+		const screen = await renderToolResult({
+			content: [
+				{contentType: 'OBJECT', object: fullHandle},
+				createDocumentContent({handle, metadata: {fileName: 'forecast.pdf'}}),
+				{contentType: 'OBJECT', object: {wind: 'low'}},
+			],
+		});
+
+		const result = screen.getByRole('article', {name: 'Result for "getWeather" tool call'});
+		await expect.element(result.getByText('doc_0123456789ab', {exact: false})).not.toBeInTheDocument();
+		await expect.element(result.getByRole('group', {name: 'forecast.pdf'})).toBeVisible();
+		await expect.element(result.getByText('{"wind":"low"}')).toBeVisible();
+		await expect.element(result.getByRole('button', {name: 'Expand forecast.pdf'})).not.toBeInTheDocument();
+		await expect.element(result.getByRole('button', {name: 'Expand', exact: true})).toBeVisible();
+
+		await userEvent.click(result.getByRole('button', {name: 'Expand', exact: true}));
+
+		await expect
+			.element(
+				screen.getByRole('dialog', {name: 'Tool call: getWeather'}).getByText('doc_0123456789ab', {exact: false}),
+			)
+			.toBeInTheDocument();
+	});
+
+	it('should keep a JSON block with more than the handle in the preview', async () => {
+		const handle = {type: 'camunda.agenticai.documentHandle', id: 'doc_0123456789ab'};
+		const screen = await renderToolResult({
+			content: [
+				{contentType: 'OBJECT', object: {status: 'ok', attachment: handle}},
+				createDocumentContent({handle, metadata: {fileName: 'forecast.pdf'}}),
+			],
+		});
+
+		await expect
+			.element(
+				screen
+					.getByRole('article', {name: 'Result for "getWeather" tool call'})
+					.getByText(
+						'{"status":"ok","attachment":{"type":"camunda.agenticai.documentHandle","id":"doc_0123456789ab"}}',
+					),
+			)
+			.toBeVisible();
+	});
 });

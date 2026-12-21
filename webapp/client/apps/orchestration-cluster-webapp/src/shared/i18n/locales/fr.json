@@ -2146,6 +2146,7 @@
 						"userMessage": "Message de l’utilisateur",
 						"assistantMessage": "Message de l’assistant",
 						"expand": "Agrandir",
+						"expandLabel": "Agrandir {{label}}",
 						"preview": "Aperçu",
 						"source": "Source",
 						"thinking": "Réflexion",
@@ -2802,6 +2803,8 @@
 					"copied": "Copié",
 					"copyToClipboard": "Copier dans le presse-papiers",
 					"copiedToClipboard": "Copié dans le presse-papiers",
+					"copyLabelToClipboard": "Copier {{label}} dans le presse-papiers",
+					"copiedLabelToClipboard": "{{label}} copié dans le presse-papiers",
 					"copyFailed": "Impossible de copier dans le presse-papiers"
 				},
 				"filterMultiSelect": {

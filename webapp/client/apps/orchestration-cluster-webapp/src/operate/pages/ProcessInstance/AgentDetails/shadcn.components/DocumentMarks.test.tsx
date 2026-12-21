@@ -312,7 +312,7 @@ describe('document handle marks', () => {
 	it('should show the hover of a mark on the first line of a dialog editor without clipping it', async () => {
 		const screen = await render(<ConversationMessage actor="USER" content={createContent({object: HANDLE})} />);
 
-		await userEvent.click(screen.getByRole('button', {name: 'Expand'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Expand forecast.pdf', exact: true}));
 		await userEvent.hover(screen.getByRole('dialog', {name: 'User message'}).getByText('forecast.pdf'));
 		await expect.poll(getHoverText).toContain('Click to preview or download');
 
@@ -375,7 +375,7 @@ describe('document handle marks', () => {
 	});
 
 	it('should not mark a handle in the text of a message', async () => {
-		const text = JSON.stringify(HANDLE);
+		const text = `Attached: ${JSON.stringify(HANDLE)}`;
 		const screen = await render(
 			<ConversationMessage
 				actor="USER"

@@ -18,6 +18,8 @@ type Props = {
 	transformValue?: (value: string) => string;
 	hasIconOnly?: boolean;
 	tooltipAlignment?: string;
+	/** Names what the icon button copies, so that several of them have distinct accessible names. */
+	labelSuffix?: string;
 };
 
 const COPY_FEEDBACK_TIMEOUT_MS = 5000;
@@ -42,7 +44,7 @@ function getTooltipSide(tooltipAlignment?: string): TooltipSide {
 	return undefined;
 }
 
-const CopyButton: React.FC<Props> = ({value, transformValue, hasIconOnly, tooltipAlignment}) => {
+const CopyButton: React.FC<Props> = ({value, transformValue, hasIconOnly, tooltipAlignment, labelSuffix}) => {
 	const {t} = useTranslation();
 	const [copiedValue, setCopiedValue] = useState<string | null>(null);
 	const [previousValue, setPreviousValue] = useState(value);
@@ -111,9 +113,14 @@ const CopyButton: React.FC<Props> = ({value, transformValue, hasIconOnly, toolti
 	}, [transformValue, value]);
 
 	const label = isCopied ? t('operate.shared.copyButton.copied') : t('operate.shared.copyButton.copy');
-	const tooltipLabel = isCopied
-		? t('operate.shared.copyButton.copiedToClipboard')
-		: t('operate.shared.copyButton.copyToClipboard');
+	const tooltipLabel =
+		labelSuffix === undefined
+			? isCopied
+				? t('operate.shared.copyButton.copiedToClipboard')
+				: t('operate.shared.copyButton.copyToClipboard')
+			: isCopied
+				? t('operate.shared.copyButton.copiedLabelToClipboard', {label: labelSuffix})
+				: t('operate.shared.copyButton.copyLabelToClipboard', {label: labelSuffix});
 	const Icon = isCopied ? Check : Copy;
 
 	// IconButton keeps focus when the label flips to "Copied", and a focused

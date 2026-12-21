@@ -143,5 +143,110 @@ function findDocumentMarks(text: string, handles: HandleDocument[]): DocumentMar
 	});
 }
 
-export {collectArgumentHandles, collectDocumentHandles, findDocumentMarks, findHandleObjects};
+const HANDLE_KEYS = ['type', 'id', 'fileName', 'contentType', 'size'];
+
+type HandleBlock = {
+	/** The position of the block in the content of the history item. */
+	index: number;
+	/** The handles that the block holds, each of a document block of the same history item. */
+	handles: DocumentHandle[];
+	/** The text of the block as the history shows it. */
+	value: string;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The JSON value of a block, with the text that the history shows for the block.
+ * Only a JSON block has one: an object block, or a text block with JSON as a whole.
+ */
+function readJsonBlock(block: AgentInstanceMessageContent): {json: unknown; text: string} | null {
+	if (block.contentType === 'OBJECT') {
+		return {json: block.object, text: JSON.stringify(block.object, null, 2)};
+	}
+
+	if (block.contentType === 'TEXT') {
+		try {
+			return {json: JSON.parse(block.text.trim()), text: block.text};
+		} catch {
+			return null;
+		}
+	}
+
+	return null;
+}
+
+/**
+ * The handle of a document block that the value is, as the model reads it. Beside the `type` and the
+ * `id`, it may only have the keys that describe the file.
+ */
+function toDocumentHandle(value: unknown, documents: DocumentHandle[]): DocumentHandle | null {
+	if (!isRecord(value) || !Object.keys(value).every((key) => HANDLE_KEYS.includes(key))) {
+		return null;
+	}
+
+	const {type, id} = value;
+	if (typeof type !== 'string' || typeof id !== 'string') {
+		return null;
+	}
+
+	return documents.some((document) => document.type === type && document.id === id) ? {type, id} : null;
+}
+
+/**
+ * The JSON blocks of one history item that only hold the handles of its document blocks: one handle
+ * or a list of handles. The document block already shows these, so the history can hide them.
+ * A block with anything else in it, such as another key or a handle of no document block, is not one.
+ */
+function findHandleBlocks(content: AgentInstanceMessageContent[]): HandleBlock[] {
+	const documents = collectDocumentHandles(content);
+	if (documents.length === 0) {
+		return [];
+	}
+
+	return content.flatMap((block, index) => {
+		const jsonBlock = readJsonBlock(block);
+		if (jsonBlock === null) {
+			return [];
+		}
+
+		const candidates = Array.isArray(jsonBlock.json) ? jsonBlock.json : [jsonBlock.json];
+		const handles = candidates.flatMap((candidate) => {
+			const handle = toDocumentHandle(candidate, documents);
+			return handle === null ? [] : [handle];
+		});
+
+		if (handles.length === 0 || handles.length !== candidates.length) {
+			return [];
+		}
+
+		return [{index, handles, value: jsonBlock.text}];
+	});
+}
+
+/**
+ * The handle block that holds the handle of the document block at the index: the nearest one before
+ * the document block, else the first one.
+ */
+function findHandleBlockOf(
+	handleBlocks: HandleBlock[],
+	documentIndex: number,
+	{type, id}: DocumentHandle,
+): HandleBlock | undefined {
+	const holding = handleBlocks.filter(({handles}) =>
+		handles.some((handle) => handle.type === type && handle.id === id),
+	);
+	return holding.filter(({index}) => index < documentIndex).at(-1) ?? holding[0];
+}
+
+export {
+	collectArgumentHandles,
+	collectDocumentHandles,
+	findDocumentMarks,
+	findHandleBlockOf,
+	findHandleBlocks,
+	findHandleObjects,
+};
 export type {HandleDocument};

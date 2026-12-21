@@ -7,8 +7,16 @@
  */
 
 import {describe, expect, it} from 'vitest';
+import type {AgentInstanceMessageContent} from '@camunda/camunda-api-zod-schemas/8.11';
 import {createDocumentContent, createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
-import {collectArgumentHandles, collectDocumentHandles, findDocumentMarks, findHandleObjects} from './documentHandles';
+import {
+	collectArgumentHandles,
+	collectDocumentHandles,
+	findDocumentMarks,
+	findHandleBlockOf,
+	findHandleBlocks,
+	findHandleObjects,
+} from './documentHandles';
 
 const DRIVE_HANDLE = {type: 'drive', id: 'file-1'};
 
@@ -134,5 +142,85 @@ describe('findDocumentMarks', () => {
 
 	it('should find nothing without handles', () => {
 		expect(findDocumentMarks(JSON.stringify(DRIVE_HANDLE), [])).toEqual([]);
+	});
+});
+
+describe('findHandleBlocks', () => {
+	const DOCUMENT = createDocumentContent({handle: DRIVE_HANDLE, metadata: {fileName: 'a.pdf'}});
+	const FULL_HANDLE = {...DRIVE_HANDLE, fileName: 'a.pdf', contentType: 'application/pdf', size: 123};
+
+	it('should find a JSON block with one handle of a document block', () => {
+		const blocks = findHandleBlocks([{contentType: 'OBJECT', object: FULL_HANDLE}, DOCUMENT]);
+
+		expect(blocks).toEqual([{index: 0, handles: [DRIVE_HANDLE], value: JSON.stringify(FULL_HANDLE, null, 2)}]);
+	});
+
+	it('should find a JSON block with a list of handles', () => {
+		const other = {type: 'drive', id: 'file-2'};
+		const blocks = findHandleBlocks([
+			{contentType: 'OBJECT', object: [FULL_HANDLE, other]} as unknown as AgentInstanceMessageContent,
+			DOCUMENT,
+			createDocumentContent({handle: other, metadata: {fileName: 'b.pdf'}}),
+		]);
+
+		expect(blocks.map(({index, handles}) => [index, handles])).toEqual([[0, [DRIVE_HANDLE, other]]]);
+	});
+
+	it('should find a handle that only has the type and the id', () => {
+		expect(findHandleBlocks([{contentType: 'OBJECT', object: DRIVE_HANDLE}, DOCUMENT]).map(({index}) => index)).toEqual(
+			[0],
+		);
+	});
+
+	it('should find a text block with the handle as JSON and keep its text', () => {
+		const text = `\n${JSON.stringify(FULL_HANDLE)}\n`;
+
+		expect(findHandleBlocks([{contentType: 'TEXT', text}, DOCUMENT])).toEqual([
+			{index: 0, handles: [DRIVE_HANDLE], value: text},
+		]);
+	});
+
+	it.for([
+		['text that is not JSON', {contentType: 'TEXT', text: 'See the attached file'}],
+		['text with JSON and more text', {contentType: 'TEXT', text: `${JSON.stringify(DRIVE_HANDLE)} attached`}],
+		['text with a JSON string', {contentType: 'TEXT', text: '"drive"'}],
+		['an extra key', {contentType: 'OBJECT', object: {...FULL_HANDLE, note: 'x'}}],
+		['a handle of no document block', {contentType: 'OBJECT', object: {type: 'drive', id: 'file-2'}}],
+		['the id of a document block and another type', {contentType: 'OBJECT', object: {type: 'other', id: 'file-1'}}],
+		['a number as id', {contentType: 'OBJECT', object: {type: 'drive', id: 1}}],
+		['an empty list', {contentType: 'OBJECT', object: []}],
+		['a list with another value', {contentType: 'OBJECT', object: [DRIVE_HANDLE, 'x']}],
+		[
+			'a list with a handle of no document block',
+			{contentType: 'OBJECT', object: [DRIVE_HANDLE, {type: 'drive', id: 'file-2'}]},
+		],
+		['the handle in a wrapper object', {contentType: 'OBJECT', object: {status: 'ok', attachment: FULL_HANDLE}}],
+		['an empty object', {contentType: 'OBJECT', object: {}}],
+	] as const)('should not find a block with %s', ([, block]) => {
+		expect(findHandleBlocks([block as unknown as AgentInstanceMessageContent, DOCUMENT])).toEqual([]);
+	});
+
+	it('should find nothing without a document block of the handle', () => {
+		expect(findHandleBlocks([{contentType: 'OBJECT', object: DRIVE_HANDLE}])).toEqual([]);
+	});
+});
+
+describe('findHandleBlockOf', () => {
+	const blocks = [
+		{index: 0, handles: [DRIVE_HANDLE], value: 'first'},
+		{index: 2, handles: [DRIVE_HANDLE, {type: 'drive', id: 'file-2'}], value: 'second'},
+		{index: 5, handles: [{type: 'drive', id: 'file-2'}], value: 'third'},
+	];
+
+	it('should find the nearest block before the document block', () => {
+		expect(findHandleBlockOf(blocks, 3, DRIVE_HANDLE)?.value).toBe('second');
+	});
+
+	it('should find the first block when none is before the document block', () => {
+		expect(findHandleBlockOf(blocks, 0, {type: 'drive', id: 'file-2'})?.value).toBe('second');
+	});
+
+	it('should find nothing for a handle that no block holds', () => {
+		expect(findHandleBlockOf(blocks, 3, {type: 'other', id: 'file-1'})).toBeUndefined();
 	});
 });

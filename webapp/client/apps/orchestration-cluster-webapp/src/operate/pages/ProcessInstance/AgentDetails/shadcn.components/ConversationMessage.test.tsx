@@ -311,4 +311,104 @@ describe('<ConversationMessage />', () => {
 
 		await expect.element(screen.getByRole('dialog', {name: 'Preview: photo.png'})).toBeVisible();
 	});
+
+	describe('handle JSON of a document', () => {
+		const HANDLE = {type: 'camunda.agenticai.documentHandle', id: 'doc_0123456789ab'};
+		const FULL_HANDLE = {...HANDLE, fileName: 'a.pdf', contentType: 'application/pdf', size: 123};
+		const DOCUMENT = createDocumentContent({handle: HANDLE, metadata: {fileName: 'a.pdf'}});
+
+		it('should hide the JSON block of the handle and put Expand and Copy next to its chip', async () => {
+			const screen = await render(
+				<ConversationMessage
+					actor="USER"
+					content={[{contentType: 'OBJECT', object: FULL_HANDLE}, DOCUMENT, {contentType: 'TEXT', text: 'After'}]}
+				/>,
+			);
+
+			const message = screen.getByRole('article', {name: 'User message'});
+			await expect.element(message.getByText('doc_0123456789ab', {exact: false})).not.toBeInTheDocument();
+			await expect.element(message.getByText('After')).toBeVisible();
+			const chip = message.getByRole('group', {name: 'a.pdf'});
+			await expect.element(chip).toBeVisible();
+			await expect.element(chip.getByRole('button', {name: 'Expand a.pdf', exact: true})).not.toBeInTheDocument();
+			await expect.element(message.getByRole('button', {name: 'Expand a.pdf', exact: true})).toBeInTheDocument();
+			await expect
+				.element(message.getByRole('button', {name: 'Copy a.pdf to clipboard', exact: true}))
+				.toBeInTheDocument();
+		});
+
+		it('should open the JSON of the handle from the chip, with its marks', async () => {
+			const screen = await render(
+				<ConversationMessage actor="USER" content={[{contentType: 'OBJECT', object: FULL_HANDLE}, DOCUMENT]} />,
+			);
+
+			await userEvent.click(screen.getByRole('button', {name: 'Expand a.pdf', exact: true}));
+
+			const dialog = screen.getByRole('dialog', {name: 'User message'});
+			await expect
+				.element(dialog.getByRole('textbox', {name: 'Value'}))
+				.toHaveValue(JSON.stringify(FULL_HANDLE, null, 2));
+			await expect.element(dialog.getByRole('tab', {name: 'Preview'})).not.toBeInTheDocument();
+
+			await userEvent.click(dialog.getByRole('button', {name: 'Close'}));
+			await expect.element(screen.getByRole('button', {name: 'Expand a.pdf', exact: true})).toHaveFocus();
+		});
+
+		it('should copy the JSON of the handle from the chip', async () => {
+			const writeText = vi.fn().mockResolvedValue(undefined);
+			Object.defineProperty(navigator, 'clipboard', {value: {writeText}, configurable: true, writable: true});
+			const screen = await render(
+				<ConversationMessage actor="USER" content={[{contentType: 'OBJECT', object: FULL_HANDLE}, DOCUMENT]} />,
+			);
+
+			await userEvent.click(screen.getByRole('button', {name: 'Copy a.pdf to clipboard', exact: true}));
+
+			expect(writeText).toHaveBeenCalledWith(JSON.stringify(FULL_HANDLE, null, 2));
+		});
+
+		it('should hide a text block with the JSON of a list of handles and open its text', async () => {
+			const other = {type: 'camunda.agenticai.documentHandle', id: 'doc_ba9876543210'};
+			const text = JSON.stringify([FULL_HANDLE, other]);
+			const screen = await render(
+				<ConversationMessage
+					actor="USER"
+					content={[
+						{contentType: 'TEXT', text},
+						DOCUMENT,
+						createDocumentContent({handle: other, metadata: {fileName: 'b.pdf'}}),
+					]}
+				/>,
+			);
+
+			await expect.element(screen.getByText('doc_0123456789ab', {exact: false})).not.toBeInTheDocument();
+			await userEvent.click(screen.getByRole('button', {name: 'Expand b.pdf', exact: true}));
+
+			await expect
+				.element(screen.getByRole('dialog', {name: 'User message'}).getByRole('textbox', {name: 'Value'}))
+				.toHaveValue(text);
+		});
+
+		it('should keep a block with more than the handle, with its own actions, and give the chip none', async () => {
+			const screen = await render(
+				<ConversationMessage
+					actor="USER"
+					content={[{contentType: 'OBJECT', object: {status: 'ok', attachment: FULL_HANDLE}}, DOCUMENT]}
+				/>,
+			);
+
+			await expect.element(screen.getByText('"status": "ok"', {exact: false})).toBeVisible();
+			await expect.element(screen.getByRole('button', {name: 'Expand', exact: true})).toBeVisible();
+			await expect.element(screen.getByRole('button', {name: 'Expand a.pdf', exact: true})).not.toBeInTheDocument();
+			await expect
+				.element(screen.getByRole('button', {name: 'Copy a.pdf to clipboard', exact: true}))
+				.not.toBeInTheDocument();
+		});
+
+		it('should give a chip without a block of its handle no Expand and Copy', async () => {
+			const screen = await render(<ConversationMessage actor="USER" content={[DOCUMENT]} />);
+
+			await expect.element(screen.getByRole('group', {name: 'a.pdf'})).toBeVisible();
+			await expect.element(screen.getByRole('button', {name: 'Expand a.pdf', exact: true})).not.toBeInTheDocument();
+		});
+	});
 });

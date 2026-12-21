@@ -2143,6 +2143,7 @@
 						"userMessage": "Benutzernachricht",
 						"assistantMessage": "Assistentennachricht",
 						"expand": "Erweitern",
+						"expandLabel": "{{label}} erweitern",
 						"preview": "Vorschau",
 						"source": "Quelle",
 						"thinking": "Denkt nach",
@@ -2799,6 +2800,8 @@
 					"copied": "Kopiert",
 					"copyToClipboard": "In die Zwischenablage kopieren",
 					"copiedToClipboard": "In die Zwischenablage kopiert",
+					"copyLabelToClipboard": "{{label}} in die Zwischenablage kopieren",
+					"copiedLabelToClipboard": "{{label}} in die Zwischenablage kopiert",
 					"copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen"
 				},
 				"filterMultiSelect": {
