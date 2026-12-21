@@ -285,7 +285,7 @@ jobs:
       # (OIDC, a token in the environment or git config) or if the sandbox is
       # open. Runs with no secret in its environment.
       - name: Check the agent's credential boundary
-        run: bash .github/scripts/oc-agent-boundary-check.sh
+        run: bash .github/scripts/oc-agent-boundary-check.sh --claude
 
       - name: Run Claude Code fix agent
         env:
@@ -404,7 +404,7 @@ jobs:
           # The transcript stays on this runner: job logs and artifacts are public.
           install -m 600 /dev/null /tmp/nightly-fix-agent-output.md
           timeout $(( deadline_epoch + 5 * 60 - $(date -u +%s) )) \
-            sudo -n -E /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
+            sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
             claude -p "$prompt" \
               --tools Read,Edit,Write,Bash \
               --permission-mode dontAsk \

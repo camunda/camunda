@@ -4,9 +4,10 @@
 # endpoint and refuses every other host. Installed root-owned as
 # /usr/libexec/oc-agent/oc-agent-netns and run through sudo by the agent jobs:
 #
-#   sudo -n -E /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" claude -p ...
+#   sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- \
+#     env PATH="$PATH" HOME="$HOME" claude -p ...
 #
-# -E keeps the model key in the environment. The namespace has loopback only,
+# --preserve-env keeps the model key (sudo-rs ignores -E). The namespace has loopback only,
 # and the resolver's sockets and Docker's are hidden, since each would carry a
 # request out past it. Commands the agent runs keep this namespace, except the
 # test runs, which oc-agent-exec moves back to the host's as the agent user.
@@ -51,7 +52,9 @@ fcntl.ioctl(socket.socket(), 0x8914, struct.pack(\"16sH\", b\"lo\", 0x1 | 0x8 | 
   child=$!
   # timeout and the runner stop a step with SIGTERM, which reaches this shell.
   trap "kill -TERM $child 2>/dev/null" TERM INT HUP
-  rc=0
+  # wait returns early when the trap runs, so wait again while the child lives.
+  wait "$child"
+  rc=$?
   while kill -0 "$child" 2>/dev/null; do
     wait "$child"
     rc=$?

@@ -314,7 +314,7 @@ jobs:
       # open. Runs with no secret in its environment.
       - name: Check the agent's credential boundary
         if: ${{ steps.need.outputs.agent == 'true' }}
-        run: bash .github/scripts/oc-agent-boundary-check.sh
+        run: bash .github/scripts/oc-agent-boundary-check.sh --claude
 
       # From here on the job holds the model key, so nothing below runs code
       # from the branch or the agent as the runner user.
@@ -433,7 +433,7 @@ jobs:
           # The transcript stays on this runner: job logs and artifacts are public.
           install -m 600 /dev/null "$RUNNER_TEMP/unskip-agent-output.md"
           timeout $(( deadline + 5 * 60 - $(date +%s) )) \
-            sudo -n -E /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
+            sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
             claude -p "$prompt" \
               --tools Read,Edit,Write,Bash \
               --permission-mode dontAsk \

@@ -137,7 +137,7 @@ jobs:
       # (OIDC, a token in the environment or git config) or if the sandbox is
       # open. Runs with no secret in its environment.
       - name: Check the agent's credential boundary
-        run: bash .github/scripts/oc-agent-boundary-check.sh
+        run: bash .github/scripts/oc-agent-boundary-check.sh --claude
 
       - name: Draft the answer to the Copilot review
         id: review_response
@@ -270,7 +270,7 @@ jobs:
           # The transcript stays on this runner: job logs and artifacts are public.
           install -m 600 /dev/null /tmp/claude-review-response.md
           # shellcheck disable=SC2024 # this user writes the transcript, not root
-          sudo -n -E /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
+          sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME="$HOME" \
           claude -p "$prompt" \
             --tools Read,Edit,Write,Bash \
             --permission-mode dontAsk \

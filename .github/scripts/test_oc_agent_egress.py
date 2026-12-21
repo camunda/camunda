@@ -46,9 +46,11 @@ def echo_server(family=socket.AF_INET, path=None):
 
 
 def recv_head(sock):
+    # One byte at a time, so tunnelled bytes sent right after the header stay unread.
+    sock.settimeout(10)
     head = b""
-    while b"\r\n\r\n" not in head:
-        data = sock.recv(4096)
+    while not head.endswith(b"\r\n\r\n"):
+        data = sock.recv(1)
         if not data:
             break
         head += data

@@ -5,8 +5,17 @@
 # with no secret in its environment. The nightly fix verify job runs it too,
 # before the agent's tests.
 #
-# Usage: oc-agent-boundary-check.sh
+# Usage: oc-agent-boundary-check.sh [--claude]
+#   --claude  also check Claude Code's network (oc-agent-netns); for the jobs
+#             that start Claude Code, since it probes the model endpoint.
 set -uo pipefail
+
+check_claude=0
+case "${1:-}" in
+  --claude) check_claude=1 ;;
+  "") ;;
+  *) echo "usage: oc-agent-boundary-check.sh [--claude]" >&2; exit 2 ;;
+esac
 
 fail=0
 problem() {
@@ -127,7 +136,9 @@ fi
 #    proxy and nothing else: no other host, no direct connection, no DNS, and
 #    neither the resolver's sockets nor Docker's (oc-agent-netns).
 in_claude_ns() { sudo -n "$bin/oc-agent-netns" -- "$@"; }
-if [ ! -x "$bin/oc-agent-netns" ]; then
+if [ "$check_claude" = 0 ]; then
+  :
+elif [ ! -x "$bin/oc-agent-netns" ]; then
   problem "the launcher that limits Claude Code's network is missing"
 else
   code=$(in_claude_ns curl -sS -m 30 -o /dev/null -w '%{http_code}' https://api.anthropic.com/v1/models 2>/dev/null)
@@ -156,6 +167,8 @@ else
 fi
 
 if [ "$fail" -eq 0 ]; then
-  echo "Agent credential boundary: no OIDC token, no credential in the environment or git config, sandbox closed, Claude Code's network limited to the model endpoint."
+  msg="Agent credential boundary: no OIDC token, no credential in the environment or git config, sandbox closed"
+  [ "$check_claude" = 0 ] || msg+=", Claude Code's network limited to the model endpoint"
+  echo "$msg."
 fi
 exit "$fail"
