@@ -55,6 +55,7 @@ import io.camunda.zeebe.test.util.BrokerClassRuleHelper;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +75,7 @@ import org.mockito.Mockito;
 public class DrainingProcessDefinitionTest {
 
   private static final String JOB_TYPE = "task";
+  private static final String MESSAGE_START_NAME = "message-start";
 
   @Rule public final BrokerClassRuleHelper helper = new BrokerClassRuleHelper();
 
@@ -1419,6 +1421,88 @@ public class DrainingProcessDefinitionTest {
                         .exists()))
         .describedAs("the definition must stay draining after the repeated delete")
         .isFalse();
+  }
+
+  @Test
+  public void shouldKeepVersionActiveWhenDeletionFailsAfterMarkingItDraining() {
+    // given - v1 has a timer that stops evaluating once the clock passes its guard date, so
+    // deleting v2 fails when the timer of v1 is created after v2 is marked draining
+    final var processId = helper.getBpmnProcessId();
+    final var now = engine.getClock().getCurrentTime();
+    deployWithMessageAndTimerStart(
+        processId, guardedTimerDate(now.plus(Duration.ofHours(1)), now.plus(Duration.ofHours(3))));
+    final long v2Key =
+        deployWithMessageAndTimerStart(processId, "=\"2100-01-01T00:00:00Z\"")
+            .getProcessDefinitionKey();
+    engine.increaseTime(Duration.ofHours(2));
+
+    // when
+    final var rejection =
+        engine.resourceDeletion().withResourceKey(v2Key).expectRejection().delete();
+    engine.message().withName(MESSAGE_START_NAME).withCorrelationKey("key").publish();
+
+    // then - the failed deletion is rejected and v2 still receives the message
+    assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.PROCESSING_ERROR);
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+                .withBpmnProcessId(processId)
+                .withElementType(BpmnElementType.PROCESS)
+                .getFirst()
+                .getValue()
+                .getProcessDefinitionKey())
+        .isEqualTo(v2Key);
+  }
+
+  @Test
+  public void shouldDeleteVersionOnRetryAfterFailedDeletion() {
+    // given - a deletion that failed after marking v2 draining
+    final var processId = helper.getBpmnProcessId();
+    final var now = engine.getClock().getCurrentTime();
+    deployWithMessageAndTimerStart(
+        processId, guardedTimerDate(now.plus(Duration.ofHours(1)), now.plus(Duration.ofHours(3))));
+    final long v2Key =
+        deployWithMessageAndTimerStart(processId, "=\"2100-01-01T00:00:00Z\"")
+            .getProcessDefinitionKey();
+    engine.increaseTime(Duration.ofHours(2));
+    engine.resourceDeletion().withResourceKey(v2Key).expectRejection().delete();
+
+    // when - the timer of v1 evaluates again and the deletion is retried
+    engine.getClock().setCurrentTime(now);
+    engine.resourceDeletion().withResourceKey(v2Key).delete();
+
+    // then - the retry is a new deletion, not a repeat that does nothing
+    assertThat(
+            RecordingExporter.processRecords()
+                .withIntent(ProcessIntent.DELETED)
+                .withProcessDefinitionKey(v2Key)
+                .exists())
+        .describedAs("the retried deletion deletes the version")
+        .isTrue();
+  }
+
+  private static String guardedTimerDate(final Instant guardDate, final Instant timerDate) {
+    return "=if now() < date and time(\"%s\") then date and time(\"%s\") else null"
+        .formatted(guardDate, timerDate);
+  }
+
+  private ProcessMetadataValue deployWithMessageAndTimerStart(
+      final String processId, final String timerDateExpression) {
+    return engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent("message-start")
+                .message(MESSAGE_START_NAME)
+                .endEvent()
+                .moveToProcess(processId)
+                .startEvent("timer-start")
+                .timerWithDateExpression(timerDateExpression)
+                .endEvent()
+                .done())
+        .deploy()
+        .getValue()
+        .getProcessesMetadata()
+        .getFirst();
   }
 
   private RecordToWrite drainReport(
