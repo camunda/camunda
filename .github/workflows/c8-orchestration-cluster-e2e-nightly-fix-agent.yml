@@ -451,8 +451,12 @@ jobs:
           fi
           # node_modules is not writable by Claude Code's user, but its parent is:
           # a replaced one would run the agent's code in place of the tests.
-          if ! cmp -s /etc/oc-agent/node-modules <(find "$repo" -xdev -path "${repo}/.git" -prune \
-               -o -name node_modules -prune -printf '%i %y %p\n' | LC_ALL=C sort); then
+          # find's errors name paths the agent chose, so they stay out of the public log.
+          if ! find "$repo" -xdev -path "${repo}/.git" -prune -o -name node_modules -prune \
+               -printf '%i %y %p\n' > "$RUNNER_TEMP/node-modules" 2> "$RUNNER_TEMP/node-modules.err"; then
+            echo "::error::could not list the node_modules directories"; exit 1
+          fi
+          if ! LC_ALL=C sort "$RUNNER_TEMP/node-modules" | cmp -s /etc/oc-agent/node-modules -; then
             echo "::error::a node_modules directory was replaced during the agent run"; exit 1
           fi
           out="$RUNNER_TEMP/agent-output"

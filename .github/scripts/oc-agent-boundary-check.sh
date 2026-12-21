@@ -159,7 +159,8 @@ else
       problem "Claude Code connects to ${target%/*}"
     fi
   done
-  for sock in /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket /run/docker.sock; do
+  for sock in /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket /run/docker.sock \
+    /run/snapd.socket /run/snapd-snap.socket; do
     if [ -S "$sock" ] && in_claude_ns test -S "$sock"; then
       problem "Claude Code can reach ${sock}"
     fi

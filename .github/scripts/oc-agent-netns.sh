@@ -8,7 +8,7 @@
 #     env PATH="$PATH" HOME=/home/oc-claude claude -p ...
 #
 # --preserve-env keeps the model key (sudo-rs ignores -E). The namespace has loopback only,
-# and the resolver's sockets and Docker's are hidden, since each would carry a
+# and the resolver's, Docker's and snapd's sockets are hidden, since each would carry a
 # request out past it. Commands the agent runs keep this namespace, except the
 # test runs, which oc-agent-exec moves back to the host's as the agent user.
 set -euo pipefail
@@ -31,9 +31,11 @@ exec unshare --net --mount --propagation private -- /bin/bash -c '
       mount -t tmpfs -o mode=000,size=4k oc-agent-hidden "$dir" || exit 1
     fi
   done
-  if [ -S /run/docker.sock ]; then
-    mount --bind /dev/null /run/docker.sock || exit 1
-  fi
+  for sock in /run/docker.sock /run/snapd.socket /run/snapd-snap.socket; do
+    if [ -S "$sock" ]; then
+      mount --bind /dev/null "$sock" || exit 1
+    fi
+  done
   /usr/bin/python3 -I -c "import fcntl, socket, struct
 fcntl.ioctl(socket.socket(), 0x8914, struct.pack(\"16sH\", b\"lo\", 0x1 | 0x8 | 0x40))" || exit 1
 

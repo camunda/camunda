@@ -5,6 +5,7 @@ connection replaced by a local echo server, so no test leaves the machine.
 """
 
 import importlib.util
+import re
 import socket
 import threading
 from pathlib import Path
@@ -165,3 +166,13 @@ def test_the_bridge_forwards_to_the_proxy_socket(tmp_path):
         assert client.recv(4096) == b"echo:ping"
     server.close()
     upstream.close()
+
+
+def test_every_socket_the_namespace_hides_is_probed_by_the_boundary_check():
+    netns = (SCRIPTS / "oc-agent-netns.sh").read_text()
+    check = (SCRIPTS / "oc-agent-boundary-check.sh").read_text()
+    hidden = set(re.search(r"for sock in ([^;]+); do", netns).group(1).split())
+    loops = re.findall(r"for sock in ([^;]+); do", check.replace("\\\n", " "))
+    probed = {sock for loop in loops for sock in loop.split()}
+    assert {"/run/snapd.socket", "/run/snapd-snap.socket"} <= hidden
+    assert hidden <= probed
