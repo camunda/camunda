@@ -312,6 +312,56 @@ final class BulkIndexRequestTest {
     }
 
     @Test
+    void shouldIndexVariableRecordWithoutScopeBpmnElementTypeOnPreviousVersion()
+        throws IOException {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.VARIABLE, r -> r.withBrokerVersion(VersionUtil.getPreviousVersion()));
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> (Map<String, Object>) source.get("value"))
+          .singleElement()
+          .describedAs("the strict variable index of the previous version does not map them")
+          .satisfies(
+              value ->
+                  assertThat(value)
+                      .doesNotContainKeys("scopeBpmnElementType", "storageOrdinal")
+                      .containsKey("scopeKey"));
+    }
+
+    @Test
+    void shouldIndexVariableRecordWithScopeBpmnElementTypeOnCurrentVersion() throws IOException {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.VARIABLE, r -> r.withBrokerVersion(VersionUtil.getVersion()));
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> (Map<String, Object>) source.get("value"))
+          .singleElement()
+          .satisfies(
+              value ->
+                  assertThat(value)
+                      .containsKey("scopeBpmnElementType")
+                      .doesNotContainKey("storageOrdinal"));
+    }
+
+    @Test
     void shouldIndexCommandDistributionRecordWithoutAuthInfoOnPreviousVersion() throws IOException {
       // given
       final var record =
