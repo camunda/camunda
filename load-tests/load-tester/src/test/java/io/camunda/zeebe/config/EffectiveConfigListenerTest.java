@@ -579,6 +579,30 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldDescribeEveryWorkerOverrideWhoseNameIsNotPrinted() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.worker.override[charlie delta].max-jobs-active", "8")
+            .withProperty("camunda.client.worker.override[alpha\nbravo].max-jobs-active", "6")
+            .withProperty("camunda.client.worker.override[echo\tfoxtrot].max-jobs-active", "9")
+            .withProperty("camunda.client.worker.override.plain-task.max-jobs-active", "7");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .filteredOn(entry -> entry.startsWith("camunda.client.worker.override."))
+        .containsExactlyInAnyOrder(
+            "camunda.client.worker.override.****.max-jobs-active=6",
+            "camunda.client.worker.override.****2.max-jobs-active=8",
+            "camunda.client.worker.override.****3.max-jobs-active=9",
+            "camunda.client.worker.override.plain-task.max-jobs-active=7");
+    assertThat(description).doesNotContain("alpha", "bravo", "charlie", "echo", "foxtrot");
+  }
+
+  @Test
   void shouldNotDescribeTheSettingsOfTheWorkerInTheStarter() {
     // given
     final var environment = new MockEnvironment();

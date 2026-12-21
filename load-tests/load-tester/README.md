@@ -76,7 +76,8 @@ list with an entry that holds a comma is `****` as a whole: its entries could no
 the line. Durations are printed in their largest whole unit (`90s`, `2h`), or in ISO form
 (`PT0.0015S`) when they have a fraction of a millisecond, and enums as they are configured
 (`self-managed`). The name of a worker override that is not made of letters, digits,
-dots, dashes and underscores is printed as `****`.
+dots, dashes and underscores is printed as `****`, and as `****2`, `****3` and so on for the further
+ones, in the order of their names, so that they do not overwrite one another.
 
 The value of a printed setting is the value the application resolves. A credential written into a
 setting that is printed, or a placeholder in it that points at one (`${camunda.client.auth.client-secret}`

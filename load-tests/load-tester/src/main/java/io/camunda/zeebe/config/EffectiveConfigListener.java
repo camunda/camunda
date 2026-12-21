@@ -313,12 +313,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
             .ifPresent(section -> walk(section, name + ".", settings));
       } else if (isSection(type.asMap().getGeneric(1).resolve())
           && read(bean, getter) instanceof final Map<?, ?> sections) {
-        sections.forEach(
-            (key, section) -> {
-              if (section != null) {
-                walk(section, name + "." + key(String.valueOf(key)) + ".", settings);
-              }
-            });
+        walkEntries(sections, name, settings);
       } else {
         settings.notPrinted().add(name);
       }
@@ -447,9 +442,31 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
         .toLowerCase(Locale.ROOT);
   }
 
-  /** The name of a worker override, which is free text, so that it cannot break the line. */
-  private static String key(final String name) {
-    return KEY.matcher(name).matches() ? name : MASKED;
+  /**
+   * Walks the entries of a map of sections in the order of their names, such as the worker
+   * overrides, whose names are free text. A name that is not made of letters, digits, dots, dashes
+   * and underscores is not printed, as it could break the line: the first such entry is {@code
+   * ****}, and the others {@code ****2}, {@code ****3} and so on, so that they do not overwrite one
+   * another.
+   */
+  private static void walkEntries(
+      final Map<?, ?> sections, final String path, final Settings settings) {
+    final var byName = new TreeMap<String, Object>();
+    sections.forEach(
+        (key, section) -> {
+          if (section != null) {
+            byName.put(String.valueOf(key), section);
+          }
+        });
+    var masked = 0;
+    for (final var entry : byName.entrySet()) {
+      var key = entry.getKey();
+      if (!KEY.matcher(key).matches()) {
+        masked++;
+        key = masked == 1 ? MASKED : MASKED + masked;
+      }
+      walk(entry.getValue(), path + "." + key + ".", settings);
+    }
   }
 
   /**
