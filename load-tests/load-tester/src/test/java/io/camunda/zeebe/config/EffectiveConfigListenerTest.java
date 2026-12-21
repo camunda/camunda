@@ -572,9 +572,11 @@ class EffectiveConfigListenerTest {
       // then
       assertThat(description).doesNotContain("\n", "alpha", "bravo", "charlie delta");
       assertThat(entriesOf(description))
-          .contains(
-              "camunda.client.worker.override.****.max-jobs-active=6",
-              "camunda.client.worker.override.plain-task.max-jobs-active=7");
+          .contains("camunda.client.worker.override.plain-task.max-jobs-active=7")
+          .anyMatch(
+              entry ->
+                  entry.matches(
+                      "camunda\\.client\\.worker\\.override\\.\\*{4}[0-9a-f]{8}\\.max-jobs-active=6"));
     }
   }
 
@@ -593,13 +595,41 @@ class EffectiveConfigListenerTest {
 
     // then
     assertThat(entriesOf(description))
-        .filteredOn(entry -> entry.startsWith("camunda.client.worker.override."))
-        .containsExactlyInAnyOrder(
-            "camunda.client.worker.override.****.max-jobs-active=6",
-            "camunda.client.worker.override.****2.max-jobs-active=8",
-            "camunda.client.worker.override.****3.max-jobs-active=9",
-            "camunda.client.worker.override.plain-task.max-jobs-active=7");
+        .filteredOn(entry -> entry.startsWith("camunda.client.worker.override.****"))
+        .hasSize(3)
+        .allMatch(entry -> entry.matches(".*\\*{4}[0-9a-f]{8}\\.max-jobs-active=[689]"))
+        .extracting(entry -> entry.substring(entry.length() - 1))
+        .containsExactlyInAnyOrder("6", "8", "9");
+    assertThat(entriesOf(description))
+        .contains("camunda.client.worker.override.plain-task.max-jobs-active=7");
     assertThat(description).doesNotContain("alpha", "bravo", "charlie", "echo", "foxtrot");
+  }
+
+  @Test
+  void shouldNotDescribeAnInheritedWorkerOverrideWhoseNameIsNotPrintedAsOverridden() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.worker.override[bravo charlie].max-jobs-active", "6")
+            .withProperty("camunda.clients.main.primary", "true")
+            .withProperty("camunda.clients.main.worker.override[alpha bravo].max-jobs-active", "8");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    final var shared =
+        entriesOf(description).stream()
+            .filter(entry -> entry.startsWith("camunda.client.worker.override."))
+            .toList();
+    final var named =
+        entriesOf(description).stream()
+            .filter(entry -> entry.startsWith("camunda.clients.main.worker.override."))
+            .toList();
+    assertThat(shared).hasSize(1).allMatch(entry -> entry.endsWith(".max-jobs-active=6"));
+    assertThat(named).hasSize(1).allMatch(entry -> entry.endsWith(".max-jobs-active=8"));
+    assertThat(named.get(0).substring("camunda.clients.main.".length()))
+        .isNotEqualTo(shared.get(0).substring("camunda.client.".length()));
   }
 
   @Test
