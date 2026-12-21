@@ -157,6 +157,21 @@ def test_agent_git_ignores_git_variables_from_the_caller(box):
     assert head_subject(box) == "fix: here"
 
 
+def test_agent_git_never_starts_a_pager_on_a_terminal(box):
+    wrapper = git_repo(box)
+    (box.repo / "a.ts").write_text("x\n")
+    assert box.run(wrapper, "add", "-A").returncode == 0
+    assert box.run(wrapper, "commit", "-m", "fix: one").returncode == 0
+    # A pager on git's PATH that leaves a mark, and a terminal from script(1).
+    wrapper.write_text(wrapper.read_text().replace("PATH=/usr/bin:/bin", f"PATH={box.bin}:/usr/bin:/bin"))
+    for pager in ("less", "more", "pager"):
+        stub(box.bin / pager, f'touch "{box.root}/pager-ran"\ncat > /dev/null\n')
+    result = box.run("/usr/bin/script", "-qec", f"{wrapper} branch --list", "/dev/null")
+    assert result.returncode == 0, result.stderr
+    assert "main" in result.stdout
+    assert not (box.root / "pager-ran").exists()
+
+
 def test_agent_git_called_by_claude_codes_user_runs_as_the_runner_user(box):
     wrapper = git_repo(box)
     (box.etc / "runner").write_text("runner\n")

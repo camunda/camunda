@@ -79,9 +79,10 @@ if [ -e /run/oc-agent/git.closed ]; then
 fi
 cd "$repo" || exit 1
 safe_git() {
-  env -i HOME=/nonexistent PATH=/usr/bin:/bin LANG=C.UTF-8 \
+  # A pager would run as the runner, and less can start a shell.
+  env -i HOME=/nonexistent PATH=/usr/bin:/bin LANG=C.UTF-8 GIT_PAGER=cat PAGER=cat \
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_EDITOR=true GIT_TERMINAL_PROMPT=0 \
-    git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never \
+    git --no-pager -c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never \
         -c submodule.recurse=false -c diff.ignoreSubmodules=all "$@"
 }
 # A staged nested repository is a submodule, and checking whether one changed
