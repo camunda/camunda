@@ -10,6 +10,8 @@ package io.camunda.optimize.service.security.access;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
@@ -24,16 +26,17 @@ import org.junit.jupiter.api.Test;
 class TenantAdminServiceTest {
 
   private final InMemoryAccessStore.InMemoryRoles roles = new InMemoryAccessStore.InMemoryRoles();
+  private final InMemoryAccessStore.InMemoryGroups groups =
+      new InMemoryAccessStore.InMemoryGroups();
+  private final InMemoryAccessStore.InMemoryMappingRules mappingRules =
+      new InMemoryAccessStore.InMemoryMappingRules();
   private final InMemoryAccessStore.InMemoryTenants tenants =
       new InMemoryAccessStore.InMemoryTenants();
   private final TenantAdminService service =
       new TenantAdminService(
           tenants,
           new AccessStoreValidation(
-              new CamundaSecurityLibraryProperties(),
-              roles,
-              new InMemoryAccessStore.InMemoryGroups(),
-              new InMemoryAccessStore.InMemoryMappingRules()));
+              new CamundaSecurityLibraryProperties(), roles, groups, mappingRules));
 
   @Test
   void shouldRejectCreatingATenantThatAlreadyExists() {
@@ -64,15 +67,24 @@ class TenantAdminServiceTest {
     // given
     service.createTenant(new TenantDto("finance", "Finance", null));
     roles.upsert(new RoleDto("ops", "Ops", null));
+    groups.upsert(new GroupDto("devs", "Devs", null));
+    mappingRules.upsert(new MappingRuleDto("mr", "groups", "ops", "Ops"));
 
     // when
     service.addMember("finance", EntityType.USER, "alice");
+    service.addMember("finance", EntityType.CLIENT, "reporter");
+    service.addMember("finance", EntityType.GROUP, "devs");
     service.addMember("finance", EntityType.ROLE, "ops");
+    service.addMember("finance", EntityType.MAPPING_RULE, "mr");
     service.removeMember("finance", EntityType.USER, "alice");
 
     // then
     assertThat(tenants.getMembers("finance"))
-        .containsExactly(new TenantMemberDto(EntityType.ROLE, "ops"));
+        .containsExactlyInAnyOrder(
+            new TenantMemberDto(EntityType.CLIENT, "reporter"),
+            new TenantMemberDto(EntityType.GROUP, "devs"),
+            new TenantMemberDto(EntityType.ROLE, "ops"),
+            new TenantMemberDto(EntityType.MAPPING_RULE, "mr"));
   }
 
   @Test
