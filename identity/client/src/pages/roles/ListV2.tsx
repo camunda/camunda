@@ -43,6 +43,7 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
     data: roles,
     isLoading: loading,
     isSuccess: success,
+    isPlaceholderData,
     refetch: reload,
     isFetching,
   } = useQuery({
@@ -80,7 +81,8 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
     isFetching,
   );
 
-  const shouldShowEmptyState = success && !search && !roles?.page?.totalItems;
+  const shouldShowEmptyState =
+    success && !isPlaceholderData && !search && !roles?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader
@@ -114,7 +116,7 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
         onEntityClick={showDetails}
         addEntityLabel={t("createRole")}
         onAddEntity={addRole}
-        loading={loading}
+        loading={loading || (isPlaceholderData && !roles?.page?.totalItems)}
         menuItems={[
           {
             label: t("editRole"),

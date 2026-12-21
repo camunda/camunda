@@ -33,6 +33,7 @@ export default function List({ isSaaS }: { isSaaS: boolean }) {
     data: clusterVariables,
     isLoading: loading,
     isSuccess: success,
+    isPlaceholderData,
     refetch: reload,
     isFetching,
   } = useQuery(clusterVariableQueries.search(pageParams));
@@ -98,7 +99,10 @@ export default function List({ isSaaS }: { isSaaS: boolean }) {
   );
 
   const shouldShowEmptyState =
-    success && !search && !clusterVariables?.page?.totalItems;
+    success &&
+    !isPlaceholderData &&
+    !search &&
+    !clusterVariables?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader
@@ -147,7 +151,10 @@ export default function List({ isSaaS }: { isSaaS: boolean }) {
         ]}
         addEntityLabel={t("createClusterVariable")}
         onAddEntity={addClusterVariable}
-        loading={isInitialLoad}
+        loading={
+          isInitialLoad ||
+          (isPlaceholderData && !clusterVariables?.page?.totalItems)
+        }
         menuItems={[
           {
             label: t("view"),

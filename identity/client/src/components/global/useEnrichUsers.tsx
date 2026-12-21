@@ -30,6 +30,7 @@ type UseEnrichedUsersResult = {
   loading: boolean;
   success: boolean;
   isFetching: boolean;
+  isPlaceholderData: boolean;
   reload: QueryObserverBaseResult<
     QueryUsersResponseBody | QueryUsersByGroupResponseBody
   >["refetch"];
@@ -114,6 +115,7 @@ export function useEnrichedUsers<P>(
     loading,
     success,
     isFetching: membersQuery.isFetching,
+    isPlaceholderData: membersQuery.isPlaceholderData,
     reload: membersQuery.refetch,
     paginationProps: {
       page: { ...page, ...membersQuery.data?.page },
