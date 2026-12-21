@@ -126,6 +126,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static final Pattern WORD_BOUNDARY = Pattern.compile("([a-z0-9])([A-Z])");
   private static final int MAX_PORT = 65_535;
   private static final String MASKED = "****";
+  private static final String UNSET = "<unset>";
   private static final Object UNREADABLE = new Object();
 
   @Override
@@ -183,7 +184,8 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
 
   /**
    * The settings of the named clients that differ from the shared ones, and which of them is the
-   * primary one. A client that is configured without a name is not named.
+   * primary one. A shared setting that a named client clears is {@code <unset>} for it. A client
+   * that is configured without a name is not named.
    */
   private static void describeNamedClients(
       final ConfigurableEnvironment environment,
@@ -202,13 +204,16 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
             (name, properties) -> {
               final var prefix = CLIENTS + "." + name + ".";
               entries.put(prefix + "primary", String.valueOf(name.equals(primary)));
-              printedOfClient(properties)
-                  .forEach(
-                      (setting, value) -> {
-                        if (!value.equals(shared.get(setting))) {
-                          entries.put(prefix + setting, value);
-                        }
-                      });
+              final var own = printedOfClient(properties);
+              own.forEach(
+                  (setting, value) -> {
+                    if (!value.equals(shared.get(setting))) {
+                      entries.put(prefix + setting, value);
+                    }
+                  });
+              shared.keySet().stream()
+                  .filter(setting -> !own.containsKey(setting))
+                  .forEach(setting -> entries.put(prefix + setting, UNSET));
             });
   }
 
@@ -316,8 +321,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
         switch (value) {
           case final Enum<?> constant -> kebab(constant.name());
           case final Duration duration -> compact(duration);
-          case final Double number -> plain(BigDecimal.valueOf(number));
-          case final Float number -> plain(new BigDecimal(number.toString()));
+          case final Double number ->
+              Double.isFinite(number) ? plain(BigDecimal.valueOf(number)) : number.toString();
+          case final Float number ->
+              Float.isFinite(number) ? plain(new BigDecimal(number.toString())) : number.toString();
           case final URI uri -> addressWithoutCredentials(uri.toString());
           case final CharSequence text -> text(name, text.toString());
           default -> String.valueOf(value);
@@ -337,6 +344,9 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   }
 
   private static String compact(final Duration duration) {
+    if (duration.getNano() % 1_000_000 != 0) {
+      return duration.toString();
+    }
     final var millis = duration.toMillis();
     if (millis != 0 && millis % 3_600_000 == 0) {
       return millis / 3_600_000 + "h";
