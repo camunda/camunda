@@ -63,7 +63,7 @@ Triage reads the newest run of each nightly, collects the tests that failed from
 4. **The environment failed.** The cluster did not start, a container crashed, or the runner was lost. No test is at fault. Re-run the nightly. If it fails the same way again, raise it in `#c8-orchestration-cluster-e2e-test-results`.
 5. **It belongs to another area.** The failure is in your area's spec, but the cause is in another team's product. Hand it over in the digest thread, and say what you found.
 
-Every Monday, `camunda/qa-metrics-exporter` opens pull requests that remove the skip from tests whose linked bug is closed. `C8 Orchestration Cluster Unskip Verify Agent` then runs the un-skipped specs and pushes a fix to the same pull request if they fail. Review them like a fix-agent pull request.
+Every Monday, `camunda/qa-metrics-exporter` opens pull requests that remove the skip from tests whose linked bug is closed. `C8 Orchestration Cluster Unskip Verify Agent` then runs the un-skipped specs and, if they fail, lets Claude Code repair them; a job without the agent pushes the repair to the same pull request when its own run of the specs is better. Review them like a fix-agent pull request.
 
 ## Suite health
 

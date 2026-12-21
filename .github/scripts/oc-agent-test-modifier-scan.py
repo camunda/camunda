@@ -871,6 +871,24 @@ def call_state_before(diff_line, start):
         _CALL_STATES[m.group(1)] = states
     return states[min(max(start - 1, 0), len(states) - 1)]
 
+_LEX_STATES = {}
+
+
+def lex_state_before(diff_line, start):
+    """lex_state() after the target file's lines before line `start`, all of
+    them unchanged by the hunk that starts there."""
+    m = re.match(r"diff --git a/(\S+) b/\S+", diff_line or "")
+    if not m:
+        return "code"
+    states = _LEX_STATES.get(m.group(1))
+    if states is None:
+        states, state = ["code"], "code"
+        for text in read_target(m.group(1)).split("\n"):
+            state = lex_state(text, state)
+            states.append(state)
+        _LEX_STATES[m.group(1)] = states
+    return states[min(max(start - 1, 0), len(states) - 1)]
+
 CONFIGURE = re.compile(r"\bconfigure\s*\(")
 # A key named retries: bare, quoted, or a literal computed key, which
 # normalise() has already turned into ".retries" after "{" or ",".
@@ -933,7 +951,7 @@ def configure_option_opaque(patch):
 
 
 def strip_comments(text):
-    """Drop // and /* */ comments, leaving string and template contents."""
+    """Drop // and /* */ comments, leaving string, template and regex contents."""
     out, i, n = [], 0, len(text)
     quote = None
     while i < n:
@@ -953,6 +971,18 @@ def strip_comments(text):
             out.append(c)
             i += 1
             continue
+        if c == "/" and not text.startswith("//", i) and not text.startswith("/*", i):
+            start = text.rfind("\n", 0, i) + 1
+            end = text.find("\n", i)
+            line = text[start:n if end < 0 else end]
+            if regex_ambiguous(line, i - start):
+                # Keeping every comment can only show more to the checks.
+                return text
+            if regex_allowed(line, i - start) and regex_end(line, i - start) > 0:
+                j = start + regex_end(line, i - start)
+                out.append(text[i:j])
+                i = j
+                continue
         if text.startswith("//", i):
             j = text.find("\n", i)
             i = n if j < 0 else j
@@ -998,6 +1028,7 @@ def added_runs(patch):
     configure_files, path, prev_context = set(), None, ""
     modifier_arg_files, closed = set(), (None, False)
     old_call = new_call = closed
+    lexed = "code"
     # Only "\n" ends a diff line; splitlines() would also break on \v, \f
     # and others, cutting an added line before its modifier.
     for line in patch.split("\n"):
@@ -1015,6 +1046,7 @@ def added_runs(patch):
             # does not show, so the call's state is read from the file.
             m = re.match(r"@@ -(\d+)", line)
             old_call = new_call = call_state_before(path, int(m.group(1)) if m else 1)
+            lexed = lex_state_before(path, int(m.group(1)) if m else 1)
             if cur:
                 runs.append((path, cur))
                 cur = []
@@ -1033,15 +1065,29 @@ def added_runs(patch):
         if in_hunk and line.startswith("+"):
             if not cur and DANGLING.search(strip_comments(prev_context)):
                 cur.append(".")  # the added text continues a member access
+            if not cur or cur == ["."]:
+                if lexed == "comment":
+                    # The run starts inside a /* */ comment opened on an unchanged
+                    # line, so its text is comment until the comment closes.
+                    cur.append("/*")
+            lexed = lex_state(line[1:], lexed)
             cur.append(line[1:])
             continue
+        if in_hunk and line.startswith(" "):
+            # Unchanged text that starts inside a /* */ comment is read as one.
+            context = ("/*" if lexed == "comment" else "") + line[1:]
+            lexed = lex_state(line[1:], lexed)
         # A removed line is not in the new code, and a blank or comment-only
         # unchanged line adds nothing to it: neither ends a run of added text.
         if in_hunk and (line.startswith("-") or (
-                line.startswith(" ") and not strip_comments(line[1:]).strip())):
+                line.startswith(" ") and not strip_comments(context).strip())):
+            # The run keeps the unchanged text, so a */ on it still closes a
+            # comment the run opened.
+            if cur and line.startswith(" "):
+                cur.append(line[1:])
             continue
         if in_hunk and line.startswith(" "):
-            prev_context = line[1:]
+            prev_context = context
         if cur:
             runs.append((path, cur))
             cur = []
@@ -1071,11 +1117,64 @@ def removal_exposes_code(patch):
     return False
 
 
+# A "/" starts a regex literal, not a division, after these (or at the start
+# of a line): otherwise a "/*" or a quote inside the regex reads as a comment
+# or string opener, and the line's real state is lost.
+_REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+_REGEX_KEYWORDS = {"return", "typeof", "case", "do", "else", "in", "of", "void",
+                   "yield", "await", "delete", "instanceof", "new", "throw"}
+
+
+def regex_end(line, i):
+    """Index just past the regex literal starting at line[i] == "/", or -1 if
+    it does not close on this line (regex literals cannot span lines)."""
+    j, n, in_class = i + 1, len(line), False
+    while j < n:
+        c = line[j]
+        if c == "\\":
+            j += 2
+            continue
+        if in_class:
+            in_class = c != "]"
+        elif c == "[":
+            in_class = True
+        elif c == "/":
+            return j + 1
+        j += 1
+    return -1
+
+
+def regex_ambiguous(line, i):
+    """Whether a "/" at line[i], in code, could start either a regex literal
+    or a division, as after ")" in if (x) /[/*]/.test(s) against (a) / b, and
+    the two readings lex the rest of the line differently."""
+    before = line[:i].rstrip()
+    if before and before[-1] not in ")}":
+        return False
+    end = regex_end(line, i)
+    return end > 0 and any(t in line[i + 1:end - 1] for t in ("/*", "//", "'", '"', "`"))
+
+
+def regex_allowed(line, i):
+    """Whether a "/" at line[i], in code, starts a regex literal."""
+    before = line[:i].rstrip()
+    if not before:
+        return True
+    if before[-1] in _REGEX_AFTER:
+        return True
+    word = re.search(r"[A-Za-z_$][\w$]*$", before)
+    return bool(word) and word.group(0) in _REGEX_KEYWORDS
+
+
 def lex_state(line, state):
-    """The lexer state after one line: "code", "comment" (inside /* */) or
-    "template" (inside a template literal). Strings close on their line."""
+    """The lexer state after one line: "code", "comment" (inside /* */),
+    "template" (inside a template literal) or "unknown", from a "/" that
+    regex_ambiguous() cannot read on, to the end of the file. Strings and
+    regex literals close on their line."""
     i, n = 0, len(line)
     while i < n:
+        if state == "unknown":
+            return state
         if state == "comment":
             j = line.find("*/", i)
             if j < 0:
@@ -1092,6 +1191,10 @@ def lex_state(line, state):
             return state
         elif line.startswith("/*", i):
             state, i = "comment", i + 2
+        elif line[i] == "/" and regex_ambiguous(line, i):
+            return "unknown"
+        elif line[i] == "/" and regex_allowed(line, i) and regex_end(line, i) > 0:
+            i = regex_end(line, i)
         elif line[i] == "`":
             state, i = "template", i + 1
         elif line[i] in "'\"":
@@ -1115,7 +1218,7 @@ def context_state_changed(patch):
         elif line.startswith("@@ "):
             in_hunk, old, new = True, "code", "code"
         elif in_hunk and line[:1] == " ":
-            if old != new:
+            if old != new or "unknown" in (old, new):
                 return True
             old = new = lex_state(line[1:], old)
         elif in_hunk and line[:1] == "-":

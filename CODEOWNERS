@@ -274,6 +274,8 @@
 /.github/workflows/c8-orchestration-cluster-e2e-nightly-fix.yml                   @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-e2e-nightly-fix-agent.yml             @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-unskip-verify.yml                     @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify-agent.yml                @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify-cell.yml                @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-flakiness-fix.yml                     @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-flakiness-agent.yml                   @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-review-agent.yml                      @camunda/test-automation-team
@@ -288,6 +290,7 @@
 /.github/scripts/test_oc_agent_*                                                  @camunda/test-automation-team
 /.github/scripts/test_nightly_fix_*                                               @camunda/test-automation-team
 /.github/scripts/test_agent_output_*                                              @camunda/test-automation-team
+/qa/c8-orchestration-cluster-e2e-test-suite/AGENTS.md                            @camunda/test-automation-team
 /.github/workflows/trigger-coverage-gate.yml                                      @camunda/test-automation-team
 
 # AI PR review trial (camunda/pr-review-agent): each pod owns its caller and config

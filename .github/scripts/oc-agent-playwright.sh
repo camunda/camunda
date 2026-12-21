@@ -14,21 +14,24 @@
 # (an ~/.npmrc that preloads code, say) reaches this one, and nothing the tests
 # write to those directories outlives the run.
 #
-# Usage: oc-agent-playwright [--env NAME=VALUE]... [--report <file>] -- <playwright test args>...
+# Usage: oc-agent-playwright [--env NAME=VALUE]... [--report <file>] [--stdout <file>] -- <playwright test args>...
 #   --env     passes one variable to the run; only the names below are accepted
 #   --report  copies json-report/results.json, read as the agent user, to <file>
 #             once no process of the agent user is left; <file> is removed first
+#   --stdout  writes the run's standard output to <file> on the same terms
+#             (for `--list --reporter=json`, which prints its report)
 # Exits with Playwright's status, or 1 when the run could not be set up or
 # cleaned up (then no report is written).
 set -uo pipefail
 
 usage() {
-  echo "usage: oc-agent-playwright [--env NAME=VALUE]... [--report <file>] -- <playwright test args>..." >&2
+  echo "usage: oc-agent-playwright [--env NAME=VALUE]... [--report <file>] [--stdout <file>] -- <playwright test args>..." >&2
   exit 2
 }
 
 passed_env=()
 report=""
+stdout_file=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --env)
@@ -50,6 +53,11 @@ while [ "$#" -gt 0 ]; do
       report="$2"
       shift 2
       ;;
+    --stdout)
+      [ "$#" -ge 2 ] || usage
+      stdout_file="$2"
+      shift 2
+      ;;
     --)
       shift
       break
@@ -58,6 +66,9 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 [ -z "$report" ] || rm -f -- "$report"
+[ -z "$stdout_file" ] || rm -f -- "$stdout_file"
+out=$(mktemp) || exit 1
+trap 'rm -f -- "$out"' EXIT
 
 suite=$(cat /etc/oc-agent/suite)
 node_path=$(cat /etc/oc-agent/path)
@@ -91,11 +102,21 @@ as_agent ln -s "$suite/node_modules" "$run/node_modules" || exit 1
 
 cd "$run" || exit 1
 status=0
-as_agent timeout --kill-after=30 1800 npx --no-install playwright test "$@" || status=$?
+if [ -n "$stdout_file" ]; then
+  as_agent timeout --kill-after=30 1800 npx --no-install playwright test "$@" > "$out" || status=$?
+else
+  as_agent timeout --kill-after=30 1800 npx --no-install playwright test "$@" || status=$?
+fi
 
 # Nothing the tests started may outlive the run, so no process of the agent
 # user is left to change what the runner reads next.
 /usr/libexec/oc-agent/oc-agent-kill || exit 1
+# A rename replaces the path itself: it never writes through a symlink or into
+# a directory the tests left there, and a sticky /tmp refuses one they own.
+if [ -n "$stdout_file" ]; then
+  dest=$(mktemp -- "$(dirname -- "$stdout_file")/.oc-agent-stdout.XXXXXX") || exit 1
+  cp -- "$out" "$dest" && mv -fT -- "$dest" "$stdout_file" || { rm -f -- "$dest"; exit 1; }
+fi
 if [ -n "$report" ]; then
   # Read as the agent user, so a symlink the tests left cannot reach a runner
   # file, and only a regular file under the cap: a FIFO or /dev/zero cannot
