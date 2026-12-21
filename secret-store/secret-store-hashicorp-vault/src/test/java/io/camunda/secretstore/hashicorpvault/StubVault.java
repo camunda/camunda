@@ -61,6 +61,7 @@ final class StubVault implements AutoCloseable {
   private final ConcurrentLinkedQueue<Answer> queued = new ConcurrentLinkedQueue<>();
   private volatile boolean hanging;
   private volatile boolean stallingBody;
+  private volatile Duration delay = Duration.ZERO;
   private volatile @Nullable String location;
 
   private StubVault(final HttpServer server) {
@@ -132,6 +133,12 @@ final class StubVault implements AutoCloseable {
     return this;
   }
 
+  /** Waits this long after receiving a request before answering it, as a slow Vault does. */
+  StubVault delayingAnswers(final Duration delay) {
+    this.delay = delay;
+    return this;
+  }
+
   /** Never answers a request, until the stub is closed. */
   StubVault hanging() {
     hanging = true;
@@ -173,12 +180,14 @@ final class StubVault implements AutoCloseable {
               exchange.getProtocol(),
               Map.copyOf(exchange.getRequestHeaders()),
               exchange.getRemoteAddress().getPort(),
-              requestBody));
+              requestBody,
+              System.nanoTime()));
       received.countDown();
       if (hanging) {
         released.await();
         return;
       }
+      TimeUnit.NANOSECONDS.sleep(delay.toNanos());
       final var answer = answerFor(exchange.getRequestURI().getRawPath());
       final var bytes = answer.body().getBytes(StandardCharsets.UTF_8);
       exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -218,6 +227,7 @@ final class StubVault implements AutoCloseable {
    *     lower case
    * @param clientPort the port the request came from, the same for requests on one connection
    * @param body the request body
+   * @param receivedAtNanos {@link System#nanoTime()} when the request arrived
    */
   record Request(
       String method,
@@ -225,7 +235,8 @@ final class StubVault implements AutoCloseable {
       String protocol,
       Map<String, List<String>> headers,
       int clientPort,
-      String body) {
+      String body,
+      long receivedAtNanos) {
 
     boolean hasHeader(final String name) {
       return headers.containsKey(name);

@@ -27,6 +27,7 @@ import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 
 /**
  * Signs one store in to Vault in the background and holds the client it gets. There is one per
@@ -35,9 +36,18 @@ import org.slf4j.LoggerFactory;
  * <p>{@link #start()} never blocks: a failed sign-in is retried on one daemon thread, waiting 1
  * second and doubling to about 30 seconds, each wait spread by up to 20% either way. Vault refusing
  * a sign-in (400, 401, 403) is retried at the longest wait, except an AppRole secret_id, see below.
- * Until it works, {@link #client()} reports the store unavailable. Once signed in, the session
- * stops: renewing the token and signing in again are camunda/camunda#71201 and
- * camunda/camunda#71202.
+ * Until it works, {@link #client()} reports the store unavailable.
+ *
+ * <p>A token Vault says is renewable is renewed after about two thirds of the TTL Vault gave, as
+ * counted here, not by Vault's clock, less the time its answer took to arrive, and never sooner
+ * than the shortest wait: for a TTL under about a second and a half that is at or after its end.
+ * Whether a renewal's answer calls the token renewable is not looked at. If renewing fails, or its
+ * answer holds no TTL, the store signs in again as above. Until that works the old client stays
+ * published, even if its token is dead; once it works, the old token lives on until its TTL. A
+ * token that is not renewable is replaced by signing in again at that point; one that never expires
+ * is left alone. Signing in again at the maximum lifetime or after a revocation is
+ * camunda/camunda#71202. A token given with the token method is never renewed: once it expires,
+ * calls with it fail.
  *
  * <p>Every refused AppRole sign-in counts towards Vault's lockout of the role, which then refuses
  * the right secret_id too, on every node. So a refused secret_id is sent again only after 15
@@ -74,8 +84,12 @@ final class HashiCorpVaultSession implements AutoCloseable {
           Thread.ofPlatform().daemon().name("secret-store-hashicorp-vault-session-").factory());
   private final AtomicReference<@Nullable Vault> current = new AtomicReference<>();
 
-  // only touched by the scheduler thread
+  // only touched by the scheduler thread, which also renews the token
   private Duration retryDelay;
+  private boolean notRenewableLogged;
+  private boolean signedInLogged;
+  // not `failing`: that would log a failed sign-in after a renewal at DEBUG, and lose its WARN
+  private boolean renewalFailed;
   private boolean failing;
   private boolean refusalLogged;
 
@@ -185,11 +199,24 @@ final class HashiCorpVaultSession implements AutoCloseable {
     return Duration.ofMillis(Math.round(delay.toMillis() * (0.8 + 0.4 * unit)));
   }
 
+  /**
+   * When to renew a token with the given TTL: after two thirds of it, spread by up to 20% either
+   * way, and never sooner than {@code min}, so that a token near its end is not renewed in a loop.
+   * The TTL runs in Vault from the moment it answers, so the {@code elapsed} time that the call
+   * took to come back is already gone from it.
+   */
+  static Duration renewalDelay(
+      final Duration lease, final Duration min, final double unit, final Duration elapsed) {
+    final var wait = withJitter(lease.multipliedBy(2).dividedBy(3), unit).minus(elapsed);
+    return wait.compareTo(min) < 0 ? min : wait;
+  }
+
   private void attempt() {
     if (closed) {
       return;
     }
     final SignedIn signedIn;
+    final var started = System.nanoTime();
     try {
       signedIn = signIn();
     } catch (final Throwable e) {
@@ -208,6 +235,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
       return;
     }
     refused = false;
+    retryDelay = minRetryDelay;
     current.set(signedIn.vault());
     if (closed) {
       // close() may have run between the check above and the set, and would not clear it again
@@ -215,12 +243,70 @@ final class HashiCorpVaultSession implements AutoCloseable {
       return;
     }
     signedIn();
+    scheduleRenewal(signedIn, started);
+  }
+
+  /** Nothing is scheduled for a token that never expires, which is also what a token method is. */
+  private void scheduleRenewal(final SignedIn signedIn, final long started) {
+    if (signedIn.lease() <= 0) {
+      return;
+    }
+    final var wait =
+        renewalDelay(
+            Duration.ofSeconds(signedIn.lease()),
+            minRetryDelay,
+            ThreadLocalRandom.current().nextDouble(),
+            Duration.ofNanos(System.nanoTime() - started));
+    if (signedIn.renewable()) {
+      schedule(() -> renew(signedIn.vault()), wait);
+      return;
+    }
+    if (!notRenewableLogged) {
+      notRenewableLogged = true;
+      LOG.info(
+          "HashiCorp Vault store for '{}' got a token that is not renewable: it signs in again"
+              + " after about two thirds of its {} seconds",
+          config.address(),
+          signedIn.lease());
+    }
+    schedule(this::attempt, wait);
+  }
+
+  private void renew(final Vault vault) {
+    if (closed) {
+      return;
+    }
+    final long lease;
+    final var started = System.nanoTime();
+    try {
+      lease = clients.renew(vault);
+    } catch (final Throwable e) {
+      if (closed) {
+        return;
+      }
+      LOG.warn(
+          "HashiCorp Vault store for '{}' failed to renew its token: {}. Signing in again",
+          config.address(),
+          reason(e));
+      renewalFailed = true;
+      attempt();
+      if (e instanceof VirtualMachineError error) {
+        throw error;
+      }
+      return;
+    }
+    LOG.debug(
+        "HashiCorp Vault store for '{}' renewed its token for {} seconds", config.address(), lease);
+    scheduleRenewal(new SignedIn(vault, lease, true), started);
   }
 
   private void scheduleRetry() {
-    final var wait = withJitter(retryDelay, ThreadLocalRandom.current().nextDouble());
+    schedule(this::attempt, withJitter(retryDelay, ThreadLocalRandom.current().nextDouble()));
+  }
+
+  private void schedule(final Runnable task, final Duration wait) {
     try {
-      scheduler.schedule(this::attempt, wait.toMillis(), TimeUnit.MILLISECONDS);
+      scheduler.schedule(task, wait.toMillis(), TimeUnit.MILLISECONDS);
     } catch (final RejectedExecutionException e) {
       if (!closed) {
         throw e;
@@ -230,20 +316,27 @@ final class HashiCorpVaultSession implements AutoCloseable {
 
   private void signedIn() {
     final var method = config.authMethod();
-    final var recovered = failing ? ", after failing to" : "";
+    final var recovered = failing || renewalFailed;
+    // a store that signs in again every two thirds of a TTL would otherwise log each time
+    final var level = recovered || !signedInLogged ? Level.INFO : Level.DEBUG;
+    signedInLogged = true;
     failing = false;
+    renewalFailed = false;
+    final var after = recovered ? ", after failing to" : "";
     if (method == AuthMethod.TOKEN) {
       // a token is used as it is: it is not checked until the store first reads with it
-      LOG.info(
-          "HashiCorp Vault store for '{}' is using the token it read{}",
-          config.address(),
-          recovered);
+      LOG.atLevel(level)
+          .log(
+              "HashiCorp Vault store for '{}' is using the token it read{}",
+              config.address(),
+              after);
     } else {
-      LOG.info(
-          "HashiCorp Vault store for '{}' signed in with {}{}",
-          config.address(),
-          method,
-          recovered);
+      LOG.atLevel(level)
+          .log(
+              "HashiCorp Vault store for '{}' signed in with {}{}",
+              config.address(),
+              method,
+              after);
     }
   }
 
@@ -314,10 +407,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
   private void failed(final Throwable e) {
     // only our own messages are logged: they name a file or variable, never a value, and hold no
     // part of Vault's answer; anything else is reduced to its type
-    final var reason =
-        e instanceof SecretStoreUnavailableException || e instanceof SignInRefusedException
-            ? e.getMessage()
-            : "unexpected " + e.getClass().getSimpleName();
+    final var reason = reason(e);
     if (e instanceof SignInRefusedException refusal && refusal.heldBack()) {
       // nothing new for the operator: Vault was not asked, and its last refusal was logged
       LOG.debug(
@@ -358,6 +448,13 @@ final class HashiCorpVaultSession implements AutoCloseable {
           reason,
           retrying);
     }
+  }
+
+  /** Only our own messages are safe to log: anything else is reduced to its type. */
+  private static String reason(final Throwable e) {
+    return e instanceof SecretStoreUnavailableException || e instanceof SignInRefusedException
+        ? Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName())
+        : "unexpected " + e.getClass().getSimpleName();
   }
 
   private String credential(

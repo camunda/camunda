@@ -14,7 +14,7 @@
  * one entry, {@code <mount>/<pathPrefix><containerPath>}.
  *
  * <p>Each store signs in to Vault in the background, with Kubernetes auth, AppRole or a token, and
- * reports itself unavailable until that has worked; see {@link
+ * reports itself unavailable until that has worked, and renews the token; see {@link
  * io.camunda.secretstore.hashicorpvault.HashiCorpVaultSession}. No token, {@code secret_id}, role
  * or service account token is ever logged.
  *

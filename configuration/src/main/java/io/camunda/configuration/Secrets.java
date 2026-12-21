@@ -1387,13 +1387,13 @@ public class Secrets {
 
     /**
      * Token sign-in: the file holding the token. Exactly one of this and {@link #tokenEnv} is
-     * required.
+     * required. The token is never renewed: once it expires, reads with it fail.
      */
     private @Nullable String tokenFile;
 
     /**
      * Token sign-in: the environment variable holding the token. Exactly one of this and {@link
-     * #tokenFile} is required.
+     * #tokenFile} is required. The token is never renewed: once it expires, reads with it fail.
      */
     private @Nullable String tokenEnv;
 

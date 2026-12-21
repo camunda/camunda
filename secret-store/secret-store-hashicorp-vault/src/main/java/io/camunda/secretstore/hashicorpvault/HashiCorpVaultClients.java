@@ -197,6 +197,33 @@ final class HashiCorpVaultClients implements AutoCloseable {
     return new SignedIn(create(token), response.getAuthLeaseDuration(), response.isAuthRenewable());
   }
 
+  /**
+   * Asks Vault to extend the token of {@code vault}. The answer holds the same token, so the client
+   * stays as it is.
+   *
+   * @return the token's new TTL in seconds, above 0
+   * @throws SecretStoreUnavailableException if renewing fails, also when Vault refuses the token or
+   *     its answer holds no TTL (the driver reads a missing, malformed or zero one as 0, which
+   *     would look like a token that never expires); the message holds the HTTP status or kind of
+   *     I/O failure only, as the driver's message can embed Vault's answer
+   */
+  long renew(final Vault vault) {
+    final long lease;
+    try {
+      lease = bounded("renew the token", () -> vault.auth().renewSelf()).getAuthLeaseDuration();
+    } catch (final VaultException e) {
+      // no cause: the driver's message for an HTTP error embeds the response body
+      throw new SecretStoreUnavailableException(
+          "HashiCorp Vault is unavailable: cannot renew the token: " + describe(e));
+    }
+    if (lease <= 0) {
+      // a token that never expires is only possible at sign-in: a renewal of one is not asked for
+      throw new SecretStoreUnavailableException(
+          "HashiCorp Vault is unavailable: the answer to renewing the token holds no TTL");
+    }
+    return lease;
+  }
+
   private static String describe(final VaultException e) {
     final var status = e.getHttpStatusCode();
     if (status != 0) {

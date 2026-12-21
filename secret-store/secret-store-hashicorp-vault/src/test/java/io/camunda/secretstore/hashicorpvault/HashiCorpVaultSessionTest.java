@@ -21,11 +21,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.apache.logging.log4j.Level;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -34,6 +36,8 @@ import org.junit.jupiter.api.io.TempDir;
 final class HashiCorpVaultSessionTest {
 
   private static final String TOKEN_HEADER = "X-vault-token";
+  private static final String LOGIN = "/v1/auth/approle/login";
+  private static final String RENEW = "/v1/auth/token/renew-self";
   private static final Duration MIN_DELAY = Duration.ofMillis(10);
   private static final Duration MAX_DELAY = Duration.ofMillis(40);
   private static final Duration HOUR = Duration.ofHours(1);
@@ -670,6 +674,352 @@ final class HashiCorpVaultSessionTest {
           .extracting(request -> request.header(TOKEN_HEADER))
           .doesNotHaveDuplicates();
     }
+  }
+
+  @Test
+  void shouldKeepRenewingTheSameTokenAndNeverSwapTheClient() throws Exception {
+    // given: a token that lives one second, so it is renewed again and again; when the first
+    // renewal comes is pinned by renewalDelay, below
+    try (final var vault = StubVault.http().answering(LOGIN, 200, auth("t1", 1, true));
+        final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.DEBUG)) {
+      vault.answering(RENEW, 200, auth("t1", 1, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+      config.namespace = "team-a";
+
+      // when
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        awaitSignedIn(session);
+        final var signedIn = session.client();
+        await().atMost(PATIENCE).until(() -> requestsTo(vault, RENEW).size() >= 2);
+
+        // then: one sign-in, and renewals that carry the issued token and the namespace
+        assertThat(requestsTo(vault, LOGIN)).hasSize(1);
+        assertThat(requestsTo(vault, RENEW))
+            .allSatisfy(
+                request -> {
+                  assertThat(request.header(TOKEN_HEADER)).containsExactly("t1");
+                  assertThat(request.header("X-vault-namespace")).containsExactly("team-a");
+                });
+        assertThat(session.client()).isSameAs(signedIn);
+        assertThat(log.containsInMessagesOrThrowables("t1")).isFalse();
+      }
+    }
+  }
+
+  @Test
+  void shouldSignInAgainWhenRenewalFailsAndSwapInTheNewClient() throws Exception {
+    // given: sign in, then Vault refuses the renewal echoing the token, then signs in again; queued
+    // so that the order of the answers does not depend on when the renewal comes
+    try (final var vault = StubVault.http();
+        final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.DEBUG)) {
+      vault.answering(LOGIN, 200, auth("t1", 1, true)).answering(RENEW, 200, auth("t1", 1, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        awaitSignedIn(session);
+        final var first = session.client();
+
+        // when: Vault starts refusing renewals only now, so that "first" cannot be a replacement
+        vault
+            .answering(LOGIN, 200, auth("t2", 3600, true))
+            .answering(RENEW, 403, "{\"errors\":[\"permission denied t1 t2\"]}");
+        await().atMost(PATIENCE).until(() -> session.client() != first);
+
+        // then: the new client carries the new token, the failure was logged once, and the
+        // recovery is news too
+        session.client().logical().read("secret/a");
+        assertThat(vault.requests().getLast().header(TOKEN_HEADER)).containsExactly("t2");
+        assertThat(requestsTo(vault, LOGIN)).hasSize(2);
+        assertThat(log.messagesAt(Level.WARN))
+            .singleElement()
+            .asString()
+            .contains("failed to renew its token", "HTTP 403")
+            .doesNotContain("t1", "t2");
+        assertThat(log.messagesAt(Level.INFO))
+            .hasSize(2)
+            .last()
+            .asString()
+            .contains("signed in with", "after failing to");
+        assertThat(log.containsInMessagesOrThrowables("t2")).isFalse();
+      }
+    }
+  }
+
+  @Test
+  void shouldTreatARenewalAnswerWithoutATtlAsAFailureAndSignInAgain() throws Exception {
+    // given: answers the driver reads as a TTL of 0, which at sign-in means "never expires"
+    for (final var answer : List.of("{}", "not json", "{\"auth\":{}}", auth("t1", 0, true))) {
+      try (final var vault = StubVault.http();
+          final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.DEBUG)) {
+        vault.answering(LOGIN, 200, auth("t1", 1, true)).answering(RENEW, 200, auth("t1", 1, true));
+        final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+        try (final var session = started(config, Map.of("SECRET", "s"))) {
+          awaitSignedIn(session);
+          final var first = session.client();
+
+          // when: Vault answers renewals like this only now, so that "first" cannot be a
+          // replacement
+          vault.answering(LOGIN, 200, auth("t2", 3600, true)).answering(RENEW, 200, answer);
+          await().atMost(PATIENCE).until(() -> session.client() != first);
+
+          // then: it signed in again instead of treating the token as one that never expires
+          assertThat(requestsTo(vault, LOGIN)).as(answer).hasSize(2);
+          assertThat(log.messagesAt(Level.WARN))
+              .as(answer)
+              .singleElement()
+              .asString()
+              .contains("failed to renew its token", "holds no TTL");
+        }
+      }
+    }
+  }
+
+  @Test
+  void shouldKeepTheClientWhileVaultIsSealedAndRecoverOnceItIsUnsealed() throws Exception {
+    // given: sign in, then Vault is sealed for the renewal and for every sign-in after it
+    final var sealed = "{\"errors\":[\"Vault is sealed\"]}";
+    try (final var vault = StubVault.http();
+        final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.DEBUG)) {
+      vault
+          .answeringNextWith(200, auth("t1", 1, true))
+          .answering(RENEW, 503, sealed)
+          .answering(LOGIN, 503, sealed);
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        awaitSignedIn(session);
+        final var first = session.client();
+
+        // when: renewing and signing in again both fail, and are retried
+        await().atMost(PATIENCE).until(() -> requestsTo(vault, LOGIN).size() >= 4);
+
+        // then: the old client is still there, and the operator got one WARN for the renewal and
+        // one for the sign-in after it, the failures after that at DEBUG, and no recovery yet
+        assertThat(requestsTo(vault, RENEW)).hasSize(1);
+        assertThat(session.client()).isSameAs(first);
+        assertThat(log.messagesAt(Level.WARN))
+            .hasSize(2)
+            .satisfiesExactly(
+                renewal -> assertThat(renewal).asString().contains("failed to renew its token"),
+                signIn -> assertThat(signIn).asString().contains("failed to sign in with"));
+        assertThat(log.messagesAt(Level.INFO)).hasSize(1);
+
+        // when: it is unsealed
+        vault.answering(LOGIN, 200, auth("t2", 3600, true));
+
+        // then: recovered, and said so
+        await().atMost(PATIENCE).until(() -> session.client() != first);
+        assertThat(log.messagesAt(Level.INFO))
+            .hasSize(2)
+            .last()
+            .asString()
+            .contains("signed in with", "after failing to");
+      }
+    }
+  }
+
+  @Test
+  void shouldSendASecretIdAgainThatVaultRefusedBeforeAnotherOneWorked() throws Exception {
+    // given: "a" is refused, so it is held back; "b" works, with a TTL of 3 s, and its renewal
+    // fails
+    final var secretId = tempDir.resolve("secret-id");
+    Files.writeString(secretId, "a");
+    try (final var vault = StubVault.http()) {
+      vault
+          .answeringNextWith(403, "{\"errors\":[\"denied\"]}")
+          .answeringNextWith(200, auth("t1", 3, true))
+          .answeringNextWith(403, "{\"errors\":[\"denied\"]}")
+          .answering(LOGIN, 403, "{\"errors\":[\"denied\"]}");
+      final var config =
+          TestConfig.at(vault.address("http")).appRole("r", secretId.toString(), null);
+      try (final var session = started(config, Map.of(), MIN_DELAY, Duration.ofMillis(50), HOUR)) {
+        await().atMost(PATIENCE).until(() -> !requestsTo(vault, LOGIN).isEmpty());
+        Files.writeString(secretId, "b");
+        awaitSignedIn(session);
+
+        // when: the file is back to "a" by the time the renewal fails and the store signs in again
+        Files.writeString(secretId, "a");
+
+        // then: "a" is no longer held back, as "b" worked since: it is sent again
+        await().atMost(PATIENCE).until(() -> requestsTo(vault, LOGIN).size() >= 3);
+        assertThat(requestsTo(vault, LOGIN).get(2).body())
+            .contains("\"a\"")
+            .doesNotContain("\"b\"");
+      }
+    }
+  }
+
+  @Test
+  void shouldWaitTheShortestAgainAfterASignInWorkedWhenARenewalThenFails() throws Exception {
+    // given: three failed sign-ins double the wait to 2.4 s, then one works, then its renewal
+    // fails and the sign-in that follows fails too
+    final var unavailable = "{\"errors\":[\"down\"]}";
+    try (final var vault = StubVault.http()) {
+      vault
+          .answeringNextWith(503, unavailable)
+          .answeringNextWith(503, unavailable)
+          .answeringNextWith(503, unavailable)
+          .answeringNextWith(200, auth("t1", 1, true))
+          .answeringNextWith(403, unavailable)
+          .answeringNextWith(503, unavailable)
+          .answering(LOGIN, 200, auth("t2", 3600, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+      try (final var session =
+          started(config, Map.of("SECRET", "s"), Duration.ofMillis(300), Duration.ofSeconds(5))) {
+        // when: the fifth sign-in, the one after the failed renewal, has been tried
+        await().atMost(PATIENCE).until(() -> requestsTo(vault, LOGIN).size() >= 5);
+
+        // then: the sixth try comes after the shortest wait, not the doubled one of before
+        await().atMost(Duration.ofMillis(1700)).until(() -> requestsTo(vault, LOGIN).size() >= 6);
+      }
+    }
+  }
+
+  @Test
+  void shouldSignInAgainInsteadOfRenewingATokenThatIsNotRenewable() throws Exception {
+    // given
+    try (final var vault = StubVault.http().answering(LOGIN, 200, auth("t1", 1, false));
+        final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.DEBUG)) {
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+
+      // when
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        await().atMost(PATIENCE).until(() -> requestsTo(vault, LOGIN).size() >= 3);
+
+        // then: nothing is renewed, and each sign-in after the first is not news
+        assertThat(requestsTo(vault, RENEW)).isEmpty();
+        assertThat(log.messagesAt(Level.INFO))
+            .filteredOn(message -> message.contains("signed in with"))
+            .hasSize(1);
+      }
+    }
+  }
+
+  @Test
+  void shouldLeaveATokenThatNeverExpiresAlone() throws Exception {
+    // given: a lease of 0 means no expiry, whether Vault calls it renewable or not
+    try (final var vault = StubVault.http().answering(LOGIN, 200, auth("t1", 0, true))) {
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+
+      // when
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        awaitSignedIn(session);
+
+        // then
+        await()
+            .during(Duration.ofMillis(800))
+            .atMost(PATIENCE)
+            .untilAsserted(() -> assertThat(vault.requests()).hasSize(1));
+      }
+    }
+  }
+
+  @Test
+  void shouldNeverRenewATokenItWasGiven() throws Exception {
+    // given
+    try (final var vault = StubVault.http()) {
+      final var config = tokenFromEnvironment(vault);
+
+      // when
+      try (final var session = started(config, Map.of("TOKEN", "given"))) {
+        awaitSignedIn(session);
+
+        // then
+        await()
+            .during(Duration.ofMillis(800))
+            .atMost(PATIENCE)
+            .untilAsserted(() -> assertThat(vault.requests()).isEmpty());
+      }
+    }
+  }
+
+  @Test
+  void shouldStopRenewingAndEndItsThreadOnceClosed() throws Exception {
+    // given
+    try (final var vault = StubVault.http().answering(LOGIN, 200, auth("t1", 1, true))) {
+      vault.answering(RENEW, 200, auth("t1", 1, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+      final var before = sessionThreads();
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        await().atMost(PATIENCE).until(() -> !requestsTo(vault, RENEW).isEmpty());
+
+        // when: closed here; the try-with-resources closes again, which also covers a failed wait
+        session.close();
+      }
+      final var seen = vault.requests().size();
+
+      // then: nothing more arrives, bar a call that was already on its way, and the thread, which
+      // would otherwise stay idle for good, is gone
+      await()
+          .during(Duration.ofMillis(1500))
+          .atMost(PATIENCE)
+          .untilAsserted(() -> assertThat(vault.requests().size()).isLessThanOrEqualTo(seen + 1));
+      await().atMost(PATIENCE).untilAsserted(() -> assertThat(sessionThreads()).isSubsetOf(before));
+    }
+  }
+
+  @Test
+  void shouldCountTheTimeVaultTookToAnswerAgainstTheTtl() throws Exception {
+    // given: a sign-in answered after 2 s with a TTL of 4 s. Vault counts the TTL from its answer,
+    // so waiting two thirds of it (2.1 to 3.2 s) only from when the answer arrived would renew at
+    // 4.1 to 5.2 s after the request, when the token has ended; 2.1 to 3.2 s is right
+    try (final var vault =
+        StubVault.http()
+            .delayingAnswers(Duration.ofSeconds(2))
+            .answering(LOGIN, 200, auth("t1", 4, true))
+            .answering(RENEW, 200, auth("t1", 3600, true))) {
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+
+      // when
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        await().atMost(PATIENCE).until(() -> !requestsTo(vault, RENEW).isEmpty());
+
+        // then: the renewal reached Vault before the token ended
+        final var login = requestsTo(vault, LOGIN).getFirst();
+        final var renewal = requestsTo(vault, RENEW).getFirst();
+        assertThat(Duration.ofNanos(renewal.receivedAtNanos() - login.receivedAtNanos()))
+            .isLessThan(Duration.ofSeconds(4));
+      }
+    }
+  }
+
+  @Test
+  void shouldRenewAfterTwoThirdsOfTheLeaseAndNeverSoonerThanTheShortestWait() {
+    final var thirty = Duration.ofSeconds(30);
+    final var one = Duration.ofSeconds(1);
+
+    assertThat(HashiCorpVaultSession.renewalDelay(thirty, one, 0.5, Duration.ZERO))
+        .isEqualTo(Duration.ofSeconds(20));
+    assertThat(HashiCorpVaultSession.renewalDelay(thirty, one, 0, Duration.ZERO))
+        .isEqualTo(Duration.ofSeconds(16));
+    assertThat(HashiCorpVaultSession.renewalDelay(thirty, one, 0.999, Duration.ZERO))
+        .isBetween(Duration.ofMillis(23900), Duration.ofSeconds(24));
+    assertThat(HashiCorpVaultSession.renewalDelay(Duration.ofSeconds(1), one, 0.5, Duration.ZERO))
+        .isEqualTo(one);
+    // the time the call took is already gone from the TTL, and what is overdue is not waited for
+    assertThat(HashiCorpVaultSession.renewalDelay(thirty, one, 0.5, Duration.ofSeconds(5)))
+        .isEqualTo(Duration.ofSeconds(15));
+    assertThat(HashiCorpVaultSession.renewalDelay(thirty, one, 0.5, Duration.ofSeconds(25)))
+        .isEqualTo(one);
+  }
+
+  private static Set<Thread> sessionThreads() {
+    return Thread.getAllStackTraces().keySet().stream()
+        .filter(Thread::isAlive)
+        .filter(thread -> thread.getName().startsWith("secret-store-hashicorp-vault-session-"))
+        .collect(Collectors.toSet());
+  }
+
+  private static String auth(final String token, final int lease, final boolean renewable) {
+    return "{\"auth\":{\"client_token\":\""
+        + token
+        + "\",\"lease_duration\":"
+        + lease
+        + ",\"renewable\":"
+        + renewable
+        + "}}";
+  }
+
+  private static List<StubVault.Request> requestsTo(final StubVault vault, final String path) {
+    return vault.requests().stream().filter(request -> request.rawPath().equals(path)).toList();
   }
 
   private static TestConfig tokenFromEnvironment(final StubVault vault) {
