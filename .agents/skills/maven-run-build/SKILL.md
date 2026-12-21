@@ -45,9 +45,8 @@ Run everything from the repo root with the wrapper (`./mvnw`).
 ## Green baseline
 
 Partial Maven builds (`-pl` without `-am`) resolve other modules from the installed artifacts
-in `~/.m2`, which can be stale or from another branch. The build cache can also skip modules
-whose inputs it wrongly considers unchanged. The extensions in `.mvn/extensions.xml` (build
-cache, branch-scoped local repository) reduce this but do not fully fix it. A stale artifact
+in `~/.m2`, which can be stale or from another branch. The branch-scoped local repository
+extension in `.mvn/extensions.xml` reduces this but does not fully fix it. A stale artifact
 shows up as a compile error or a test failure that is not caused by your change. Check the
 baseline right after branching:
 
