@@ -8,6 +8,7 @@
 package io.camunda.secretstore.hashicorpvault;
 
 import io.camunda.secretstore.SecretStoreUnavailableException;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultClients.SignedIn;
 import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig.AuthMethod;
 import io.camunda.secretstore.hashicorpvault.RejectedCredential.Check;
 import io.github.jopenlibs.vault.Vault;
@@ -188,9 +189,9 @@ final class HashiCorpVaultSession implements AutoCloseable {
     if (closed) {
       return;
     }
-    final Vault vault;
+    final SignedIn signedIn;
     try {
-      vault = signIn();
+      signedIn = signIn();
     } catch (final Throwable e) {
       if (closed) {
         return;
@@ -207,7 +208,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
       return;
     }
     refused = false;
-    current.set(vault);
+    current.set(signedIn.vault());
     if (closed) {
       // close() may have run between the check above and the set, and would not clear it again
       current.set(null);
@@ -246,7 +247,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
     }
   }
 
-  private Vault signIn() {
+  private SignedIn signIn() {
     return switch (config.authMethod()) {
       case APPROLE -> signInWithAppRole(appRoleSecretId());
       // not held back after a refusal: Vault's lockout does not cover Kubernetes, and a refusal
@@ -255,7 +256,9 @@ final class HashiCorpVaultSession implements AutoCloseable {
           clients.loginWithKubernetes(
               role(), credential("service account token", config.jwtPath(), null));
       // a token is used as it is: nothing to ask Vault until the store reads from it
-      case TOKEN -> clients.create(credential("token", config.tokenFile(), config.tokenEnv()));
+      case TOKEN ->
+          new SignedIn(
+              clients.create(credential("token", config.tokenFile(), config.tokenEnv())), 0, false);
     };
   }
 
@@ -274,7 +277,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
   }
 
   /** Signs in with AppRole, unless Vault refused this very secret_id and it should be left be. */
-  private Vault signInWithAppRole(final String secretId) {
+  private SignedIn signInWithAppRole(final String secretId) {
     final var check = rejected.check(secretId, System.nanoTime());
     if (check == Check.UNCHANGED) {
       throw new SignInRefusedException(
@@ -292,15 +295,15 @@ final class HashiCorpVaultSession implements AutoCloseable {
               + " sent once two checks in a row have seen it",
           true);
     }
-    final Vault vault;
+    final SignedIn signedIn;
     try {
-      vault = clients.loginWithAppRole(role(), secretId);
+      signedIn = clients.loginWithAppRole(role(), secretId);
     } catch (final SignInRefusedException e) {
       rejected.refused(secretId, System.nanoTime());
       throw e;
     }
     rejected.accepted();
-    return vault;
+    return signedIn;
   }
 
   /** The settings rules require one for AppRole and Kubernetes. */

@@ -156,7 +156,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
    * @throws SecretStoreUnavailableException if signing in fails otherwise; the message holds the
    *     HTTP status or kind of I/O failure only, as the driver's message can embed Vault's answer
    */
-  Vault loginWithAppRole(final String roleId, final String secretId) {
+  SignedIn loginWithAppRole(final String roleId, final String secretId) {
     return signIn(
         "sign in with AppRole",
         () ->
@@ -166,7 +166,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
   }
 
   /** Signs in with a Kubernetes service account token; fails as {@link #loginWithAppRole}. */
-  Vault loginWithKubernetes(final String role, final String jwt) {
+  SignedIn loginWithKubernetes(final String role, final String jwt) {
     return signIn(
         "sign in with Kubernetes",
         () ->
@@ -176,7 +176,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
                 .loginByKubernetes(role, jwt, "auth/" + encodeSegments(config.authMount())));
   }
 
-  private Vault signIn(final String what, final VaultCall<AuthResponse> login) {
+  private SignedIn signIn(final String what, final VaultCall<AuthResponse> login) {
     final AuthResponse response;
     try {
       response = bounded(what, login);
@@ -194,7 +194,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
       throw new SecretStoreUnavailableException(
           "HashiCorp Vault is unavailable: the answer to " + what + " holds no token");
     }
-    return create(token);
+    return new SignedIn(create(token), response.getAuthLeaseDuration(), response.isAuthRenewable());
   }
 
   private static String describe(final VaultException e) {
@@ -287,6 +287,14 @@ final class HashiCorpVaultClients implements AutoCloseable {
       throw new IllegalArgumentException("ca-bundle-path cannot be read as PEM certificates", e);
     }
   }
+
+  /**
+   * A client holding a token, and what Vault said about its life.
+   *
+   * @param lease the token's TTL in seconds as Vault answered, 0 for a token that never expires
+   * @param renewable whether Vault will extend the token
+   */
+  record SignedIn(Vault vault, long lease, boolean renewable) {}
 
   private static final class NoEnvironment extends EnvironmentLoader {
 
