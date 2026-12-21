@@ -27,21 +27,31 @@ def is_wrap(step):
     return isinstance(step, dict) and WRAP in str(step.get("uses") or "")
 
 
-def is_guard(step):
-    """A step gated on runner.debug that always exits 1 and stops the job."""
+def default_shell(scope):
+    """The shell a defaults.run block sets, or None."""
+    defaults = scope.get("defaults") if isinstance(scope, dict) else None
+    run = defaults.get("run") if isinstance(defaults, dict) else None
+    return run.get("shell") if isinstance(run, dict) else None
+
+
+def is_guard(step, shell="bash"):
+    """A step gated on runner.debug that always exits 1 and stops the job.
+    shell is the one the step inherits when it names none."""
     if not isinstance(step, dict) or GUARD_IF.match(str(step.get("if") or "")) is None:
         return False
     lines = [line.strip() for line in str(step.get("run") or "").split("\n") if line.strip()]
     return (bool(lines) and lines[-1] == "exit 1"
             and all(GUARD_LINE.match(line) for line in lines[:-1])
-            and step.get("shell", "bash") == "bash"
+            and step.get("shell", shell) == "bash"
             and step.get("continue-on-error", False) is False)
 
 
-def guarded_before_wrap(job):
+def guarded_before_wrap(job, workflow_shell=None):
     """The job fails before any wrap step when debug logging is on: a guard
     comes before the first wrap, and no wrap step runs after a failed step.
-    A job that names the wrap action anywhere but in a parsable step fails."""
+    A job that names the wrap action anywhere but in a parsable step fails.
+    workflow_shell is the workflow's defaults.run.shell, which the job's own
+    defaults override."""
     steps = job.get("steps") if isinstance(job, dict) else None
     steps = steps if isinstance(steps, list) else []
     wraps = [i for i, s in enumerate(steps) if is_wrap(s)]
@@ -49,14 +59,16 @@ def guarded_before_wrap(job):
         return WRAP not in yaml.safe_dump(job)
     if any(STATUS_FUNCTION.search(str(steps[i].get("if") or "")) for i in wraps):
         return False
-    return any(is_guard(s) for s in steps[:wraps[0]])
+    shell = default_shell(job) or workflow_shell or "bash"
+    return any(is_guard(s, shell) for s in steps[:wraps[0]])
 
 
 def jobs(text):
-    """(job name, job) of every job in a workflow's text."""
+    """(job name, job, the workflow's default shell) of every job in a workflow's text."""
     workflow = yaml.safe_load(text) or {}
     found = workflow.get("jobs") if isinstance(workflow, dict) else None
-    return list(found.items()) if isinstance(found, dict) else []
+    shell = default_shell(workflow)
+    return [(name, j, shell) for name, j in found.items()] if isinstance(found, dict) else []
 
 
 def wrap_jobs():
@@ -64,9 +76,9 @@ def wrap_jobs():
         text = path.read_text(encoding="utf-8")
         if WRAP not in text:
             continue
-        for name, job in jobs(text):
+        for name, job, shell in jobs(text):
             if WRAP in yaml.safe_dump(job):
-                yield path.name, name, job
+                yield path.name, name, job, shell
 
 
 GUARD = """
@@ -86,12 +98,18 @@ def job(*steps, extra=""):
     return jobs("jobs:\n  a:\n    runs-on: x\n    steps:" + "".join(steps) + extra)[0][1]
 
 
+def guarded_workflow(text):
+    (_, j, shell), = jobs(text)
+    return guarded_before_wrap(j, shell)
+
+
 def test_there_are_wrap_jobs_to_check():
     assert len(list(wrap_jobs())) >= 5
 
 
 def test_every_wrap_job_refuses_debug_logging_before_it_wraps():
-    unguarded = [f"{wf}: {name}" for wf, name, j in wrap_jobs() if not guarded_before_wrap(j)]
+    unguarded = [f"{wf}: {name}" for wf, name, j, shell in wrap_jobs()
+                 if not guarded_before_wrap(j, shell)]
     assert unguarded == [], REQUIRED
 
 
@@ -141,7 +159,7 @@ def test_jobs_are_found_past_comments_and_trailing_comments():
     text = ("on: push\n# a comment at column zero\njobs:\n# another\n"
             "  first: # trailing comment\n    runs-on: x\n    steps:" + WRAP_STEP
             + "  second:\n    runs-on: x\n    steps:" + GUARD + WRAP_STEP)
-    found = dict(jobs(text))
+    found = {name: j for name, j, _ in jobs(text)}
     assert set(found) == {"first", "second"}
     assert not guarded_before_wrap(found["first"])
     assert guarded_before_wrap(found["second"])
@@ -158,6 +176,22 @@ def test_a_guard_in_another_shell_does_not_count():
     assert not guarded_before_wrap(job(GUARD + "        shell: python\n", WRAP_STEP))
 
 
+def test_a_guard_that_inherits_another_shell_does_not_count():
+    masking = 'bash -c "bash {0} || true"'
+    steps = "    steps:" + GUARD + WRAP_STEP
+    workflow_default = f"defaults:\n  run:\n    shell: {masking}\njobs:\n  a:\n    runs-on: x\n" + steps
+    job_default = f"jobs:\n  a:\n    runs-on: x\n    defaults:\n      run:\n        shell: {masking}\n" + steps
+    assert not guarded_workflow(workflow_default)
+    assert not guarded_workflow(job_default)
+    # The job's own default wins over the workflow's, and the step's over both.
+    assert guarded_workflow(job_default.replace("jobs:", "defaults:\n  run:\n    shell: bash\njobs:")
+                            .replace(f"shell: {masking}", "shell: bash"))
+    assert guarded_workflow(workflow_default.replace("    runs-on: x\n",
+                            "    runs-on: x\n    defaults:\n      run:\n        shell: bash\n"))
+    assert guarded_workflow(workflow_default.replace("exit 1\n", "exit 1\n        shell: bash\n", 1))
+
+
 def test_the_workflow_guards_have_the_accepted_form():
-    guards = [s for _, _, j in wrap_jobs() for s in j["steps"] if is_guard(s)]
+    guards = [s for _, _, j, shell in wrap_jobs() for s in j["steps"]
+              if is_guard(s, default_shell(j) or shell or "bash")]
     assert len(guards) >= 5
