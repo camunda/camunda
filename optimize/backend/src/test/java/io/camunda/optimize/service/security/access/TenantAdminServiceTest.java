@@ -88,6 +88,14 @@ class TenantAdminServiceTest {
   }
 
   @Test
+  void shouldRejectAPageThatEndsPastTheResultWindow() {
+    // when / then
+    assertThatThrownBy(() -> service.getTenants(new PaginationRequestDto(2, 9_999)))
+        .isInstanceOf(BadRequestException.class);
+    assertThat(service.getTenants(new PaginationRequestDto(1, 9_999)).getResults()).isEmpty();
+  }
+
+  @Test
   void shouldRejectAddingARoleThatDoesNotExist() {
     // given
     service.createTenant(new TenantDto("finance", "Finance", null));

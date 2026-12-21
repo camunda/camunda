@@ -7,6 +7,8 @@
  */
 package io.camunda.optimize.service.security.access;
 
+import static io.camunda.optimize.service.db.DatabaseConstants.MAX_RESPONSE_SIZE_LIMIT;
+
 import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
@@ -153,9 +155,18 @@ public class AccessStoreValidation {
         || groupRepository.get(groupId).isPresent();
   }
 
-  /** The requested offset, or {@link #DEFAULT_PAGE_OFFSET} when the caller sent none. */
+  /**
+   * The requested offset, or {@link #DEFAULT_PAGE_OFFSET} when the caller sent none. Rejects a page
+   * that ends past {@link io.camunda.optimize.service.db.DatabaseConstants#MAX_RESPONSE_SIZE_LIMIT}
+   * results, which the database refuses to read.
+   */
   public static int offsetOf(final PaginationRequestDto pagination) {
-    return Optional.ofNullable(pagination.getOffset()).orElse(DEFAULT_PAGE_OFFSET);
+    final int offset = Optional.ofNullable(pagination.getOffset()).orElse(DEFAULT_PAGE_OFFSET);
+    if ((long) offset + limitOf(pagination) > MAX_RESPONSE_SIZE_LIMIT) {
+      throw new BadRequestException(
+          "offset + limit must not exceed " + MAX_RESPONSE_SIZE_LIMIT + " results");
+    }
+    return offset;
   }
 
   /** The requested limit, or {@link #DEFAULT_PAGE_LIMIT} when the caller sent none. */
