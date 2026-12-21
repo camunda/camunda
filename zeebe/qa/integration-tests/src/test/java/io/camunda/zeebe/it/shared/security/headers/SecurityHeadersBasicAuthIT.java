@@ -46,8 +46,8 @@ public class SecurityHeadersBasicAuthIT extends SecurityHeadersBaseIT {
   private static final String USERNAME = "demo";
   private static final String PASSWORD = "demo";
 
-  private static AuthorizationsUtil authUtil;
-  @AutoClose private static CamundaClient camundaClient;
+  @AutoClose private AuthorizationsUtil authUtil;
+  @AutoClose private CamundaClient camundaClient;
 
   @TestZeebe(autoStart = false)
   private final TestStandaloneBroker broker =

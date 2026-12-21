@@ -88,7 +88,7 @@ public class SecurityHeadersOidcIT extends SecurityHeadersBaseIT {
   @Container
   private static final KeycloakContainer KEYCLOAK = DefaultTestContainers.createDefaultKeycloak();
 
-  @AutoClose private static CamundaClient camundaClient;
+  @AutoClose private CamundaClient camundaClient;
 
   @TestZeebe(awaitCompleteTopology = false)
   private final TestStandaloneBroker broker =
