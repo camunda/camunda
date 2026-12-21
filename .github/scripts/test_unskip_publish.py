@@ -17,10 +17,16 @@ SOURCE = ("import {test} from '@playwright/test';\n" + "\n" * 8
 CHANGE = (f"diff --git a/{PATCHED} b/{PATCHED}\n--- a/{PATCHED}\n+++ b/{PATCHED}\n"
           "@@ -10,5 +10,4 @@\n test('m', async () => {\n   await a();\n"
           "-  test.skip(flag, 'bug');\n   await b();\n });\n")
-# gh lists no reviews and, unless told to fail, no earlier commits.
+# gh lists no reviews and, unless told otherwise, no earlier commits.
 GH = """#!/bin/sh
 case "$*" in
-  *"/commits?"*) [ -n "$GH_FAIL_COMMITS" ] && { echo "HTTP 502" >&2; exit 1; }; echo '[]' ;;
+  *"/commits?"*)
+    [ -n "$GH_FAIL_COMMITS" ] && { echo "HTTP 502" >&2; exit 1; }
+    if [ -n "$GH_FULL_PAGE" ]; then
+      python3 -c 'import json; print(json.dumps([{"sha": "%040d" % i, "commit": {}} for i in range(100)]))'
+    else
+      echo '[]'
+    fi ;;
   *) ;;
 esac
 """
@@ -105,3 +111,15 @@ def test_a_cell_that_cannot_list_the_commits_warns(tmp_path):
     assert f"::warning::could not list the commits of {start}" in stdout
     assert tip == start
     assert result["manual_markers"][0]["resolved"] is False
+    assert result["history_error"] == "unavailable"
+
+
+def test_a_full_history_page_with_a_marker_unresolved_is_reported(tmp_path):
+    result, stdout, start, _, _ = publish(tmp_path, after="", env_extra={"GH_FULL_PAGE": "1"})
+    assert f"::warning::only the latest 100 commits of {start} were read" in stdout
+    assert result["history_error"] == "truncated"
+
+
+def test_a_readable_history_records_no_history_error(tmp_path):
+    result, _, _, _, _ = publish(tmp_path)
+    assert result["history_error"] is None

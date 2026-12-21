@@ -135,11 +135,15 @@ fi
 # repairs among them carry the markers they resolved.
 history_file=$(mktemp)
 echo '[]' > "$history_file"
+# Why earlier repairs could not all be looked for: unavailable (the fetch
+# failed) or truncated (a full page and a marker still unresolved).
+history_error=""
 if [ "$run" = "true" ] && [ -n "$start_sha" ] \
    && [ "$(jq '.manual_markers // [] | length' <<< "$plan")" -gt 0 ]; then
   if ! gh api "repos/${REPO}/commits?sha=${start_sha}&per_page=100" > "$history_file"; then
     echo "::warning::could not list the commits of ${start_sha}; earlier marker repairs cannot be confirmed in this cell"
     echo '[]' > "$history_file"
+    history_error=unavailable
   fi
 fi
 
@@ -302,6 +306,7 @@ markers=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patc
 if [ "$(jq 'if type == "array" then length else 0 end' "$history_file" 2>/dev/null || echo 0)" -ge 100 ] \
    && [ "$(jq '[.[] | select(.resolved | not)] | length' <<< "$markers")" -gt 0 ]; then
   echo "::warning::only the latest 100 commits of ${start_sha} were read; an older marker repair would not be found"
+  history_error=truncated
 fi
 if [ "$(jq '[.[] | select(.resolved | not)] | length' <<< "$markers")" -gt 0 ]; then
   case "$verdict" in
@@ -373,7 +378,7 @@ jq -n \
   --arg agent_step "$agent_step" --argjson agent_reported "$agent_reported" \
   --arg verdict "$verdict" --argjson pushed "$pushed" --argjson push_blocked "$push_blocked" \
   --arg reason "$reason" --argjson measured "$measured" --argjson reopened "$reopened" \
-  --arg measured_sha "$measured_sha" \
+  --arg measured_sha "$measured_sha" --arg history_error "$history_error" \
   --argjson after_measured "$after_measured" --arg not_run "$not_run" \
   --argjson meta "$meta" --argjson plan "$plan" --argjson markers "$markers" '
   # Mentions, issue refs and "Fixes <url>" are defused as nightly-fix-publish.sh
@@ -407,6 +412,7 @@ jq -n \
                note: note($meta; .file; .test_name)}],
     tests_after: [$after_measured[] | {file, test_name, state}],
     not_run: (if $not_run == "" then null else ($not_run | clean) end),
+    history_error: (if $history_error == "" then null else $history_error end),
     manual_markers: [$markers[] | {path: (.path | clean), line, resolved,
                                     outcome: (.outcome | clean), note: (.note | clean),
                                     commit: (if (.commit // "" | test("^[0-9a-f]{40}$"))

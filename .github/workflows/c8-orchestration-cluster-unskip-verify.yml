@@ -311,6 +311,12 @@ jobs:
               "- manual marker `\(.path)`:\(.line) — **\(.outcome)**" +
               (if .commit then " (repaired in \(.commit[0:10]))" else "" end) +
               (if (.note // "") != "" then " — \(.note)" else "" end)' /tmp/cells.json
+            jq -r '.[] | select(.history_error == "unavailable") |
+              "- ⚠️ `\(.cell)`: its commit history could not be read, so a marker repaired by an " +
+              "earlier cell or run could not be confirmed here."' /tmp/cells.json
+            jq -r '.[] | select(.history_error == "truncated") |
+              "- ⚠️ `\(.cell)`: only the latest 100 commits were read, so a marker repaired " +
+              "further back could not be confirmed here."' /tmp/cells.json
             jq -r '.[] | select(.push_blocked == true) |
               "- ❌ `\(.cell)`: the agent repaired these tests but the change could NOT be pushed — " +
               "this branch does not contain the fix" +
