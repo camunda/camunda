@@ -578,11 +578,9 @@ class EffectiveConfigListenerTest {
     // then
     assertThat(description).doesNotContain("\n", "alpha", "bravo", "charlie delta");
     assertThat(entriesOf(description))
-        .contains("camunda.client.worker.override.plain-task.max-jobs-active=7")
-        .anyMatch(
-            entry ->
-                entry.matches(
-                    "camunda\\.client\\.worker\\.override\\.\\*{4}[0-9a-f]{8}\\.max-jobs-active=6"));
+        .contains(
+            "camunda.client.worker.override.****.max-jobs-active=6",
+            "camunda.client.worker.override.plain-task.max-jobs-active=7");
   }
 
   @Test
@@ -600,14 +598,33 @@ class EffectiveConfigListenerTest {
 
     // then
     assertThat(entriesOf(description))
-        .filteredOn(entry -> entry.startsWith("camunda.client.worker.override.****"))
-        .hasSize(3)
-        .allMatch(entry -> entry.matches(".*\\*{4}[0-9a-f]{8}\\.max-jobs-active=[689]"))
-        .extracting(entry -> entry.substring(entry.length() - 1))
-        .containsExactlyInAnyOrder("6", "8", "9");
-    assertThat(entriesOf(description))
-        .contains("camunda.client.worker.override.plain-task.max-jobs-active=7");
+        .filteredOn(entry -> entry.startsWith("camunda.client.worker.override."))
+        .containsExactlyInAnyOrder(
+            "camunda.client.worker.override.****.max-jobs-active=6",
+            "camunda.client.worker.override.****2.max-jobs-active=8",
+            "camunda.client.worker.override.****3.max-jobs-active=9",
+            "camunda.client.worker.override.plain-task.max-jobs-active=7");
     assertThat(description).doesNotContain("alpha", "bravo", "charlie", "echo", "foxtrot");
+  }
+
+  @Test
+  void shouldDescribeTwoWorkerOverridesWhoseNamesHaveTheSameHash() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.worker.override[Aa task].max-jobs-active", "6")
+            .withProperty("camunda.client.worker.override[BB task].max-jobs-active", "8");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat("Aa task".hashCode()).isEqualTo("BB task".hashCode());
+    assertThat(entriesOf(description))
+        .filteredOn(entry -> entry.startsWith("camunda.client.worker.override."))
+        .containsExactlyInAnyOrder(
+            "camunda.client.worker.override.****.max-jobs-active=6",
+            "camunda.client.worker.override.****2.max-jobs-active=8");
   }
 
   @Test

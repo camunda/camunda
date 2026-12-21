@@ -76,9 +76,10 @@ list with an entry that holds a comma is `****` as a whole: its entries could no
 the line. Durations are printed in their largest whole unit (`90s`, `2h`), or in ISO form
 (`PT0.0015S`) when they have a fraction of a millisecond, and enums as they are configured
 (`self-managed`). The name of a worker override that is not made of letters, digits,
-dots, dashes and underscores is printed as `****` and eight hexadecimal digits of the hash of the
-name. The same name gets the same key in every client and on every start, so that two such overrides
-do not overwrite one another and an inherited one is not taken for an overridden one.
+dots, dashes and underscores is printed as `****`, `****2`, `****3` and so on, in the order of the
+names, the shared client first and then the named clients by name. Two names never get the same key,
+and a name gets the same key in every client, so that an inherited override is not taken for an
+overridden one. The numbers can differ between two runs whose overrides differ.
 
 The value of a printed setting is the value the application resolves. A credential written into a
 setting that is printed, or a placeholder in it that points at one (`${camunda.client.auth.client-secret}`
