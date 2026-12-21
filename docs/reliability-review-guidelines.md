@@ -153,11 +153,13 @@ every way that work ends: success, failure, rejection, exception, timeout and ca
 
 ### 5.3 Keep one slow item or path from holding up others
 
-Work that is independent is not processed in a way that makes it wait for the slowest item, and
-when several paths share one limit, none of them can be starved.
+Independent work does not wait in line behind its slowest item, and when several paths share one
+limit, none of them can be starved. Unlike rule 5.1, this is not about a shared thread that waits:
+the delay comes from how the work is lined up, even on threads that serve nothing else.
 
-- **Look for:** independent items or sources processed in sequence, where one of them can block;
-  a shared limit with no guarantee that every user of it eventually gets a share.
+- **Look for:** independent items or sources handled one after another, in a loop or by one
+  worker, that could run in parallel and where one of them can block; a shared limit with no
+  guarantee that every user of it eventually gets a share.
 - **Failure scenario:** in scenario [S2 (Slow dependency)](#s2-slow-dependency), the first slow item
   delays every item behind it. Items that were ready are delayed until they time out, or one path
   never gets capacity.
