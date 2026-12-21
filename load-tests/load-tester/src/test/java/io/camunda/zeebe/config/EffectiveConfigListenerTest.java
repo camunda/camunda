@@ -133,6 +133,19 @@ class EffectiveConfigListenerTest {
         .doesNotContainKeys("headers", "blob", "objects");
   }
 
+  @Test
+  void shouldMaskASettingWhoseGetterThrowsAndStillPrintTheOthers() {
+    // given
+    final var properties = new SettingsWithAThrowingGetter();
+
+    // when
+    final var printed = EffectiveConfigListener.printed(properties);
+
+    // then
+    assertThat(printed).containsEntry("broken", "****").containsEntry("fine", "ok");
+    assertThat(printed.values()).noneMatch(value -> value.contains(SECRET));
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -905,6 +918,18 @@ class EffectiveConfigListenerTest {
 
     public void setTimeout(final Duration timeout) {
       this.timeout = timeout;
+    }
+  }
+
+  /** Properties of which one getter throws, with a message that holds a secret. */
+  public static class SettingsWithAThrowingGetter {
+
+    public String getFine() {
+      return "ok";
+    }
+
+    public String getBroken() {
+      throw new IllegalStateException("cannot derive " + SECRET);
     }
   }
 
