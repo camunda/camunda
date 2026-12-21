@@ -204,7 +204,7 @@ public final class MigrateExecutor {
    *   <li>an unfinished copy: its temporary copy can be the only copy of an index whose source is
    *       gone, and an app that starts then can create an empty index under the source's name;
    *   <li>stopped ILM, in the oc group: an earlier pod may have stopped it and died;
-   *   <li>a running or failed migration of the system indices, in the optimize group.
+   *   <li>a running, failed or unreadable migration of the system indices, in the optimize group.
    * </ul>
    */
   private ModeResult giveUpBeforeAnyChange(final Group group, final String reason)
@@ -220,7 +220,7 @@ public final class MigrateExecutor {
     }
     if (group == Group.OPTIMIZE && systemFeatures.isUnfinished()) {
       return new ModeResult.NeedsHumanUnclean(
-          reason + ", and a migration of the system features is running or failed");
+          reason + ", and a migration of the system features is running, failed or unreadable");
     }
     return new ModeResult.NeedsHumanClean(reason);
   }

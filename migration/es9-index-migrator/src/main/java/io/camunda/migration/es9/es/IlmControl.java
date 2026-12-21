@@ -13,6 +13,7 @@ import io.camunda.migration.es9.MigratorSettings;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,12 +53,11 @@ public final class IlmControl {
   /**
    * Stops ILM.
    *
-   * @return whether ILM is {@code STOPPED} within the bound, and false at once when the status
-   *     cannot be read because of a client error that no retry can change
+   * @return whether ILM is {@code STOPPED} within the bound, and false at once when Elasticsearch
+   *     answers with a client error that no retry can change, such as a missing privilege
    */
   public boolean stop() throws IOException {
-    retrier.call("stop ILM", () -> client.ilm().stop());
-    return await(LifecycleOperationMode.Stopped);
+    return accepted("stop ILM", () -> client.ilm().stop()) && await(LifecycleOperationMode.Stopped);
   }
 
   /**
@@ -67,16 +67,21 @@ public final class IlmControl {
    *     answers with a client error that no retry can change, such as a missing privilege
    */
   public boolean start() throws IOException {
+    return accepted("start ILM", () -> client.ilm().start())
+        && await(LifecycleOperationMode.Running);
+  }
+
+  private boolean accepted(final String operation, final Callable<?> request) throws IOException {
     try {
-      retrier.call("start ILM", () -> client.ilm().start());
+      retrier.call(operation, request);
+      return true;
     } catch (final IOException | RuntimeException e) {
       if (!Retrier.isNonRetryableClientError(e)) {
         throw e;
       }
-      LOG.error("Elasticsearch rejected the request to start ILM", e);
+      LOG.error("Elasticsearch rejected the request to {}", operation, e);
       return false;
     }
-    return await(LifecycleOperationMode.Running);
   }
 
   private boolean await(final LifecycleOperationMode target) throws IOException {

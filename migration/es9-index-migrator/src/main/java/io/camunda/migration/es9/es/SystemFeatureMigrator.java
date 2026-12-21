@@ -56,14 +56,23 @@ public final class SystemFeatureMigrator {
 
   /**
    * Whether a migration of the system indices is running now or ended in an error, for example one
-   * a dead pod started. In both cases the system indices may not be usable yet.
+   * a dead pod started. In both cases the system indices may not be usable yet. A status that
+   * cannot be read, because of a client error that no retry can change, counts as unfinished too.
    */
   public boolean isUnfinished() throws IOException {
-    final var status =
-        retrier
-            .call("read the system features", () -> client.migration().getFeatureUpgradeStatus())
-            .migrationStatus();
-    return status == MigrationStatus.InProgress || status == MigrationStatus.Error;
+    try {
+      final var status =
+          retrier
+              .call("read the system features", () -> client.migration().getFeatureUpgradeStatus())
+              .migrationStatus();
+      return status == MigrationStatus.InProgress || status == MigrationStatus.Error;
+    } catch (final IOException | RuntimeException e) {
+      if (!Retrier.isNonRetryableClientError(e)) {
+        throw e;
+      }
+      LOG.error("Elasticsearch rejected the request to read the system features", e);
+      return true;
+    }
   }
 
   /**

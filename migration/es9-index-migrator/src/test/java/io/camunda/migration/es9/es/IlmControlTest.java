@@ -157,6 +157,19 @@ final class IlmControlTest {
   }
 
   @Test
+  void shouldReportThatIlmDidNotStopOnANonRetryableClientError() throws IOException {
+    // given: for example a missing privilege
+    when(ilmClient.stop()).thenThrow(failure(403));
+
+    // when
+    final var stopped = ilm.stop();
+
+    // then: no poll for a status that will not change
+    assertThat(stopped).isFalse();
+    verify(ilmClient, never()).getStatus();
+  }
+
+  @Test
   void shouldNotHideAnUnexpectedFailureOfTheStartRequest() throws IOException {
     // given
     when(ilmClient.start()).thenThrow(failure(500));

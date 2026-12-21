@@ -96,6 +96,24 @@ final class SystemFeatureMigratorTest {
   }
 
   @Test
+  void shouldCountAStatusThatCannotBeReadForGoodAsUnfinished() throws IOException {
+    // given: for example a missing privilege
+    when(migrationClient.getFeatureUpgradeStatus()).thenThrow(failure(403));
+
+    // when / then
+    assertThat(migration.isUnfinished()).isTrue();
+  }
+
+  @Test
+  void shouldNotHideAnUnexpectedFailureOfTheStatusReadOfTheUnfinishedCheck() throws IOException {
+    // given
+    when(migrationClient.getFeatureUpgradeStatus()).thenThrow(failure(500));
+
+    // when / then
+    assertThatThrownBy(migration::isUnfinished).isInstanceOf(ElasticsearchException.class);
+  }
+
+  @Test
   void shouldStartNothingWhenNoMigrationIsNeeded() throws IOException {
     // given
     statuses(NoMigrationNeeded);
