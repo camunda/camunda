@@ -1526,6 +1526,7 @@
     "importDescriptionInvalid": "Importierung ist fehlgeschlagen weil die gegebene Beschreibung fehlerhaft ist. Die Beschreibung muss entweder null oder nicht größer als 400 Charaktere sein.",
     "importNameInvalid": "Importierung ist fehlgeschlagen weil der gegebene Name fehlerhaft ist. Der Name muss entweder null sein oder darf die konfigurierte maximale Namenslänge nicht überschreiten.",
     "invalidAlertEmailAddresses": "Benutzer mit den folgenden Email-Addressen können keine Alarme empfange: {invalidAlertEmails}",
+    "processOwnerNotAnEmail": "Der Prozesseigentümer muss eine E-Mail-Adresse sein.",
     "payloadTooLarge": "Die Anforderungslast ist zu groß.",
     "reportNotSupportedForOpenSearch": "Dieser Berichtstyp wird derzeit nicht für OpenSearch unterstützt."
   },
