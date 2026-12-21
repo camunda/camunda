@@ -126,11 +126,11 @@ final class MigrateExecutorTest {
   }
 
   @Test
-  void shouldExitUncleanWhenTheClusterIsNotQuietAndASystemFeaturesMigrationIsRunning()
+  void shouldExitUncleanWhenTheClusterIsNotQuietAndASystemFeaturesMigrationIsUnfinished()
       throws IOException {
-    // given: a pod that died in the wait left a migration of the system indices running
+    // given: a pod that died in the wait left a migration of the system indices running or failed
     when(quiescence.await()).thenReturn(Optional.of("snapshots [repo/snap-1] still after PT5M"));
-    when(systemFeatures.isRunning()).thenReturn(true);
+    when(systemFeatures.isUnfinished()).thenReturn(true);
 
     // when
     final var result = executor.run(Group.OPTIMIZE);

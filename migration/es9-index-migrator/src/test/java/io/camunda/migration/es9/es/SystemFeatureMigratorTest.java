@@ -84,15 +84,15 @@ final class SystemFeatureMigratorTest {
   }
 
   @Test
-  void shouldTellThatAMigrationIsRunningOnlyWhileItIsInProgress() throws IOException {
+  void shouldTellThatAMigrationIsUnfinishedOnlyWhileItIsInProgressOrFailed() throws IOException {
     // given
-    statuses(InProgress, MigrationNeeded, Error, NoMigrationNeeded);
+    statuses(InProgress, Error, MigrationNeeded, NoMigrationNeeded);
 
     // when / then
-    assertThat(migration.isRunning()).isTrue();
-    assertThat(migration.isRunning()).isFalse();
-    assertThat(migration.isRunning()).isFalse();
-    assertThat(migration.isRunning()).isFalse();
+    assertThat(migration.isUnfinished()).isTrue();
+    assertThat(migration.isUnfinished()).isTrue();
+    assertThat(migration.isUnfinished()).isFalse();
+    assertThat(migration.isUnfinished()).isFalse();
   }
 
   @Test

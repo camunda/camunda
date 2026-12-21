@@ -55,13 +55,15 @@ public final class SystemFeatureMigrator {
   }
 
   /**
-   * Whether a migration of the system indices is running now, for example one a dead pod started.
+   * Whether a migration of the system indices is running now or ended in an error, for example one
+   * a dead pod started. In both cases the system indices may not be usable yet.
    */
-  public boolean isRunning() throws IOException {
-    return retrier
+  public boolean isUnfinished() throws IOException {
+    final var status =
+        retrier
             .call("read the system features", () -> client.migration().getFeatureUpgradeStatus())
-            .migrationStatus()
-        == MigrationStatus.InProgress;
+            .migrationStatus();
+    return status == MigrationStatus.InProgress || status == MigrationStatus.Error;
   }
 
   /**
