@@ -1,0 +1,148 @@
+# description: Reusable workflow — one shard of an OC flakiness validation pass. Its
+#              secrets job logs in to Vault and wraps the Docker Hub token; its run job
+#              (c8-orchestration-cluster-flakiness-shard-run.yml) runs the ref's test
+#              code with no id-token and no Vault login, and unwraps the token only to
+#              pull the stack's images. Called only by
+#              c8-orchestration-cluster-flakiness-shards.yml.
+# test location: /qa/c8-orchestration-cluster-e2e-test-suite
+# type: CI
+# owner: @camunda/test-automation-team
+---
+name: C8 Orchestration Cluster - Flakiness Shard
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "8.7, 8.8, 8.9, 8.10 or main — picks the SNAPSHOT image"
+        required: true
+        type: string
+      test_ref:
+        description: "Ref whose test code runs: the target branch, or the flaky-fix branch"
+        required: true
+        type: string
+      cells:
+        description: 'JSON array of cells, e.g. ["e2e-v1","rdbms-postgres-profiles"]'
+        required: true
+        type: string
+      shards:
+        description: 'JSON array of shard ids, e.g. [1,2,3,4,5]'
+        required: true
+        type: string
+      repeat_each:
+        required: true
+        type: number
+      spec:
+        description: "Spec file, relative to the suite root"
+        required: true
+        type: string
+      title_path:
+        description: "JSON array: describe titles followed by the test title"
+        required: true
+        type: string
+      project:
+        description: "Playwright project the nightly ran the test under"
+        required: true
+        type: string
+      label:
+        description: "baseline, iter1 or iter2 — prefixes the artifact names"
+        required: true
+        type: string
+      cell:
+        description: "The cell this shard runs, one of the shards workflow's cells"
+        required: true
+        type: string
+      shard:
+        description: "The shard id"
+        required: true
+        type: number
+    secrets:
+      VAULT_ADDR:
+        required: true
+      VAULT_JWT_ROLE:
+        required: true
+      VAULT_JWT_PATH:
+        required: true
+      VAULT_JWT_AUDIENCE:
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TEST_OWNER: '@camunda/test-automation-team'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  secrets:
+    name: Docker Hub secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
+    outputs:
+      wrap-token: ${{ steps.wrap.outputs.wrap-token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            .ci/scripts/ci/observe-build-status
+
+      # The run job unwraps the token before any of the ref's code runs; the
+      # TTL covers the wait for a runner when a pass has many shards.
+      - name: Wrap the Docker Hub secrets
+        id: wrap
+        uses: camunda/infra-global-github-actions/vault-wrapped-secrets/wrap@9547751e1748d096c559639f012fd6c20315e8ab # vault-wrapped-secrets-1.0.3
+        with:
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          secrets: |
+            secret/data/products/camunda/ci/github-actions REGISTRY_HUB_DOCKER_COM_USR | DOCKERHUB_USERNAME;
+            secret/data/products/camunda/ci/github-actions REGISTRY_HUB_DOCKER_COM_PSW_READ_ONLY | DOCKERHUB_TOKEN;
+          wrap-ttl: 60m
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: "c8-orchestration-cluster-flakiness-shard/secrets/${{ inputs.label }}-${{ inputs.cell }}-s${{ inputs.shard }}"
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  # A reusable workflow so the wrap token crosses a secrets boundary: as a plain
+  # job output it would be printed in the unwrap step's inputs.
+  run:
+    name: Run
+    needs: [secrets]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/c8-orchestration-cluster-flakiness-shard-run.yml
+    with:
+      version: ${{ inputs.version }}
+      test_ref: ${{ inputs.test_ref }}
+      cells: ${{ inputs.cells }}
+      shards: ${{ inputs.shards }}
+      repeat_each: ${{ inputs.repeat_each }}
+      spec: ${{ inputs.spec }}
+      title_path: ${{ inputs.title_path }}
+      project: ${{ inputs.project }}
+      label: ${{ inputs.label }}
+      cell: ${{ inputs.cell }}
+      shard: ${{ inputs.shard }}
+    secrets:
+      WRAP_TOKEN: ${{ needs.secrets.outputs.wrap-token }}
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}

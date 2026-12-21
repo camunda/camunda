@@ -466,6 +466,8 @@ optimize.Dockerfile         @camunda/optimize
 /.github/workflows/c8-orchestration-cluster-review-agent.yml                      @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-review-round.yml                      @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-flakiness-shards.yml                  @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-shard.yml                   @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-shard-run.yml               @camunda/test-automation-team
 /.github/scripts/oc-flakiness/                                                    @camunda/test-automation-team
 /.github/scripts/nightly-fix-*                                                    @camunda/test-automation-team
 /.github/scripts/unskip-*                                                         @camunda/test-automation-team
