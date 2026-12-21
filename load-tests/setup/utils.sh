@@ -51,27 +51,6 @@ compute_git_author() {
   sanitize_k8s_label "$raw"
 }
 
-# Pick a "random" zone, selected from the input value.
-function hashmod_zone() {
-    local input="${1?"Specify an initial value to compute the zone from"}"
-
-    # We can get the list of zones with already created nodes with:
-    # kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.labels.topology\.kubernetes\.io\/zone}{"\n"}{end}' | sort | uniq -c
-    zones=(
-        europe-west1-b
-        europe-west1-c
-        europe-west1-d
-    )
-    nb_zones=${#zones[@]}
-
-    # bc only accept hexadecimal with capitalized letters
-    checksum="$(echo "$input" | md5sum | cut -c 1-32 | tr "a-z" "A-Z")"
-    hashmod="$(echo "ibase=16; $checksum % $nb_zones" | bc)"
-
-    zone="${zones[$hashmod]}"
-    echo "$zone"
-}
-
 # Retry a command with exponential backoff. Only the invoked command's own
 # exit status is inspected (stdout/stderr of every attempt are shown live),
 # and on final failure the real exit code from the last attempt is returned
@@ -103,39 +82,6 @@ retry_with_backoff() {
   done
 }
 
-# Check whether a value is present in a list (pass the list as trailing args).
-# Usage: if contains "$value" "${some_array[@]}"; then ...
-contains() {
-  local value="$1"
-  shift
-  local item
-  for item in "$@"; do
-    [[ "$item" == "$value" ]] && return 0
-  done
-  return 1
-}
-
-# Parse and validate a Kubernetes DNS-1123 namespace label.
-# Adds "c8-" prefix if missing, then validates. On success, echoes the final
-# namespace name to stdout. Informational messages go to stderr. Exits on error.
-parse_namespace() {
-  local namespace="$1"
-  if [[ ! "$namespace" =~ ^c8- ]]; then
-    namespace="c8-$namespace"
-    echo "Namespace prefix added: $namespace" >&2
-  fi
-  if [[ ! "$namespace" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]; then
-    echo "Error: namespace '$namespace' is not a valid Kubernetes DNS-1123 label." >&2
-    echo "       Allowed: lowercase letters, digits, '-'. Must start and end with an alphanumeric." >&2
-    exit 1
-  fi
-  if [ ${#namespace} -gt 63 ]; then
-    echo "Error: namespace '$namespace' is ${#namespace} characters; Kubernetes labels are capped at 63." >&2
-    exit 1
-  fi
-  echo "$namespace"
-}
-
 # Parse and validate a non-negative integer TTL. Echoes the value on success. Exits on error.
 parse_ttl() {
   local ttl="$1"
@@ -144,34 +90,6 @@ parse_ttl() {
     exit 1
   fi
   echo "$ttl"
-}
-
-# Parse and validate a secondary storage type against the allowed list.
-# Usage: storage="$(parse_secondary_storage "$storage" "${allowed_storage[@]}")"
-# Echoes the storage value on success. Exits with an error if not in the allowed list.
-parse_secondary_storage() {
-  local storage="$1"
-  shift
-  if ! contains "$storage" "$@"; then
-    echo "Error: Invalid secondary storage type '$storage'" >&2
-    echo "Allowed values are: $(echo "$*" | tr ' ' ',')" >&2
-    exit 1
-  fi
-  echo "$storage"
-}
-
-# Parse and normalize a boolean (true/false) argument.
-# Usage: value="$(parse_bool "<raw_value>")"
-# Lowercases the input, validates it, and echoes the normalized value. Exits on error.
-parse_bool() {
-  local value
-  value=$(echo "$1" | tr '[:upper:]' '[:lower:]')
-  if [[ "$value" != "true" && "$value" != "false" ]]; then
-    echo "Error: Invalid boolean value '$1'" >&2
-    echo "Allowed values are: true or false" >&2
-    exit 1
-  fi
-  echo "$value"
 }
 
 # Compute the deadline date TTL_DAYS from now. Echoes the date in YYYY-MM-DD format.

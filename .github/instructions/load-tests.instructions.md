@@ -50,11 +50,11 @@ observability flags) still carry the `CUSTOMIZATION:` comment.
 3. **Versioned setup folders**: `stable-*/` folders are versioned, `main/` is the current dev
    version, and `saas-default/` is cloud-only and not version-partitioned. List them with
    `git ls-tree HEAD load-tests/setup/ --name-only`. A new versioned folder needs this annotation
-   directly above `camunda_platform_helm_chart_version` in `load-tests/setup/newLoadTest.sh`, so Renovate tracks
-   chart patch updates:
-   ```sh
+   directly above `camunda_platform_helm_chart_version` in its `SetupVersion` entry in
+   `load-tests/loadtestctl/src/loadtestctl/scaffold/versions.py`, so Renovate tracks chart patch updates:
+   ```python
    # renovate: version=camunda-platform-8.X
-   camunda_platform_helm_chart_version="X.Y.Z"
+   camunda_platform_helm_chart_version="X.Y.Z",
    ```
    Details: `load-tests/setup/README.md`.
 4. **Makefile flag precedence**: a flag added with `+=` to

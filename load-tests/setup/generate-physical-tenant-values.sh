@@ -17,7 +17,7 @@
 # after it.
 #
 # Usage: generate-physical-tenant-values.sh <secondary_storage> <physical_tenant_count> <rdbms_storages>
-#   secondary_storage      One of newLoadTest.sh's allowed_storage values.
+#   secondary_storage      One of the secondary storage values the namespace was scaffolded with.
 #   physical_tenant_count  Non-negative integer. 0 removes any previously generated file.
 #   rdbms_storages         Space-separated rdbms-backed secondary_storage values (common.mk's rdbms_storages).
 #

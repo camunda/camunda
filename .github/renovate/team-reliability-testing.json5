@@ -11,10 +11,10 @@
   // Configure Renovate to find what to update in custom locations, not natively managed by Renovate.
   customManagers: [
     {
-      description: "Track camunda-platform-helm chart tags pinned in load test scripts.",
+      description: "Track camunda-platform-helm chart tags pinned in the loadtestctl scaffold version table.",
       customType: "regex",
       managerFilePatterns: [
-        "load-tests/setup/newLoadTest.sh",
+        "load-tests/loadtestctl/src/loadtestctl/scaffold/versions.py",
       ],
       matchStrings: [
         "renovate: version=(?<parentVersion>.*?)\\s+camunda_platform_helm_chart_version=\"(?<currentValue>[^\"]+)\"",

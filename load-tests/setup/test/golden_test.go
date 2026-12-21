@@ -521,7 +521,7 @@ func writeStub(t *testing.T, dir, name, body string) {
 // TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone simulates a caller that
 // passes `secondary_storage=none enable_optimize=true` on the make command line when the
 // user leaves enable-optimize at its default. Command-line origin overrides the
-// `enable_optimize ?= false` baked by newLoadTest.sh, so common.mk itself must
+// `enable_optimize ?= false` baked at scaffold time, so common.mk itself must
 // skip the un-scaffolded camunda-platform-values-optimize*.yaml files for none.
 func TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone(t *testing.T) {
 	for _, version := range versions {

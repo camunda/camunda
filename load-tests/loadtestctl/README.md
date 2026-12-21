@@ -41,6 +41,18 @@ Prometheus defaults to `http://localhost:9090` without authentication, for examp
 
 Every option can also be set through an environment variable named `LOADTESTCTL_VERIFY_<OPTION>`, for example `LOADTESTCTL_VERIFY_WAIT_TIMEOUT`. The Prometheus options are read from `LOADTESTCTL_PROMETHEUS_URL`, `LOADTESTCTL_PROMETHEUS_USER` and `LOADTESTCTL_PROMETHEUS_PASSWORD`, which the workflow sets. A flag on the command line overrides the variable. `./loadtestctl verify --help` lists the variable next to each option.
 
+### scaffold
+
+`loadtestctl scaffold` creates the folder of a load test namespace under `load-tests/setup/`: the Makefile, the values files its secondary storage and Optimize setting need, and the charts. `load-tests/setup/newLoadTest.sh` is a thin wrapper around it, kept so `. ./newLoadTest.sh <namespace>` still changes into the new folder.
+
+```bash
+./loadtestctl scaffold <namespace> [secondary_storage] [ttl_days] [enable_optimize] [options]
+```
+
+It needs `helm` and leaves the cluster unchanged. `--target-version` picks the versioned setup folder (`main`, `stable-89`, ...), `--use-pgbouncer` and `--availability-zone` are described in `--help`, which also lists the secondary storage each version allows. On success `directory=<path>` is printed to stdout, or appended to `--result-file`.
+
+The versions and their Camunda Platform Helm chart are listed in [`versions.py`](src/loadtestctl/scaffold/versions.py), which Renovate keeps up to date. The golden file tests in `load-tests/setup/test` run the scaffold for every version, see its README.
+
 ### prometheus
 
 `loadtestctl prometheus` port-forwards the load-test Prometheus (`kubectl port-forward`) until you press Ctrl-C. It requires `kubectl` on the `PATH` with the load-test cluster as current context.
