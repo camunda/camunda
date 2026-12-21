@@ -31,7 +31,7 @@ import org.slf4j.LoggerFactory;
  * store, so each physical tenant has its own token.
  *
  * <p>{@link #start()} never blocks: a failed sign-in is retried on one daemon thread, waiting 1
- * second and doubling up to about 30 seconds, each wait spread by up to 20% either way. A sign-in
+ * second and doubling to about 30 seconds, each wait spread by up to 20% either way. A sign-in
  * Vault refuses (400, 401, 403) is retried only at the longest wait, as asking again soon counts
  * towards Vault's lockout of the role (camunda/camunda#71200). Until it works, {@link #client()}
  * reports the store unavailable. Once signed in, the session stops: renewing the token and signing
@@ -52,6 +52,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
   private final HashiCorpVaultStoreConfig config;
   private final HashiCorpVaultClients clients;
   private final Function<String, @Nullable String> environment;
+  private final Duration minRetryDelay;
   private final Duration maxRetryDelay;
   private final ScheduledExecutorService scheduler =
       Executors.newSingleThreadScheduledExecutor(
@@ -82,6 +83,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
     this.config = config;
     this.clients = clients;
     this.environment = environment;
+    this.minRetryDelay = minRetryDelay;
     this.maxRetryDelay = maxRetryDelay;
     retryDelay = minRetryDelay;
   }
@@ -125,6 +127,24 @@ final class HashiCorpVaultSession implements AutoCloseable {
   }
 
   /**
+   * The wait before the next attempt. Vault refusing the credential is not a passing outage: asking
+   * again soon only counts towards its lockout of the role, which would then refuse the right
+   * credential too (camunda/camunda#71200), so a refusal waits the longest. Another failure after a
+   * refusal, such as Vault going down, starts again at the shortest wait.
+   */
+  static Duration delayAfterFailure(
+      final Duration delay,
+      final boolean wasRefused,
+      final boolean refused,
+      final Duration min,
+      final Duration max) {
+    if (refused) {
+      return max;
+    }
+    return wasRefused ? min : delay;
+  }
+
+  /**
    * {@code delay} spread by up to 20% either way, so that stores that failed together do not retry
    * together.
    *
@@ -145,14 +165,10 @@ final class HashiCorpVaultSession implements AutoCloseable {
       if (closed) {
         return;
       }
+      final var wasRefused = refused;
       refused = e instanceof SignInRefusedException;
       failed(e);
-      // Vault refusing the credential is not a passing outage: asking again soon only counts
-      // towards its lockout of the role, which would then refuse the right credential too
-      // (camunda/camunda#71200)
-      if (refused) {
-        retryDelay = maxRetryDelay;
-      }
+      retryDelay = delayAfterFailure(retryDelay, wasRefused, refused, minRetryDelay, maxRetryDelay);
       scheduleRetry();
       retryDelay = nextRetryDelay(retryDelay, maxRetryDelay);
       if (e instanceof VirtualMachineError error) {
@@ -237,8 +253,8 @@ final class HashiCorpVaultSession implements AutoCloseable {
     } else {
       failing = true;
       LOG.warn(
-          "HashiCorp Vault store for '{}' failed to sign in with {}: {}. Retrying, waiting about {}"
-              + " seconds at most between attempts; further failures are logged at DEBUG",
+          "HashiCorp Vault store for '{}' failed to sign in with {}: {}. Retrying, backing off to"
+              + " about {} seconds between attempts; further failures are logged at DEBUG",
           config.address(),
           config.authMethod(),
           reason,

@@ -57,7 +57,8 @@ final class CallTimeout {
       throw new SecretStoreUnavailableException(VAULT + " store is closed: cannot " + what, e);
     }
     try {
-      return future.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+      // convert, not toNanos: a huge timeout saturates instead of throwing after the call started
+      return future.get(TimeUnit.NANOSECONDS.convert(timeout), TimeUnit.NANOSECONDS);
     } catch (final TimeoutException e) {
       future.cancel(true);
       throw new SecretStoreUnavailableException(

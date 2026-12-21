@@ -106,7 +106,8 @@ final class HashiCorpVaultClients implements AutoCloseable {
    * CallTimeout}.
    *
    * @param what what the call does, for the failure message, e.g. {@code "sign in"}
-   * @throws VaultException what the call throws
+   * @throws VaultException what the call throws, as it is: the driver's message for an HTTP error
+   *     embeds Vault's response body, so a caller must not log or wrap it (see {@code signIn})
    * @throws SecretStoreUnavailableException past the call timeout, if the caller is interrupted, or
    *     if the clients are closed
    */
@@ -146,6 +147,10 @@ final class HashiCorpVaultClients implements AutoCloseable {
 
   /**
    * Signs in with AppRole on the configured auth mount.
+   *
+   * <p>A sign-in that times out here may still complete in Vault: the token it issues is never used
+   * and lives until its TTL, and a {@code secret_id} with limited uses loses one. Every later
+   * attempt is then refused once they run out, until the operator supplies a new one.
    *
    * @throws SignInRefusedException if Vault answers 400, 401 or 403
    * @throws SecretStoreUnavailableException if signing in fails otherwise; the message holds the
@@ -217,7 +222,8 @@ final class HashiCorpVaultClients implements AutoCloseable {
 
   /**
    * Stops the shared {@link HttpClient}, aborting calls in flight ({@link HttpClient#close()} would
-   * wait for a stalled body), and interrupts callers waiting in {@link #bounded}.
+   * wait for a stalled body), and interrupts the threads that run them. A caller waiting in {@link
+   * #bounded} then sees its call fail.
    */
   @Override
   public void close() {

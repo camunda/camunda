@@ -227,11 +227,14 @@ final class HashiCorpVaultSessionTest {
   void shouldSignInOnceTheCredentialFileAppears() throws Exception {
     // given: a service account token not projected yet
     final var jwt = tempDir.resolve("jwt");
-    try (final var vault = StubVault.http()) {
+    try (final var vault = StubVault.http();
+        final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.WARN)) {
       final var config = TestConfig.at(vault.address("http")).kubernetes("r");
       config.jwtPath = jwt.toString();
       try (final var session = started(config, Map.of())) {
-        await().atMost(PATIENCE).untilAsserted(() -> assertThatThrownBy(session::client));
+        // the first attempt has failed, so the file is read again by a retry, not by the first try
+        await().atMost(PATIENCE).until(() -> !log.messagesAt(Level.WARN).isEmpty());
+        assertThatThrownBy(session::client).isInstanceOf(SecretStoreUnavailableException.class);
         assertThat(vault.requests()).isEmpty();
 
         // when
@@ -376,6 +379,23 @@ final class HashiCorpVaultSessionTest {
         assertThat(vault.requests()).isEmpty();
       }
     }
+  }
+
+  @Test
+  void shouldWaitTheLongestAfterARefusalAndStartAgainWhenAnotherFailureFollows() {
+    // given
+    final var min = Duration.ofSeconds(1);
+    final var max = Duration.ofSeconds(30);
+    final var four = Duration.ofSeconds(4);
+
+    // then: a refusal waits the longest, however it was reached
+    assertThat(HashiCorpVaultSession.delayAfterFailure(min, false, true, min, max)).isEqualTo(max);
+    assertThat(HashiCorpVaultSession.delayAfterFailure(max, true, true, min, max)).isEqualTo(max);
+    // and Vault going down after a refusal is an outage again, which starts over
+    assertThat(HashiCorpVaultSession.delayAfterFailure(max, true, false, min, max)).isEqualTo(min);
+    // while an outage that goes on keeps its own pace
+    assertThat(HashiCorpVaultSession.delayAfterFailure(four, false, false, min, max))
+        .isEqualTo(four);
   }
 
   @Test
