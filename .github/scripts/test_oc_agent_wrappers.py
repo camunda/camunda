@@ -528,3 +528,11 @@ def test_agent_git_refuses_an_index_that_holds_a_nested_repository(box):
     assert result.returncode == 1
     assert "nested repository" in result.stderr
     assert head_subject(box) == ""
+
+
+def test_agent_git_refuses_once_the_job_has_closed_the_workspace(box):
+    wrapper = git_repo(box)
+    (box.lock / "git.closed").touch()
+    result = box.run(wrapper, "branch", "--show-current")
+    assert result.returncode == 1
+    assert "refusing to run git" in result.stderr

@@ -73,6 +73,10 @@ if ! { exec 9>>/run/oc-agent/git.lock && flock 9; }; then
   echo "agent-git: cannot take the git lock" >&2
   exit 1
 fi
+if [ -e /run/oc-agent/git.closed ]; then
+  echo "agent-git: the job has read the workspace; refusing to run git" >&2
+  exit 1
+fi
 cd "$repo" || exit 1
 safe_git() {
   env -i HOME=/nonexistent PATH=/usr/bin:/bin LANG=C.UTF-8 \

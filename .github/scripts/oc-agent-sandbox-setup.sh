@@ -151,6 +151,9 @@ sudo find "$repo" -xdev -mindepth 1 \( -path "${repo}/.git" -o -name node_module
   -o -type d -exec setfacl -m "u:oc-claude:rwX,d:u:oc-claude:rwX,d:u:${runner}:rwX" {} + \
   -o -type f -exec setfacl -m u:oc-claude:rwX {} +
 sudo setfacl -m "d:u:oc-claude:rwX,d:u:${runner}:rwX" "$repo"
+# The jobs check after the agent that no node_modules was swapped for another.
+find "$repo" -xdev -path "${repo}/.git" -prune -o -name node_modules -prune -printf '%i %y %p\n' \
+  | LC_ALL=C sort | sudo tee /etc/oc-agent/node-modules >/dev/null
 
 # DNS is refused even on loopback: the local resolver would forward a query,
 # and with it whatever the query name carries.
