@@ -104,22 +104,18 @@ jobs:
           - key: grpc
             label: gRPC
             load-test-load: '--set global.preferRest.enabled=false'
-            load-test-setup-helm-values: '--set elasticsearch.storage.requests=64Gi'
             secondary-storage-type: elasticsearch
           - key: rest
             label: REST
             load-test-load: '--set global.preferRest.enabled=true'
-            load-test-setup-helm-values: '--set elasticsearch.storage.requests=64Gi'
             secondary-storage-type: elasticsearch
           - key: none-grpc
             label: None-gRPC
             load-test-load: '--set global.preferRest.enabled=false'
-            load-test-setup-helm-values: ''
             secondary-storage-type: none
           - key: none-rest
             label: None-REST
             load-test-load: '--set global.preferRest.enabled=true'
-            load-test-setup-helm-values: ''
             secondary-storage-type: none
     uses: ./.github/workflows/stress-load-test.yml
     secrets: inherit
@@ -127,7 +123,6 @@ jobs:
       name: ${{ needs.benchmark-data.outputs.benchmark }}-${{ matrix.variant.key }}
       build-frontend: true
       load-test-load: ${{ matrix.variant.load-test-load }}
-      load-test-setup-helm-values: ${{ matrix.variant.load-test-setup-helm-values }}
       secondary-storage-type: ${{ matrix.variant.secondary-storage-type }}
 
   publish-results:
