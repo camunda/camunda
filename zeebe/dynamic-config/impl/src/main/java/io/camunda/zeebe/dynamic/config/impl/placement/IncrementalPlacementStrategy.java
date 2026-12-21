@@ -102,6 +102,29 @@ final class IncrementalPlacementStrategy {
     return null;
   }
 
+  /**
+   * Returns half the reduction in the sum of squared broker loads when moving {@code share} from a
+   * broker at {@code sourceLoad} to one at {@code destinationLoad}. Since the total load is fixed,
+   * this is proportional to the reduction in load variance.
+   *
+   * <p>Variance is defined through squared loads, but a move changes only the source and
+   * destination loads while keeping their sum constant. Expanding the squares therefore reduces to
+   * this expression, so no separate squared-load calculation is needed.
+   *
+   * <p>The score is {@code old - new} (a reduction), not {@code new - old} (a delta), because the
+   * search maximizes a benefit: a positive gain means the move improves balance, and a non-positive
+   * gain is skipped. Using {@code new - old} would make improving moves negative and require
+   * inverting every comparison.
+   *
+   * <p>See the <a
+   * href="../../../../../../../../../../../docs/share-aware-placement.md#balance-gain-and-variance">balance
+   * gain derivation</a>.
+   */
+  private static double balanceGain(
+      final double sourceLoad, final double destinationLoad, final double share) {
+    return share * (sourceLoad - share - destinationLoad);
+  }
+
   private static boolean isBetterRepairScore(
       final double sourceLoad,
       final double relief,
@@ -280,6 +303,13 @@ final class IncrementalPlacementStrategy {
       return partitions;
     }
 
+    /**
+     * Finds the best single relocation from an over-capacity source broker to the least-loaded
+     * non-host destination, provided the destination can absorb the share without exceeding
+     * capacity. Candidates are ranked by highest source load, then largest overload relief, then
+     * largest balance gain; ties keep the first partition in candidate order. Returns {@code null}
+     * when no move is possible or the evaluation budget is exhausted.
+     */
     private @Nullable Move findBestRepairMove(
         final WorkingState state, final SortedSet<PartitionId> candidatePartitions) {
       sortDestinations(state);
@@ -309,7 +339,7 @@ final class IncrementalPlacementStrategy {
           continue;
         }
         final var relief = Math.min(sourceLoad - capacity, share);
-        final var gain = share * (sourceLoad - share - destinationLoad);
+        final var gain = balanceGain(sourceLoad, destinationLoad, share);
         // Candidate partitions are ordered by PartitionId, so equal scores keep the first one.
         if (best == null
             || isBetterRepairScore(
@@ -348,6 +378,12 @@ final class IncrementalPlacementStrategy {
           capacity, requiredPopulatedBrokers(desired), maxPeakPct, maxVariancePctSq);
     }
 
+    /**
+     * Finds the single relocation with the largest positive balance gain, moving a replica from its
+     * heaviest host to the least-loaded non-host destination. Equal gains prefer the better
+     * destination tie-break; equal gains and destinations keep the first partition in ID order.
+     * Returns {@code null} when no move improves balance or the evaluation budget is exhausted.
+     */
     private @Nullable Move findBestBalanceMove(final WorkingState state) {
       sortDestinations(state);
       Move best = null;
@@ -364,11 +400,10 @@ final class IncrementalPlacementStrategy {
         }
         final var source = state.heaviestHost(hosts);
         final var share = desired.shareOf(partitionId);
-        final var difference = state.loadOf(source) - share - state.loadOf(destination);
-        if (difference <= 0.0) {
+        final var gain = balanceGain(state.loadOf(source), state.loadOf(destination), share);
+        if (gain <= 0.0) {
           continue;
         }
-        final var gain = share * difference;
         // Partitions are scanned in ID order, so equal gain and destination keeps the first one.
         if (best == null
             || gain > bestGain

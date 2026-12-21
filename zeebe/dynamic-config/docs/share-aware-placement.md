@@ -93,10 +93,40 @@ Repair is mandatory. Better balance is optional. For a broker change the planner
 current candidate with a greedy layout built from scratch. This reference is **not a proven optimum**.
 It may exceed capacity for scoring purposes, but a returned target must fit.
 
+### Balance gain and variance
+
 The planner scores a move of share `w` from load `A` to load `B` by `w × (A − B − w)`.
-This is half the reduction in the sum of squared loads. It rewards progress even when several
-brokers tie for the peak. For example, moving 20 units from `[80, 80, 80, 0]` to obtain
-`[60, 80, 80, 20]` improves balance without changing the peak.
+This is not a first-order approximation: it is exactly half the reduction in the sum of squared
+loads.
+
+Moving `w` changes only the source and destination loads:
+
+```text
+old squared loads:  A² + B²
+new squared loads:  (A − w)² + (B + w)² = A² − 2Aw + w² + B² + 2Bw + w²
+new - old = -2Aw + 2w² + 2Bw = 2w(B + w - A) = -2w(A - B - w)
+```
+
+Variance is related to the sum of squared loads by
+
+```text
+variance = (1 / n) × (Σ load_i² − n × mean²)
+```
+
+A move does not change the total load, so the mean is constant. Therefore the change in variance
+is `new − old = −2 × gain / n`, or equivalently a positive gain reduces variance by `2 × gain / n`.
+Maximizing the gain maximizes the reduction in load variance. Because all brokers in a zone share
+the same capacity, this is also the change in utilization variance in percentage points.
+
+The planner reports `old − new` (a reduction), not `new − old` (a delta), because the search
+maximizes a benefit: a positive gain means the move improves balance, and a non-positive gain is
+skipped. Using `new − old` would make improving moves negative and require inverting every
+comparison.
+
+The gain rewards progress even when several brokers tie for the peak. For example, moving 20
+units from `[80, 80, 80, 0]` to obtain `[60, 80, 80, 20]` improves balance without changing the
+peak. The search picks the best positive-gain move at each step, so it improves variance
+monotonically while it runs but does not prove a global variance minimum.
 
 After covering the brokers, stop when **both** metrics are within tolerance. For a reference
 value `r`, the upper limit is `r + max(absolute tolerance, relative tolerance × r)`.
