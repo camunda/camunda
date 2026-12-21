@@ -180,6 +180,83 @@ final class RaftForcedChangeTest {
   }
 
   @Test
+  void shouldForceAsTheReplacementOfAFencedPassiveMember() {
+    // given the passive caller is a new incarnation and the voters have fenced its predecessor
+    final var cluster = startClusterWithPassive(true);
+    final var caller = cluster.passive;
+    onRaftThread(
+        caller,
+        () -> {
+          caller.getContext().getCluster().setLocalIncarnation(7L);
+          return null;
+        });
+    final var target = new ArrayList<>(membersOf(cluster, Type.ACTIVE));
+    target.set(target.size() - 1, member(idOf(caller), Type.PASSIVE, 7L));
+    final var response = reconfigure(cluster.voters.getFirst(), target, List.of(), 2L);
+    final var previous = new FencedMember(idOf(caller), 0L);
+    assertThat(response.fenced()).contains(previous);
+    Awaitility.await()
+        .until(
+            () ->
+                cluster.voters.stream()
+                    .allMatch(voter -> configurationOf(voter).fenced().contains(previous)));
+
+    // when this incarnation sends the forced change
+    final var forced = caller.forceConfigure(target, List.of(previous), 3L);
+
+    // then every voter accepts the caller and the old incarnation remains fenced
+    assertThat(forced).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(caller.getContext().isFenced()).isFalse();
+    cluster.voters.forEach(voter -> assertThat(configurationOf(voter).fenced()).contains(previous));
+  }
+
+  @Test
+  void shouldRejectAnInvalidTargetBeforeTheLeaderStepsDown() {
+    // given a leader, which each target names as its only member
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var before = configurationOf(leader);
+    final var id = idOf(leader);
+
+    // when the target has no voter, a different incarnation, or a fenced voter
+    final var noVoter = leader.forceConfigure(List.of(member(id, Type.PASSIVE, 0)), List.of(), 1);
+    final var wrongLife = leader.forceConfigure(List.of(member(id, Type.ACTIVE, 7)), List.of(), 1);
+    final var fenced =
+        leader.forceConfigure(
+            List.of(member(id, Type.ACTIVE, 0)), List.of(new FencedMember(id, 0)), 1);
+
+    // then none is installed or acknowledged
+    for (final var result : List.of(noVoter, wrongLife, fenced)) {
+      assertThat(result)
+          .failsWithin(Duration.ofSeconds(5))
+          .withThrowableThat()
+          .withRootCauseInstanceOf(IllegalStateException.class);
+    }
+    assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    assertThat(configurationOf(leader)).isSameAs(before);
+  }
+
+  @Test
+  void shouldNotLetAServerWithoutDataForceItselfToBeAVoter() {
+    // given a server that started without data and was not admitted yet
+    final var server = createServer(ID1, true, ID2, ID3);
+    server.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
+    final long incarnation = onRaftThread(server, () -> server.getContext().getLocalIncarnation());
+
+    // when it forces itself as the only voter
+    final var forced =
+        server.forceConfigure(List.of(member(ID1, Type.ACTIVE, incarnation)), List.of(), 1L);
+
+    // then it is rejected, and the server stays inactive without a configuration
+    assertThat(forced)
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableThat()
+        .withRootCauseInstanceOf(IllegalStateException.class);
+    assertThat(server.getRole()).isEqualTo(Role.INACTIVE);
+    assertThat(configurationOf(server)).isNull();
+  }
+
+  @Test
   void shouldRejectHeartbeatsAndVotesFromOutsideTheForcedVoterIncarnations() {
     // given a leader that missed the force and is now passive in the survivors' view
     final var all = startCluster(true, ID1, ID2, ID3);
@@ -309,6 +386,37 @@ final class RaftForcedChangeTest {
   }
 
   @Test
+  void shouldRejectADelayedForceAfterANewerNormalChange() {
+    // given the leader has left a forced configuration and installed a newer membership version
+    final var cluster = startClusterWithPassive(true);
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var caller = cluster.passive;
+    assertThat(caller.forceConfigure(members, List.of(), 2)).succeedsWithin(Duration.ofSeconds(10));
+    final var leader = awaitLeader(cluster.voters);
+    assertThat(reconfigure(leader, members, List.of(), 3).status()).isEqualTo(Status.OK);
+    final var before = configurationOf(leader);
+    final var term = leader.getTerm();
+
+    // when an old force arrives late, even with a higher term
+    final var stale =
+        ForceConfigureRequest.builder()
+            .from(idOf(caller))
+            .withTerm(term + 1)
+            .withIndex(before.index() - 1)
+            .withTime(System.currentTimeMillis())
+            .withMembershipVersion(2)
+            .withNewMembers(new HashSet<>(members))
+            .build();
+    final var answer = protocols.get(idOf(caller)).forceConfigure(idOf(leader), stale).join();
+
+    // then the old request neither steps the leader down nor replaces the configuration
+    assertThat(answer.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    assertThat(leader.getTerm()).isEqualTo(term);
+    assertThat(configurationOf(leader)).isSameAs(before);
+  }
+
+  @Test
   void shouldAcceptARetryOfTheForcedChangeWithTheSameTarget() {
     // given a forced change that completed
     final var cluster = startClusterWithPassive(true);
@@ -355,7 +463,7 @@ final class RaftForcedChangeTest {
         .withThrowableThat()
         .havingRootCause()
         .isInstanceOf(IllegalStateException.class)
-        .withMessageContaining("already in force configuration");
+        .withMessageContaining("A different forced configuration is already in progress");
   }
 
   @Test
@@ -532,6 +640,107 @@ final class RaftForcedChangeTest {
         .extracting(RaftMember::memberId)
         .containsExactly(idOf(leader));
     assertThat(appendEntry(leader)).succeedsWithin(Duration.ofSeconds(10));
+  }
+
+  @Test
+  void shouldForceAMembershipVersionThatIsNewerAsUnsigned() {
+    // given a configuration with membership version Long.MAX_VALUE
+    final var all = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(all);
+    final var members = all.stream().map(server -> member(idOf(server), Type.ACTIVE, 0L)).toList();
+    assertThat(reconfigure(leader, members, List.of(), Long.MAX_VALUE).status())
+        .isEqualTo(Status.OK);
+    Awaitility.await("every member has the membership version")
+        .until(
+            () ->
+                all.stream()
+                    .allMatch(
+                        server -> configurationOf(server).membershipVersion() == Long.MAX_VALUE));
+    // no election, which would leave the forced configuration before it is asserted
+    all.forEach(server -> server.disallowCampaigning().join());
+
+    // when the next version as unsigned, which is negative as signed, is forced
+    final var forced = leader.forceConfigure(members, List.of(), Long.MIN_VALUE);
+
+    // then it is accepted
+    assertThat(forced).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(configurationOf(leader).membershipVersion()).isEqualTo(Long.MIN_VALUE);
+  }
+
+  @Test
+  void shouldRejectATargetThatOmitsTheCaller() {
+    // given a leader of three voters
+    final var all = startCluster(true, ID1, ID2, ID3);
+    final var caller = awaitLeader(all);
+    final var others = all.stream().filter(server -> server != caller).toList();
+    final var before = configurationOf(caller);
+
+    // when it forces a target without itself, which would reject its retries
+    final var target =
+        List.of(
+            member(idOf(others.get(0)), Type.ACTIVE, 0L),
+            member(idOf(others.get(1)), Type.ACTIVE, 0L));
+    final var forced = caller.forceConfigure(target, List.of(), 2L);
+
+    // then it is rejected before anything changes
+    assertThat(forced)
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableThat()
+        .withRootCauseInstanceOf(IllegalStateException.class);
+    assertThat(caller.getRole()).isEqualTo(Role.LEADER);
+    assertThat(configurationOf(caller)).isSameAs(before);
+    others.forEach(other -> assertThat(configurationOf(other).force()).isFalse());
+  }
+
+  @Test
+  void shouldRejectATargetWithTheSameMemberTwice() {
+    // given a leader of three voters
+    final var all = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(all);
+    final var before = configurationOf(leader);
+    final var members = all.stream().map(server -> member(idOf(server), Type.ACTIVE, 0L)).toList();
+
+    // when a target has a member twice, with another type or another incarnation
+    final var otherType = new ArrayList<>(members);
+    otherType.add(member(idOf(leader), Type.PASSIVE, 0L));
+    final var otherIncarnation = new ArrayList<>(members);
+    otherIncarnation.add(member(idOf(leader), Type.ACTIVE, 1L));
+
+    // then both are rejected, and the configuration is unchanged
+    for (final var target : List.of(otherType, otherIncarnation)) {
+      assertThat(leader.forceConfigure(target, List.of(), 2L))
+          .failsWithin(Duration.ofSeconds(5))
+          .withThrowableThat()
+          .withRootCauseInstanceOf(IllegalArgumentException.class);
+    }
+    assertThat(configurationOf(leader)).isSameAs(before);
+  }
+
+  @Test
+  void shouldRejectAForcedChangeOfAFencedCaller() {
+    // given a voter that has been fenced
+    final var all = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(all);
+    final var caller = all.stream().filter(server -> server != leader).findFirst().orElseThrow();
+    final var members = all.stream().map(server -> member(idOf(server), Type.ACTIVE, 0L)).toList();
+    onRaftThread(
+        caller,
+        () -> {
+          caller.getContext().onFenced("fenced by the test");
+          return null;
+        });
+    final var before = configurationOf(caller);
+
+    // when it forces a configuration
+    final var forced = caller.forceConfigure(members, List.of(), 2L);
+
+    // then it is rejected, and neither it nor the others install it
+    assertThat(forced)
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableThat()
+        .withRootCauseInstanceOf(IllegalStateException.class);
+    assertThat(configurationOf(caller)).isSameAs(before);
+    all.forEach(server -> assertThat(configurationOf(server).force()).isFalse());
   }
 
   /** Three voters and a passive member: the leader first, then the other voters ordered by id. */

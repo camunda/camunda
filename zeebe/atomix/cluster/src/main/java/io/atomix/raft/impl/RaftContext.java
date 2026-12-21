@@ -441,6 +441,14 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     if (nonVoter != null) {
       return Either.left(nonVoter);
     }
+    if (isSystemPartition() && request instanceof final ForceConfigureRequest force) {
+      final var invalid =
+          ReconfigurationHelper.validateForcedTarget(
+              this, force.newMembers(), force.fenced(), force.membershipVersion());
+      if (invalid != null) {
+        return Either.left(new RaftError(RaftError.Type.CONFIGURATION_ERROR, invalid));
+      }
+    }
     return role.shouldAcceptRequest(request);
   }
 
