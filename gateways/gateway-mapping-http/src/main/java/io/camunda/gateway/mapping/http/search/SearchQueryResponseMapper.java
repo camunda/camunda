@@ -21,6 +21,9 @@ import io.camunda.gateway.protocol.model.AgentDefinitionSearchQueryResult;
 import io.camunda.gateway.protocol.model.AgentDefinitionTypeEnum;
 import io.camunda.gateway.protocol.model.AgentInstanceDefinitionResult;
 import io.camunda.gateway.protocol.model.AgentInstanceDocumentContent;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentDeliveryEnum;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentEntry;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentHandle;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryCommitStatusEnum;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryItemMetrics;
 import io.camunda.gateway.protocol.model.AgentInstanceHistoryItemResult;
@@ -2520,6 +2523,8 @@ public final class SearchQueryResponseMapper {
               .documentReference(
                   toDocumentReference(
                       requireNonNull(item.documentReference(), "documentReference")))
+              .handle(toDocumentHandle(item.handle()))
+              .delivery(toDocumentDelivery(item.delivery()))
               .build();
       case OBJECT ->
           AgentInstanceObjectContent.Builder.create()
@@ -2527,6 +2532,32 @@ public final class SearchQueryResponseMapper {
               .object(item.object())
               .build();
     };
+  }
+
+  /** A document stored without a delivery was written before the delivery existed: content. */
+  private static AgentInstanceDocumentDeliveryEnum toDocumentDelivery(final String delivery) {
+    return delivery == null || delivery.isEmpty()
+        ? AgentInstanceDocumentDeliveryEnum.CONTENT
+        : AgentInstanceDocumentDeliveryEnum.fromValue(delivery);
+  }
+
+  /** The stored handle holds exactly its type and id; anything else is no handle. */
+  private static AgentInstanceDocumentHandle toDocumentHandle(final Map<String, Object> handle) {
+    if (handle == null
+        || !(handle.get("type") instanceof final String type)
+        || !(handle.get("id") instanceof final String id)) {
+      return null;
+    }
+    return AgentInstanceDocumentHandle.Builder.create().type(type).id(id).build();
+  }
+
+  private static AgentInstanceDocumentEntry toAgentInstanceDocumentEntry(
+      final AgentInstanceHistoryEntity.DocumentEntry entry) {
+    return AgentInstanceDocumentEntry.Builder.create()
+        .handle(toDocumentHandle(entry.handle()))
+        .documentReference(
+            toDocumentReference(requireNonNull(entry.documentReference(), "documentReference")))
+        .build();
   }
 
   private static io.camunda.gateway.protocol.model.DocumentReference toDocumentReference(
@@ -2560,6 +2591,10 @@ public final class SearchQueryResponseMapper {
         .toolName(call.toolName())
         .elementId(call.elementId())
         .arguments(call.arguments())
+        .argumentDocuments(
+            call.argumentDocuments().stream()
+                .map(SearchQueryResponseMapper::toAgentInstanceDocumentEntry)
+                .toList())
         .build();
   }
 

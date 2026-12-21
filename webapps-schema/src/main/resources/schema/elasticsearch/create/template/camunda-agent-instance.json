@@ -124,6 +124,15 @@
           "object": {
             "type": "object",
             "enabled": false
+          },
+          "handle": {
+            "type": "object",
+            "enabled": false
+          },
+          "delivery": {
+            "type": "keyword",
+            "index": false,
+            "doc_values": false
           }
         }
       },

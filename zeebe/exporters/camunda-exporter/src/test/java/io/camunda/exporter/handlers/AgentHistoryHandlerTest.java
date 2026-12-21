@@ -11,6 +11,7 @@ import static io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplat
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -36,6 +37,7 @@ import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AgentHistoryIntent;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryDocumentEntryValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryEmbeddedToolCallValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryMessageContentValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryMetricsValue;
@@ -841,6 +843,142 @@ final class AgentHistoryHandlerTest {
     assertThat(metaEntity.fileName()).isEqualTo("report.pdf");
     assertThat(metaEntity.processDefinitionId()).isEqualTo("my-process");
     assertThat(metaEntity.customProperties()).isEqualTo(Map.of("source", "upload"));
+  }
+
+  @Test
+  void shouldStoreHandleAndDeliveryOnTheDocumentBlocks() {
+    // given — one document block with a handle and a delivery, one without either
+    final var handle =
+        Map.<String, Object>of(
+            "type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99");
+    final var withHandle = documentBlock("doc-1", handle, "REFERENCE");
+    final var withoutHandle = documentBlock("doc-2", null, "");
+    final var record = createdRecord(List.of(withHandle, withoutHandle), List.of());
+    final var entity = new AgentHistoryEntity().setId("1");
+
+    // when
+    underTest.updateEntity(record, entity);
+
+    // then — the fields are kept as sent; an empty handle and an empty delivery are stored as
+    // absent
+    assertThat(entity.getContent())
+        .extracting(
+            c -> c.documentReference().documentId(),
+            AgentHistoryContentValue::handle,
+            AgentHistoryContentValue::delivery)
+        .containsExactly(tuple("doc-1", handle, "REFERENCE"), tuple("doc-2", null, null));
+  }
+
+  @Test
+  void shouldStoreArgumentDocumentsOnTheToolCalls() {
+    // given
+    final var handle =
+        Map.<String, Object>of(
+            "type", "camunda.agenticai.documentHandle", "id", "doc_5a7d3c1e9b02");
+    final var argumentDocument =
+        ImmutableAgentHistoryDocumentEntryValue.builder()
+            .withHandle(handle)
+            .withDocumentReference(documentReference("doc-9"))
+            .build();
+    final var withDocuments =
+        ImmutableAgentHistoryEmbeddedToolCallValue.builder()
+            .withToolCallId("call-1")
+            .withToolName("read")
+            .withElementId("readElement")
+            .withArguments(Map.of("document", "doc_5a7d3c1e9b02"))
+            .withArgumentDocuments(List.of(argumentDocument))
+            .build();
+    final var withoutDocuments =
+        ImmutableAgentHistoryEmbeddedToolCallValue.builder()
+            .withToolCallId("call-2")
+            .withToolName("search")
+            .withElementId("searchElement")
+            .build();
+    final var record = createdRecord(List.of(), List.of(withDocuments, withoutDocuments));
+    final var entity = new AgentHistoryEntity().setId("1");
+
+    // when
+    underTest.updateEntity(record, entity);
+
+    // then — a tool call without documents has none
+    assertThat(entity.getToolCalls()).hasSize(2);
+    final var first = entity.getToolCalls().get(0);
+    assertThat(first.toolCallId()).isEqualTo("call-1");
+    assertThat(first.arguments()).isEqualTo(Map.of("document", "doc_5a7d3c1e9b02"));
+    assertThat(first.argumentDocuments())
+        .singleElement()
+        .satisfies(
+            d -> {
+              assertThat(d.handle()).isEqualTo(handle);
+              assertThat(d.documentReference().documentId()).isEqualTo("doc-9");
+            });
+    assertThat(entity.getToolCalls().get(1).argumentDocuments()).isNull();
+  }
+
+  @Test
+  void shouldStoreAnArgumentDocumentWithoutHandleAsAbsentHandle() {
+    // given
+    final var argumentDocument =
+        ImmutableAgentHistoryDocumentEntryValue.builder()
+            .withDocumentReference(documentReference("doc-9"))
+            .build();
+    final var toolCall =
+        ImmutableAgentHistoryEmbeddedToolCallValue.builder()
+            .withToolCallId("call-1")
+            .withToolName("read")
+            .withArgumentDocuments(List.of(argumentDocument))
+            .build();
+    final var record = createdRecord(List.of(), List.of(toolCall));
+    final var entity = new AgentHistoryEntity().setId("1");
+
+    // when
+    underTest.updateEntity(record, entity);
+
+    // then
+    assertThat(entity.getToolCalls().get(0).argumentDocuments())
+        .singleElement()
+        .satisfies(
+            d -> {
+              assertThat(d.handle()).isNull();
+              assertThat(d.documentReference().documentId()).isEqualTo("doc-9");
+            });
+  }
+
+  private Record<AgentHistoryRecordValue> createdRecord(
+      final List<ImmutableAgentHistoryMessageContentValue> content,
+      final List<ImmutableAgentHistoryEmbeddedToolCallValue> toolCalls) {
+    final var recordValue =
+        ImmutableAgentHistoryRecordValue.builder()
+            .from(buildMinimalRecordValue(1L, 1))
+            .withContent(content)
+            .withToolCalls(toolCalls)
+            .build();
+    return factory.generateRecord(
+        ValueType.AGENT_HISTORY,
+        r -> r.withIntent(AgentHistoryIntent.CREATED).withValue(recordValue));
+  }
+
+  private static ImmutableAgentHistoryMessageContentValue documentBlock(
+      final String documentId, final Map<String, Object> handle, final String delivery) {
+    final var builder =
+        ImmutableAgentHistoryMessageContentValue.builder()
+            .withContentType(
+                io.camunda.zeebe.protocol.record.value.AgentHistoryContentType.DOCUMENT)
+            .withDocumentReference(documentReference(documentId))
+            .withDelivery(delivery);
+    if (handle != null) {
+      builder.withHandle(handle);
+    }
+    return builder.build();
+  }
+
+  private static ImmutableDocumentReferenceValue documentReference(final String documentId) {
+    return ImmutableDocumentReferenceValue.builder()
+        .withDocumentId(documentId)
+        .withStoreId("store-1")
+        .withContentHash("abc123")
+        .withMetadata(ImmutableDocumentReferenceMetadataValue.builder().build())
+        .build();
   }
 
   @Test

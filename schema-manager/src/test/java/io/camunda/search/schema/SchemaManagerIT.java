@@ -544,6 +544,55 @@ public class SchemaManagerIT {
   }
 
   @TestTemplate
+  void shouldAddDocumentFieldsToExistingAgentHistoryIndex(
+      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
+      throws IOException {
+    // given - an agent history index of a release before the handle and the delivery of document
+    // content and the argument documents of tool calls
+    config.schemaManager().setCreateSchema(true);
+    final var agentHistory =
+        createTestTemplateDescriptor(
+            "agent_history", "/mappings-agent-history-before-document-delivery.json");
+    final var schemaManager =
+        new SchemaManager(
+            getSearchEngineClient(config),
+            Set.of(metadataIndex),
+            Set.of(agentHistory),
+            config,
+            objectMapper);
+
+    startupWithRetry(schemaManager, config);
+
+    // when - the descriptor's mapping adds handle and delivery inside content and systemPrompt and
+    // argumentDocuments inside toolCalls
+    final var newMappingsFile = "/schema/elasticsearch/create/template/camunda-agent-history.json";
+    agentHistory.setMappingsClasspathFilename(newMappingsFile);
+
+    startupWithRetry(schemaManager, config);
+
+    // then - the existing index and the template got the new fields, without data migration
+    final var updatedIndex =
+        searchClientAdapter.getIndexAsNode(agentHistory.getFullQualifiedName());
+    assertThat(mappingsMatch(updatedIndex.get("mappings"), newMappingsFile)).isTrue();
+    for (final var parent : List.of("content", "systemPrompt")) {
+      final var properties = "/mappings/properties/" + parent + "/properties";
+      assertThat(updatedIndex.at(properties + "/handle/type").asText()).isEqualTo("object");
+      assertThat(updatedIndex.at(properties + "/handle/enabled").asBoolean(true)).isFalse();
+      assertThat(updatedIndex.at(properties + "/delivery/type").asText()).isEqualTo("keyword");
+    }
+    assertThat(
+            updatedIndex
+                .at("/mappings/properties/toolCalls/properties/argumentDocuments/type")
+                .asText())
+        .isEqualTo("object");
+    final var updatedTemplate =
+        searchClientAdapter.getIndexTemplateAsNode(agentHistory.getTemplateName());
+    assertThat(
+            mappingsMatch(updatedTemplate.at("/index_template/template/mappings"), newMappingsFile))
+        .isTrue();
+  }
+
+  @TestTemplate
   void shouldUpdateSettingsForIndexTemplatesButNotUpdateIndexSettingsWhenSchemaChanges(
       final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
       throws IOException {

@@ -716,6 +716,30 @@ public class IndexSchemaValidatorTest {
                         .build())));
   }
 
+  @Test
+  void shouldCollectTheDocumentFieldsOfTheAgentHistoryMappingAsNewFields() throws IOException {
+    // given - an agent history index created before the handle and the delivery of document
+    // content and the argument documents of tool calls
+    final var index =
+        createTestIndexDescriptor(
+            "agent_history", "/schema/elasticsearch/create/template/camunda-agent-history.json");
+    final var currentIndices =
+        Map.of(
+            index.getFullQualifiedName(),
+            jsonToIndexMappingProperties(
+                "/mappings-agent-history-before-document-delivery.json",
+                index.getFullQualifiedName()));
+
+    // when
+    final var difference = VALIDATOR.validateIndexMappings(currentIndices, Set.of(index), Map.of());
+
+    // then - the three object properties that gained sub-properties are put as new fields
+    assertThat(difference).containsOnlyKeys(index);
+    assertThat(difference.get(index))
+        .extracting(IndexMappingProperty::name)
+        .containsExactlyInAnyOrder("content", "toolCalls", "systemPrompt");
+  }
+
   @SuppressWarnings("unchecked")
   private IndexMapping jsonToIndexMappingProperties(
       final String mappingsFileName, final String indexName) throws IOException {

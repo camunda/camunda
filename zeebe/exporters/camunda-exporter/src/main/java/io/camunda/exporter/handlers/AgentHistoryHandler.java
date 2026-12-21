@@ -190,7 +190,8 @@ public class AgentHistoryHandler
                     t.getToolCallId(),
                     t.getToolName(),
                     ExporterUtil.emptyToNull(t.getElementId()),
-                    t.getArguments()))
+                    t.getArguments(),
+                    AgentContentMapper.mapArgumentDocuments(t.getArgumentDocuments())))
         .toList();
   }
 

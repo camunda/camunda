@@ -16,12 +16,14 @@ import io.camunda.exporter.rdbms.utils.DateUtil;
 import io.camunda.exporter.rdbms.utils.ExportUtil;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.AgentInstanceHistoryCommitStatus;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.AgentInstanceHistoryRole;
+import io.camunda.search.entities.AgentInstanceHistoryEntity.DocumentEntry;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.Tool;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.ToolCall;
 import io.camunda.search.entities.ContentItem;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.AgentHistoryIntent;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue;
+import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue.AgentHistoryDocumentEntryValue;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue.AgentHistoryEmbeddedToolCallValue;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue.AgentHistoryMessageContentValue;
 import io.camunda.zeebe.protocol.record.value.AgentInstanceRecordValue.AgentInstanceLimitsValue;
@@ -175,7 +177,19 @@ public class AgentHistoryExportHandler implements RdbmsExportHandler<AgentHistor
                     t.getToolCallId(),
                     t.getToolName(),
                     ExportUtil.emptyToNull(t.getElementId()),
-                    t.getArguments()))
+                    t.getArguments(),
+                    mapArgumentDocuments(t.getArgumentDocuments())))
+        .toList();
+  }
+
+  private static List<DocumentEntry> mapArgumentDocuments(
+      final List<? extends AgentHistoryDocumentEntryValue> entries) {
+    return entries.stream()
+        .map(
+            e ->
+                new DocumentEntry(
+                    e.getHandle() == null || e.getHandle().isEmpty() ? null : e.getHandle(),
+                    AgentContentMapper.mapDocumentReference(e.getDocumentReference())))
         .toList();
   }
 }

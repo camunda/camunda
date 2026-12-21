@@ -11,11 +11,13 @@ import io.camunda.search.clients.transformers.ServiceTransformer;
 import io.camunda.search.entities.AgentInstanceHistoryEntity;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.AgentInstanceHistoryCommitStatus;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.AgentInstanceHistoryRole;
+import io.camunda.search.entities.AgentInstanceHistoryEntity.DocumentEntry;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.Limits;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.Metrics;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.Tool;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.ToolCall;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity;
+import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity.AgentHistoryDocumentEntry;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity.AgentHistoryEmbeddedToolCallValue;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity.AgentHistoryLimitsValue;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity.AgentHistoryToolValue;
@@ -83,7 +85,27 @@ public class AgentHistoryEntityTransformer
       return List.of();
     }
     return toolCalls.stream()
-        .map(t -> new ToolCall(t.toolCallId(), t.toolName(), t.elementId(), t.arguments()))
+        .map(
+            t ->
+                new ToolCall(
+                    t.toolCallId(),
+                    t.toolName(),
+                    t.elementId(),
+                    t.arguments(),
+                    toArgumentDocuments(t.argumentDocuments())))
+        .toList();
+  }
+
+  private static List<DocumentEntry> toArgumentDocuments(
+      final List<AgentHistoryDocumentEntry> argumentDocuments) {
+    if (argumentDocuments == null) {
+      return List.of();
+    }
+    return argumentDocuments.stream()
+        .map(
+            d ->
+                new DocumentEntry(
+                    d.handle(), AgentContentTransformer.toDocumentReference(d.documentReference())))
         .toList();
   }
 

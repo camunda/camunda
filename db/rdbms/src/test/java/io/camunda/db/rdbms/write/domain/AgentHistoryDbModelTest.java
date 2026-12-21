@@ -9,6 +9,7 @@ package io.camunda.db.rdbms.write.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.search.entities.AgentInstanceHistoryEntity.DocumentEntry;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.Tool;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.ToolCall;
 import io.camunda.search.entities.ContentItem;
@@ -129,6 +130,85 @@ class AgentHistoryDbModelTest {
         .as("content must not be null — OffsetDateTime serialization requires JavaTimeModule")
         .isNotNull();
     assertThat(model.content()).contains("expiresAt");
+  }
+
+  @Test
+  void shouldRoundTripDocumentHandleAndDeliveryThroughJson() {
+    // given
+    final var metadata =
+        new DocumentMetadata("application/pdf", "report.pdf", null, 1024L, null, null, Map.of());
+    final var docRef = new DocumentReference("store-1", "doc-1", null, metadata);
+    final var handle =
+        Map.<String, Object>of(
+            "type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99");
+    final var item = new ContentItem(ContentType.DOCUMENT, null, docRef, null, handle, "REFERENCE");
+
+    // when — the model is written, then hydrated from its JSON form like a row from the DB
+    final var written = new AgentHistoryDbModel.Builder().contentItems(List.of(item)).build();
+    final var hydrated =
+        new AgentHistoryDbModel.Builder(written.content(), null, null, null).build();
+
+    // then
+    assertThat(hydrated.contentItems()).containsExactly(item);
+  }
+
+  @Test
+  void shouldRoundTripArgumentDocumentsOfToolCallsThroughJson() {
+    // given
+    final var metadata =
+        new DocumentMetadata("application/pdf", "report.pdf", null, 1024L, null, null, Map.of());
+    final var docRef = new DocumentReference("store-1", "doc-1", null, metadata);
+    final var handle =
+        Map.<String, Object>of(
+            "type", "camunda.agenticai.documentHandle", "id", "doc_5a7d3c1e9b02");
+    final var toolCall =
+        new ToolCall(
+            "call-1",
+            "read",
+            "readElement",
+            Map.of("document", "doc_5a7d3c1e9b02"),
+            List.of(new DocumentEntry(handle, docRef)));
+
+    // when — the model is written, then hydrated from its JSON form like a row from the DB
+    final var written = new AgentHistoryDbModel.Builder().toolCallValues(List.of(toolCall)).build();
+    final var hydrated =
+        new AgentHistoryDbModel.Builder(null, written.toolCalls(), null, null).build();
+
+    // then
+    assertThat(hydrated.toolCallValues()).containsExactly(toolCall);
+  }
+
+  @Test
+  void shouldDeserializeToolCallStoredWithoutArgumentDocuments() {
+    // given — a row written before argument documents existed
+    final var json =
+        "[{\"toolCallId\":\"call-1\",\"toolName\":\"read\",\"elementId\":null,"
+            + "\"arguments\":{}}]";
+
+    // when
+    final var toolCall =
+        new AgentHistoryDbModel.Builder(null, json, null, null).build().toolCallValues().getFirst();
+
+    // then
+    assertThat(toolCall.argumentDocuments()).isEmpty();
+  }
+
+  @Test
+  void shouldDeserializeDocumentContentStoredWithoutHandleAndDelivery() {
+    // given — a row written before handle and delivery existed
+    final var json =
+        "[{\"contentType\":\"DOCUMENT\",\"documentReference\":{\"storeId\":\"s\","
+            + "\"documentId\":\"d\",\"contentHash\":null,\"metadata\":{\"contentType\":\"a/b\","
+            + "\"fileName\":\"f\",\"expiresAt\":null,\"size\":1,\"processDefinitionId\":null,"
+            + "\"processInstanceKey\":null,\"customProperties\":{}}}}]";
+
+    // when
+    final var item =
+        new AgentHistoryDbModel.Builder(json, null, null, null).build().contentItems().getFirst();
+
+    // then
+    assertThat(item.handle()).isNull();
+    assertThat(item.delivery()).isNull();
   }
 
   @Test
