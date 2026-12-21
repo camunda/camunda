@@ -1181,6 +1181,9 @@ def test_lex_state_reads_regex_literals_and_division():
     assert scanner.lex_state("x = (a) / 2; /* c */ y", "code") == "code"
     assert scanner.lex_state("if (/`/.test(s)) {", "code") == "code"
     assert scanner.lex_state("const r = /a\\/*b/; /* open", "code") == "comment"
+    assert scanner.lex_state("if (on) /[/*]/.test(s);", "code") == "unknown"
+    assert scanner.lex_state("x = 1;", "unknown") == "unknown"
+    assert scanner.lex_state("if (on) /ab/.test(s); /* c", "code") == "comment"
 
 
 def test_a_member_access_left_open_after_an_added_regex_is_refused(tmp_path):
@@ -1189,6 +1192,34 @@ def test_a_member_access_left_open_after_an_added_regex_is_refused(tmp_path):
         "@@ -2,2 +2,2 @@\n"
         "-noop();\n"
         "+const m = /(\\/*)/; test.\n"
+        " skip('t', () => {});\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+def test_an_edited_comment_line_does_not_hide_added_code_after_its_unchanged_close(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(
+        "/**\n * old\n */\nnoop();\nskip('t', () => {});\n", encoding="utf-8")
+    body = (
+        "@@ -2,4 +2,4 @@\n"
+        "- * old\n"
+        "+ * new\n"
+        "  */\n"
+        "-noop();\n"
+        "+test.\n"
+        " skip('t', () => {});\n"
+    )
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+def test_a_member_access_left_open_after_a_regex_after_a_control_flow_paren_is_refused(tmp_path):
+    root = _regex_target(tmp_path, "if (enabled) /[/*]/.test(value);")
+    body = (
+        "@@ -2,2 +2,2 @@\n"
+        "-noop();\n"
+        "+test.\n"
         " skip('t', () => {});\n"
     )
     assert scan_with_root(tmp_path, root, body) == 1

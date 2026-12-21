@@ -975,6 +975,9 @@ def strip_comments(text):
             start = text.rfind("\n", 0, i) + 1
             end = text.find("\n", i)
             line = text[start:n if end < 0 else end]
+            if regex_ambiguous(line, i - start):
+                # Keeping every comment can only show more to the checks.
+                return text
             if regex_allowed(line, i - start) and regex_end(line, i - start) > 0:
                 j = start + regex_end(line, i - start)
                 out.append(text[i:j])
@@ -1078,6 +1081,10 @@ def added_runs(patch):
         # unchanged line adds nothing to it: neither ends a run of added text.
         if in_hunk and (line.startswith("-") or (
                 line.startswith(" ") and not strip_comments(context).strip())):
+            # The run keeps the unchanged text, so a */ on it still closes a
+            # comment the run opened.
+            if cur and line.startswith(" "):
+                cur.append(line[1:])
             continue
         if in_hunk and line.startswith(" "):
             prev_context = context
@@ -1137,6 +1144,17 @@ def regex_end(line, i):
     return -1
 
 
+def regex_ambiguous(line, i):
+    """Whether a "/" at line[i], in code, could start either a regex literal
+    or a division, as after ")" in if (x) /[/*]/.test(s) against (a) / b, and
+    the two readings lex the rest of the line differently."""
+    before = line[:i].rstrip()
+    if before and before[-1] not in ")}":
+        return False
+    end = regex_end(line, i)
+    return end > 0 and any(t in line[i + 1:end - 1] for t in ("/*", "//", "'", '"', "`"))
+
+
 def regex_allowed(line, i):
     """Whether a "/" at line[i], in code, starts a regex literal."""
     before = line[:i].rstrip()
@@ -1149,11 +1167,14 @@ def regex_allowed(line, i):
 
 
 def lex_state(line, state):
-    """The lexer state after one line: "code", "comment" (inside /* */) or
-    "template" (inside a template literal). Strings and regex literals close
-    on their line."""
+    """The lexer state after one line: "code", "comment" (inside /* */),
+    "template" (inside a template literal) or "unknown", from a "/" that
+    regex_ambiguous() cannot read on, to the end of the file. Strings and
+    regex literals close on their line."""
     i, n = 0, len(line)
     while i < n:
+        if state == "unknown":
+            return state
         if state == "comment":
             j = line.find("*/", i)
             if j < 0:
@@ -1170,6 +1191,8 @@ def lex_state(line, state):
             return state
         elif line.startswith("/*", i):
             state, i = "comment", i + 2
+        elif line[i] == "/" and regex_ambiguous(line, i):
+            return "unknown"
         elif line[i] == "/" and regex_allowed(line, i) and regex_end(line, i) > 0:
             i = regex_end(line, i)
         elif line[i] == "`":
@@ -1195,7 +1218,7 @@ def context_state_changed(patch):
         elif line.startswith("@@ "):
             in_hunk, old, new = True, "code", "code"
         elif in_hunk and line[:1] == " ":
-            if old != new:
+            if old != new or "unknown" in (old, new):
                 return True
             old = new = lex_state(line[1:], old)
         elif in_hunk and line[:1] == "-":
