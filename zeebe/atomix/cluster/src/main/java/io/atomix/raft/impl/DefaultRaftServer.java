@@ -165,7 +165,9 @@ public class DefaultRaftServer implements RaftServer {
       return running;
     }
     if (stopped) {
-      return CompletableFuture.completedFuture(null);
+      // another caller can have installed the shutdown after the read above
+      final var installed = shutdownFutureRef.get();
+      return installed != null ? installed : CompletableFuture.completedFuture(null);
     }
 
     // one shutdown for every caller: closing the context closes its thread, which drops a second
