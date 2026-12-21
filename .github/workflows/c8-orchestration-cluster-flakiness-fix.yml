@@ -804,6 +804,14 @@ jobs:
     outputs:
       wrap-token: ${{ steps.wrap.outputs.wrap-token }}
     steps:
+      # The wrap token stays unmasked so it can cross to the agent job, and step
+      # debug logging would print it in this public log, still redeemable.
+      - name: Refuse to wrap with debug logging on
+        if: runner.debug == '1'
+        run: |
+          echo "::error::re-run without debug logging: it would print the agent's wrap token"
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -976,6 +984,14 @@ jobs:
     outputs:
       wrap-token: ${{ steps.wrap.outputs.wrap-token }}
     steps:
+      # The wrap token stays unmasked so it can cross to the agent job, and step
+      # debug logging would print it in this public log, still redeemable.
+      - name: Refuse to wrap with debug logging on
+        if: runner.debug == '1'
+        run: |
+          echo "::error::re-run without debug logging: it would print the agent's wrap token"
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
