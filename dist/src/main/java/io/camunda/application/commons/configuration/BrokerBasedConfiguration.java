@@ -19,6 +19,7 @@ import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.clustering.ClusterConfigFactory;
+import io.camunda.zeebe.clusterbehavior.members.MemberType;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.gateway.RestApiCompositeFilter;
 import io.camunda.zeebe.gateway.impl.configuration.FilterCfg;
@@ -106,6 +107,11 @@ public class BrokerBasedConfiguration {
   @Bean
   public ActorPoolSizing actorPoolSizing(final ResolvedDataDirectory resolvedDataDirectory) {
     return new ActorPoolSizing(properties, resolvedDataDirectory, partitionCountPerTenant());
+  }
+
+  @Bean
+  public MemberType memberType() {
+    return MemberType.BROKER;
   }
 
   @Bean

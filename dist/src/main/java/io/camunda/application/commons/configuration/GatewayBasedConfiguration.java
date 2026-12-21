@@ -19,6 +19,7 @@ import io.camunda.application.commons.broker.client.BrokerClientConfiguration.Br
 import io.camunda.application.commons.condition.ConditionalOnAnyHttpGatewayEnabled;
 import io.camunda.application.commons.job.HttpJobHandlerConfiguration.ActivateJobHandlerConfiguration;
 import io.camunda.configuration.beans.GatewayBasedProperties;
+import io.camunda.zeebe.clusterbehavior.members.MemberType;
 import io.camunda.zeebe.gateway.RestApiCompositeFilter;
 import io.camunda.zeebe.gateway.impl.configuration.ClusterCfg;
 import io.camunda.zeebe.gateway.impl.configuration.FilterCfg;
@@ -104,6 +105,11 @@ public final class GatewayBasedConfiguration {
   @Bean
   public BrokerClientCfg brokerClientConfig() {
     return new BrokerClientCfg(properties.getCluster().getRequestTimeout());
+  }
+
+  @Bean
+  public MemberType memberType() {
+    return MemberType.GATEWAY;
   }
 
   @Bean

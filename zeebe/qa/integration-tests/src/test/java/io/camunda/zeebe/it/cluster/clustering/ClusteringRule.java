@@ -551,7 +551,8 @@ public class ClusteringRule extends ExternalResource {
             .scheduler();
 
     final var clusterConfiguration =
-        new AtomixClusterConfiguration(clusterConfig, config.schedulerIdentity(), meterRegistry);
+        new AtomixClusterConfiguration(
+            clusterConfig, config.schedulerIdentity(), meterRegistry, config.memberType());
     final var atomixCluster = clusterConfiguration.clusterAndGossiper().cluster();
     atomixCluster.start().join();
 

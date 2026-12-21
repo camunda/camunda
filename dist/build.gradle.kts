@@ -440,6 +440,8 @@ dependencies {
   implementation(project(":zeebe-cluster-config-impl"))
   implementation(project(":zeebe-cluster-gossip-api"))
   implementation(project(":zeebe-cluster-gossip-swim"))
+  implementation(project(":zeebe-cluster-behavior-api"))
+  implementation(project(":zeebe-cluster-behavior-impl"))
   implementation(project(":camunda-client-java"))
   implementation(project(":webapp-server"))
   implementation(project(":identity-webjar"))

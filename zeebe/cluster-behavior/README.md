@@ -16,9 +16,12 @@ together with the behavior version.
 Consumers, such as the engine, depend on `api/`. Whatever stores or sends a cluster behavior also
 depends on `encoding/`. Every member, broker or not, depends on `impl/`, because it must call
 `MemberGossip.publish` before it starts the cluster, so that the other members never see it without
-its type and supported set. Only the broker creates the tracker. It does so in
-`ClusterBehaviorTrackerStep`, with the file in the broker's data directory next to the cluster
-topology file, and hands it to the engine of each partition through `EngineDependencies`.
+its type and supported set. `AtomixClusterConfiguration` in `dist` does this for every process that
+Spring starts: it publishes `BROKER` with the `broker` profile and `GATEWAY` without it. Brokers that
+tests build without Spring, such as those of `EmbeddedBrokerRule`, publish nothing. Only the broker
+creates the tracker. It does so in `ClusterBehaviorTrackerStep`, with the file in the broker's data
+directory next to the cluster topology file, and hands it to the engine of each partition through
+`EngineDependencies`.
 
 The test-jar of `api/` holds `InMemoryClusterMembers`, a `ClusterMembers` whose members a test sets.
 Tests of the coordinator use it, through the `tests` classifier in Maven and
