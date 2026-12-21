@@ -39,15 +39,15 @@ import org.slf4j.event.Level;
  * Until it works, {@link #client()} reports the store unavailable.
  *
  * <p>A token Vault says is renewable is renewed after about two thirds of the TTL Vault gave, as
- * counted here, not by Vault's clock, less the time its answer took to arrive, and never sooner
- * than the shortest wait: for a TTL under about a second and a half that is at or after its end.
- * Whether a renewal's answer calls the token renewable is not looked at. If renewing fails, or its
- * answer holds no TTL, the store signs in again as above. Until that works the old client stays
- * published, even if its token is dead; once it works, the old token lives on until its TTL. A
- * token that is not renewable is replaced by signing in again at that point; one that never expires
- * is left alone. Signing in again at the maximum lifetime or after a revocation is
- * camunda/camunda#71202. A token given with the token method is never renewed: once it expires,
- * calls with it fail.
+ * counted here, not by Vault's clock, less the time its answer took to arrive (at once if that is
+ * more), and never sooner than the shortest wait after a prompt answer: for a TTL under about a
+ * second and a half that is at or after its end. Whether a renewal's answer calls the token
+ * renewable is not looked at. If renewing fails, or its answer holds no TTL, the store signs in
+ * again as above. Until that works the old client stays published, even if its token is dead; once
+ * it works, the old token lives on until its TTL. A token that is not renewable is replaced by
+ * signing in again at that point; one that never expires is left alone. Signing in again at the
+ * maximum lifetime or after a revocation is camunda/camunda#71202. A token given with the token
+ * method is never renewed: once it expires, calls with it fail.
  *
  * <p>Every refused AppRole sign-in counts towards Vault's lockout of the role, which then refuses
  * the right secret_id too, on every node. So a refused secret_id is sent again only after 15
@@ -203,12 +203,14 @@ final class HashiCorpVaultSession implements AutoCloseable {
    * When to renew a token with the given TTL: after two thirds of it, spread by up to 20% either
    * way, and never sooner than {@code min}, so that a token near its end is not renewed in a loop.
    * The TTL runs in Vault from the moment it answers, so the {@code elapsed} time that the call
-   * took to come back is already gone from it.
+   * took to come back is already gone from it: it is taken off the wait, down to none at all when
+   * that is what is left, as {@code min} is there to pace a loop and a slow call paces itself.
    */
   static Duration renewalDelay(
       final Duration lease, final Duration min, final double unit, final Duration elapsed) {
-    final var wait = withJitter(lease.multipliedBy(2).dividedBy(3), unit).minus(elapsed);
-    return wait.compareTo(min) < 0 ? min : wait;
+    final var wait = withJitter(lease.multipliedBy(2).dividedBy(3), unit);
+    final var due = wait.compareTo(min) < 0 ? min : wait;
+    return due.compareTo(elapsed) <= 0 ? Duration.ZERO : due.minus(elapsed);
   }
 
   private void attempt() {

@@ -994,11 +994,16 @@ final class HashiCorpVaultSessionTest {
         .isBetween(Duration.ofMillis(23900), Duration.ofSeconds(24));
     assertThat(HashiCorpVaultSession.renewalDelay(Duration.ofSeconds(1), one, 0.5, Duration.ZERO))
         .isEqualTo(one);
-    // the time the call took is already gone from the TTL, and what is overdue is not waited for
+    // the time the call took is already gone from the TTL, and what is overdue is not waited for,
+    // not even for the shortest wait
     assertThat(HashiCorpVaultSession.renewalDelay(thirty, one, 0.5, Duration.ofSeconds(5)))
         .isEqualTo(Duration.ofSeconds(15));
     assertThat(HashiCorpVaultSession.renewalDelay(thirty, one, 0.5, Duration.ofSeconds(25)))
-        .isEqualTo(one);
+        .isEqualTo(Duration.ZERO);
+    assertThat(
+            HashiCorpVaultSession.renewalDelay(
+                Duration.ofSeconds(4), one, 0.5, Duration.ofMillis(3500)))
+        .isEqualTo(Duration.ZERO);
   }
 
   private static Set<Thread> sessionThreads() {
