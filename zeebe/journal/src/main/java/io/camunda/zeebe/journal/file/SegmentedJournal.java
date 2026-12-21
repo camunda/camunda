@@ -109,8 +109,7 @@ public final class SegmentedJournal implements Journal {
           final var stamp = rwlock.writeLock();
           try {
             writer.deleteAfter(indexExclusive);
-            // Reset segment readers.
-            resetAdvancedReaders(indexExclusive + 1);
+            readers.forEach(reader -> reader.onTruncatedAfter(indexExclusive));
           } finally {
             rwlock.unlockWrite(stamp);
           }
@@ -133,10 +132,11 @@ public final class SegmentedJournal implements Journal {
     try {
       journalIndex.clear();
       writer.reset(nextIndex);
-      // no need to update the meta store's last flushed index as usage is that we always reset
-      // with a greater index than what we previously had. it's fine if the stored last flushed
-      // index is lower than the real flushed index. every thing will be treated as a partial write
-      // until the next flush, which is fine
+    } catch (final RuntimeException e) {
+      // a failed reset can leave a prefix of the log; readers past it must not continue there
+      final long lastIndex = writer.getLastIndex();
+      readers.forEach(reader -> reader.onTruncatedAfter(lastIndex));
+      throw e;
     } finally {
       rwlock.unlockWrite(stamp);
     }
@@ -282,19 +282,6 @@ public final class SegmentedJournal implements Journal {
 
   void closeReader(final SegmentedJournalReader segmentedJournalReader) {
     readers.remove(segmentedJournalReader);
-  }
-
-  /**
-   * Resets journal readers to the given index, if they are at a larger index.
-   *
-   * @param index The index at which to reset readers.
-   */
-  private void resetAdvancedReaders(final long index) {
-    for (final SegmentedJournalReader reader : readers) {
-      if (reader.getNextIndex() > index) {
-        reader.unsafeSeek(index);
-      }
-    }
   }
 
   JournalIndex getJournalIndex() {
