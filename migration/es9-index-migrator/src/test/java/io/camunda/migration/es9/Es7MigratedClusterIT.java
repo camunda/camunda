@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.testcontainers.DockerClientFactory;
@@ -52,6 +54,7 @@ public abstract class Es7MigratedClusterIT {
 
   private static final String REPOSITORY_PATH = "/snapshots";
   private static final String ES8 = "8.19.23";
+  private static final Logger LOGGER = LoggerFactory.getLogger(Es7MigratedClusterIT.class);
   private static final HttpClient HTTP = HttpClient.newHttpClient();
 
   protected static void start(final Fixtures fixtures) throws Exception {
@@ -69,8 +72,8 @@ public abstract class Es7MigratedClusterIT {
     createRepositoryVolume();
 
     final var es7 = container(ES7);
-    es7.start();
     try {
+      es7.start();
       final var url = "http://" + es7.getHttpHostAddress();
       for (final var fixture : fixtures.indices().entrySet()) {
         http(
@@ -218,8 +221,14 @@ public abstract class Es7MigratedClusterIT {
 
   private static void removeRepositoryVolume() {
     if (repositoryVolume != null) {
-      DockerClientFactory.lazyClient().removeVolumeCmd(repositoryVolume).exec();
-      repositoryVolume = null;
+      try {
+        DockerClientFactory.lazyClient().removeVolumeCmd(repositoryVolume).exec();
+      } catch (final RuntimeException e) {
+        // best effort, so that it cannot hide the failure of a test; the reaper removes leftovers
+        LOGGER.warn("Could not remove the volume {}", repositoryVolume, e);
+      } finally {
+        repositoryVolume = null;
+      }
     }
   }
 
