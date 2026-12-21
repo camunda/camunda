@@ -15,7 +15,6 @@ import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.TenantAdminService;
-import io.camunda.security.api.model.authz.EntityType;
 import jakarta.validation.Valid;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
@@ -70,21 +69,21 @@ public class TenantAdminRestService {
     return service.getMembers(tenantId, pagination);
   }
 
-  @PutMapping("/{tenantId}/{memberType}/{memberId}")
+  @PutMapping("/{tenantId}/{memberType:users|clients|groups|roles|mapping-rules}/{memberId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void addMember(
       @PathVariable final String tenantId,
-      @PathVariable final EntityType memberType,
+      @PathVariable final String memberType,
       @PathVariable final String memberId) {
-    service.addMember(tenantId, memberType, memberId);
+    service.addMember(tenantId, AdminMemberPaths.memberType(memberType), memberId);
   }
 
-  @DeleteMapping("/{tenantId}/{memberType}/{memberId}")
+  @DeleteMapping("/{tenantId}/{memberType:users|clients|groups|roles|mapping-rules}/{memberId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeMember(
       @PathVariable final String tenantId,
-      @PathVariable final EntityType memberType,
+      @PathVariable final String memberType,
       @PathVariable final String memberId) {
-    service.removeMember(tenantId, memberType, memberId);
+    service.removeMember(tenantId, AdminMemberPaths.memberType(memberType), memberId);
   }
 }

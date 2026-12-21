@@ -40,7 +40,7 @@ class TenantAdminRestServiceTest {
   @Test
   void shouldAddTheMemberGivenInThePath() throws Exception {
     // when / then
-    mvc.perform(put("/api/admin/tenants/finance/USER/alice@example.com"))
+    mvc.perform(put("/api/admin/tenants/finance/users/alice@example.com"))
         .andExpect(status().isNoContent());
     verify(service).addMember("finance", EntityType.USER, "alice@example.com");
   }
@@ -48,7 +48,7 @@ class TenantAdminRestServiceTest {
   @Test
   void shouldRemoveTheMemberGivenInThePath() throws Exception {
     // when / then
-    mvc.perform(delete("/api/admin/tenants/finance/GROUP/ops")).andExpect(status().isNoContent());
+    mvc.perform(delete("/api/admin/tenants/finance/groups/ops")).andExpect(status().isNoContent());
     verify(service).removeMember("finance", EntityType.GROUP, "ops");
   }
 
@@ -87,9 +87,9 @@ class TenantAdminRestServiceTest {
   }
 
   @Test
-  void shouldAnswerAnUnknownMemberTypeWith400() throws Exception {
+  void shouldNotRouteAnUnknownMemberType() throws Exception {
     // when / then
-    mvc.perform(put("/api/admin/tenants/finance/INVALID/alice")).andExpect(status().isBadRequest());
+    mvc.perform(put("/api/admin/tenants/finance/USER/alice")).andExpect(status().isNotFound());
     verifyNoInteractions(service);
   }
 }

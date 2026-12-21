@@ -17,7 +17,6 @@ import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessFilter;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.GroupAdminService;
 import io.camunda.optimize.service.security.access.OidcGroupsClaimCondition;
-import io.camunda.security.api.model.authz.EntityType;
 import jakarta.validation.Valid;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
@@ -78,21 +77,21 @@ public class GroupAdminRestService {
     return service.getMembers(groupId, pagination);
   }
 
-  @PutMapping("/{groupId}/{memberType}/{memberId}")
+  @PutMapping("/{groupId}/{memberType:users|clients|mapping-rules}/{memberId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void addMember(
       @PathVariable final String groupId,
-      @PathVariable final EntityType memberType,
+      @PathVariable final String memberType,
       @PathVariable final String memberId) {
-    service.addMember(groupId, memberType, memberId);
+    service.addMember(groupId, AdminMemberPaths.memberType(memberType), memberId);
   }
 
-  @DeleteMapping("/{groupId}/{memberType}/{memberId}")
+  @DeleteMapping("/{groupId}/{memberType:users|clients|mapping-rules}/{memberId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeMember(
       @PathVariable final String groupId,
-      @PathVariable final EntityType memberType,
+      @PathVariable final String memberType,
       @PathVariable final String memberId) {
-    service.removeMember(groupId, memberType, memberId);
+    service.removeMember(groupId, AdminMemberPaths.memberType(memberType), memberId);
   }
 }

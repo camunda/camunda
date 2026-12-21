@@ -40,7 +40,7 @@ class RoleAdminRestServiceTest {
   @Test
   void shouldAddTheMemberGivenInThePath() throws Exception {
     // when / then
-    mvc.perform(put("/api/admin/roles/ops/USER/alice@example.com"))
+    mvc.perform(put("/api/admin/roles/ops/users/alice@example.com"))
         .andExpect(status().isNoContent());
     verify(service).addMember("ops", EntityType.USER, "alice@example.com");
   }
@@ -48,7 +48,7 @@ class RoleAdminRestServiceTest {
   @Test
   void shouldRemoveTheMemberGivenInThePath() throws Exception {
     // when / then
-    mvc.perform(delete("/api/admin/roles/ops/GROUP/finance")).andExpect(status().isNoContent());
+    mvc.perform(delete("/api/admin/roles/ops/groups/finance")).andExpect(status().isNoContent());
     verify(service).removeMember("ops", EntityType.GROUP, "finance");
   }
 
@@ -87,9 +87,9 @@ class RoleAdminRestServiceTest {
   }
 
   @Test
-  void shouldAnswerAnUnknownMemberTypeWith400() throws Exception {
+  void shouldNotRouteAMemberTypeRolesDoNotHave() throws Exception {
     // when / then
-    mvc.perform(put("/api/admin/roles/ops/INVALID/alice")).andExpect(status().isBadRequest());
+    mvc.perform(put("/api/admin/roles/ops/roles/admin")).andExpect(status().isNotFound());
     verifyNoInteractions(service);
   }
 }

@@ -46,7 +46,7 @@ import org.springframework.web.bind.annotation.RestController;
     classes = EncodedSlashIntegrationTest.TestConfig.class)
 class EncodedSlashIntegrationTest {
 
-  private static final String MEMBERS = "/api/admin/tenants/finance/group/";
+  private static final String MEMBERS = "/api/admin/tenants/finance/groups/";
 
   @LocalServerPort private int port;
 

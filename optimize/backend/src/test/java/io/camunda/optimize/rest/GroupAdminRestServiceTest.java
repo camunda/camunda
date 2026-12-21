@@ -67,7 +67,7 @@ class GroupAdminRestServiceTest {
   @Test
   void shouldAddTheMemberGivenInThePath() throws Exception {
     // when / then
-    mvc.perform(put("/api/admin/groups/finance/CLIENT/reporting"))
+    mvc.perform(put("/api/admin/groups/finance/clients/reporting"))
         .andExpect(status().isNoContent());
     verify(service).addMember("finance", EntityType.CLIENT, "reporting");
   }
@@ -75,7 +75,7 @@ class GroupAdminRestServiceTest {
   @Test
   void shouldRemoveTheMemberGivenInThePath() throws Exception {
     // when / then
-    mvc.perform(delete("/api/admin/groups/finance/MAPPING_RULE/rule-1"))
+    mvc.perform(delete("/api/admin/groups/finance/mapping-rules/rule-1"))
         .andExpect(status().isNoContent());
     verify(service).removeMember("finance", EntityType.MAPPING_RULE, "rule-1");
   }
@@ -115,9 +115,9 @@ class GroupAdminRestServiceTest {
   }
 
   @Test
-  void shouldAnswerAnUnknownMemberTypeWith400() throws Exception {
+  void shouldNotRouteAMemberTypeGroupsDoNotHave() throws Exception {
     // when / then
-    mvc.perform(put("/api/admin/groups/finance/INVALID/alice")).andExpect(status().isBadRequest());
+    mvc.perform(put("/api/admin/groups/finance/roles/ops")).andExpect(status().isNotFound());
     verifyNoInteractions(service);
   }
 }
