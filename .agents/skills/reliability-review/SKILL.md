@@ -113,11 +113,11 @@ in angle brackets; the text in them says what goes there.
 
 **What happens:** <the chain from the trigger to the failure, each step with its location>
 
-**Impact:** <what a user or operator would see>
+**Impact:** <data, availability, performance, integration or usability> — <what a user or operator would see>
 
-**Severity:** <low, medium or high> — <the worst outcome the chain reaches>
+**Severity:** <low, mid, high or critical> — <the worst outcome the chain reaches>
 
-**Likelihood:** <low, medium or high> — <what has to happen for the chain to start>
+**Likelihood:** <low, mid or high> — <what has to happen for the chain to start>
 
 **Confirm with:** <unit test, load test or chaos experiment that would show it, as concrete as you can make it>
 
@@ -135,24 +135,40 @@ in angle brackets; the text in them says what goes there.
   becomes `#41-bound-every-remote-call-in-time`. The scenario link works the same way:
   `S3 Network partition` becomes `#s3-network-partition`.
 - **Length:** keep findings short: two to five lines for "What happens".
-- **Severity and likelihood:** estimates read from the code, not measurements; "Confirm with" is
-  what measures them.
+- **Impact, severity and likelihood:** use the labels of the project's triage process,
+  [ZEP001](https://github.com/zeebe-io/enhancements/blob/master/ZEP001-triage-process.md#severity-label),
+  so that a finding reads like a triaged bug. They are estimates read from the code, not
+  measurements; "Confirm with" is what measures them.
 
-  *Severity* is the worst outcome the chain in "What happens" reaches:
+  *Impact* is what the chain does to the user, as in the
+  [impact labels](https://github.com/zeebe-io/enhancements/blob/master/ZEP001-triage-process.md#impact-label).
+  Name more than one if it applies:
+  - Data: data is lost or corrupted.
+  - Availability: downtime, or a large drop in throughput.
+  - Performance: slower, with no loss of function.
+  - Integration: it breaks the use of the system with existing infrastructure.
+  - Usability: a feature stops working.
+
+  *Severity* is the worst outcome the chain in "What happens" reaches. ZEP001 asks four questions:
+  is it a total failure, is there a workaround, does the system recover, how likely is it. Severity
+  answers the first three, likelihood the fourth.
   - Low: one request fails or is slow and the next one works.
-  - Medium: a component loses capacity or stops serving until it recovers by itself, or adds load to
+  - Mid: a component loses capacity or stops serving until it recovers by itself, or adds load to
     a struggling cluster.
   - High: a component stops for good until restarted, work is lost or runs twice, or the failure
     spreads to other components.
+  - Critical: the whole cluster fails, or data is corrupted or lost for good, and no workaround is
+    acceptable.
 
   *Likelihood* is what has to happen before the chain starts:
   - High: the normal path, or any single failed request, is enough.
-  - Medium: it needs one of the scenarios in section 3.
+  - Mid: it needs one of the scenarios in section 3.
   - Low: it needs a scenario plus another condition the code does not make common, such as a
     non-default setting.
 
-  For a question, rate both as if the step marked Unsure holds. Never drop or downgrade a finding
-  because either is low: they help the reader decide what to look at first, not what is reported.
+  For a question, rate all three as if the step marked Unsure holds. Never drop or downgrade a
+  finding because its severity or likelihood is low: they help the reader decide what to look at
+  first, not what is reported.
 - **In a PR:** post each finding as an inline comment on its trigger line, so the location of the
   first step is implicit. Give the other steps as permalinks pinned to a pushed commit, never a
   bare `path:line` — `AGENTS.md` requires that of anything a teammate reads on GitHub, and the
