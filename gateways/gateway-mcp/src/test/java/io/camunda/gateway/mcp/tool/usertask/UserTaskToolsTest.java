@@ -101,7 +101,7 @@ class UserTaskToolsTest extends OperationalToolsTest {
           50,
           Set.of("tag1", "tag2"),
           false,
-          null,
+          "Review invoice 42",
           List.of());
 
   static final SearchQueryResult<UserTaskEntity> USER_TASK_SEARCH_QUERY_RESULT =
@@ -168,6 +168,7 @@ class UserTaskToolsTest extends OperationalToolsTest {
     assertThat(userTask.getFormKey()).isEqualTo("101");
     assertThat(userTask.getTags()).containsExactlyInAnyOrder("tag1", "tag2");
     assertThat(userTask.getProcessName()).isEqualTo("Process Name");
+    assertThat(userTask.getDisplayName()).isEqualTo("Review invoice 42");
   }
 
   private void assertExampleVariable(final VariableResultBase variable) {
@@ -329,12 +330,16 @@ class UserTaskToolsTest extends OperationalToolsTest {
                               "john.doe",
                               "businessId",
                               "order-42",
+                              "displayName",
+                              "Review invoice 42",
                               "priority",
                               50,
                               "isSuspended",
                               true),
                           "sort",
-                          List.of(Map.of("field", "creationDate", "order", "DESC")),
+                          List.of(
+                              Map.of("field", "creationDate", "order", "DESC"),
+                              Map.of("field", "displayName", "order", "ASC")),
                           "page",
                           Map.of("limit", 25, "after", "WzEwMjRd")))
                   .build());
@@ -370,6 +375,10 @@ class UserTaskToolsTest extends OperationalToolsTest {
           .extracting(Operation::operator, Operation::value)
           .containsExactly(tuple(Operator.EQUALS, "order-42"));
 
+      assertThat(filter.displayNameOperations())
+          .extracting(Operation::operator, Operation::value)
+          .containsExactly(tuple(Operator.EQUALS, "Review invoice 42"));
+
       assertThat(filter.priorityOperations())
           .extracting(Operation::operator, Operation::value)
           .containsExactly(tuple(Operator.EQUALS, 50));
@@ -378,7 +387,8 @@ class UserTaskToolsTest extends OperationalToolsTest {
 
       assertThat(capturedQuery.sort().orderings())
           .extracting(FieldSorting::field, FieldSorting::order)
-          .containsExactly(tuple("creationDate", SortOrder.DESC));
+          .containsExactly(
+              tuple("creationDate", SortOrder.DESC), tuple("displayName", SortOrder.ASC));
 
       assertThat(capturedQuery.page().size()).isEqualTo(25);
       assertThat(capturedQuery.page().after()).isEqualTo("WzEwMjRd");

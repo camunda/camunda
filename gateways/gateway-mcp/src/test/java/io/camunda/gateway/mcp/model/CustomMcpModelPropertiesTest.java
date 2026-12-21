@@ -100,6 +100,7 @@ public class CustomMcpModelPropertiesTest {
                 "businessId",
                 "completionDate",
                 "creationDate",
+                "displayName",
                 "dueDate",
                 "elementId",
                 "elementInstanceKey",
