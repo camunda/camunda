@@ -27,18 +27,18 @@ public final class RestAPIContextPathIT {
   @Test
   void shouldConnectWithContextPath() {
     // given
-    //noinspection resource
-    final var client =
+    try (final var client =
         zeebe
             .newClientBuilder()
             .preferRestOverGrpc(true)
             .restAddress(zeebe.uri("http", TestZeebePort.REST, "zeebe"))
-            .build();
+            .build()) {
 
-    // when
-    final Future<Topology> topology = client.newTopologyRequest().send();
+      // when
+      final Future<Topology> topology = client.newTopologyRequest().send();
 
-    // then
-    assertThat(topology).succeedsWithin(Duration.ofSeconds(10));
+      // then
+      assertThat(topology).succeedsWithin(Duration.ofSeconds(10));
+    }
   }
 }
