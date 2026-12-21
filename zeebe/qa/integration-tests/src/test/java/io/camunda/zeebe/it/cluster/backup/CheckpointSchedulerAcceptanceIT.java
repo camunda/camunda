@@ -32,6 +32,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.assertj.core.api.AssertionsForClassTypes;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -40,7 +41,7 @@ public class CheckpointSchedulerAcceptanceIT {
   private static @TempDir Path tempDir;
   private static final int PARTITION_COUNT = 3;
   private final Path basePath = tempDir.resolve(UUID.randomUUID().toString());
-  private CamundaClient client;
+  @AutoClose private CamundaClient client;
 
   @TestZeebe(autoStart = false)
   private final TestCluster cluster =
