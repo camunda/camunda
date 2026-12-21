@@ -151,6 +151,10 @@ public class ResourceDeletionDeleteProcessor
   @Override
   public ProcessingError tryHandleError(
       final TypedRecord<ResourceDeletionRecord> command, final Throwable error) {
+    // The state transaction is rolled back, but marking a process draining also updated the
+    // in-memory cache. Drop it so a rejected deletion leaves the version active.
+    processState.clearCache();
+
     if (error instanceof final ForbiddenException exception) {
       rejectionWriter.appendRejection(
           command, exception.getRejectionType(), exception.getMessage());
