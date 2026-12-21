@@ -25,6 +25,8 @@ import java.util.TreeMap;
 final class PlacementSupport {
 
   private static final double CAPACITY_RELATIVE_TOLERANCE = 1e-9;
+  private static final BigDecimal CAPACITY_RELATIVE_TOLERANCE_DECIMAL =
+      BigDecimal.valueOf(CAPACITY_RELATIVE_TOLERANCE);
 
   private PlacementSupport() {}
 
@@ -48,6 +50,11 @@ final class PlacementSupport {
   static boolean exceedsCapacity(final double load, final double capacity) {
     final var tolerance = Math.max(CAPACITY_RELATIVE_TOLERANCE * capacity, Math.ulp(capacity));
     return load > capacity + tolerance;
+  }
+
+  static boolean exceedsCapacity(final BigDecimal load, final BigDecimal capacity) {
+    final var tolerance = capacity.multiply(CAPACITY_RELATIVE_TOLERANCE_DECIMAL);
+    return load.compareTo(capacity.add(tolerance)) > 0;
   }
 
   static Map<String, Double> validatedShares(final Map<String, Double> shares) {
@@ -108,7 +115,7 @@ final class PlacementSupport {
 
     final var totalZoneCapacity =
         BigDecimal.valueOf(brokerCount).multiply(BigDecimal.valueOf(capacity));
-    if (totalRequiredLoad.compareTo(totalZoneCapacity) > 0) {
+    if (exceedsCapacity(totalRequiredLoad, totalZoneCapacity)) {
       throw InfeasiblePlacementException.provenInfeasible(
           "total required load "
               + totalRequiredLoad

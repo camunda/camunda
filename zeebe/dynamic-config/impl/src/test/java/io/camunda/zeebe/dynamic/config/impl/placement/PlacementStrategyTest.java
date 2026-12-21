@@ -152,6 +152,25 @@ final class PlacementStrategyTest {
     }
 
     @Test
+    void shouldTreatTotalCapacityAtFloatingPointBoundaryAsFeasible() {
+      // given — 3 brokers × 1.5999999999999999 is 4.7999999999999997,
+      // while the exact decimal total load is 4.8.
+      final var desired =
+          new DesiredZone(
+              brokers(3),
+              1.5999999999999999,
+              2,
+              Map.of("a", 0.2, "b", 0.1),
+              partitionsOf("a", 6, "b", 12));
+
+      // when
+      final var target = incremental.planFromScratch(desired);
+
+      // then
+      assertValidPlacement(target, desired);
+    }
+
+    @Test
     void shouldSkipTheLeastLoadedBrokerWhenItAlreadyHostsThePartition() {
       // given
       final var light = new PartitionId("light", 1);

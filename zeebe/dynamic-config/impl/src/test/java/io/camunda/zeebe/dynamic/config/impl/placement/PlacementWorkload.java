@@ -11,24 +11,25 @@ import io.atomix.cluster.MemberId;
 import io.camunda.cluster.PartitionId;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
 record PlacementWorkload(Map<String, Double> shares, Set<PartitionId> partitions) {
-  private static final double[] SHARE_CHOICES = {1.0, 2.0, 4.0, 8.0};
   private static final int[] PARTITION_COUNTS = {1, 3, 6, 12};
 
-  static PlacementWorkload generate(final Random rng, final int tenantCount) {
-    return new PlacementWorkload(Map.of(), Set.of()).addTenants(rng, tenantCount);
+  static PlacementWorkload generate(
+      final Random rng, final int tenantCount, final List<Double> shareChoices) {
+    return new PlacementWorkload(Map.of(), Set.of()).addTenants(rng, tenantCount, shareChoices);
   }
 
-  PlacementWorkload addTenants(final Random rng, final int count) {
+  PlacementWorkload addTenants(final Random rng, final int count, final List<Double> shareChoices) {
     final var nextShares = new LinkedHashMap<>(shares);
     final var nextPartitions = new LinkedHashSet<>(partitions);
     for (int i = 0; i < count; i++) {
       final var tenant = "t" + nextShares.size();
-      nextShares.put(tenant, SHARE_CHOICES[rng.nextInt(SHARE_CHOICES.length)]);
+      nextShares.put(tenant, shareChoices.get(rng.nextInt(shareChoices.size())));
       final var partCount = PARTITION_COUNTS[rng.nextInt(PARTITION_COUNTS.length)];
       for (int p = 1; p <= partCount; p++) {
         nextPartitions.add(new PartitionId(tenant, p));
