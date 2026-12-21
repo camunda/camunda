@@ -1,5 +1,6 @@
 import click
 
+from .install.cli import install
 from .open.cli import open_command
 from .physical_tenants.cli import physical_tenants
 from .prometheus.cli import prometheus
@@ -16,6 +17,7 @@ def cli() -> None:
     pass
 
 
+cli.add_command(install)
 cli.add_command(open_command)
 cli.add_command(physical_tenants)
 cli.add_command(prometheus)
