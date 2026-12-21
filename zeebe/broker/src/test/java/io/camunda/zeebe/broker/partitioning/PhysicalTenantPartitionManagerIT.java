@@ -34,6 +34,7 @@ import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.SystemContextTestFactory;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
+import io.camunda.zeebe.broker.system.configuration.RaftCfg.FlushConfig;
 import io.camunda.zeebe.broker.test.TestActorSchedulerFactory;
 import io.camunda.zeebe.broker.test.TestBrokerClientFactory;
 import io.camunda.zeebe.broker.test.TestClusterFactory;
@@ -115,6 +116,8 @@ final class PhysicalTenantPartitionManagerIT {
     cfg.getCluster().setClusterSize(1);
     cfg.getCluster().setPartitionsCount(1);
     cfg.getCluster().setReplicationFactor(1);
+    // delayed flushing creates the second Raft thread context, so both Raft threads are checked
+    cfg.getCluster().getRaft().setFlush(new FlushConfig(true, Duration.ofMillis(10)));
     cfg.setExporters(Map.of(TestExporterFactory.EXPORTER_ID, new ExporterCfg()));
     cfg.init(tmp.toAbsolutePath().toString());
 
@@ -202,6 +205,19 @@ final class PhysicalTenantPartitionManagerIT {
                   }
                 });
 
+        for (final var tenant : tenants) {
+          final var group = pools.threadGroupOf(tenant).orElseThrow();
+          await()
+              .untilAsserted(
+                  () -> {
+                    final var threadNames = threadNamesIn(group);
+                    assertThat(threadNames)
+                        .as("Raft threads in the thread group of %s", tenant)
+                        .anyMatch(name -> name.startsWith("raft-server-"))
+                        .anyMatch(name -> name.startsWith("raft-log-"));
+                  });
+        }
+
         // Submit from the test thread so an ungated worker cannot inherit the tenant's group.
         for (final var tenant : tenants) {
           final var exporter = exporterContexts.get(tenant).get(30, TimeUnit.SECONDS);
@@ -249,6 +265,21 @@ final class PhysicalTenantPartitionManagerIT {
           assertThat(readBudgetExhausted(pools, DEFAULT_PHYSICAL_TENANT_ID))
               .succeedsWithin(Duration.ofSeconds(5))
               .isEqualTo(false);
+
+          final var raftThread = new CompletableFuture<Thread>();
+          broker
+              .getBrokerContext()
+              .getPartitionManagers()
+              .get("tenant2")
+              .getRaftPartition(1)
+              .getServer()
+              .getServer()
+              .getContext()
+              .getThreadContext()
+              .execute(() -> raftThread.complete(Thread.currentThread()));
+          assertThat(raftThread.get(5, TimeUnit.SECONDS).getThreadGroup())
+              .as("Raft thread group while the tenant budget is exhausted")
+              .isSameAs(pools.threadGroupOf("tenant2").orElseThrow());
           assertThat(childGroup.get(10, TimeUnit.SECONDS))
               .isSameAs(pools.threadGroupOf("tenant2").orElseThrow());
           assertThat(accounting.usage("not-a-tenant")).isEmpty();
@@ -330,6 +361,13 @@ final class PhysicalTenantPartitionManagerIT {
           }
         };
     return new ExporterRepository(List.of(new ExporterDescriptor(factory.exporterId(), factory)));
+  }
+
+  private static List<String> threadNamesIn(final ThreadGroup group) {
+    return Thread.getAllStackTraces().keySet().stream()
+        .filter(thread -> thread.getThreadGroup() == group)
+        .map(Thread::getName)
+        .toList();
   }
 
   private static CompletableFuture<Boolean> readBudgetExhausted(

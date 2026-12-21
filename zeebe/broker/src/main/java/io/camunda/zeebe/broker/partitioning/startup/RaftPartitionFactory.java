@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.partitioning.startup;
 
 import io.atomix.primitive.partition.PartitionMetadata;
+import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.partition.RaftPartition;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.partition.RaftStorageConfig;
@@ -26,14 +27,27 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.util.Optional;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 
 public final class RaftPartitionFactory {
   private static final Logger LOG = Loggers.SYSTEM_LOGGER;
   private final BrokerCfg brokerCfg;
+  private final RaftThreadContextFactory threadContextFactory;
 
   public RaftPartitionFactory(final BrokerCfg brokerCfg) {
+    this(brokerCfg, Optional::empty);
+  }
+
+  /**
+   * @param threadGroupSupplier queried for each Raft thread context; returns the thread group of
+   *     the physical tenant, or empty to inherit the creating thread's group
+   */
+  public RaftPartitionFactory(
+      final BrokerCfg brokerCfg, final Supplier<Optional<ThreadGroup>> threadGroupSupplier) {
     this.brokerCfg = brokerCfg;
+    threadContextFactory = new ThreadGroupRaftThreadContextFactory(threadGroupSupplier);
   }
 
   public RaftPartition createRaftPartition(
@@ -147,7 +161,11 @@ public final class RaftPartitionFactory {
         brokerCfg.getExperimental().isReceiveOnLegacySubject());
 
     return new RaftPartition(
-        partitionMetadata, partitionConfig, partitionDirectory.toFile(), partitionMeterRegistry);
+        partitionMetadata,
+        partitionConfig,
+        partitionDirectory.toFile(),
+        partitionMeterRegistry,
+        threadContextFactory);
   }
 
   private RaftLogFlusher.Factory createFlusherFactory(

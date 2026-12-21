@@ -25,7 +25,9 @@ is why the list is kept as short as possible:
 
 - The snapshot store, by rule 1: Raft's follower thread blocks on it while it receives a snapshot
   (creating the received snapshot, applying each chunk, persisting it). Raft itself runs on
-  separate threads and never goes through actor dispatch.
+  separate threads and never goes through actor dispatch. When the tenant pools are on, the broker
+  creates those Raft threads in the tenant's thread group, so their CPU is charged to the tenant
+  but the gate never pauses them.
 - The partition actor, by rule 2: it passes component health reports on to the broker and handles
   Raft role changes. Debt is only bounded if the opted-out actors use less than the quota; a flood
   of rejected commands can keep a tenant exhausted for longer. The stream processor then reports
