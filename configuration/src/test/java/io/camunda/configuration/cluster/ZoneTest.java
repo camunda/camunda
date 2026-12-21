@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
+import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneRole;
 import org.junit.jupiter.api.Test;
 
 public class ZoneTest {
@@ -35,6 +36,29 @@ public class ZoneTest {
         .returns(region.name(), ZoneCfg::name)
         .returns(region.numberOfBrokers(), ZoneCfg::numberOfBrokers)
         .returns(region.numberOfReplicas(), ZoneCfg::numberOfReplicas)
-        .returns(region.priority(), ZoneCfg::priority);
+        .returns(region.priority(), ZoneCfg::priority)
+        .returns(ZoneRole.DATA, ZoneCfg::role);
+  }
+
+  @Test
+  void shouldMapTheControlRole() {
+    // given
+    final var control = new Zone("control", 1, 0, 1, ZoneRole.CONTROL);
+
+    // when
+    final var converted = control.toZoneCfg();
+
+    // then
+    assertThat(converted.role()).isEqualTo(ZoneRole.CONTROL);
+    assertThat(converted.isControl()).isTrue();
+  }
+
+  @Test
+  void shouldDefaultToDataWhenNoRoleIsGiven() {
+    // when
+    final var zone = new Zone("zone", 3, 2, 1000, null);
+
+    // then
+    assertThat(zone.role()).isEqualTo(ZoneRole.DATA);
   }
 }

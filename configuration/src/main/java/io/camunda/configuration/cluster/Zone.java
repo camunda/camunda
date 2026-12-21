@@ -11,6 +11,8 @@ import io.atomix.cluster.MemberId;
 import io.camunda.configuration.Cluster;
 import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
+import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneRole;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * Per-region configuration for the {@link Partitioning.Scheme#ZONE_AWARE} partitioning scheme.
@@ -20,10 +22,23 @@ import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
  * @param numberOfReplicas the number of replicas for each replication group in the zone
  * @param priority the priority of the zone: higher priorities are translated to higher raft
  *     priorities.
+ * @param role whether the zone holds data, the default, or is the control zone: the tiebreaker
+ *     region that takes part in the quorum of the system partition and has no replicas
  */
-public record Zone(String name, int numberOfBrokers, int numberOfReplicas, int priority) {
+public record Zone(
+    String name, int numberOfBrokers, int numberOfReplicas, int priority, ZoneRole role) {
 
+  public Zone(
+      final String name,
+      final int numberOfBrokers,
+      final int numberOfReplicas,
+      final int priority) {
+    this(name, numberOfBrokers, numberOfReplicas, priority, ZoneRole.DATA);
+  }
+
+  @ConstructorBinding
   public Zone {
+    role = role == null ? ZoneRole.DATA : role;
     try {
       if (name == null) {
         throw new IllegalArgumentException("name is null");
@@ -35,6 +50,6 @@ public record Zone(String name, int numberOfBrokers, int numberOfReplicas, int p
   }
 
   public ZoneCfg toZoneCfg() {
-    return new ZoneCfg(name, numberOfBrokers, numberOfReplicas, priority);
+    return new ZoneCfg(name, numberOfBrokers, numberOfReplicas, priority, role);
   }
 }

@@ -17,6 +17,7 @@ import io.camunda.zeebe.broker.system.configuration.partitioning.FixedPartitionC
 import io.camunda.zeebe.broker.system.configuration.partitioning.FixedPartitionCfg.NodeCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
+import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneRole;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -140,6 +141,11 @@ public class PartitioningTest {
         "camunda.cluster.partitioning.zone-aware.zones.1.number-of-brokers=2",
         "camunda.cluster.partitioning.zone-aware.zones.1.number-of-replicas=1",
         "camunda.cluster.partitioning.zone-aware.zones.1.priority=500",
+        "camunda.cluster.partitioning.zone-aware.zones.2.name=control",
+        "camunda.cluster.partitioning.zone-aware.zones.2.number-of-brokers=1",
+        "camunda.cluster.partitioning.zone-aware.zones.2.number-of-replicas=0",
+        "camunda.cluster.partitioning.zone-aware.zones.2.priority=1",
+        "camunda.cluster.partitioning.zone-aware.zones.2.role=control",
       })
   class WithZoneAwareScheme {
     final BrokerBasedProperties brokerCfg;
@@ -154,10 +160,12 @@ public class PartitioningTest {
           .isEqualTo(Scheme.ZONE_AWARE);
 
       assertThat(brokerCfg.getExperimental().getPartitioning().getZoneAware().zones())
-          .hasSize(2)
+          .hasSize(3)
           .usingRecursiveFieldByFieldElementComparator()
           .containsExactlyInAnyOrder(
-              new ZoneCfg("us-east1", 4, 2, 1000), new ZoneCfg("us-west1", 2, 1, 500));
+              new ZoneCfg("us-east1", 4, 2, 1000),
+              new ZoneCfg("us-west1", 2, 1, 500),
+              new ZoneCfg("control", 1, 0, 1, ZoneRole.CONTROL));
     }
   }
 

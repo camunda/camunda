@@ -50,6 +50,14 @@ public final class ClusterCfg implements ConfigurationEntry {
   private static final String REPLICAS_EXCEED_BROKERS_ERROR_MSG =
       "Zone '%s' has numberOfReplicas (%d) > numberOfBrokers (%d). "
           + "Two replicas of the same partition cannot reside on one broker.";
+  private static final String DATA_ZONE_SIZE_ERROR_MSG =
+      "Zone '%s' must have at least 1 broker and 1 replica.";
+  private static final String CONTROL_ZONE_SIZE_ERROR_MSG =
+      "Control zone '%s' must have at least 1 broker and no replicas, as it holds no data.";
+  private static final String CONTROL_ZONE_COUNT_ERROR_MSG =
+      "At most one zone can have the role control, but found %d: %s.";
+  private static final String DATA_ZONE_MISSING_ERROR_MSG =
+      "At least one zone must have the role data.";
   private static final String REPLICATION_FACTOR_ERROR_MSG =
       "Replication factor %s needs to be larger then zero and not larger then cluster size %s.";
 
@@ -161,11 +169,26 @@ public final class ClusterCfg implements ConfigurationEntry {
                     cfg.numberOfReplicas(),
                     cfg.numberOfBrokers()));
           }
-          if (cfg.numberOfBrokers() < 1 || cfg.numberOfReplicas() < 1) {
+          final var validSize =
+              cfg.isControl()
+                  ? cfg.numberOfBrokers() >= 1 && cfg.numberOfReplicas() == 0
+                  : cfg.numberOfBrokers() >= 1 && cfg.numberOfReplicas() >= 1;
+          if (!validSize) {
             throw new IllegalArgumentException(
-                String.format("Zone '%s' must have at least 1 broker and 1 replica.", cfg.name()));
+                String.format(
+                    cfg.isControl() ? CONTROL_ZONE_SIZE_ERROR_MSG : DATA_ZONE_SIZE_ERROR_MSG,
+                    cfg.name()));
           }
         });
+
+    final var controlZones = zones.stream().filter(ZoneCfg::isControl).map(ZoneCfg::name).toList();
+    if (controlZones.size() > 1) {
+      throw new IllegalArgumentException(
+          String.format(CONTROL_ZONE_COUNT_ERROR_MSG, controlZones.size(), controlZones));
+    }
+    if (controlZones.size() == zones.size()) {
+      throw new IllegalArgumentException(DATA_ZONE_MISSING_ERROR_MSG);
+    }
   }
 
   private void initPartitionIds() {
