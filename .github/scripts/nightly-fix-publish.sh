@@ -35,14 +35,10 @@ drop() {
   add dropped "$(jq -cn --arg id "$1" --arg r "$2" '{id: $id, reason: $r}')"
 }
 
-# Agent text goes to GitHub only defused, and only up to a fixed length: a
-# zero-width space after each @ (no notification) and after each # before a
-# digit (no issue reference), and a closing keyword followed by a link is
-# broken, so merging a PR cannot close an issue the agent names.
-defang() {
-  sed -E 's/@([A-Za-z0-9_-])/@\xe2\x80\x8b\1/g; s/#([0-9])/#\xe2\x80\x8b\1/g
-          s/\b(close|fix|resolve)([sd]?|e[sd])(:?[[:space:]]+https?:)/\1\xe2\x80\x8b\2\3/gI' | head -c "${1:-20000}"
-}
+# Agent text goes to GitHub only defused (agent-text-defang.py), and only up
+# to a fixed length, so merging a PR cannot notify anyone or close an issue
+# the agent names.
+defang() { python3 -I "$here/agent-text-defang.py" --max-bytes "${1:-20000}"; }
 one_line() { tr '\n\r\t' '   ' | defang 120 | sed 's/[[:space:]]*$//'; }
 # Verify details carry test titles from the agent's code.
 one_line_long() { tr '\n\r\t' '   ' | defang 1500 | sed 's/[[:space:]]*$//'; }

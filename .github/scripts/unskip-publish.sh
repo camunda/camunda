@@ -149,12 +149,9 @@ publish_patch() {
   {
     echo "test: repair stale un-skipped tests (unskip ${VERSION}, ${CELL})"
     echo ""
-    jq -r 'def clean: tostring | gsub("[[:cntrl:]]"; " ") | gsub("@"; "@\u200b")
-             | gsub("#(?<d>[0-9])"; "#\u200b\(.d)")
-             | gsub("\\b(?<k>close|fix|resolve)(?<s>[sd]?|e[sd])(?<c>:?\\s+https?:)"; "\(.k)\u200b\(.s)\(.c)"; "i")
-             | .[0:400];
+    jq -r 'def clean: tostring | gsub("[[:cntrl:]]"; " ") | .[0:400];
            [.root_cause, .fix] | map(select(. != null and . != "") | clean) | .[]' <<< "$meta" \
-      | fold -s -w 72
+      | python3 -I "$scripts/agent-text-defang.py" --wrap 72
     echo ""
     echo "The scoped specs of the ${CELL} cell failed ${baseline_failed} time(s)"
     echo "before this change and ${after_failed} after it, in ${RUN_URL}"
@@ -303,9 +300,10 @@ if [ "$run" = "true" ]; then
     else
       continue
     fi
-    body=$(jq -rn --arg file "$file" --arg name "$name" --arg cell "$CELL" \
+    body=$(jq -rn -L "$scripts" --arg file "$file" --arg name "$name" --arg cell "$CELL" \
              --arg pr "$PR_NUMBER" --arg repo "$REPO" --arg run "$RUN_URL" '
-      def clean: gsub("[[:cntrl:]`]"; " ") | gsub("@"; "@\u200b") | .[0:200];
+      include "agent-text-defang";
+      def clean: gsub("`"; " ") | defang | .[0:200];
       "The test `\($file | clean)` › \($name | clean) still fails against a live `\($cell)` " +
       "environment after its skip was removed in https://github.com/\($repo)/pull/\($pr) " +
       "(verification run: \($run)), so this bug is reopened. The unskip verify agent judged " +
@@ -334,7 +332,7 @@ fi
 agent_reported=false
 jq -e '(.verdict | type) == "string"' <<< "$meta" >/dev/null 2>&1 && agent_reported=true
 
-jq -n \
+jq -n -L "$scripts" \
   --arg cell "$CELL" --arg category "$CATEGORY" --arg database "$DATABASE" \
   --arg tasklist_mode "$TASKLIST_MODE" --arg run_url "$RUN_URL" \
   --arg run "$run" --argjson unknown "$unknown" --arg baseline "$baseline" --arg after "$after" \
@@ -344,12 +342,10 @@ jq -n \
   --arg measured_sha "$measured_sha" \
   --argjson after_measured "$after_measured" --arg not_run "$not_run" \
   --argjson meta "$meta" --argjson plan "$plan" --argjson markers "$markers" '
-  # Mentions, issue refs and "Fixes <url>" are defused as nightly-fix-publish.sh
-  # does: this text lands in the PR body, and a merge would act on them.
-  def clean: tostring | gsub("[[:cntrl:]]"; " ") | gsub("@"; "@\u200b")
-    | gsub("#(?<d>[0-9])"; "#\u200b\(.d)")
-    | gsub("\\b(?<k>close|fix|resolve)(?<s>[sd]?|e[sd])(?<c>:?\\s+https?:)"; "\(.k)\u200b\(.s)\(.c)"; "i")
-    | .[0:300];
+  # This text lands in the PR body, and a merge would act on mentions, issue
+  # refs and "Fixes <url>" in it.
+  include "agent-text-defang";
+  def clean: defang | .[0:300];
   def note($m; $f; $n): [($m.tests // [])[]? | select(type == "object" and .file == $f and .test_name == $n)
                          | .note // empty | select(. != "") | clean] | first // "";
   {
