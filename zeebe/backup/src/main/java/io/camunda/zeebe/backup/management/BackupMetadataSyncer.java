@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.backup.management;
 
+import static com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES;
 import static com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -102,11 +103,17 @@ import org.slf4j.LoggerFactory;
  */
 public final class BackupMetadataSyncer implements AutoCloseable {
 
+  /**
+   * Ignores unknown properties so that a broker can still read metadata written by a newer version
+   * that added fields, for example after a downgrade or during a rolling update. Without this, the
+   * metadata would be dropped as unparsable.
+   */
   public static final ObjectMapper MAPPER =
       new ObjectMapper()
           .registerModule(new Jdk8Module())
           .registerModule(new JavaTimeModule())
-          .disable(WRITE_DATES_AS_TIMESTAMPS);
+          .disable(WRITE_DATES_AS_TIMESTAMPS)
+          .disable(FAIL_ON_UNKNOWN_PROPERTIES);
 
   static final Duration INITIAL_RETRY_DELAY = Duration.ofMillis(500);
   static final Duration MAX_RETRY_DELAY = Duration.ofSeconds(30);
