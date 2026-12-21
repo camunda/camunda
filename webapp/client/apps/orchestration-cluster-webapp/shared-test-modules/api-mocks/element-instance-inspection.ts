@@ -21,6 +21,7 @@ function createElementInstanceInspection(overrides?: Partial<ElementInstanceInsp
 		elementType: 'INTERMEDIATE_CATCH_EVENT',
 		tenantId: '<default>',
 		bpmnProcessId: 'my-process',
+		startDate: '2026-01-01T00:00:00.000Z',
 		details: {waitStateType: 'MESSAGE', messageName: 'payment-received', correlationKey: 'order-1'},
 		...overrides,
 	};

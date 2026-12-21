@@ -22,7 +22,9 @@ import io.camunda.client.api.search.enums.WaitStateType;
 import io.camunda.client.api.search.response.ElementInstanceWaitStateResult;
 import io.camunda.client.api.search.response.WaitStateDetails;
 import io.camunda.client.impl.util.EnumUtil;
+import io.camunda.client.impl.util.ParseUtil;
 import io.camunda.client.protocol.rest.WaitStateTypeEnum;
+import java.time.OffsetDateTime;
 
 public class ElementInstanceWaitStateResultImpl implements ElementInstanceWaitStateResult {
 
@@ -34,6 +36,7 @@ public class ElementInstanceWaitStateResultImpl implements ElementInstanceWaitSt
   private final String tenantId;
   private final String bpmnProcessId;
   private final WaitStateDetails details;
+  private final OffsetDateTime startDate;
 
   public ElementInstanceWaitStateResultImpl(
       final io.camunda.client.protocol.rest.ElementInstanceWaitStateResult item) {
@@ -45,6 +48,7 @@ public class ElementInstanceWaitStateResultImpl implements ElementInstanceWaitSt
     tenantId = item.getTenantId();
     bpmnProcessId = item.getBpmnProcessId();
     details = extractDetails(item.getDetails());
+    startDate = ParseUtil.parseOffsetDateTimeOrNull(item.getStartDate());
   }
 
   private static WaitStateDetails extractDetails(
@@ -121,5 +125,10 @@ public class ElementInstanceWaitStateResultImpl implements ElementInstanceWaitSt
   @Override
   public WaitStateDetails getDetails() {
     return details;
+  }
+
+  @Override
+  public OffsetDateTime getStartDate() {
+    return startDate;
   }
 }

@@ -8,6 +8,7 @@
 package io.camunda.db.rdbms.write.domain;
 
 import io.camunda.util.ObjectBuilder;
+import java.time.OffsetDateTime;
 
 /**
  * Persistent representation of a single waiting-state element instance.
@@ -27,7 +28,8 @@ public record WaitStateDbModel(
     String processDefinitionId,
     String details,
     String tenantId,
-    Integer partitionId) {
+    Integer partitionId,
+    OffsetDateTime startDate) {
 
   public static class Builder implements ObjectBuilder<WaitStateDbModel> {
 
@@ -42,6 +44,7 @@ public record WaitStateDbModel(
     private String details;
     private String tenantId;
     private Integer partitionId;
+    private OffsetDateTime startDate;
 
     public Builder waitStateKey(final Long waitStateKey) {
       this.waitStateKey = waitStateKey;
@@ -98,6 +101,11 @@ public record WaitStateDbModel(
       return this;
     }
 
+    public Builder startDate(final OffsetDateTime startDate) {
+      this.startDate = startDate;
+      return this;
+    }
+
     @Override
     public WaitStateDbModel build() {
       return new WaitStateDbModel(
@@ -111,7 +119,8 @@ public record WaitStateDbModel(
           processDefinitionId,
           details,
           tenantId,
-          partitionId);
+          partitionId,
+          startDate);
     }
   }
 }

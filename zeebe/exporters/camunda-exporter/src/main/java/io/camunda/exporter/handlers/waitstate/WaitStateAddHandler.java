@@ -16,6 +16,7 @@ import io.camunda.zeebe.exporter.common.waitstate.WaitStateTransformer;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.value.WaitStateRelated;
+import io.camunda.zeebe.util.DateUtil;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -38,6 +39,12 @@ public class WaitStateAddHandler<R extends RecordValue & WaitStateRelated>
   @Override
   public boolean handlesRecord(final Record<R> record) {
     return transformer.triggersAdd(record);
+  }
+
+  @Override
+  public void updateEntity(final Record<R> record, final WaitStateEntity entity) {
+    super.updateEntity(record, entity);
+    entity.setStartDate(DateUtil.toOffsetDateTime(record.getTimestamp()));
   }
 
   @Override

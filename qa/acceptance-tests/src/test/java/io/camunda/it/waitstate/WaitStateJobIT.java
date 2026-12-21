@@ -130,11 +130,43 @@ public class WaitStateJobIT {
     waitForProcessesToBeDeployed(camundaClient, 2);
 
     startProcessInstance(camundaClient, PROCESS_ID);
+    // Let the first ten jobs reach storage before creating a distinct start date for the listener.
+    waitForWaitStates(10);
     startProcessInstance(camundaClient, PROCESS_LISTENER_PROCESS_ID);
     waitForProcessInstancesToStart(camundaClient, 2);
 
     // 10 from the main process + 1 from the process-level listener process.
     waitForWaitStates(11);
+  }
+
+  @Test
+  void shouldSortWaitStatesByStartDate() {
+    // when
+    final var ascending =
+        camundaClient
+            .newElementInstanceWaitStateSearchRequest()
+            .filter(f -> f.elementId(id -> id.in(SERVICE_TASK, PROCESS_LISTENER_PROCESS_ID)))
+            .sort(s -> s.startDate().asc())
+            .send()
+            .join()
+            .items();
+    final var descending =
+        camundaClient
+            .newElementInstanceWaitStateSearchRequest()
+            .filter(f -> f.elementId(id -> id.in(SERVICE_TASK, PROCESS_LISTENER_PROCESS_ID)))
+            .sort(s -> s.startDate().desc())
+            .send()
+            .join()
+            .items();
+
+    // then
+    assertThat(ascending)
+        .extracting(ElementInstanceWaitStateResult::getElementId)
+        .containsExactly(SERVICE_TASK, PROCESS_LISTENER_PROCESS_ID);
+    assertThat(ascending.getFirst().getStartDate()).isBefore(ascending.getLast().getStartDate());
+    assertThat(descending)
+        .extracting(ElementInstanceWaitStateResult::getElementId)
+        .containsExactly(PROCESS_LISTENER_PROCESS_ID, SERVICE_TASK);
   }
 
   @Test
@@ -424,19 +456,20 @@ public class WaitStateJobIT {
     final long pik =
         startProcessInstance(camundaClient, "waitStateMigrationProcessV1").getProcessInstanceKey();
 
-    Awaitility.await("wait state with source-task should appear")
-        .atMost(TIMEOUT_DATA_AVAILABILITY)
-        .untilAsserted(
-            () ->
-                assertThat(
-                        camundaClient
-                            .newElementInstanceWaitStateSearchRequest()
-                            .filter(f -> f.processInstanceKey(pik))
-                            .send()
-                            .join()
-                            .items())
-                    .hasSize(1)
-                    .allSatisfy(item -> assertThat(item.getElementId()).isEqualTo("source-task")));
+    final var source =
+        Awaitility.await("wait state with source-task should appear")
+            .atMost(TIMEOUT_DATA_AVAILABILITY)
+            .until(
+                () ->
+                    camundaClient
+                        .newElementInstanceWaitStateSearchRequest()
+                        .filter(f -> f.processInstanceKey(pik))
+                        .send()
+                        .join()
+                        .items(),
+                items -> items.size() == 1 && "source-task".equals(items.getFirst().getElementId()))
+            .getFirst();
+    assertThat(source.getStartDate()).isNotNull();
 
     // when — migrate the process instance, remapping source-task → target-task
     camundaClient
@@ -461,8 +494,12 @@ public class WaitStateJobIT {
                             .send()
                             .join()
                             .items())
-                    .hasSize(1)
-                    .allSatisfy(item -> assertThat(item.getElementId()).isEqualTo("target-task")));
+                    .singleElement()
+                    .satisfies(
+                        item -> {
+                          assertThat(item.getElementId()).isEqualTo("target-task");
+                          assertThat(item.getStartDate()).isEqualTo(source.getStartDate());
+                        }));
 
     // cleanup — cancel the instance so the wait state is removed and doesn't leak into other tests
     camundaClient.newCancelInstanceCommand(pik).execute();

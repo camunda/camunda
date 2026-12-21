@@ -17,6 +17,7 @@ package io.camunda.client.api.search.response;
 
 import io.camunda.client.api.search.enums.WaitStateElementType;
 import io.camunda.client.api.search.enums.WaitStateType;
+import java.time.OffsetDateTime;
 
 public interface ElementInstanceWaitStateResult {
 
@@ -41,4 +42,10 @@ public interface ElementInstanceWaitStateResult {
    * JobWaitStateDetails} or {@link MessageWaitStateDetails}.
    */
   WaitStateDetails getDetails();
+
+  /**
+   * Returns the date when the element instance entered this wait state, or {@code null} if the wait
+   * state was recorded before this information was available.
+   */
+  OffsetDateTime getStartDate();
 }

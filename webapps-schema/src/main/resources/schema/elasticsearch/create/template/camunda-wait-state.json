@@ -33,6 +33,10 @@
       "tenantId": {
         "type": "keyword"
       },
+      "startDate": {
+        "format": "date_time || epoch_millis",
+        "type": "date"
+      },
       "partitionId": {
         "type": "long"
       }
