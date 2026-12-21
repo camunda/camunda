@@ -70,7 +70,9 @@ public class RoleAdminService {
     if (roleRepository.get(role.roleId()).isPresent()) {
       throw new OptimizeConflictException("Role '" + role.roleId() + "' already exists");
     }
-    // a grant racing a delete of this id can outlive it; a new role must not inherit it
+    // a grant or tenant membership racing a delete of this id can outlive it; a new role must not
+    // inherit it. A create of the same id racing this one passes the check above too, so this can
+    // strip what that create already set up; that fails closed, and the insert rejects one of them
     authorizationAdminService.deleteAllOf(AuthorizationOwnerType.ROLE, role.roleId());
     tenantRepository.removeMemberFromAllTenants(EntityType.ROLE, role.roleId());
     if (!roleRepository.insertIfAbsent(role)) {

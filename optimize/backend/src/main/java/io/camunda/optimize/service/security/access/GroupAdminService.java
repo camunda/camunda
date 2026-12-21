@@ -15,6 +15,7 @@ import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
@@ -36,18 +37,21 @@ public class GroupAdminService {
 
   private final GroupRepository groupRepository;
   private final RoleRepository roleRepository;
+  private final TenantRepository tenantRepository;
   private final AuthorizationAdminService authorizationAdminService;
   private final AccessStoreValidation validation;
 
   public GroupAdminService(
       final GroupRepository groupRepository,
       final RoleRepository roleRepository,
+      final TenantRepository tenantRepository,
       final AuthorizationAdminService authorizationAdminService,
       final AccessStoreValidation validation) {
     this.groupRepository = groupRepository;
-    this.validation = validation;
     this.roleRepository = roleRepository;
+    this.tenantRepository = tenantRepository;
     this.authorizationAdminService = authorizationAdminService;
+    this.validation = validation;
   }
 
   public Page<GroupDto> getGroups(final PaginationRequestDto pagination) {
@@ -67,22 +71,30 @@ public class GroupAdminService {
     if (groupRepository.get(group.groupId()).isPresent()) {
       throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
     }
-    // a grant or role membership racing a delete of this id can outlive it; a new group must not
-    // inherit it
+    // a grant or membership racing a delete of this id can outlive it; a new group must not
+    // inherit it. A create of the same id racing this one passes the check above too, so this can
+    // strip what that create already set up; that fails closed, and the insert rejects one of them
     authorizationAdminService.deleteAllOf(AuthorizationOwnerType.GROUP, group.groupId());
-    roleRepository.removeMemberFromAllRoles(EntityType.GROUP, group.groupId());
+    removeMemberships(group.groupId());
     if (!groupRepository.insertIfAbsent(group)) {
       throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
     }
     return group;
   }
 
-  /** Deletes the group, its members, the authorizations it owns and its role memberships. */
+  /**
+   * Deletes the group, its members, the authorizations it owns and its role and tenant memberships.
+   */
   public void deleteGroup(final String groupId) {
     getGroup(groupId);
     authorizationAdminService.deleteAllOf(AuthorizationOwnerType.GROUP, groupId);
-    roleRepository.removeMemberFromAllRoles(EntityType.GROUP, groupId);
+    removeMemberships(groupId);
     groupRepository.delete(groupId);
+  }
+
+  private void removeMemberships(final String groupId) {
+    roleRepository.removeMemberFromAllRoles(EntityType.GROUP, groupId);
+    tenantRepository.removeMemberFromAllTenants(EntityType.GROUP, groupId);
   }
 
   public Page<GroupMemberDto> getMembers(

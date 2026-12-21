@@ -15,6 +15,8 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.TenantDto;
+import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
@@ -28,6 +30,8 @@ class MappingRuleAdminServiceTest {
   private final InMemoryAccessStore.InMemoryAuthorizations authorizations =
       new InMemoryAccessStore.InMemoryAuthorizations();
   private final InMemoryAccessStore.InMemoryRoles roles = new InMemoryAccessStore.InMemoryRoles();
+  private final InMemoryAccessStore.InMemoryTenants tenants =
+      new InMemoryAccessStore.InMemoryTenants();
   private final InMemoryAccessStore.InMemoryGroups groups =
       new InMemoryAccessStore.InMemoryGroups();
   private final InMemoryAccessStore.InMemoryMappingRules mappingRules =
@@ -42,7 +46,8 @@ class MappingRuleAdminServiceTest {
   private final AuthorizationAdminService authorizationService =
       new AuthorizationAdminService(authorizations, adminHolders, validation);
   private final MappingRuleAdminService service =
-      new MappingRuleAdminService(mappingRules, roles, groups, authorizationService, validation);
+      new MappingRuleAdminService(
+          mappingRules, roles, groups, tenants, authorizationService, validation);
 
   @Test
   void shouldRejectCreatingAMappingRuleTwice() {
@@ -90,6 +95,8 @@ class MappingRuleAdminServiceTest {
     roles.addMember("ops", new RoleMemberDto(EntityType.MAPPING_RULE, "mr"));
     groups.upsert(new GroupDto("devs", "Devs", null));
     groups.addMember("devs", new GroupMemberDto(EntityType.MAPPING_RULE, "mr"));
+    tenants.upsert(new TenantDto("finance", "Finance", null));
+    tenants.addMember("finance", new TenantMemberDto(EntityType.MAPPING_RULE, "mr"));
     mappingRules.delete("mr");
 
     // when
@@ -98,6 +105,7 @@ class MappingRuleAdminServiceTest {
     // then
     assertThat(roles.getMembers("ops")).isEmpty();
     assertThat(groups.getMembers("devs")).isEmpty();
+    assertThat(tenants.getMembers("finance")).isEmpty();
   }
 
   @Test

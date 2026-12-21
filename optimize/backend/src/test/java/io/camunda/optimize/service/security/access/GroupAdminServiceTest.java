@@ -15,6 +15,8 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.TenantDto;
+import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
@@ -30,6 +32,8 @@ class GroupAdminServiceTest {
   private final InMemoryAccessStore.InMemoryAuthorizations authorizations =
       new InMemoryAccessStore.InMemoryAuthorizations();
   private final InMemoryAccessStore.InMemoryRoles roles = new InMemoryAccessStore.InMemoryRoles();
+  private final InMemoryAccessStore.InMemoryTenants tenants =
+      new InMemoryAccessStore.InMemoryTenants();
   private final InMemoryAccessStore.InMemoryGroups groups =
       new InMemoryAccessStore.InMemoryGroups();
   private final InMemoryAccessStore.InMemoryMappingRules mappingRules =
@@ -44,7 +48,7 @@ class GroupAdminServiceTest {
   private final AuthorizationAdminService authorizationService =
       new AuthorizationAdminService(authorizations, adminHolders, validation);
   private final GroupAdminService service =
-      new GroupAdminService(groups, roles, authorizationService, validation);
+      new GroupAdminService(groups, roles, tenants, authorizationService, validation);
 
   @Test
   void shouldRejectCreatingAGroupTwice() {
@@ -72,11 +76,13 @@ class GroupAdminServiceTest {
   }
 
   @Test
-  void shouldNotInheritTheRoleMembershipsLeftBehindByADeletedGroupWithTheSameId() {
-    // given a role membership that outlived its group, as one racing the group's deletion can
+  void shouldNotInheritTheMembershipsLeftBehindByADeletedGroupWithTheSameId() {
+    // given memberships that outlived their group, as ones racing the group's deletion can
     service.createGroup(new GroupDto("devs", "Devs", null));
     roles.upsert(new RoleDto("ops", "Ops", null));
     roles.addMember("ops", new RoleMemberDto(EntityType.GROUP, "devs"));
+    tenants.upsert(new TenantDto("finance", "Finance", null));
+    tenants.addMember("finance", new TenantMemberDto(EntityType.GROUP, "devs"));
     groups.delete("devs");
 
     // when
@@ -84,6 +90,7 @@ class GroupAdminServiceTest {
 
     // then
     assertThat(roles.getMembers("ops")).isEmpty();
+    assertThat(tenants.getMembers("finance")).isEmpty();
   }
 
   @Test
@@ -101,7 +108,7 @@ class GroupAdminServiceTest {
   }
 
   @Test
-  void shouldDeleteAGroupWithItsMembersAuthorizationsAndRoleMemberships() {
+  void shouldDeleteAGroupWithItsMembersAuthorizationsAndRoleAndTenantMemberships() {
     // given
     grantRootAdmin();
     service.createGroup(new GroupDto("devs", "Devs", null));
@@ -109,6 +116,9 @@ class GroupAdminServiceTest {
     authorizationService.grant(AuthorizationOwnerType.GROUP, "devs", "optimize");
     roles.upsert(new RoleDto("ops", "Ops", null));
     roles.addMember("ops", new RoleMemberDto(EntityType.GROUP, "devs"));
+    tenants.upsert(new TenantDto("finance", "Finance", null));
+    tenants.addMember("finance", new TenantMemberDto(EntityType.GROUP, "devs"));
+    tenants.addMember("finance", new TenantMemberDto(EntityType.USER, "devs"));
 
     // when
     service.deleteGroup("devs");
@@ -118,6 +128,8 @@ class GroupAdminServiceTest {
     assertThat(groups.getMembers("devs")).isEmpty();
     assertThat(authorizations.getAll()).extracting("ownerId").containsOnly("root");
     assertThat(roles.getMembers("ops")).isEmpty();
+    assertThat(tenants.getMembers("finance"))
+        .containsExactly(new TenantMemberDto(EntityType.USER, "devs"));
   }
 
   @Test
