@@ -124,30 +124,11 @@ final class TestJournalFactory {
     return segmentsManager(directory, segmentLoader(), metaStore, deletionExecutor);
   }
 
-  /**
-   * A segments manager that deletes compacted segments and pre-creates the next segment on the
-   * calling thread, so that a test knows what is on disk at any point.
-   */
-  SegmentsManager directSegmentsManager(
-      final Path directory, final SegmentLoader loader, final JournalMetaStore metaStore) {
-    return segmentsManager(directory, loader, metaStore, Runnable::run, Runnable::run);
-  }
-
   private SegmentsManager segmentsManager(
       final Path directory,
       final SegmentLoader loader,
       final JournalMetaStore metaStore,
       final Executor deletionExecutor) {
-    return segmentsManager(
-        directory, loader, metaStore, deletionExecutor, ForkJoinPool.commonPool());
-  }
-
-  private SegmentsManager segmentsManager(
-      final Path directory,
-      final SegmentLoader loader,
-      final JournalMetaStore metaStore,
-      final Executor deletionExecutor,
-      final Executor preparationExecutor) {
     return new SegmentsManager(
         index,
         maxSegmentSize(),
@@ -156,15 +137,10 @@ final class TestJournalFactory {
         loader,
         metrics,
         metaStore,
-        deletionExecutor,
-        preparationExecutor);
+        deletionExecutor);
   }
 
   SegmentedJournal journal(final SegmentsManager segments) {
-    return journal(segments, metaStore);
-  }
-
-  SegmentedJournal journal(final SegmentsManager segments, final JournalMetaStore metaStore) {
     return new SegmentedJournal(index, segments, metrics, metaStore);
   }
 

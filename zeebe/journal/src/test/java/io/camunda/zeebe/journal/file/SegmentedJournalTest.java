@@ -410,90 +410,6 @@ class SegmentedJournalTest {
   }
 
   @Test
-  void shouldKeepDeletedSegmentReadableForAReaderThatReadFromIt() {
-    // given - a reader that read a record from a segment which is deleted afterwards
-    journal = openJournal("aaaa", 1);
-    final var reader = journal.openReader();
-    final var keptIndex = journal.append(1, journalFactory.entry()).index();
-    journal.append(2, entry("bbbb"));
-    reader.next();
-    final var deletedRecord = reader.next();
-
-    // when - the whole segment holding that record is deleted
-    journal.deleteAfter(keptIndex);
-
-    // then - the record the reader is still holding is readable, i.e. the segment is still mapped
-    assertThat(BufferUtil.bufferAsString(deletedRecord.data())).isEqualTo("bbbb");
-  }
-
-  @Test
-  void shouldReadRecordsWrittenAfterTheReaderReadDeletedRecords() {
-    // given - a reader that read a record which is deleted afterwards
-    journal = openJournal("aaaa", 4);
-    final var reader = journal.openReader();
-    journal.append(1, journalFactory.entry());
-    final var deletedIndex = journal.append(2, journalFactory.entry()).index();
-    reader.next();
-    reader.next();
-
-    // when
-    journal.deleteAfter(deletedIndex - 1);
-    journal.append(2, entry("bbbb"));
-
-    // then - the reader reads the new record instead of the deleted one
-    assertThat(reader.hasNext()).isTrue();
-    final var record = reader.next();
-    assertThat(record.index()).isEqualTo(deletedIndex);
-    assertThat(BufferUtil.bufferAsString(record.data())).isEqualTo("bbbb");
-    assertThat(reader.hasNext()).isFalse();
-  }
-
-  @Test
-  void shouldRewindToTheEarliestTruncationTheReaderHasNotAppliedYet() {
-    // given - a reader that read past two truncations before it reads again
-    journal = openJournal(10);
-    final var reader = journal.openReader();
-    for (int asqn = 1; asqn <= 6; asqn++) {
-      journal.append(asqn, journalFactory.entry());
-    }
-    while (reader.hasNext()) {
-      reader.next();
-    }
-
-    // when - the second truncation deletes after a higher index than the first
-    journal.deleteAfter(2);
-    for (int asqn = 3; asqn <= 6; asqn++) {
-      journal.append(asqn, entry("bbbb"));
-    }
-    journal.deleteAfter(5);
-
-    // then - the reader reads every record written after the first truncation
-    assertThat(reader.hasNext()).isTrue();
-    final var record = reader.next();
-    assertThat(record.index()).isEqualTo(3);
-    assertThat(BufferUtil.bufferAsString(record.data())).isEqualTo("bbbb");
-  }
-
-  @Test
-  void shouldReadRecordsWrittenAfterTheSegmentAReaderReadFromIsDeleted() {
-    // given - a reader that read a record from a segment which is deleted afterwards
-    journal = openJournal(1);
-    final var reader = journal.openReader();
-    final var keptIndex = journal.append(1, journalFactory.entry()).index();
-    journal.append(2, journalFactory.entry());
-    reader.next();
-    reader.next();
-
-    // when
-    journal.deleteAfter(keptIndex);
-    final var newRecord = journal.append(2, journalFactory.entry());
-
-    // then
-    assertThat(reader.hasNext()).isTrue();
-    assertThat(reader.next().index()).isEqualTo(newRecord.index());
-  }
-
-  @Test
   void shouldCompactUpToStartOfSegment() {
     final int entryPerSegment = 2;
     journal = openJournal(entryPerSegment);
@@ -1243,12 +1159,9 @@ class SegmentedJournalTest {
             logDirectory.listFiles(
                 file -> SegmentFile.isDeletedSegmentFile(JOURNAL_NAME, file.getName())))
         .hasSize(2);
-    // and only the current segment is left, besides the next one, which is pre-created on another
-    // thread and may not exist yet
     assertThat(
             logDirectory.listFiles(file -> SegmentFile.isSegmentFile(JOURNAL_NAME, file.getName())))
-        .contains(journal.getFirstSegment().file().file())
-        .hasSizeLessThanOrEqualTo(2);
+        .hasSize(1);
   }
 
   @Test
@@ -1661,11 +1574,6 @@ class SegmentedJournalTest {
         journalFactory.journal(journalFactory.segmentsManager(directory, deletionExecutor));
     closeables.add(journal);
     return journal;
-  }
-
-  /** An entry with custom data, of the same size as {@link TestJournalFactory#entry()}. */
-  private DirectBufferWriter entry(final String data) {
-    return new DirectBufferWriter().wrap(BufferUtil.wrapString(data));
   }
 
   private SegmentedJournal openJournal(final String data, final int entriesPerSegment) {
