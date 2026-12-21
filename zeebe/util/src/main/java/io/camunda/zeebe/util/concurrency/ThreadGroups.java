@@ -44,9 +44,16 @@ public final class ThreadGroups {
       final ThreadGroup group,
       final ThreadFactory factory,
       final BiFunction<ThreadGroup, Runnable, Thread> threadCreator) {
+    Objects.requireNonNull(threadCreator, "threadCreator");
+    return groupedFactory(group, factory, (thread, task) -> threadCreator.apply(group, thread));
+  }
+
+  private static ThreadFactory groupedFactory(
+      final ThreadGroup group,
+      final ThreadFactory factory,
+      final BiFunction<Thread, Runnable, Thread> createWorker) {
     Objects.requireNonNull(group, "group");
     Objects.requireNonNull(factory, "factory");
-    Objects.requireNonNull(threadCreator, "threadCreator");
     return runnable -> {
       final var thread = factory.newThread(runnable);
       if (thread == null || thread.getThreadGroup() == group) {
@@ -55,7 +62,7 @@ public final class ThreadGroups {
       if (thread.isVirtual() || thread.getState() != Thread.State.NEW) {
         throw new IllegalArgumentException("Expected an unstarted platform thread");
       }
-      final var grouped = threadCreator.apply(group, thread);
+      final var grouped = createWorker.apply(thread, runnable);
       Objects.requireNonNull(grouped, "threadCreator returned null");
       grouped.setName(thread.getName());
       grouped.setDaemon(thread.isDaemon());
