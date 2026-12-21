@@ -171,8 +171,14 @@ def test_the_bridge_forwards_to_the_proxy_socket(tmp_path):
 def test_every_socket_the_namespace_hides_is_probed_by_the_boundary_check():
     netns = (SCRIPTS / "oc-agent-netns.sh").read_text()
     check = (SCRIPTS / "oc-agent-boundary-check.sh").read_text()
-    hidden = set(re.search(r"for sock in ([^;]+); do", netns).group(1).split())
+    hidden = set(re.search(r"for hidden in ([^;]+); do", netns).group(1).split())
     loops = re.findall(r"for sock in ([^;]+); do", check.replace("\\\n", " "))
     probed = {sock for loop in loops for sock in loop.split()}
     assert {"/run/snapd.socket", "/run/snapd-snap.socket"} <= hidden
     assert hidden <= probed
+
+
+def test_the_namespace_shell_sets_the_proxy_socket_only_once():
+    inner = (SCRIPTS / "oc-agent-netns.sh").read_text().split("exec unshare", 1)[1]
+    assert len(re.findall(r"\bsock=", inner)) == 1
+    assert not re.search(r"\bfor\s+sock\b", inner)

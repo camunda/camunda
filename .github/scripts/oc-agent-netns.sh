@@ -31,9 +31,9 @@ exec unshare --net --mount --propagation private -- /bin/bash -c '
       mount -t tmpfs -o mode=000,size=4k oc-agent-hidden "$dir" || exit 1
     fi
   done
-  for sock in /run/docker.sock /run/snapd.socket /run/snapd-snap.socket; do
-    if [ -S "$sock" ]; then
-      mount --bind /dev/null "$sock" || exit 1
+  for hidden in /run/docker.sock /run/snapd.socket /run/snapd-snap.socket; do
+    if [ -S "$hidden" ]; then
+      mount --bind /dev/null "$hidden" || exit 1
     fi
   done
   /usr/bin/python3 -I -c "import fcntl, socket, struct
