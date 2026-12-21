@@ -1,0 +1,100 @@
+# Share-aware replica placement
+
+[planner]: ../impl/src/main/java/io/camunda/zeebe/dynamic/config/impl/placement/IncrementalPlacementStrategy.java
+[selector]: ../impl/src/main/java/io/camunda/zeebe/dynamic/config/impl/placement/GreedyReplicaSelector.java
+[tests]: ../impl/src/test/java/io/camunda/zeebe/dynamic/config/impl/placement/PlacementStrategyTest.java
+
+The [planner] answers one question: which brokers should host each partition's replicas after
+a topology change? It returns a target layout for one zone. It does not schedule copies or apply
+changes to the cluster.
+
+The coordinator does not call the share-aware planner yet. The existing additive reassigners
+use the same [replica selector][selector], but still rank brokers by replica count, then leader
+count. Round robin is unchanged.
+
+## How the planner chooses brokers
+
+Each replica reserves its tenant's CPU share, including followers that might become leaders.
+For example, a broker with two replicas of share 4 and one of share 1 reserves 9 units. If its
+usable capacity is 10, its utilization is 90%. This is a reservation, not measured CPU usage.
+
+All brokers in a zone have the same usable capacity in this model. The replication factor (RF)
+applies separately in each zone. With RF 2 in east and RF 1 in west, every partition needs two
+distinct brokers in east and one in west. Spare capacity in west cannot fill a slot in east.
+
+The planner processes partitions with missing replicas in descending order of share. For each
+partition, it chooses the least-loaded brokers that do not already host it. Both entry points
+use this rule:
+
+- `planFromScratch` starts with empty brokers. It can change every assignment.
+- `plan` starts with the replicas that still belong on surviving brokers. What can move next
+  depends on the change.
+
+|                Change                 |                                                                                              What can move?                                                                                              |
+|---------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Add a tenant                          | Only new replicas. Reject an addition that needs other replicas to move.                                                                                                                                 |
+| Remove a tenant or decrease its share | Leave other replicas in place if the remaining layout fits.                                                                                                                                              |
+| Increase a share                      | If it fits, move nothing. Otherwise try the affected tenants first. If stuck, discard that attempt and retry from the original layout with all tenants eligible, subject to the remaining search budget. |
+| Add or remove brokers                 | Rehome displaced replicas, repair overloads, then improve balance. Use as many brokers as there are replicas or brokers, whichever is smaller.                                                           |
+
+```mermaid
+flowchart TD
+    A[Keep replicas on surviving brokers] --> B[Place missing replicas, largest share first]
+    B --> C{Over capacity?}
+    C -->|Yes| D[Repair overloads]
+    D -->|Repaired| E{Broker set changed?}
+    C -->|No| E
+    E -->|Yes| F[Improve balance and check coverage]
+    E -->|No| G[Validate target]
+    F -->|Covered| G
+    F -->|Missing coverage| H[Try a full placement]
+    D -->|Stuck after broker change| H
+    H -->|Fits| G
+    H -->|No plan| I[Report failure]
+    D -->|Stuck without broker change| I
+    B -->|Tenant addition cannot fit| I
+```
+
+### Example: why retry from the original layout?
+
+Tenant A doubles its share from 4 to 8. Each broker has capacity 10 and RF is 1. A1 and A2
+are different partitions of A. B, C and D have one partition each, with shares 4, 3 and 1.
+
+|           Step           |    Broker 0     |    Broker 1     |   Broker 2    |
+|--------------------------|-----------------|-----------------|---------------|
+| Before                   | A1 + B = 8      | A2 + C = 7      | D = 1         |
+| New shares               | A1 + B = **12** | A2 + C = **11** | D = 1         |
+| Move A1 only             | B = 4           | A2 + C = **11** | A1 + D = 9    |
+| Restart and move B and C | A1 = 8          | A2 = 8          | B + C + D = 8 |
+
+After moving A1, neither destination can take A2. Restarting avoids an unnecessary copy of A1.
+The planner evaluates both attempts in memory. Only the final layout counts toward replica copies.
+See the [placement tests][tests] for this case and other examples.
+
+## When to stop moving replicas
+
+Repair is mandatory. Better balance is optional. For a broker change the planner compares the
+current candidate with a greedy layout built from scratch. This reference is **not a proven optimum**.
+It may exceed capacity for scoring purposes, but a returned target must fit.
+
+The planner scores a move of share `w` from load `A` to load `B` by `w × (A − B − w)`.
+This is half the reduction in the sum of squared loads. It rewards progress even when several
+brokers tie for the peak. For example, moving 20 units from `[80, 80, 80, 0]` to obtain
+`[60, 80, 80, 20]` improves balance without changing the peak.
+
+After covering the brokers, stop when **both** metrics are within tolerance. For a reference
+value `r`, the upper limit is `r + max(absolute tolerance, relative tolerance × r)`.
+
+|         Metric          |          Absolute tolerance | Relative tolerance |
+|-------------------------|----------------------------:|-------------------:|
+| Peak utilization        |         2 percentage points |                 5% |
+| Variance of utilization | 2 squared percentage points |                50% |
+
+For example, reference variance 3 permits variance 5. Coverage is checked separately: adding a
+25th broker to 24 equally loaded brokers can already satisfy the peak tolerance while
+leaving the new broker empty.
+
+Repair and balancing share a limit of 500,000 candidate evaluations per zone. This counts examined
+partitions, not replica copies or elapsed time. If the search stops early, keep a feasible, covered
+layout even if it misses the balance goal. On broker changes, try a full placement if repair or
+coverage failed. A failed heuristic search does not prove that no valid layout exists.
