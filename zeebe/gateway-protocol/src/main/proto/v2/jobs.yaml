@@ -1303,6 +1303,8 @@ components:
           additionalProperties: true
           description: Variables for the element.
           nullable: true
+      required:
+        - elementId
 
     JobUpdateRequest:
       type: object

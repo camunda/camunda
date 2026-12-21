@@ -72,7 +72,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
 
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             SUSPENSION_URL,
             """
         {"processDefinitionKey": "11"}""");
@@ -112,7 +112,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
 
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             SUSPENSION_URL,
             """
             {"processDefinitionId": "invoice", "includeProcessInstances": true}""");
@@ -147,7 +147,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
 
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             SUSPENSION_URL,
             """
             {"processDefinitionId": "invoice", "processDefinitionVersion": 2}""");
@@ -169,7 +169,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
 
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             RESUMPTION_URL,
             """
         {"processDefinitionKey": "11"}""");
@@ -204,7 +204,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
 
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             RESUMPTION_URL,
             """
             {
@@ -231,7 +231,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
   void shouldRejectSuspensionWithInvalidKey() {
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             SUSPENSION_URL,
             """
         {"processDefinitionKey": "abc"}""");
@@ -245,7 +245,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
   void shouldRejectResumptionWithInvalidVersion() {
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             RESUMPTION_URL,
             """
             {"processDefinitionId": "invoice", "processDefinitionVersion": 0}""");
@@ -269,8 +269,8 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
     final var expectedDetail = "Only one of [" + conflicting + "] is allowed";
 
     // when
-    final ResponseSpec suspension = post(SUSPENSION_URL, body);
-    final ResponseSpec resumption = post(RESUMPTION_URL, body);
+    final ResponseSpec suspension = postJson(SUSPENSION_URL, body);
+    final ResponseSpec resumption = postJson(RESUMPTION_URL, body);
 
     // then
     assertBadRequest(suspension, expectedDetail, SUSPENSION_URL);
@@ -285,8 +285,8 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
         "At least one of [processDefinitionId, processDefinitionKey] is required";
 
     // when
-    final ResponseSpec suspension = post(SUSPENSION_URL, "{}");
-    final ResponseSpec resumption = post(RESUMPTION_URL, "{}");
+    final ResponseSpec suspension = postJson(SUSPENSION_URL, "{}");
+    final ResponseSpec resumption = postJson(RESUMPTION_URL, "{}");
 
     // then
     assertBadRequest(suspension, expectedDetail, SUSPENSION_URL);
@@ -302,8 +302,8 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
         "At least one of [processDefinitionId, processDefinitionKey] is required";
 
     // when
-    final ResponseSpec suspension = post(SUSPENSION_URL, body);
-    final ResponseSpec resumption = post(RESUMPTION_URL, body);
+    final ResponseSpec suspension = postJson(SUSPENSION_URL, body);
+    final ResponseSpec resumption = postJson(RESUMPTION_URL, body);
 
     // then
     assertBadRequest(suspension, expectedDetail, SUSPENSION_URL);
@@ -321,7 +321,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
 
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             SUSPENSION_URL,
             """
             {"processDefinitionKey": null, "processDefinitionId": "invoice"}""");
@@ -343,7 +343,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
 
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             RESUMPTION_URL,
             """
             {"processDefinitionKey": null, "processDefinitionId": "invoice"}""");
@@ -365,7 +365,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
 
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             SUSPENSION_URL,
             """
             {"processDefinitionKey": "123", "processDefinitionVersion": null, "tenantId": null}""");
@@ -387,7 +387,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
 
     // when
     final ResponseSpec response =
-        post(
+        postJson(
             RESUMPTION_URL,
             """
             {"processDefinitionKey": "123", "processDefinitionVersion": null, "tenantId": null}""");
@@ -407,7 +407,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
             CompletableFuture.failedFuture(new ServiceException("denied", Status.FORBIDDEN)));
 
     // when / then
-    post(
+    postJson(
             SUSPENSION_URL,
             """
         {"processDefinitionKey": "11"}""")
@@ -425,7 +425,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
             CompletableFuture.failedFuture(new ServiceException("no such", Status.NOT_FOUND)));
 
     // when / then
-    post(
+    postJson(
             RESUMPTION_URL,
             """
         {"processDefinitionId": "unknown"}""")
@@ -449,7 +449,7 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
                 new ServiceException("not in a suspendable state", Status.INVALID_STATE)));
 
     // when / then
-    post(
+    postJson(
             SUSPENSION_URL,
             """
         {"processDefinitionKey": "11"}""")
@@ -479,16 +479,6 @@ public class ProcessDefinitionSuspensionControllerTest extends RestControllerTes
             }"""
                 .formatted(detail, instance),
             JsonCompareMode.STRICT);
-  }
-
-  private ResponseSpec post(final String uri, final String body) {
-    return webClient
-        .post()
-        .uri(uri)
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(body)
-        .exchange();
   }
 
   private static ProcessDefinitionSuspensionRecord record(
