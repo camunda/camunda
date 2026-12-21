@@ -44,7 +44,7 @@
              Framework, Spring Security and Micrometer minors than the default Spring Boot 4.0.x,
              and zeebe-parent imports their BOMs explicitly, so they are aligned here as well. -->
         <version.spring-boot>4.2.0</version.spring-boot>
-        <version.spring>7.1.0</version.spring>
+        <version.spring>7.1.1</version.spring>
         <version.spring-security>7.2.0</version.spring-security>
         <version.micrometer>1.18.0</version.micrometer>
       </properties>
