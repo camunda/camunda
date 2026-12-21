@@ -615,3 +615,23 @@ def test_agent_git_switches_to_a_tree_without_node_modules(box, args):
     git(box, "commit", "-qm", "base")
     result = box.run(wrapper, *args)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("args", [["add"], ["add", "-N"], ["add", "--intent-to-add"]])
+def test_agent_git_add_without_a_path_stages_nothing(box, args):
+    wrapper = git_repo(box)
+    (box.suite / "a.ts").write_text("x\n")
+    box.run(wrapper, *args)
+    staged = subprocess.run(["git", "-C", str(box.repo), "ls-files"], capture_output=True,
+                            text=True).stdout
+    assert staged == ""
+
+
+def test_agent_git_add_with_a_path_stages_only_that_path(box):
+    wrapper = git_repo(box)
+    (box.suite / "a.ts").write_text("x\n")
+    (box.suite / "b.ts").write_text("x\n")
+    assert box.run(wrapper, "add", "suite/a.ts").returncode == 0
+    staged = subprocess.run(["git", "-C", str(box.repo), "ls-files"], capture_output=True,
+                            text=True).stdout
+    assert staged == "suite/a.ts\n"

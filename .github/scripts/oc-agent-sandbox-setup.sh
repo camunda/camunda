@@ -176,8 +176,12 @@ for ipt in iptables ip6tables; do
     sudo "$ipt" -I OUTPUT 1 -m owner --uid-owner oc-claude -j REJECT
   fi
 done
+# A job either user leaves for cron or at would also start outside the mount
+# namespace that hides the resolver's socket.
 for deny in /etc/cron.deny /etc/at.deny; do
-  sudo grep -qx oc-claude "$deny" 2>/dev/null || echo oc-claude | sudo tee -a "$deny" >/dev/null
+  for user in oc-claude agent; do
+    sudo grep -qx "$user" "$deny" 2>/dev/null || echo "$user" | sudo tee -a "$deny" >/dev/null
+  done
 done
 
 # Only root can reach the proxy's socket. Its log, which names refused hosts,

@@ -121,11 +121,21 @@ case "$sub" in
     fi
     ;;
   add)
-    has_dashdash=0
-    for a in "$@"; do [ "$a" = -- ] && has_dashdash=1; done
-    if [ "$has_dashdash" = 1 ]; then
+    # An exclusion alone would mean the whole tree, so add it only where the
+    # call already names what to stage: a path, or -A/-u.
+    has_dashdash=0 scoped=0
+    for a in "$@"; do
+      if [ "$has_dashdash" = 1 ]; then scoped=1; continue; fi
+      case "$a" in
+        --) has_dashdash=1 ;;
+        -A|--all|-u|--update) scoped=1 ;;
+        -*) ;;
+        *) scoped=1 ;;
+      esac
+    done
+    if [ "$scoped" = 1 ] && [ "$has_dashdash" = 1 ]; then
       set -- "$@" ':(exclude,glob)**/node_modules/**'
-    else
+    elif [ "$scoped" = 1 ]; then
       set -- "$@" -- ':(exclude,glob)**/node_modules/**'
     fi
     ;;
