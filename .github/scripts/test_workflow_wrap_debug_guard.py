@@ -13,7 +13,8 @@ WRAP = "vault-wrapped-secrets/wrap@"
 GUARD_IF = re.compile(r"^\s*(\$\{\{\s*)?runner\.debug == '1'(\s*\}\})?\s*$")
 # Any status function in a step condition replaces the implicit success()
 # check, so the step can run after an earlier step failed: !success() does.
-STATUS_FUNCTION = re.compile(r"\b(always|failure|cancelled|success)\s*\(")
+# Actions matches function names in any case.
+STATUS_FUNCTION = re.compile(r"\b(always|failure|cancelled|success)\s*\(", re.IGNORECASE)
 # A guard's script: messages, then an exit no branch can skip.
 GUARD_LINE = re.compile(r"""^echo "[^"$`\\]*"$""")
 REQUIRED = ("each wrap job needs, before its first wrap step, a step with "
@@ -108,7 +109,8 @@ def test_a_guard_that_may_fail_without_stopping_the_job_does_not_count():
 
 
 def test_a_wrap_that_runs_after_a_failed_step_does_not_count():
-    for condition in ("always()", "${{ !cancelled() }}", "failure() || success()", "${{ !success() }}"):
+    for condition in ("always()", "${{ !cancelled() }}", "failure() || success()", "${{ !success() }}",
+                      "Always()", "${{ !Success() }}", "FAILURE()"):
         assert not guarded_before_wrap(job(GUARD, WRAP_STEP + f"        if: {condition}\n"))
 
 
