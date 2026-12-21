@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import io.atomix.cluster.MemberId;
 import io.camunda.configuration.cluster.Zone;
+import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneRole;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BiConsumer;
@@ -164,6 +165,64 @@ final class TestClusterBuilderTest {
     assertThat(partitioning.getZoneAware().zones())
         .extracting(Zone::name, Zone::numberOfBrokers, Zone::numberOfReplicas, Zone::priority)
         .containsExactly(tuple("zoneA", 2, 1, 100), tuple("zoneB", 1, 1, 10));
+  }
+
+  @Test
+  void shouldFillZonesOfDifferentSizesExactly() {
+    // given
+    final var builder = new TestClusterBuilder();
+
+    // when
+    builder
+        .withEmbeddedGateway(false)
+        .withBrokersCount(7)
+        .withReplicationFactor(4)
+        .multiZone(
+            List.of(
+                new Zone("zoneA", 3, 2, 1000),
+                new Zone("zoneB", 3, 2, 500),
+                new Zone("control", 1, 0, 1, ZoneRole.CONTROL)));
+    final var cluster = builder.build();
+
+    // then
+    assertThat(cluster.brokers().keySet())
+        .containsExactlyInAnyOrder(
+            MemberId.from("zoneA", 0),
+            MemberId.from("zoneA", 1),
+            MemberId.from("zoneA", 2),
+            MemberId.from("zoneB", 0),
+            MemberId.from("zoneB", 1),
+            MemberId.from("zoneB", 2),
+            MemberId.from("control", 0));
+  }
+
+  @Test
+  void shouldConfigureTheRoleOfTheZones() {
+    // given
+    final var builder = new TestClusterBuilder();
+
+    // when
+    builder
+        .withEmbeddedGateway(false)
+        .withBrokersCount(3)
+        .withReplicationFactor(2)
+        .multiZone(
+            List.of(new Zone("zoneA", 2, 2, 100), new Zone("control", 1, 0, 1, ZoneRole.CONTROL)));
+    final var cluster = builder.build();
+
+    // then
+    final var zones =
+        cluster
+            .brokers()
+            .get(MemberId.from("control", 0))
+            .unifiedConfig()
+            .getCluster()
+            .getPartitioning()
+            .getZoneAware()
+            .zones();
+    assertThat(zones)
+        .extracting(Zone::name, Zone::role)
+        .containsExactly(tuple("zoneA", ZoneRole.DATA), tuple("control", ZoneRole.CONTROL));
   }
 
   @Test

@@ -389,10 +389,10 @@ public final class TestClusterBuilder {
       return;
     }
 
-    final var zoneIndex = ZoneLayout.zoneRankForBareNodeIdx(brokerIndex, zoneCount);
+    final var slot = zoneSlot(brokerIndex);
     final var cluster = config.getCluster();
-    cluster.setZone(multiZoneConfigs.get(zoneIndex).name());
-    cluster.setNodeId(ZoneLayout.localNodeIdxForBareNodeIdx(brokerIndex, zoneCount));
+    cluster.setZone(multiZoneConfigs.get(slot.zoneIndex()).name());
+    cluster.setNodeId(slot.localNodeId());
     cluster.getPartitioning().setScheme(Scheme.ZONE_AWARE);
     cluster
         .getPartitioning()
@@ -401,6 +401,32 @@ public final class TestClusterBuilder {
     // cross-zone gossip during bootstrap needs more headroom than the 5s default used for
     // single-zone test clusters
     cluster.getMetadata().setBootstrapTimeout(MULTI_ZONE_BOOTSTRAP_TIMEOUT);
+  }
+
+  /**
+   * The zone and the node id in the zone of the broker with the given index. When the zones have as
+   * many brokers as the cluster, each zone gets exactly its number of brokers, so zones can differ
+   * in size, for example 3, 3 and 1 with a control zone. Otherwise the brokers are spread round
+   * robin over the zones.
+   */
+  private ZoneSlot zoneSlot(final int brokerIndex) {
+    final var totalBrokers = multiZoneConfigs.stream().mapToInt(Zone::numberOfBrokers).sum();
+    if (totalBrokers != brokersCount) {
+      final var zoneCount = zoneCount();
+      return new ZoneSlot(
+          ZoneLayout.zoneRankForBareNodeIdx(brokerIndex, zoneCount),
+          ZoneLayout.localNodeIdxForBareNodeIdx(brokerIndex, zoneCount));
+    }
+
+    var remaining = brokerIndex;
+    for (int zoneIndex = 0; zoneIndex < zoneCount(); zoneIndex++) {
+      final var brokersInZone = multiZoneConfigs.get(zoneIndex).numberOfBrokers();
+      if (remaining < brokersInZone) {
+        return new ZoneSlot(zoneIndex, remaining);
+      }
+      remaining -= brokersInZone;
+    }
+    throw new IllegalStateException("No zone for broker " + brokerIndex);
   }
 
   private Zone zoneConfig(final int zoneIndex) {
@@ -441,11 +467,15 @@ public final class TestClusterBuilder {
   }
 
   /**
-   * Configures this cluster as a zone-aware cluster where the brokers are distributed round-robin
-   * across the configured zones.
+   * Configures this cluster as a zone-aware cluster. If the zones have as many brokers as the
+   * cluster, each zone gets exactly its number of brokers, which lets zones differ in size and
+   * allows a zone with the control role. Otherwise the brokers are distributed round-robin across
+   * the configured zones.
    */
   public TestClusterBuilder multiZone(final List<Zone> zoneConfigs) {
     multiZoneConfigs = List.copyOf(zoneConfigs);
     return this;
   }
+
+  private record ZoneSlot(int zoneIndex, int localNodeId) {}
 }
