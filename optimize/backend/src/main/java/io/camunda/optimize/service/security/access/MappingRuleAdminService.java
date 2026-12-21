@@ -57,10 +57,7 @@ public class MappingRuleAdminService {
   }
 
   public MappingRuleDto getMappingRule(final String mappingRuleId) {
-    return mappingRuleRepository
-        .get(mappingRuleId)
-        .orElseThrow(
-            () -> new NotFoundException("Mapping rule '" + mappingRuleId + "' does not exist"));
+    return mappingRuleRepository.get(mappingRuleId).orElseThrow(() -> notFound(mappingRuleId));
   }
 
   public MappingRuleDto createMappingRule(final MappingRuleDto mappingRule) {
@@ -88,6 +85,26 @@ public class MappingRuleAdminService {
   }
 
   /**
+   * Replaces the claim and name of the mapping rule; its memberships and authorizations are kept.
+   */
+  public MappingRuleDto updateMappingRule(final MappingRuleDto mappingRule) {
+    AccessStoreValidation.requireNoViolations(
+        validation.validateMappingRuleUpdate(
+            mappingRule.claimName(), mappingRule.claimValue(), mappingRule.name()));
+    mappingRuleRepository
+        .getByClaim(mappingRule.claimName(), mappingRule.claimValue())
+        .filter(other -> !other.mappingRuleId().equals(mappingRule.mappingRuleId()))
+        .ifPresent(
+            other -> {
+              throw claimAlreadyMapped(mappingRule.claimName(), mappingRule.claimValue());
+            });
+    if (!mappingRuleRepository.update(mappingRule)) {
+      throw notFound(mappingRule.mappingRuleId());
+    }
+    return mappingRule;
+  }
+
+  /**
    * Deletes the mapping rule, the authorizations it owns and its role, group and tenant
    * memberships.
    */
@@ -100,13 +117,18 @@ public class MappingRuleAdminService {
 
   private void requireClaimNotMapped(final String claimName, final String claimValue) {
     if (mappingRuleRepository.getByClaim(claimName, claimValue).isPresent()) {
-      throw new OptimizeConflictException(
-          "A mapping rule for claim '"
-              + claimName
-              + "' with value '"
-              + claimValue
-              + "' already exists");
+      throw claimAlreadyMapped(claimName, claimValue);
     }
+  }
+
+  private static OptimizeConflictException claimAlreadyMapped(
+      final String claimName, final String claimValue) {
+    return new OptimizeConflictException(
+        "A mapping rule for claim '"
+            + claimName
+            + "' with value '"
+            + claimValue
+            + "' already exists");
   }
 
   private static OptimizeConflictException alreadyExists(final String mappingRuleId) {
@@ -117,5 +139,9 @@ public class MappingRuleAdminService {
     roleRepository.removeMemberFromAllRoles(EntityType.MAPPING_RULE, mappingRuleId);
     groupRepository.removeMemberFromAllGroups(EntityType.MAPPING_RULE, mappingRuleId);
     tenantRepository.removeMemberFromAllTenants(EntityType.MAPPING_RULE, mappingRuleId);
+  }
+
+  private static NotFoundException notFound(final String mappingRuleId) {
+    return new NotFoundException("Mapping rule '" + mappingRuleId + "' does not exist");
   }
 }

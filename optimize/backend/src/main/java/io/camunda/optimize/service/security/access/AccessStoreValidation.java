@@ -92,8 +92,17 @@ public class AccessStoreValidation {
     return mappingRuleValidator.validateCreateRequest(mappingRuleId, claimName, claimValue, name);
   }
 
+  public List<String> validateMappingRuleUpdate(
+      final String claimName, final String claimValue, final String name) {
+    return mappingRuleValidator.validateUpdateRequest(claimName, claimValue, name);
+  }
+
   public List<String> validateTenant(final String tenantId, final String name) {
     return tenantValidator.validateCreate(tenantId, name);
+  }
+
+  public List<String> validateTenantUpdate(final String name) {
+    return tenantValidator.validateUpdate(name);
   }
 
   public List<String> validateMembers(

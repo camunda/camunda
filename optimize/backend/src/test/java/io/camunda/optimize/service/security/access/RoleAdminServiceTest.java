@@ -270,6 +270,24 @@ class RoleAdminServiceTest {
   }
 
   @Test
+  void shouldUpdateTheNameAndDescriptionAndKeepTheMembers() {
+    // given
+    grantRootAdmin();
+    service.createRole(new RoleDto("ops", "Ops", null));
+    service.addMember("ops", EntityType.USER, "alice");
+
+    // when
+    final var updated = service.updateRole(new RoleDto("ops", "Operations", "Runs it"));
+
+    // then
+    assertThat(updated).isEqualTo(new RoleDto("ops", "Operations", "Runs it"));
+    assertThat(service.getRole("ops")).isEqualTo(updated);
+    assertThat(membersOf("ops")).containsExactly(new RoleMemberDto(EntityType.USER, "alice"));
+    assertThatThrownBy(() -> service.updateRole(new RoleDto("ghost", "Ghost", null)))
+        .isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
   void shouldAnswerNotFoundForARoleThatDoesNotExist() {
     assertThatThrownBy(() -> service.getRole("ghost")).isInstanceOf(NotFoundException.class);
     assertThatThrownBy(() -> service.deleteRole("ghost")).isInstanceOf(NotFoundException.class);

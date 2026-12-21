@@ -189,6 +189,24 @@ class GroupAdminServiceTest {
   }
 
   @Test
+  void shouldUpdateTheNameAndDescriptionAndKeepTheMembers() {
+    // given
+    grantRootAdmin();
+    service.createGroup(new GroupDto("devs", "Devs", null));
+    service.addMember("devs", EntityType.CLIENT, "svc");
+
+    // when
+    final var updated = service.updateGroup(new GroupDto("devs", "Developers", "Writes code"));
+
+    // then
+    assertThat(updated).isEqualTo(new GroupDto("devs", "Developers", "Writes code"));
+    assertThat(service.getGroup("devs")).isEqualTo(updated);
+    assertThat(membersOf("devs")).containsExactly(new GroupMemberDto(EntityType.CLIENT, "svc"));
+    assertThatThrownBy(() -> service.updateGroup(new GroupDto("ghost", "Ghost", null)))
+        .isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
   void shouldReturnTheRequestedPageOfGroupsWithTheTotalOfAllGroups() {
     // given
     service.createGroup(new GroupDto("c", "C", null));

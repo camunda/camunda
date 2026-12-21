@@ -65,6 +65,12 @@ public class GroupAdminRestService {
     return service.createGroup(group);
   }
 
+  @PutMapping("/{groupId}")
+  public GroupDto updateGroup(
+      @PathVariable final String groupId, @RequestBody final GroupDto group) {
+    return service.updateGroup(new GroupDto(groupId, group.name(), group.description()));
+  }
+
   @DeleteMapping("/{groupId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteGroup(@PathVariable final String groupId) {

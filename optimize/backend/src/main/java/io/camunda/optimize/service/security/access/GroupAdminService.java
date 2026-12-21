@@ -60,9 +60,7 @@ public class GroupAdminService {
   }
 
   public GroupDto getGroup(final String groupId) {
-    return groupRepository
-        .get(groupId)
-        .orElseThrow(() -> new NotFoundException("Group '" + groupId + "' does not exist"));
+    return groupRepository.get(groupId).orElseThrow(() -> notFound(groupId));
   }
 
   public GroupDto createGroup(final GroupDto group) {
@@ -78,6 +76,16 @@ public class GroupAdminService {
     removeMemberships(group.groupId());
     if (!groupRepository.insertIfAbsent(group)) {
       throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
+    }
+    return group;
+  }
+
+  /** Replaces the name and description of the group; its members and authorizations are kept. */
+  public GroupDto updateGroup(final GroupDto group) {
+    AccessStoreValidation.requireNoViolations(
+        validation.validateGroup(group.groupId(), group.name()));
+    if (!groupRepository.update(group)) {
+      throw notFound(group.groupId());
     }
     return group;
   }
@@ -135,5 +143,9 @@ public class GroupAdminService {
     if (type == null || !MEMBER_TYPES.contains(type)) {
       throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
     }
+  }
+
+  private static NotFoundException notFound(final String groupId) {
+    return new NotFoundException("Group '" + groupId + "' does not exist");
   }
 }

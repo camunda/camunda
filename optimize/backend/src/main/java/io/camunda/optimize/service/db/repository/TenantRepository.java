@@ -42,6 +42,13 @@ public interface TenantRepository {
    */
   boolean insertIfAbsent(TenantDto tenant);
 
+  /**
+   * Replaces the fields of an existing tenant; its members are kept.
+   *
+   * @return false when the tenant does not exist, in which case nothing is written
+   */
+  boolean update(TenantDto tenant);
+
   /** Deletes the tenant and all its members; a no-op when the tenant does not exist. */
   void delete(String tenantId);
 

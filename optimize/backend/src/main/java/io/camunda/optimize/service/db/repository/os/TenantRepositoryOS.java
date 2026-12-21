@@ -43,6 +43,7 @@ import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.UpdateRequest;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -80,6 +81,25 @@ public class TenantRepositoryOS implements TenantRepository {
       osClient.deleteByQuery(membersOf(tenant.tenantId()), true, true, TENANT_INDEX_NAME);
     }
     index(tenant, OpType.Index);
+  }
+
+  @Override
+  public boolean update(final TenantDto tenant) {
+    try {
+      osClient.update(
+          new UpdateRequest.Builder<Void, Map<String, Object>>()
+              .index(TENANT_INDEX_NAME)
+              .id(TenantDto.documentId(tenant.tenantId()))
+              .doc(tenant.toDocument())
+              .refresh(Refresh.True),
+          "Could not update tenant " + tenant.tenantId());
+      return true;
+    } catch (final RuntimeException e) {
+      if (OpenSearchWriterUtil.isNotFound(e)) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   @Override

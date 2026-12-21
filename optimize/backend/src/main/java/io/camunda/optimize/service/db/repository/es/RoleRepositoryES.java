@@ -36,6 +36,7 @@ import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeIndexRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeSearchRequestBuilderES;
+import io.camunda.optimize.service.db.es.builders.OptimizeUpdateRequestBuilderES;
 import io.camunda.optimize.service.db.es.reader.ElasticsearchReaderUtil;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
@@ -103,6 +104,28 @@ public class RoleRepositoryES implements RoleRepository {
       deleteOrphanedMembers(role.roleId());
     }
     index(role, OpType.Index);
+  }
+
+  @Override
+  public boolean update(final RoleDto role) {
+    try {
+      esClient.update(
+          OptimizeUpdateRequestBuilderES.<Object, Map<String, Object>>of(
+              u ->
+                  u.optimizeIndex(esClient, ROLE_INDEX_NAME)
+                      .id(RoleDto.documentId(role.roleId()))
+                      .doc(role.toDocument())
+                      .refresh(Refresh.True)),
+          Object.class);
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.NOT_FOUND.value()) {
+        return false;
+      }
+      throw e;
+    } catch (final IOException e) {
+      throw new OptimizeRuntimeException("Could not update role " + role.roleId(), e);
+    }
   }
 
   @Override

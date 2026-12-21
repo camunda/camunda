@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -121,5 +122,21 @@ class MappingRuleAdminRestServiceTest {
         post("/api/admin/mapping-rules")
             .contentType(MediaType.APPLICATION_JSON)
             .content(RULE_JSON));
+  }
+
+  @Test
+  void shouldUpdateTheMappingRuleOfThePath() throws Exception {
+    // given
+    when(service.updateMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops")))
+        .thenReturn(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+
+    // when / then
+    mvc.perform(
+            put("/api/admin/mapping-rules/mr")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"claimName\":\"groups\",\"claimValue\":\"ops\",\"name\":\"Ops\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.mappingRuleId").value("mr"));
+    verify(service).updateMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
   }
 }

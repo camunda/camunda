@@ -73,6 +73,40 @@ class MappingRuleAdminServiceTest {
   }
 
   @Test
+  void shouldUpdateAMappingRuleKeepingOrChangingItsClaim() {
+    // given
+    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+
+    // when the claim stays the same
+    service.updateMappingRule(new MappingRuleDto("mr", "groups", "ops", "Operations"));
+
+    // then
+    assertThat(service.getMappingRule("mr"))
+        .isEqualTo(new MappingRuleDto("mr", "groups", "ops", "Operations"));
+
+    // when the claim changes
+    service.updateMappingRule(new MappingRuleDto("mr", "roles", "sre", "SRE"));
+
+    // then
+    assertThat(service.getMappingRule("mr"))
+        .isEqualTo(new MappingRuleDto("mr", "roles", "sre", "SRE"));
+  }
+
+  @Test
+  void shouldRejectUpdatingAMappingRuleToAClaimAnotherMappingRuleMatches() {
+    // given
+    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+    service.createMappingRule(new MappingRuleDto("mr2", "groups", "devs", "Devs"));
+
+    // then
+    assertThatThrownBy(
+            () -> service.updateMappingRule(new MappingRuleDto("mr2", "groups", "ops", "Ops")))
+        .isInstanceOf(OptimizeConflictException.class);
+    assertThat(service.getMappingRule("mr2"))
+        .isEqualTo(new MappingRuleDto("mr2", "groups", "devs", "Devs"));
+  }
+
+  @Test
   void shouldNotInheritTheGrantsLeftBehindByADeletedMappingRuleWithTheSameId() {
     // given a grant that outlived its mapping rule, as a grant racing its deletion can
     grantRootAdmin();

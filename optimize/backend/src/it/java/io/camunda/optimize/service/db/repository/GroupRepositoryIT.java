@@ -28,6 +28,37 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldUpdateAnExistingGroupAndKeepItsMembers() {
+    // given
+    final String groupId = uniqueId("group");
+    final GroupMemberDto member = new GroupMemberDto(EntityType.USER, uniqueId("user"));
+    groupRepository.insertIfAbsent(new GroupDto(groupId, "Analysts", "Can open Optimize"));
+    groupRepository.addMember(groupId, member);
+
+    // when
+    final boolean updated = groupRepository.update(new GroupDto(groupId, "Report analysts", null));
+
+    // then
+    assertThat(updated).isTrue();
+    assertThat(groupRepository.get(groupId))
+        .contains(new GroupDto(groupId, "Report analysts", null));
+    assertThat(groupRepository.getMembers(groupId)).containsExactly(member);
+  }
+
+  @Test
+  void shouldNotCreateAGroupOnUpdate() {
+    // given
+    final String groupId = uniqueId("group");
+
+    // when
+    final boolean updated = groupRepository.update(new GroupDto(groupId, "Analysts", null));
+
+    // then
+    assertThat(updated).isFalse();
+    assertThat(groupRepository.get(groupId)).isEmpty();
+  }
+
+  @Test
   void shouldReplaceGroupOnUpsert() {
     // given
     final String groupId = uniqueId("group");

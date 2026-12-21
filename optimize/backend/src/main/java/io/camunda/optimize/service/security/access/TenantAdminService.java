@@ -52,9 +52,7 @@ public class TenantAdminService {
   }
 
   public TenantDto getTenant(final String tenantId) {
-    return tenantRepository
-        .get(tenantId)
-        .orElseThrow(() -> new NotFoundException("Tenant '" + tenantId + "' does not exist"));
+    return tenantRepository.get(tenantId).orElseThrow(() -> notFound(tenantId));
   }
 
   public TenantDto createTenant(final TenantDto tenant) {
@@ -63,6 +61,15 @@ public class TenantAdminService {
     if (tenantRepository.get(tenant.tenantId()).isPresent()
         || !tenantRepository.insertIfAbsent(tenant)) {
       throw new OptimizeConflictException("Tenant '" + tenant.tenantId() + "' already exists");
+    }
+    return tenant;
+  }
+
+  /** Replaces the name and description of the tenant; its members are kept. */
+  public TenantDto updateTenant(final TenantDto tenant) {
+    AccessStoreValidation.requireNoViolations(validation.validateTenantUpdate(tenant.name()));
+    if (!tenantRepository.update(tenant)) {
+      throw notFound(tenant.tenantId());
     }
     return tenant;
   }
@@ -112,5 +119,9 @@ public class TenantAdminService {
     if (memberType == null || !MEMBER_TYPES.contains(memberType)) {
       throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
     }
+  }
+
+  private static NotFoundException notFound(final String tenantId) {
+    return new NotFoundException("Tenant '" + tenantId + "' does not exist");
   }
 }

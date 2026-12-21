@@ -33,6 +33,7 @@ import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.UpdateRequest;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -107,6 +108,25 @@ public class MappingRuleRepositoryOS implements MappingRuleRepository {
   @Override
   public void upsert(final MappingRuleDto mappingRule) {
     index(mappingRule, OpType.Index);
+  }
+
+  @Override
+  public boolean update(final MappingRuleDto mappingRule) {
+    try {
+      osClient.update(
+          new UpdateRequest.Builder<Void, Map<String, Object>>()
+              .index(MAPPING_RULE_INDEX_NAME)
+              .id(mappingRule.mappingRuleId())
+              .doc(mappingRule.toDocument())
+              .refresh(Refresh.True),
+          "Could not update mapping rule " + mappingRule.mappingRuleId());
+      return true;
+    } catch (final RuntimeException e) {
+      if (OpenSearchWriterUtil.isNotFound(e)) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   @Override

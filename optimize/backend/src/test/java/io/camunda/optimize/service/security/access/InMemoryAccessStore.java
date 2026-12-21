@@ -76,6 +76,11 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public boolean update(final RoleDto role) {
+      return roles.replace(role.roleId(), role) != null;
+    }
+
+    @Override
     public boolean insertIfAbsent(final RoleDto role) {
       if (roles.containsKey(role.roleId())) {
         return false;
@@ -189,6 +194,11 @@ final class InMemoryAccessStore {
     @Override
     public void upsert(final GroupDto group) {
       groups.put(group.groupId(), group);
+    }
+
+    @Override
+    public boolean update(final GroupDto group) {
+      return groups.replace(group.groupId(), group) != null;
     }
 
     @Override
@@ -313,6 +323,11 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public boolean update(final TenantDto tenant) {
+      return tenants.replace(tenant.tenantId(), tenant) != null;
+    }
+
+    @Override
     public boolean insertIfAbsent(final TenantDto tenant) {
       if (tenants.containsKey(tenant.tenantId())) {
         return false;
@@ -434,6 +449,11 @@ final class InMemoryAccessStore {
     @Override
     public void upsert(final MappingRuleDto mappingRule) {
       mappingRules.put(mappingRule.mappingRuleId(), mappingRule);
+    }
+
+    @Override
+    public boolean update(final MappingRuleDto mappingRule) {
+      return mappingRules.replace(mappingRule.mappingRuleId(), mappingRule) != null;
     }
 
     @Override

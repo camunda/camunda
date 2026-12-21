@@ -25,6 +25,27 @@ public class MappingRuleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldUpdateOnlyAnExistingMappingRule() {
+    // given
+    final String mappingRuleId = uniqueId();
+    final String missingId = uniqueId();
+    mappingRuleRepository.insertIfAbsent(new MappingRuleDto(mappingRuleId, "groups", "ops", "Ops"));
+
+    // when
+    final boolean updated =
+        mappingRuleRepository.update(new MappingRuleDto(mappingRuleId, "roles", "sre", "SRE"));
+    final boolean created =
+        mappingRuleRepository.update(new MappingRuleDto(missingId, "roles", "dev", "Dev"));
+
+    // then
+    assertThat(updated).isTrue();
+    assertThat(mappingRuleRepository.get(mappingRuleId))
+        .contains(new MappingRuleDto(mappingRuleId, "roles", "sre", "SRE"));
+    assertThat(created).isFalse();
+    assertThat(mappingRuleRepository.get(missingId)).isEmpty();
+  }
+
+  @Test
   void shouldReplaceMappingRuleOnUpsert() {
     // given
     final String mappingRuleId = uniqueId();

@@ -11,8 +11,8 @@ import io.camunda.security.api.model.authz.EntityType;
 import java.util.Map;
 
 /**
- * Member type segments of the access admin API {@code
- * /groups/{groupId}/users/{username}}, {@code /tenants/{tenantId}/mapping-rules/{mappingRuleId}}.
+ * Member type segments of the access admin API {@code /groups/{groupId}/users/{username}}, {@code
+ * /tenants/{tenantId}/mapping-rules/{mappingRuleId}}.
  */
 final class AdminMemberPaths {
 

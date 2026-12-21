@@ -57,6 +57,11 @@ public class RoleAdminRestService {
     return service.createRole(role);
   }
 
+  @PutMapping("/{roleId}")
+  public RoleDto updateRole(@PathVariable final String roleId, @RequestBody final RoleDto role) {
+    return service.updateRole(new RoleDto(roleId, role.name(), role.description()));
+  }
+
   @DeleteMapping("/{roleId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteRole(@PathVariable final String roleId) {

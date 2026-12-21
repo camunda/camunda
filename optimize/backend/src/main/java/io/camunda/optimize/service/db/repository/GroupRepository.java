@@ -44,6 +44,13 @@ public interface GroupRepository {
    */
   boolean insertIfAbsent(GroupDto group);
 
+  /**
+   * Replaces the fields of an existing group; its members are kept.
+   *
+   * @return false when the group does not exist, in which case nothing is written
+   */
+  boolean update(GroupDto group);
+
   /** Deletes the group and all its members; a no-op when the group does not exist. */
   void delete(String groupId);
 

@@ -28,6 +28,36 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldUpdateAnExistingRoleAndKeepItsMembers() {
+    // given
+    final String roleId = uniqueId("role");
+    final RoleMemberDto member = new RoleMemberDto(EntityType.USER, uniqueId("user"));
+    roleRepository.insertIfAbsent(new RoleDto(roleId, "Analysts", "Can open Optimize"));
+    roleRepository.addMember(roleId, member);
+
+    // when
+    final boolean updated = roleRepository.update(new RoleDto(roleId, "Report analysts", null));
+
+    // then
+    assertThat(updated).isTrue();
+    assertThat(roleRepository.get(roleId)).contains(new RoleDto(roleId, "Report analysts", null));
+    assertThat(roleRepository.getMembers(roleId)).containsExactly(member);
+  }
+
+  @Test
+  void shouldNotCreateARoleOnUpdate() {
+    // given
+    final String roleId = uniqueId("role");
+
+    // when
+    final boolean updated = roleRepository.update(new RoleDto(roleId, "Analysts", null));
+
+    // then
+    assertThat(updated).isFalse();
+    assertThat(roleRepository.get(roleId)).isEmpty();
+  }
+
+  @Test
   void shouldReplaceRoleOnUpsert() {
     // given
     final String roleId = uniqueId("role");

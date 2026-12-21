@@ -57,6 +57,12 @@ public class TenantAdminRestService {
     return service.createTenant(tenant);
   }
 
+  @PutMapping("/{tenantId}")
+  public TenantDto updateTenant(
+      @PathVariable final String tenantId, @RequestBody final TenantDto tenant) {
+    return service.updateTenant(new TenantDto(tenantId, tenant.name(), tenant.description()));
+  }
+
   @DeleteMapping("/{tenantId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteTenant(@PathVariable final String tenantId) {

@@ -60,9 +60,7 @@ public class RoleAdminService {
   }
 
   public RoleDto getRole(final String roleId) {
-    return roleRepository
-        .get(roleId)
-        .orElseThrow(() -> new NotFoundException("Role '" + roleId + "' does not exist"));
+    return roleRepository.get(roleId).orElseThrow(() -> notFound(roleId));
   }
 
   public RoleDto createRole(final RoleDto role) {
@@ -77,6 +75,15 @@ public class RoleAdminService {
     tenantRepository.removeMemberFromAllTenants(EntityType.ROLE, role.roleId());
     if (!roleRepository.insertIfAbsent(role)) {
       throw new OptimizeConflictException("Role '" + role.roleId() + "' already exists");
+    }
+    return role;
+  }
+
+  /** Replaces the name and description of the role; its members and authorizations are kept. */
+  public RoleDto updateRole(final RoleDto role) {
+    AccessStoreValidation.requireNoViolations(validation.validateRole(role.roleId(), role.name()));
+    if (!roleRepository.update(role)) {
+      throw notFound(role.roleId());
     }
     return role;
   }
@@ -133,5 +140,9 @@ public class RoleAdminService {
     if (memberType == null || !MEMBER_TYPES.contains(memberType)) {
       throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
     }
+  }
+
+  private static NotFoundException notFound(final String roleId) {
+    return new NotFoundException("Role '" + roleId + "' does not exist");
   }
 }

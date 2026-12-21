@@ -44,6 +44,13 @@ public interface RoleRepository {
    */
   boolean insertIfAbsent(RoleDto role);
 
+  /**
+   * Replaces the fields of an existing role; its members are kept.
+   *
+   * @return false when the role does not exist, in which case nothing is written
+   */
+  boolean update(RoleDto role);
+
   /** Deletes the role and all its members; a no-op when the role does not exist. */
   void delete(String roleId);
 

@@ -38,6 +38,13 @@ public interface MappingRuleRepository {
    */
   boolean insertIfAbsent(MappingRuleDto mappingRule);
 
+  /**
+   * Replaces the claim and name of an existing mapping rule.
+   *
+   * @return false when the mapping rule does not exist, in which case nothing is written
+   */
+  boolean update(MappingRuleDto mappingRule);
+
   /** Deletes the mapping rule; a no-op when it does not exist. */
   void delete(String mappingRuleId);
 }

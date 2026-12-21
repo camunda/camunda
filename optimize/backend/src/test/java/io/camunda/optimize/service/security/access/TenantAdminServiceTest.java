@@ -144,6 +144,24 @@ class TenantAdminServiceTest {
   }
 
   @Test
+  void shouldUpdateTheNameAndDescriptionAndKeepTheMembers() {
+    // given
+    service.createTenant(new TenantDto("finance", "Finance", null));
+    service.addMember("finance", EntityType.USER, "alice");
+
+    // when
+    final var updated = service.updateTenant(new TenantDto("finance", "Finance EU", "Europe"));
+
+    // then
+    assertThat(updated).isEqualTo(new TenantDto("finance", "Finance EU", "Europe"));
+    assertThat(service.getTenant("finance")).isEqualTo(updated);
+    assertThat(tenants.getMembers("finance"))
+        .containsExactly(new TenantMemberDto(EntityType.USER, "alice"));
+    assertThatThrownBy(() -> service.updateTenant(new TenantDto("hr", "HR", null)))
+        .isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
   void shouldReturnTheRequestedPageOfTenantsWithTheTotalOfAllTenants() {
     // given
     service.createTenant(new TenantDto("a", "A", null));

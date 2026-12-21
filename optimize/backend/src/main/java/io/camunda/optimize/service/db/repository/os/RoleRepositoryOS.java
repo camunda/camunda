@@ -43,6 +43,7 @@ import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.UpdateRequest;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -82,6 +83,25 @@ public class RoleRepositoryOS implements RoleRepository {
       osClient.deleteByQuery(membersOf(role.roleId()), true, true, ROLE_INDEX_NAME);
     }
     index(role, OpType.Index);
+  }
+
+  @Override
+  public boolean update(final RoleDto role) {
+    try {
+      osClient.update(
+          new UpdateRequest.Builder<Void, Map<String, Object>>()
+              .index(ROLE_INDEX_NAME)
+              .id(RoleDto.documentId(role.roleId()))
+              .doc(role.toDocument())
+              .refresh(Refresh.True),
+          "Could not update role " + role.roleId());
+      return true;
+    } catch (final RuntimeException e) {
+      if (OpenSearchWriterUtil.isNotFound(e)) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   @Override

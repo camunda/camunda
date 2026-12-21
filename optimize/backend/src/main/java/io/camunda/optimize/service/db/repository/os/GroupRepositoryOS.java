@@ -43,6 +43,7 @@ import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.UpdateRequest;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -95,6 +96,25 @@ public class GroupRepositoryOS implements GroupRepository {
       osClient.deleteByQuery(membersOf(group.groupId()), true, true, GROUP_INDEX_NAME);
     }
     index(group, OpType.Index);
+  }
+
+  @Override
+  public boolean update(final GroupDto group) {
+    try {
+      osClient.update(
+          new UpdateRequest.Builder<Void, Map<String, Object>>()
+              .index(GROUP_INDEX_NAME)
+              .id(GroupDto.documentId(group.groupId()))
+              .doc(group.toDocument())
+              .refresh(Refresh.True),
+          "Could not update group " + group.groupId());
+      return true;
+    } catch (final RuntimeException e) {
+      if (OpenSearchWriterUtil.isNotFound(e)) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   @Override

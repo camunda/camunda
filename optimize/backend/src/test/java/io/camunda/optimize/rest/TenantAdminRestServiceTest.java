@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
 import io.camunda.optimize.dto.optimize.rest.Page;
@@ -26,6 +27,7 @@ import io.camunda.optimize.service.security.access.TenantAdminService;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -91,5 +93,21 @@ class TenantAdminRestServiceTest {
     // when / then
     mvc.perform(put("/api/admin/tenants/finance/USER/alice")).andExpect(status().isNotFound());
     verifyNoInteractions(service);
+  }
+
+  @Test
+  void shouldUpdateTheTenantOfThePath() throws Exception {
+    // given
+    when(service.updateTenant(new TenantDto("finance", "Finance EU", null)))
+        .thenReturn(new TenantDto("finance", "Finance EU", null));
+
+    // when / then
+    mvc.perform(
+            put("/api/admin/tenants/finance")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Finance EU\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.tenantId").value("finance"));
+    verify(service).updateTenant(new TenantDto("finance", "Finance EU", null));
   }
 }

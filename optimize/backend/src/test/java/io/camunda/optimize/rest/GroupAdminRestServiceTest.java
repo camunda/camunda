@@ -120,4 +120,20 @@ class GroupAdminRestServiceTest {
     mvc.perform(put("/api/admin/groups/finance/roles/ops")).andExpect(status().isNotFound());
     verifyNoInteractions(service);
   }
+
+  @Test
+  void shouldUpdateTheGroupOfThePath() throws Exception {
+    // given
+    when(service.updateGroup(new GroupDto("finance", "Finance EU", null)))
+        .thenReturn(new GroupDto("finance", "Finance EU", null));
+
+    // when / then
+    mvc.perform(
+            put("/api/admin/groups/finance")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"groupId\":\"other\",\"name\":\"Finance EU\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.groupId").value("finance"));
+    verify(service).updateGroup(new GroupDto("finance", "Finance EU", null));
+  }
 }

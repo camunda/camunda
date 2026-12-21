@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
 import io.camunda.optimize.dto.optimize.rest.Page;
@@ -26,6 +27,7 @@ import io.camunda.optimize.service.security.access.RoleAdminService;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -91,5 +93,21 @@ class RoleAdminRestServiceTest {
     // when / then
     mvc.perform(put("/api/admin/roles/ops/roles/admin")).andExpect(status().isNotFound());
     verifyNoInteractions(service);
+  }
+
+  @Test
+  void shouldUpdateTheRoleOfThePath() throws Exception {
+    // given
+    when(service.updateRole(new RoleDto("ops", "Operations", null)))
+        .thenReturn(new RoleDto("ops", "Operations", null));
+
+    // when / then
+    mvc.perform(
+            put("/api/admin/roles/ops")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Operations\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.roleId").value("ops"));
+    verify(service).updateRole(new RoleDto("ops", "Operations", null));
   }
 }
