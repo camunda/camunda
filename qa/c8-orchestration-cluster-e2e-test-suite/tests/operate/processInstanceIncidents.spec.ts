@@ -393,8 +393,7 @@ test.describe('Process Instance Incident', () => {
     await captureFailureVideo(page, testInfo);
   });
 
-  // skipped due to bug 60899: https://github.com/camunda/camunda/issues/60899
-  test.skip('Verify Incident root cause instance', async ({
+  test('Verify Incident root cause instance', async ({
     operateProcessInstancePage,
     operateHomePage,
     operateProcessesPage,
