@@ -70,9 +70,16 @@ Don't run Spectral or oasdiff yourself. Read their rules only to know what to sk
   not whether a response `nullable` is genuine; `verify-required-permissions` checks that the
   annotation exists and is valid, not that `filter` is right.
 - **oasdiff.** The CI job "Lint / C8 REST OpenAPI breaking changes" reports structural breaks:
-  removed operations, properties and enum values, type changes, new required request fields. Do not
-  repeat these. Focus on the semantic breaks it misses: type hardening to a branded key, `oneOf`
-  versus a flat object, wrong `nullable`, names locked into SDKs, wrong deny or authorization
+  removed operations, properties and enum values, type changes, new required request fields,
+  tightened constraints (`maxLength`, `minLength`, a newly added `pattern`, narrowed enums) and
+  `nullable` changes. It flattens `allOf` and compares the fully resolved schemas, so it reports
+  these at any depth: in nested objects, array `items` and `oneOf`, `anyOf` or `allOf` branches. Do
+  not repeat these, even where guideline section 2.7 lists them as breaking, and even when you are
+  unsure whether oasdiff caught a particular one: it runs on every spec change, so a repeat only
+  adds noise. Focus on the semantic breaks it misses: type hardening to a branded key, `oneOf`
+  versus a flat object, a `nullable` that does not match what the server does, names locked into
+  SDKs (including schema renames), a changed `pattern` on a parameter or property (oasdiff cannot
+  tell whether a regex narrowed, so the check does not report it), wrong deny or authorization
   behaviour. If the caller provides an oasdiff report, skip exactly what it lists.
 - **CI checks** such as the `x-added-in-version` verifier: skip what they enforce.
 
