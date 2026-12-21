@@ -485,6 +485,64 @@ class EffectiveConfigListenerTest {
   }
 
   @Test
+  void shouldDescribeAnAddressOfANamedClientThatDiffersOnlyWhereTheAddressIsNotPrinted() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.rest-address", "http://gateway:8080/blue")
+            .withProperty("camunda.client.grpc-address", "http://gateway:26500")
+            .withProperty("camunda.clients.main.primary", "true")
+            .withProperty("camunda.clients.main.rest-address", "http://gateway:8080/green")
+            .withProperty(
+                "camunda.clients.main.grpc-address", "http://" + SECRET + "@gateway:26500")
+            .withProperty("camunda.clients.query.primary", "false");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .contains(
+            "camunda.client.rest-address=http://gateway:8080/****",
+            "camunda.clients.main.rest-address=http://gateway:8080/****",
+            "camunda.clients.main.grpc-address=http://gateway:26500")
+        .noneMatch(entry -> entry.startsWith("camunda.clients.query.rest-address"))
+        .noneMatch(entry -> entry.startsWith("camunda.clients.query.grpc-address"));
+    assertThat(description).doesNotContain("blue", "green", SECRET);
+  }
+
+  @Test
+  void shouldDescribeTheSharedPhysicalTenantIdAsTheApplicationUsesIt() {
+    // given
+    final var environment =
+        new MockEnvironment().withProperty("camunda.client.physical-tenant-id", " finance ");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description)).contains("camunda.client.physical-tenant-id=finance");
+  }
+
+  @Test
+  void shouldNotDescribeABlankSharedPhysicalTenantIdForAnyClient() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.physical-tenant-id", " ")
+            .withProperty("camunda.clients.main.primary", "true")
+            .withProperty("camunda.clients.query.primary", "false");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .noneMatch(entry -> entry.contains("physical-tenant-id"))
+        .contains("camunda.clients.main.primary=true");
+  }
+
+  @Test
   void shouldNotDescribeNamedClientsWhenOnlyTheSharedClientIsConfigured() {
     // given
     final var environment =
