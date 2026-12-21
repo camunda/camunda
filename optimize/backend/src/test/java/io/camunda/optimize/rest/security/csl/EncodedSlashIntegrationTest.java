@@ -9,6 +9,7 @@ package io.camunda.optimize.rest.security.csl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.optimize.IgnoreDuringScan;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -85,6 +86,9 @@ class EncodedSlashIntegrationTest {
     }
   }
 
+  // Main's component scan also sees the test classes in the integration tests: keep the fixture
+  // out of it, or its catch-all chain breaks their security setup.
+  @IgnoreDuringScan
   @SpringBootConfiguration
   @EnableAutoConfiguration
   @EnableWebSecurity
@@ -114,6 +118,7 @@ class EncodedSlashIntegrationTest {
     }
   }
 
+  @IgnoreDuringScan
   @RestController
   static class EchoController {
 
