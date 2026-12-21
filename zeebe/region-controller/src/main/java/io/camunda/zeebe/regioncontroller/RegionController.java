@@ -39,12 +39,18 @@ public final class RegionController extends Actor
   private static final Logger LOG = LoggerFactory.getLogger(RegionController.class);
 
   private final ClusterMembershipService membership;
+  private final Set<String> controlZones;
   private Map<String, Set<MemberId>> expected = Map.of();
   private @Nullable ZoneLossDetector detector;
 
-  public RegionController(final ClusterMembershipService membership) {
+  /**
+   * @param controlZones the zones with the control role, which hold no data
+   */
+  public RegionController(
+      final ClusterMembershipService membership, final Set<String> controlZones) {
     super("RegionController");
     this.membership = membership;
+    this.controlZones = Set.copyOf(controlZones);
   }
 
   @Override
@@ -88,7 +94,7 @@ public final class RegionController extends Actor
     if (detector != null && detector.term() == term) {
       return;
     }
-    detector = new ZoneLossDetector(membership, term, expected);
+    detector = new ZoneLossDetector(membership, term, controlZones, expected);
     LOG.info("Started the zone loss detector as leader of the system partition in term {}", term);
   }
 

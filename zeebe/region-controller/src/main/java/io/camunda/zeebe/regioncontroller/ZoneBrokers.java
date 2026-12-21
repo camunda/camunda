@@ -15,10 +15,11 @@ import org.jspecify.annotations.NullMarked;
 
 /**
  * The expected brokers of a zone, the ones the cluster configuration lists, with their health in
- * the SWIM view of the detector.
+ * the SWIM view of the detector. The control zone is the tiebreaker region: it is reported like any
+ * zone, but it holds no data, so its loss is no data region loss.
  */
 @NullMarked
-public record ZoneBrokers(String zone, Map<MemberId, BrokerHealth> brokers) {
+public record ZoneBrokers(String zone, boolean control, Map<MemberId, BrokerHealth> brokers) {
 
   public ZoneBrokers {
     brokers = Map.copyOf(brokers);

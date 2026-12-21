@@ -43,7 +43,7 @@ final class RegionControllerTest {
       new ControlledActorSchedulerExtension();
 
   private final ClusterMembershipService membership = mock(ClusterMembershipService.class);
-  private final RegionController controller = new RegionController(membership);
+  private final RegionController controller = new RegionController(membership, Set.of("control"));
 
   @BeforeEach
   void setUp() {
@@ -234,6 +234,46 @@ final class RegionControllerTest {
     // then the loss is visible, but the zone is not lost
     assertThat(zones().get("b").alive()).containsOnly(B_1);
     assertThat(zones().get("b").isLost()).isFalse();
+  }
+
+  @Test
+  void shouldReportTheControlZoneAsSuch() {
+    // when
+    givenZones(A_0, A_1, B_0, B_1, CONTROL_0);
+
+    // then
+    assertThat(zones().get("control").control()).isTrue();
+    assertThat(zones().get("a").control()).isFalse();
+    assertThat(zones().get("b").control()).isFalse();
+  }
+
+  @Test
+  void shouldListTheLostDataZones() {
+    // given the control zone and zone a are alive, zone b is gone
+    givenView(member(CONTROL_0, true), member(A_0, true), member(A_1, true));
+
+    // when
+    givenZones(A_0, A_1, B_0, B_1, CONTROL_0);
+
+    // then
+    assertThat(detector().orElseThrow().lostDataZones()).containsExactly("b");
+    assertThat(detector().orElseThrow().isControlZoneLost()).isFalse();
+  }
+
+  @Test
+  void shouldNeverListTheControlZoneAsALostDataZone() {
+    // given this broker leads from zone a, and the control zone is gone
+    final var local = member(A_0, true);
+    when(membership.getLocalMember()).thenReturn(local);
+    givenView(local, member(A_1, true), member(B_0, true), member(B_1, true));
+
+    // when
+    givenZones(A_0, A_1, B_0, B_1, CONTROL_0);
+
+    // then the control zone is lost, and no data zone is
+    assertThat(zones().get("control").isLost()).isTrue();
+    assertThat(detector().orElseThrow().isControlZoneLost()).isTrue();
+    assertThat(detector().orElseThrow().lostDataZones()).isEmpty();
   }
 
   private Map<String, ZoneBrokers> zones() {

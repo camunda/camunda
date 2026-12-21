@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -26,14 +27,17 @@ public final class ZoneLossDetector {
 
   private final ClusterMembershipService membership;
   private final long term;
+  private final Set<String> controlZones;
   private Map<String, Set<MemberId>> expected;
 
   ZoneLossDetector(
       final ClusterMembershipService membership,
       final long term,
+      final Set<String> controlZones,
       final Map<String, Set<MemberId>> expected) {
     this.membership = membership;
     this.term = term;
+    this.controlZones = controlZones;
     this.expected = expected;
   }
 
@@ -60,9 +64,29 @@ public final class ZoneLossDetector {
           final var health = new HashMap<MemberId, BrokerHealth>();
           brokers.forEach(
               broker -> health.put(broker, view.getOrDefault(broker, BrokerHealth.DEAD)));
-          zones.put(zone, new ZoneBrokers(zone, health));
+          zones.put(zone, new ZoneBrokers(zone, controlZones.contains(zone), health));
         });
     return zones;
+  }
+
+  /**
+   * Returns the data zones that are lost. The control zone is never one of them: it holds no data,
+   * so losing it never calls for a failover.
+   */
+  public Set<String> lostDataZones() {
+    return zones().values().stream()
+        .filter(zone -> !zone.control() && zone.isLost())
+        .map(ZoneBrokers::zone)
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
+  /**
+   * Returns true if the control zone is lost. Its brokers vote in the system partition, so while it
+   * is lost a further loss of a data zone leaves no quorum to decide on a failover: the automatic
+   * failover is unavailable until the control zone is back.
+   */
+  public boolean isControlZoneLost() {
+    return zones().values().stream().anyMatch(zone -> zone.control() && zone.isLost());
   }
 
   private static BrokerHealth healthOf(final Member member) {

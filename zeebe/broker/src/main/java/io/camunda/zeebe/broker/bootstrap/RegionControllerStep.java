@@ -9,9 +9,12 @@ package io.camunda.zeebe.broker.bootstrap;
 
 import static java.util.Objects.requireNonNull;
 
+import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
 import io.camunda.zeebe.regioncontroller.RegionController;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -43,7 +46,9 @@ final class RegionControllerStep extends AbstractBrokerStartupStep {
     }
 
     final var newController =
-        new RegionController(brokerStartupContext.getClusterServices().getMembershipService());
+        new RegionController(
+            brokerStartupContext.getClusterServices().getMembershipService(),
+            controlZones(brokerStartupContext));
     concurrencyControl.runOnCompletion(
         brokerStartupContext.getActorSchedulingService().submitActor(newController),
         (ok, error) -> {
@@ -58,6 +63,19 @@ final class RegionControllerStep extends AbstractBrokerStartupStep {
               .addRoleChangeListener(newController);
           startupFuture.complete(brokerStartupContext);
         });
+  }
+
+  private static Set<String> controlZones(final BrokerStartupContext context) {
+    return context
+        .getBrokerConfiguration()
+        .getExperimental()
+        .getPartitioning()
+        .getZoneAware()
+        .zones()
+        .stream()
+        .filter(ZoneCfg::isControl)
+        .map(ZoneCfg::name)
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   @Override
