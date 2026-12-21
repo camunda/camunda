@@ -23,7 +23,7 @@ component/operate:
 component/optimize:
   '(Optimize-)'
 component/spring-boot-starter:
-  '(Spring Boot Starter-)'
+  '(Spring SDK-)'
 component/tasklist:
   '(Tasklist-)'
 component/zeebe:
