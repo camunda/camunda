@@ -17,14 +17,15 @@ package io.camunda.process.test.impl.testresult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.node.IntNode;
-import com.fasterxml.jackson.databind.node.TextNode;
+import io.camunda.client.api.search.enums.IncidentErrorType;
+import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.camunda.process.test.api.testresult.ImmutableElementInstanceResult;
 import io.camunda.process.test.api.testresult.ImmutableIncidentResult;
 import io.camunda.process.test.api.testresult.ImmutableMessageSubscriptionResult;
 import io.camunda.process.test.api.testresult.ImmutableProcessInstanceTestResult;
 import io.camunda.process.test.api.testresult.ImmutableProcessTestResult;
 import io.camunda.process.test.api.testresult.ProcessTestResult;
+import java.util.Optional;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
 
@@ -54,7 +55,7 @@ public class CamundaProcessResultPrinterTest {
         ImmutableProcessTestResult.builder()
             .addProcessInstanceTestResults(newProcessInstance(1L, "process-a").build())
             .addProcessInstanceTestResults(
-                newProcessInstance(2L, "process-b").state("COMPLETED").build())
+                newProcessInstance(2L, "process-b").state(ProcessInstanceState.COMPLETED).build())
             .build();
 
     // when
@@ -103,13 +104,9 @@ public class CamundaProcessResultPrinterTest {
     final ProcessTestResult processTestResult =
         ImmutableProcessTestResult.builder()
             .addProcessInstanceTestResults(
-                newProcessInstance(1L, "process-a")
-                    .putVariables("var-1", IntNode.valueOf(1))
-                    .build())
+                newProcessInstance(1L, "process-a").putVariables("var-1", "1").build())
             .addProcessInstanceTestResults(
-                newProcessInstance(2L, "process-b")
-                    .putVariables("var-2", TextNode.valueOf("two"))
-                    .build())
+                newProcessInstance(2L, "process-b").putVariables("var-2", "\"two\"").build())
             .build();
 
     // when
@@ -134,15 +131,19 @@ public class CamundaProcessResultPrinterTest {
             .addProcessInstanceTestResults(
                 newProcessInstance(1L, "process-a")
                     .addActiveIncidents(
-                        newIncident("task-a", "JOB_NO_RETRIES", "No retries left."),
+                        newIncident("task-a", IncidentErrorType.JOB_NO_RETRIES, "No retries left."),
                         newIncident(
-                            "task-b", "EXTRACT_VALUE_ERROR", "Failed to evaluate expression."))
+                            "task-b",
+                            IncidentErrorType.EXTRACT_VALUE_ERROR,
+                            "Failed to evaluate expression."))
                     .build())
             .addProcessInstanceTestResults(
                 newProcessInstance(2L, "process-b")
                     .addActiveIncidents(
                         newIncident(
-                            "task-c", "UNHANDLED_ERROR_EVENT", "No error catch event found."))
+                            "task-c",
+                            IncidentErrorType.UNHANDLED_ERROR_EVENT,
+                            "No error catch event found."))
                     .build())
             .build();
 
@@ -234,17 +235,14 @@ public class CamundaProcessResultPrinterTest {
     final ProcessTestResult processTestResult =
         ImmutableProcessTestResult.builder()
             .addProcessInstanceTestResults(
-                newProcessInstance(1L, "process-a")
-                    .putVariables("var", TextNode.valueOf(bigVariableValue))
-                    .build())
+                newProcessInstance(1L, "process-a").putVariables("var", bigVariableValue).build())
             .build();
 
     // when
     final String output = print(processTestResult);
 
     // then
-    final String expectedVariableValue =
-        StringUtils.abbreviate(TextNode.valueOf(bigVariableValue).toString(), 500);
+    final String expectedVariableValue = StringUtils.abbreviate(bigVariableValue, 500);
     assertThat(output).containsSequence("Variables:\n", "- 'var': " + expectedVariableValue);
   }
 
@@ -256,7 +254,8 @@ public class CamundaProcessResultPrinterTest {
         ImmutableProcessTestResult.builder()
             .addProcessInstanceTestResults(
                 newProcessInstance(1L, "process-a")
-                    .addActiveIncidents(newIncident("task-a", "JOB_NO_RETRIES", bigIncidentMessage))
+                    .addActiveIncidents(
+                        newIncident("task-a", IncidentErrorType.JOB_NO_RETRIES, bigIncidentMessage))
                     .build())
             .build();
 
@@ -283,15 +282,15 @@ public class CamundaProcessResultPrinterTest {
         .processDefinitionId(processId)
         .processDefinitionVersion(1)
         .processInstanceKey(String.valueOf(processInstanceKey))
-        .state("ACTIVE");
+        .state(ProcessInstanceState.ACTIVE);
   }
 
   private static ImmutableIncidentResult newIncident(
-      final String elementId, final String errorType, final String errorMessage) {
+      final String elementId, final IncidentErrorType errorType, final String errorMessage) {
     return ImmutableIncidentResult.builder()
         .elementId(elementId)
         .errorType(errorType)
-        .errorMessage(errorMessage)
+        .errorMessage(Optional.ofNullable(errorMessage))
         .build();
   }
 
@@ -299,7 +298,7 @@ public class CamundaProcessResultPrinterTest {
       final String elementId, final String elementName) {
     return ImmutableElementInstanceResult.builder()
         .elementId(elementId)
-        .elementName(elementName)
+        .elementName(Optional.ofNullable(elementName))
         .build();
   }
 
@@ -308,7 +307,7 @@ public class CamundaProcessResultPrinterTest {
     return ImmutableMessageSubscriptionResult.builder()
         .elementId(elementId)
         .messageName(messageName)
-        .correlationKey(correlationKey)
+        .correlationKey(Optional.ofNullable(correlationKey))
         .build();
   }
 }

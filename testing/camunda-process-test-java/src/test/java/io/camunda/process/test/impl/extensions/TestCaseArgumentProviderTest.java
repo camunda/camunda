@@ -22,6 +22,7 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.process.test.api.testCases.TestCase;
 import io.camunda.process.test.api.testCases.TestCaseArgumentProvider;
+import io.camunda.process.test.api.testCases.TestCaseFile;
 import io.camunda.process.test.api.testCases.TestCaseReadException;
 import io.camunda.process.test.api.testCases.TestCaseSource;
 import java.util.stream.Collectors;
@@ -77,6 +78,36 @@ public class TestCaseArgumentProviderTest {
             tuple("Scenario 1: Test Case 1", "testCases1.json"),
             tuple("Scenario 1: Test Case 2", "testCases1.json"),
             tuple("Scenario 2: Test Case 1", "testCases2.json"));
+  }
+
+  @Test
+  void shouldProvideArgumentThatIsTestCaseAndTestCaseFile() {
+    // given
+    final TestCaseArgumentProvider argumentProvider = new TestCaseArgumentProvider();
+
+    when(testCaseSource.directory()).thenReturn(TEST_CASES_DIRECTORY);
+    when(testCaseSource.fileNames()).thenReturn(new String[] {"testCases2.json"});
+    when(testCaseSource.fileExtension()).thenReturn(DEFAULT_FILE_EXTENSION);
+
+    argumentProvider.accept(testCaseSource);
+
+    // when
+    final Stream<? extends Arguments> argumentStream =
+        argumentProvider.provideArguments(parameterDeclarations, extensionContext);
+
+    // then
+    assertThat(argumentStream)
+        .singleElement()
+        .satisfies(
+            arguments -> {
+              final Object argument = arguments.get()[0];
+              assertThat(argument).isInstanceOf(TestCase.class).isInstanceOf(TestCaseFile.class);
+
+              final TestCaseFile testCaseFile = (TestCaseFile) argument;
+              assertThat(testCaseFile.getFileName()).isEqualTo("testCases2.json");
+              assertThat(testCaseFile.getTestCase().getName()).isEqualTo("Scenario 2: Test Case 1");
+              assertThat(argument).hasToString("Scenario 2: Test Case 1");
+            });
   }
 
   @Test

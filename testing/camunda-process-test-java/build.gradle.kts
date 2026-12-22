@@ -107,6 +107,8 @@ dependencies {
   api(libs.org.camunda.bpm.model.camunda.xml.model)
   testImplementation(libs.tools.jackson.core.jackson.core)
   testImplementation(libs.tools.jackson.core.jackson.databind)
+  testImplementation(libs.com.fasterxml.jackson.datatype.jackson.datatype.jdk8)
+  testImplementation(libs.com.fasterxml.jackson.datatype.jackson.datatype.jsr310)
   testImplementation(libs.org.mockito.mockito.core)
   testImplementation(libs.org.mockito.mockito.junit.jupiter)
   testImplementation(libs.org.wiremock.wiremock.standalone)

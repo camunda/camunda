@@ -176,7 +176,7 @@ public class CamundaProcessTestExecutionListener implements TestExecutionListene
     testContext
         .getApplicationContext()
         .getBean(TestCaseRunnerProxy.class)
-        .setDelegate(lifecycle.createTestCaseRunner());
+        .setDelegate(testCase.newTestCaseRunner());
 
     // publish Zeebe client
     testContext

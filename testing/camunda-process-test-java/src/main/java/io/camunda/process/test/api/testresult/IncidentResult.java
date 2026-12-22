@@ -16,10 +16,11 @@
 package io.camunda.process.test.api.testresult;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
-import javax.annotation.Nullable;
+import io.camunda.client.api.search.enums.IncidentErrorType;
+import java.util.Optional;
 import org.immutables.value.Value;
 
-/** An incident of a process instance. */
+/** An active incident of a process instance. */
 @Value.Immutable
 @JsonDeserialize(builder = ImmutableIncidentResult.Builder.class)
 public interface IncidentResult {
@@ -27,10 +28,9 @@ public interface IncidentResult {
   /** Returns the ID of the element that the incident belongs to. */
   String getElementId();
 
-  /** Returns the type of the error, for example, {@code JOB_NO_RETRIES}. */
-  String getErrorType();
+  /** Returns the type of the error. */
+  IncidentErrorType getErrorType();
 
-  /** Returns the message of the error, or {@code null} if the incident has no message. */
-  @Nullable
-  String getErrorMessage();
+  /** Returns the message of the error, or empty if the incident has no message. */
+  Optional<String> getErrorMessage();
 }

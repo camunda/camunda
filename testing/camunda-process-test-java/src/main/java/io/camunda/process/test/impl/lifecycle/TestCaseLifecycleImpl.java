@@ -20,13 +20,17 @@ import io.camunda.process.test.api.CamundaAssertAwaitBehavior;
 import io.camunda.process.test.api.TestCaseLifecycle;
 import io.camunda.process.test.api.coverage.CoverageCollector;
 import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
+import io.camunda.process.test.api.testCases.TestCaseRunner;
 import io.camunda.process.test.api.testresult.ProcessTestResult;
 import io.camunda.process.test.impl.assertions.CamundaDataSource;
+import io.camunda.process.test.impl.assertions.util.CamundaAssertJsonMapper;
 import io.camunda.process.test.impl.assertions.util.InstantProbeAwaitBehavior;
+import io.camunda.process.test.impl.testCases.CamundaTestCaseRunner;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
 import java.lang.reflect.Method;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,9 +45,14 @@ public final class TestCaseLifecycleImpl implements TestCaseLifecycle {
   private CamundaClient client;
   private volatile CamundaDataSource dataSource;
   private CamundaProcessTestResultCollector resultCollector;
+  private Function<CamundaDataSource, CamundaProcessTestResultCollector> resultCollectorFactory;
 
   TestCaseLifecycleImpl(final CamundaProcessTestLifecycleImpl lifecycle) {
     this.lifecycle = lifecycle;
+    resultCollectorFactory =
+        dataSource ->
+            new CamundaProcessTestResultCollector(
+                dataSource, new CamundaAssertJsonMapper(client.getConfiguration().getJsonMapper()));
   }
 
   @Override
@@ -69,7 +78,7 @@ public final class TestCaseLifecycleImpl implements TestCaseLifecycle {
     assertionState.initialize(dataSource);
 
     // initialize result collector
-    resultCollector = new CamundaProcessTestResultCollector(dataSource);
+    resultCollector = resultCollectorFactory.apply(dataSource);
 
     // deploy resources if present
     if (testClass != null && testMethod != null) {
@@ -83,6 +92,11 @@ public final class TestCaseLifecycleImpl implements TestCaseLifecycle {
             () -> assertionState.initialize(dataSource),
             evaluation -> assertionState.withAwaitBehaviorOverride(INSTANT_PROBE, evaluation),
             assertionState.getAwaitBehavior().getAssertionInterval());
+  }
+
+  @Override
+  public TestCaseRunner newTestCaseRunner() {
+    return new CamundaTestCaseRunner(lifecycle.getStartedContext());
   }
 
   @Override
@@ -120,7 +134,7 @@ public final class TestCaseLifecycleImpl implements TestCaseLifecycle {
       return;
     }
     try {
-      lifecycle.getProcessTestResultPrinter().print(collectTestResult());
+      lifecycle.getProcessTestResultPrinter().print(resultCollector.collectWithJsonVariables());
     } catch (final Throwable t) {
       LOG.warn("Failed to collect test results, skipping.", t);
     }
@@ -209,5 +223,6 @@ public final class TestCaseLifecycleImpl implements TestCaseLifecycle {
    */
   public void useResultCollector(final CamundaProcessTestResultCollector resultCollector) {
     this.resultCollector = resultCollector;
+    resultCollectorFactory = dataSource -> resultCollector;
   }
 }

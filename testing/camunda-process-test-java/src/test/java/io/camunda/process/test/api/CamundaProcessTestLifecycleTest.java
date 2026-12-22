@@ -117,7 +117,7 @@ class CamundaProcessTestLifecycleTest {
 
     // then
     assertThatThrownBy(lifecycle::getContext).isInstanceOf(IllegalStateException.class);
-    assertThatThrownBy(lifecycle::createTestCaseRunner).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(lifecycle::newTestSuiteRunner).isInstanceOf(IllegalStateException.class);
     assertThatThrownBy(lifecycle::newTestCase).isInstanceOf(IllegalStateException.class);
   }
 
@@ -157,10 +157,11 @@ class CamundaProcessTestLifecycleTest {
     final CamundaProcessTestLifecycle lifecycle =
         CamundaProcessTestLifecycle.newBuilder().runtime(runtime).build();
     lifecycle.start();
+    final TestCaseLifecycle testCase = lifecycle.newTestCase();
 
     // when
-    final Object firstRunner = lifecycle.createTestCaseRunner();
-    final Object secondRunner = lifecycle.createTestCaseRunner();
+    final Object firstRunner = testCase.newTestCaseRunner();
+    final Object secondRunner = testCase.newTestCaseRunner();
 
     // then
     assertThat(firstRunner).isNotNull().isNotSameAs(secondRunner);
@@ -193,7 +194,8 @@ class CamundaProcessTestLifecycleTest {
     final StringBuilder output = new StringBuilder();
     final CamundaProcessTestLifecycleImpl lifecycle =
         startLifecycle(DataDeletionMode.NONE, output::append);
-    when(resultCollector.collect()).thenReturn(ImmutableProcessTestResult.builder().build());
+    when(resultCollector.collectWithJsonVariables())
+        .thenReturn(ImmutableProcessTestResult.builder().build());
 
     final TestCaseLifecycle testCase = lifecycle.newTestCase();
     testCase.begin();
@@ -203,7 +205,7 @@ class CamundaProcessTestLifecycleTest {
     testCase.end(TEST_RUN, false);
 
     // then
-    verify(resultCollector, never()).collect();
+    verify(resultCollector, never()).collectWithJsonVariables();
 
     // when
     final TestCaseLifecycle failedTestCase = lifecycle.newTestCase();
@@ -212,7 +214,7 @@ class CamundaProcessTestLifecycleTest {
     failedTestCase.end(TEST_RUN, true);
 
     // then
-    verify(resultCollector).collect();
+    verify(resultCollector).collectWithJsonVariables();
     assertThat(output.toString()).startsWith("Process test results");
   }
 

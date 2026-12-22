@@ -37,9 +37,10 @@ import org.junit.jupiter.params.support.ParameterDeclarations;
 
 /**
  * A JUnit argument provider that reads test cases from files in a given directory or from specific
- * files. The test cases are parsed and each test case is provided as an argument of the type {@link
- * TestCase} to the parameterized test. The name of the source file is provided as a second
- * argument.
+ * files. The test cases are parsed and each test case is provided as an argument to the
+ * parameterized test. The parameter can be declared as a {@link TestCase}, or as a {@link
+ * TestCaseFile} that also provides the name of the source file. The name of the source file is also
+ * provided as a second argument.
  *
  * <p>The provider reads the configuration from the {@link TestCaseSource} annotation on the
  * parameterized test method.
@@ -156,6 +157,6 @@ public class TestCaseArgumentProvider
   }
 
   private static Arguments asArguments(final TestCase testCase, final File file) {
-    return Arguments.of(new SourceTestCase(testCase), file.getName());
+    return Arguments.of(new SourceTestCase(testCase, file.getName()), file.getName());
   }
 }

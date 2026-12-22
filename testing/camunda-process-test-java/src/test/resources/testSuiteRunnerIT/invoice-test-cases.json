@@ -1,0 +1,54 @@
+{
+  "$schema": "https://camunda.com/json-schema/cpt-test-cases/8.10/schema.json",
+  "testCases": [
+    {
+      "name": "Passing test case",
+      "instructions": [
+        {
+          "type": "CREATE_PROCESS_INSTANCE",
+          "processDefinitionSelector": {
+            "processDefinitionId": "suite-runner-process"
+          },
+          "variables": {
+            "orderId": "order-1"
+          }
+        },
+        {
+          "type": "COMPLETE_JOB",
+          "jobSelector": {
+            "processDefinitionId": "suite-runner-process",
+            "jobType": "suite-runner-job"
+          }
+        },
+        {
+          "type": "ASSERT_PROCESS_INSTANCE",
+          "processInstanceSelector": {
+            "processDefinitionId": "suite-runner-process"
+          },
+          "state": "IS_COMPLETED"
+        }
+      ]
+    },
+    {
+      "name": "Failing test case",
+      "instructions": [
+        {
+          "type": "CREATE_PROCESS_INSTANCE",
+          "processDefinitionSelector": {
+            "processDefinitionId": "suite-runner-process"
+          },
+          "variables": {
+            "orderId": "order-2"
+          }
+        },
+        {
+          "type": "ASSERT_PROCESS_INSTANCE",
+          "processInstanceSelector": {
+            "processDefinitionId": "suite-runner-process"
+          },
+          "state": "IS_COMPLETED"
+        }
+      ]
+    }
+  ]
+}

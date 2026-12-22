@@ -27,11 +27,12 @@ import io.camunda.process.test.api.assertions.ProcessInstanceSelector;
 import io.camunda.process.test.api.assertions.UserTaskAssert;
 import io.camunda.process.test.api.assertions.UserTaskSelector;
 import io.camunda.process.test.api.testCases.ImmutableTestCaseFailure;
-import io.camunda.process.test.api.testCases.ImmutableTestCaseRunResult;
+import io.camunda.process.test.api.testCases.ImmutableTestCaseFileResult;
 import io.camunda.process.test.api.testCases.TestCase;
 import io.camunda.process.test.api.testCases.TestCaseFailure;
+import io.camunda.process.test.api.testCases.TestCaseFile;
+import io.camunda.process.test.api.testCases.TestCaseFileResult;
 import io.camunda.process.test.api.testCases.TestCaseInstruction;
-import io.camunda.process.test.api.testCases.TestCaseRunResult;
 import io.camunda.process.test.api.testCases.TestCaseRunStatus;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
 import java.time.Duration;
@@ -84,11 +85,18 @@ public class CamundaTestCaseRunner implements TestCaseRunner {
   }
 
   @Override
-  public TestCaseRunResult execute(final TestCase testCase) {
+  public void run(final TestCaseFile testCaseFile) {
+    run(testCaseFile.getTestCase());
+  }
+
+  @Override
+  public TestCaseFileResult execute(final TestCaseFile testCaseFile) {
+    final TestCase testCase = testCaseFile.getTestCase();
     final Execution execution = runInstructions(testCase);
 
-    final ImmutableTestCaseRunResult.Builder result =
-        ImmutableTestCaseRunResult.builder()
+    final ImmutableTestCaseFileResult.Builder result =
+        ImmutableTestCaseFileResult.builder()
+            .fileName(testCaseFile.getFileName())
             .name(testCase.getName())
             .duration(execution.duration)
             .status(TestCaseRunStatus.PASSED);

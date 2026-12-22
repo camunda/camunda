@@ -330,7 +330,7 @@ public class ExecutionListenerTest {
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append);
 
-    when(camundaProcessTestResultCollector.collect())
+    when(camundaProcessTestResultCollector.collectWithJsonVariables())
         .thenReturn(ImmutableProcessTestResult.builder().build());
 
     // when
@@ -346,7 +346,7 @@ public class ExecutionListenerTest {
 
     // then
     assertThat(outputBuilder.toString()).startsWith("Process test results");
-    verify(camundaProcessTestResultCollector).collect();
+    verify(camundaProcessTestResultCollector).collectWithJsonVariables();
   }
 
   @Test
@@ -370,7 +370,7 @@ public class ExecutionListenerTest {
 
     // then
     assertThat(outputBuilder.toString()).isEmpty();
-    verify(camundaProcessTestResultCollector, never()).collect();
+    verify(camundaProcessTestResultCollector, never()).collectWithJsonVariables();
   }
 
   @AfterEach

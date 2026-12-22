@@ -534,7 +534,7 @@ public class JunitExtensionTest {
                   camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append)
               .withDataDeletionMode(DataDeletionMode.NONE);
 
-      when(camundaProcessTestResultCollector.collect())
+      when(camundaProcessTestResultCollector.collectWithJsonVariables())
           .thenReturn(ImmutableProcessTestResult.builder().build());
 
       // when
@@ -551,7 +551,7 @@ public class JunitExtensionTest {
 
       // then
       assertThat(outputBuilder.toString()).startsWith("Process test results");
-      verify(camundaProcessTestResultCollector).collect();
+      verify(camundaProcessTestResultCollector).collectWithJsonVariables();
     }
 
     @Test
@@ -576,7 +576,7 @@ public class JunitExtensionTest {
 
       // then
       assertThat(outputBuilder.toString()).isEmpty();
-      verify(camundaProcessTestResultCollector, never()).collect();
+      verify(camundaProcessTestResultCollector, never()).collectWithJsonVariables();
     }
 
     private void setTestResultCollectorMock(final CamundaProcessTestExtension extension) {

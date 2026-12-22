@@ -16,10 +16,10 @@
 package io.camunda.process.test.api.testresult;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
-import javax.annotation.Nullable;
+import java.util.Optional;
 import org.immutables.value.Value;
 
-/** A message subscription of a process instance. */
+/** An active message subscription of a process instance. */
 @Value.Immutable
 @JsonDeserialize(builder = ImmutableMessageSubscriptionResult.Builder.class)
 public interface MessageSubscriptionResult {
@@ -30,7 +30,6 @@ public interface MessageSubscriptionResult {
   /** Returns the name of the message. */
   String getMessageName();
 
-  /** Returns the correlation key of the subscription, or {@code null} if it has none. */
-  @Nullable
-  String getCorrelationKey();
+  /** Returns the correlation key of the subscription, or empty if it has none. */
+  Optional<String> getCorrelationKey();
 }

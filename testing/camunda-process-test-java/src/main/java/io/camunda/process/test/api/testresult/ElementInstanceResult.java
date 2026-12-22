@@ -16,10 +16,10 @@
 package io.camunda.process.test.api.testresult;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
-import javax.annotation.Nullable;
+import java.util.Optional;
 import org.immutables.value.Value;
 
-/** An element instance of a process instance. */
+/** An active element instance of a process instance. */
 @Value.Immutable
 @JsonDeserialize(builder = ImmutableElementInstanceResult.Builder.class)
 public interface ElementInstanceResult {
@@ -27,7 +27,6 @@ public interface ElementInstanceResult {
   /** Returns the ID of the element. */
   String getElementId();
 
-  /** Returns the name of the element, or {@code null} if the element has no name. */
-  @Nullable
-  String getElementName();
+  /** Returns the name of the element, or empty if the element has no name. */
+  Optional<String> getElementName();
 }

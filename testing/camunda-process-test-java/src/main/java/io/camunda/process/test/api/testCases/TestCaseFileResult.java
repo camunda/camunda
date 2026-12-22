@@ -20,10 +20,17 @@ import java.time.Duration;
 import java.util.Optional;
 import org.immutables.value.Value;
 
-/** The result of running a single {@link TestCase}. */
+/** The result of running a {@link TestCaseFile}. */
 @Value.Immutable
-@JsonDeserialize(builder = ImmutableTestCaseRunResult.Builder.class)
-public interface TestCaseRunResult {
+@JsonDeserialize(builder = ImmutableTestCaseFileResult.Builder.class)
+public interface TestCaseFileResult {
+
+  /**
+   * Returns the name of the file that contains the test case.
+   *
+   * @return the file name
+   */
+  String getFileName();
 
   /**
    * Returns the name of the test case that was run.

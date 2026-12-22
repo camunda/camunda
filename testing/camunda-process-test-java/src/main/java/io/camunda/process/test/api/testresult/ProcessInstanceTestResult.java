@@ -15,17 +15,19 @@
  */
 package io.camunda.process.test.api.testresult;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import io.camunda.client.api.search.enums.ProcessInstanceState;
 import java.util.List;
 import java.util.Map;
 import org.immutables.value.Value;
 
 /**
  * The result of a process instance that was created during a test case: its state and what it is
- * waiting for. It contains no client objects and can be serialized to JSON.
+ * waiting for.
  */
 @Value.Immutable
+// Guava collections don't allow the null values of variables
+@Value.Style(jdkOnly = true)
 @JsonDeserialize(builder = ImmutableProcessInstanceTestResult.Builder.class)
 public interface ProcessInstanceTestResult {
 
@@ -35,22 +37,19 @@ public interface ProcessInstanceTestResult {
   /** Returns the version of the process definition. */
   int getProcessDefinitionVersion();
 
-  /**
-   * Returns the key of the process instance. It is a string, so that clients with a limited number
-   * range, such as JavaScript, don't round it.
-   */
+  /** Returns the key of the process instance. */
   String getProcessInstanceKey();
 
-  /**
-   * Returns the state of the process instance, for example, {@code ACTIVE} or {@code COMPLETED}.
-   */
-  String getState();
+  /** Returns the state of the process instance. */
+  ProcessInstanceState getState();
 
   /**
-   * Returns the variables of the process instance, by name. The values are JSON values. Local
-   * variables of element instances are not included.
+   * Returns the variables of the process instance, by name. The values are JSON values: maps,
+   * lists, strings, numbers, booleans, or {@code null}. Local variables of element instances are
+   * not included.
    */
-  Map<String, JsonNode> getVariables();
+  @AllowNulls
+  Map<String, Object> getVariables();
 
   /** Returns the element instances of the process instance that are active. */
   List<ElementInstanceResult> getActiveElementInstances();
