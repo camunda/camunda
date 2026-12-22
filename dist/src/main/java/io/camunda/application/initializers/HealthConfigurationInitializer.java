@@ -33,6 +33,7 @@ public class HealthConfigurationInitializer
     implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
   private static final String INDICATOR_BROKER_READY = "brokerReady";
+  private static final String INDICATOR_BROKER_LIVE = "brokerLive";
   private static final String INDICATOR_NODE_ID_PROVIDER_READY = "nodeIdProviderReady";
   private static final String INDICATOR_GATEWAY_STARTED = "gatewayStarted";
   private static final String INDICATOR_SPRING_READINESS_STATE = "readinessState";
@@ -114,9 +115,10 @@ public class HealthConfigurationInitializer
    * systems (like Elasticsearch/OpenSearch) to avoid cascading pod restarts when the search engine
    * is temporarily unavailable.
    *
-   * <p>For the broker profile, {@code brokerReady} and {@code nodeIdProviderReady} are included so
+   * <p>For the broker profile, {@code brokerLive} and {@code nodeIdProviderReady} are included so
    * that a broker stuck in an unready state (e.g., partitions never forming) is eventually
-   * restarted by Kubernetes.
+   * restarted by Kubernetes. A broker that refused to start because its binary misses a capability
+   * of the cluster is live, since a restart with the same binary would not help.
    *
    * <p>For the gateway profile, delayed liveness indicators with built-in grace periods are used to
    * avoid restarting on transient issues.
@@ -125,7 +127,7 @@ public class HealthConfigurationInitializer
     final var healthIndicators = new ArrayList<String>();
 
     if (activeProfiles.contains(Profile.BROKER.getId())) {
-      healthIndicators.add(INDICATOR_BROKER_READY);
+      healthIndicators.add(INDICATOR_BROKER_LIVE);
       healthIndicators.add(INDICATOR_NODE_ID_PROVIDER_READY);
     }
 

@@ -28,6 +28,10 @@ import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
 import io.camunda.zeebe.util.SemanticVersion;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -95,6 +99,21 @@ final class ClusterBehaviorCheckIT {
         .isInstanceOf(FeignException.ServiceUnavailable.class);
     secondBroker.stop();
     assertThat(filesIn(dataDirectoryOf(secondBroker))).isEqualTo(dataBefore);
+  }
+
+  @Test
+  void shouldReportThatARefusedBrokerIsLive() throws IOException, InterruptedException {
+    // given
+    cluster.start().await(TestHealthProbe.READY);
+    final var secondBroker = cluster.brokers().get(SECOND_BROKER_ID);
+    secondBroker.stop();
+    writeView(secondBroker, viewThatThisBinaryDoesNotSupport());
+
+    // when
+    secondBroker.start().await(TestHealthProbe.STARTED);
+
+    // then - queried directly, since the LIVE probe of the test utilities queries the status group
+    assertThat(statusCodeOf(secondBroker.actuatorUri("health", "liveness"))).isEqualTo(200);
   }
 
   @Test
@@ -196,6 +215,14 @@ final class ClusterBehaviorCheckIT {
 
   private static Path dataDirectoryOf(final TestStandaloneBroker broker) {
     return broker.getWorkingDirectory().resolve(DataCfg.DEFAULT_DIRECTORY);
+  }
+
+  private static int statusCodeOf(final URI uri) throws IOException, InterruptedException {
+    try (final var client = HttpClient.newHttpClient()) {
+      return client
+          .send(HttpRequest.newBuilder(uri).GET().build(), BodyHandlers.discarding())
+          .statusCode();
+    }
   }
 
   /** Every file and directory below the given one, with the size and change time of each file. */

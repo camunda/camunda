@@ -71,7 +71,7 @@ class HealthConfigurationInitializerTest {
       final var indicators = initializer.collectLivenessGroupHealthIndicators(profiles);
 
       // then
-      assertThat(indicators).containsExactly("brokerReady", "nodeIdProviderReady");
+      assertThat(indicators).containsExactly("brokerLive", "nodeIdProviderReady");
     }
 
     @Test
@@ -100,7 +100,7 @@ class HealthConfigurationInitializerTest {
       final var indicators = initializer.collectLivenessGroupHealthIndicators(profiles);
 
       // then — only broker indicators, no ES-dependent indicators from webapp profiles
-      assertThat(indicators).containsExactly("brokerReady", "nodeIdProviderReady");
+      assertThat(indicators).containsExactly("brokerLive", "nodeIdProviderReady");
     }
 
     @ParameterizedTest
