@@ -39,6 +39,7 @@ import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
@@ -72,6 +73,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   private final PhysicalTenantActorSchedulers physicalTenantActorSchedulers;
   private final BrokerHealthCheckService healthCheckService;
   private final ClusterServicesImpl clusterServices;
+  private final ClusterGossiper clusterGossiper;
   private final BrokerClient brokerClient;
   private final List<PartitionListener> partitionListeners = new ArrayList<>();
   private final List<PartitionRaftListener> partitionRaftListeners = new ArrayList<>();
@@ -116,6 +118,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
       final PhysicalTenantActorSchedulers physicalTenantActorSchedulers,
       final BrokerHealthCheckService healthCheckService,
       final ClusterServicesImpl clusterServices,
+      final ClusterGossiper clusterGossiper,
       final BrokerClient brokerClient,
       final List<PartitionListener> additionalPartitionListeners,
       final Duration shutdownTimeout,
@@ -139,6 +142,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
     this.physicalTenantActorSchedulers = requireNonNull(physicalTenantActorSchedulers);
     this.healthCheckService = requireNonNull(healthCheckService);
     this.clusterServices = requireNonNull(clusterServices);
+    this.clusterGossiper = requireNonNull(clusterGossiper);
     this.brokerClient = brokerClient;
     this.shutdownTimeout = shutdownTimeout;
     this.meterRegistry = requireNonNull(meterRegistry);
@@ -249,6 +253,11 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   @Override
   public ClusterServicesImpl getClusterServices() {
     return clusterServices;
+  }
+
+  @Override
+  public ClusterGossiper getClusterGossiper() {
+    return clusterGossiper;
   }
 
   @Override

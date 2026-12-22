@@ -32,6 +32,7 @@ import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.broker.system.configuration.engine.HubCfg;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.dynamic.nodeid.NodeInstance;
 import io.camunda.zeebe.dynamic.nodeid.Version;
@@ -414,6 +415,7 @@ final class SystemContextLoaderTest {
         .withRootCamunda(rootCamunda)
         .withActorScheduler(mock(ActorScheduler.class))
         .withCluster(mock(AtomixCluster.class))
+        .withClusterGossiper(mock(ClusterGossiper.class))
         .withBrokerClient(mock(BrokerClient.class))
         .withMeterRegistry(new SimpleMeterRegistry())
         .withPhysicalTenantResolver(physicalTenantResolver)

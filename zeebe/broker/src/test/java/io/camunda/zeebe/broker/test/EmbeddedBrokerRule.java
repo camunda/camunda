@@ -24,6 +24,7 @@ import io.camunda.zeebe.broker.clustering.ClusterServices;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.SystemContextTestFactory;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.state.QueryService;
 import io.camunda.zeebe.logstreams.log.LogStream;
@@ -74,6 +75,7 @@ public final class EmbeddedBrokerRule extends ExternalResource {
 
   protected long startTime;
   private AtomixCluster atomixCluster;
+  private ClusterGossiper clusterGossiper;
   private File brokerBase;
   private SystemContext systemContext;
   private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
@@ -173,6 +175,8 @@ public final class EmbeddedBrokerRule extends ExternalResource {
     if (broker != null) {
       broker.close();
       broker = null;
+      clusterGossiper.close();
+      clusterGossiper = null;
       try {
         systemContext.getScheduler().stop().get();
       } catch (final InterruptedException | ExecutionException e) {
@@ -205,6 +209,7 @@ public final class EmbeddedBrokerRule extends ExternalResource {
 
     final var scheduler = TestActorSchedulerFactory.ofBrokerConfig(brokerCfg, controlledActorClock);
     atomixCluster = TestClusterFactory.createAtomixCluster(brokerCfg, meterRegistry);
+    clusterGossiper = TestClusterFactory.createClusterGossiper(atomixCluster);
     systemContext =
         SystemContextTestFactory.singleTenant(
             SystemContext.DEFAULT_SHUTDOWN_TIMEOUT,
@@ -212,6 +217,7 @@ public final class EmbeddedBrokerRule extends ExternalResource {
             null,
             scheduler,
             atomixCluster,
+            clusterGossiper,
             TestBrokerClientFactory.createBrokerClient(atomixCluster, scheduler),
             new SimpleMeterRegistry(),
             EngineSecurityConfigurations.unauthenticatedAndUnauthorized(),

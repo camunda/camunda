@@ -44,6 +44,7 @@ import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
@@ -81,6 +82,7 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   private List<PartitionListener> partitionListeners = List.of();
   private List<PartitionRaftListener> partitionRaftListeners = List.of();
   private ClusterServicesImpl clusterServices = mock(ClusterServicesImpl.class, RETURNS_DEEP_STUBS);
+  private final ClusterGossiper clusterGossiper = mock(ClusterGossiper.class);
   private AdminApiRequestHandler adminApiService = mock(AdminApiRequestHandler.class);
   private AtomixServerTransport gatewayBrokerTransport = mock(AtomixServerTransport.class);
   private ManagedMessagingService apiMessagingService = mock(ManagedMessagingService.class);
@@ -232,6 +234,11 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   @Override
   public ClusterServicesImpl getClusterServices() {
     return clusterServices;
+  }
+
+  @Override
+  public ClusterGossiper getClusterGossiper() {
+    return clusterGossiper;
   }
 
   public void setClusterServices(final ClusterServicesImpl clusterServices) {

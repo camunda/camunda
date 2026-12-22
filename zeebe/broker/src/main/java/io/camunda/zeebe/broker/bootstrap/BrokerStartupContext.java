@@ -35,6 +35,7 @@ import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
@@ -104,6 +105,9 @@ public interface BrokerStartupContext {
   List<PartitionRaftListener> getPartitionRaftListeners();
 
   ClusterServicesImpl getClusterServices();
+
+  /** The gossiper that the whole process shares; the broker does not own it. */
+  ClusterGossiper getClusterGossiper();
 
   AdminApiRequestHandler getAdminApiService();
 
