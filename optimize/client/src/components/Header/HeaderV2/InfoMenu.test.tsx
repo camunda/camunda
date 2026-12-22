@@ -45,3 +45,13 @@ it('should send enterprise users to the support desk', () => {
     'https://jira.camunda.com/projects/SUPPORT/queues'
   );
 });
+
+it('should not offer the removed Slack community channel', () => {
+  const node = shallow(<InfoMenu docsUrl="docsUrl" enterpriseMode />);
+
+  expect(Object.keys(getItemLinks(node))).toEqual([
+    'documentation',
+    'academy',
+    'feedbackAndSupport',
+  ]);
+});
