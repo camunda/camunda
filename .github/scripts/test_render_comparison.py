@@ -129,22 +129,15 @@ class TestRateOverrides:
         # when / then: it is compared with the Elasticsearch gRPC daily, which runs at another rate
         assert "throughput-per-second" in rc.rate_overrides(self._optimal(), storage, "grpc")
 
-    def test_every_storage_with_a_daily_variant_is_known_to_the_resolver(self):
-        # given: the resolver names the daily variants, the renderer must agree
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "resolve_daily", Path(__file__).parent / "resolve-daily.py")
-        resolver = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(resolver)
-        # when
-        setups = {
-            (storage, key.rsplit("-", 1)[1])
-            for storage, prefix in resolver.STORAGE_KEY_PREFIX.items()
-            for key in resolver.VARIANT_LABELS
-            if key.rsplit("-", 1)[0] == prefix
+    def test_setups_with_a_daily_variant_come_from_the_resolver(self):
+        # given: resolve-daily.py defines the daily variants, the renderer must not copy them
+        # when / then
+        assert rc.SETUPS_WITH_OWN_DAILY == {
+            ("none", "grpc"),
+            ("none", "rest"),
+            ("opensearch", "rest"),
+            ("postgresql", "rest"),
         }
-        # then
-        assert setups == rc.SETUPS_WITH_OWN_DAILY
 
     def test_rate_row_compares_with_optimal_and_not_with_the_daily_run(self):
         # given: a healthy 550 PI/s run against a daily run at 650 PI/s

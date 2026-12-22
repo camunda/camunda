@@ -154,9 +154,16 @@ class TestDailyWorkflowMatrix:
         # given
         matrix = self._workflow()["jobs"]["run-variant"]["strategy"]["matrix"]["variant"]
         # when
-        declared = {v["key"]: v["label"] for v in matrix}
+        declared = {
+            v["key"]: (
+                v["label"],
+                v["secondary-storage-type"],
+                "rest" if "preferRest.enabled=true" in v["load-test-load"] else "grpc",
+            )
+            for v in matrix
+        }
         # then
-        assert declared == r.VARIANT_LABELS
+        assert declared == r.DAILY_VARIANTS
 
     def test_variant_order_lists_every_matrix_key_in_matrix_order(self):
         # given

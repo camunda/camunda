@@ -5,6 +5,7 @@ Invoked by the `Build comparison markdown` step of the `render-comparison`
 job in `.github/workflows/camunda-pr-load-test.yaml`.
 """
 
+import importlib.util
 import json
 import math
 import os
@@ -108,14 +109,14 @@ def optimal_metrics(optimal: dict, storage_type: str) -> dict:
     }
 
 
-# Setups with a daily variant of their own, which runs at the rate of that storage. Keep in sync
-# with VARIANT_LABELS in resolve-daily.py.
-SETUPS_WITH_OWN_DAILY = {
-    ("none", "rest"),
-    ("none", "grpc"),
-    ("opensearch", "rest"),
-    ("postgresql", "rest"),
-}
+# Setups with a daily variant of their own run at the rate of that storage. resolve-daily.py
+# defines them, so that both scripts agree on which daily a setup compares with.
+_resolver_spec = importlib.util.spec_from_file_location(
+    "resolve_daily", os.path.join(os.path.dirname(os.path.abspath(__file__)), "resolve-daily.py")
+)
+_resolver = importlib.util.module_from_spec(_resolver_spec)
+_resolver_spec.loader.exec_module(_resolver)
+SETUPS_WITH_OWN_DAILY = _resolver.SETUPS_WITH_OWN_DAILY
 
 
 def rate_overrides(optimal: dict, storage_type: str, protocol: str = "rest") -> set:
