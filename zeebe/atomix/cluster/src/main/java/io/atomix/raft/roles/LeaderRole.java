@@ -651,9 +651,12 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
    */
   private static String validateSystemPartitionTarget(
       final Configuration configuration, final ReconfigureRequest request) {
-    if (request.membershipVersion() < configuration.membershipVersion()) {
-      return "Expected a membership version of at least %d, but got %d"
-          .formatted(configuration.membershipVersion(), request.membershipVersion());
+    // the version is an unsigned 64 bit integer in the log format
+    if (Long.compareUnsigned(request.membershipVersion(), configuration.membershipVersion()) < 0) {
+      return "Expected a membership version of at least %s, but got %s"
+          .formatted(
+              Long.toUnsignedString(configuration.membershipVersion()),
+              Long.toUnsignedString(request.membershipVersion()));
     }
     final var fenced = new HashSet<>(request.fenced());
     for (final var current : configuration.fenced()) {

@@ -529,6 +529,41 @@ final class RaftReplacementTest {
         .isEqualTo(Status.OK);
   }
 
+  @Test
+  void shouldTreatTheMembershipVersionOfTheSystemPartitionAsUnsigned() {
+    // given a configuration with the highest signed membership version
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var members =
+        cluster.stream().map(server -> member(idOf(server), Type.ACTIVE, 0L)).toList();
+    assertThat(reconfigure(leader, members, List.of(), Long.MAX_VALUE).status())
+        .isEqualTo(Status.OK);
+
+    // when a request raises the unsigned version from 2^63-1 to 2^63
+    final var response = reconfigure(leader, members, List.of(), Long.MIN_VALUE);
+
+    // then it is accepted, as the version is a uint64 in the log format
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(configurationOf(leader).membershipVersion()).isEqualTo(Long.MIN_VALUE);
+  }
+
+  @Test
+  void shouldRejectALowerMembershipVersionThanTheHighestUnsignedOne() {
+    // given a configuration with the highest unsigned membership version, which is -1 as a long
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var members =
+        cluster.stream().map(server -> member(idOf(server), Type.ACTIVE, 0L)).toList();
+    assertThat(reconfigure(leader, members, List.of(), -1L).status()).isEqualTo(Status.OK);
+
+    // when a request carries the version 0
+    final var response = reconfigure(leader, members, List.of(), 0L);
+
+    // then it is rejected as stale
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(configurationOf(leader).membershipVersion()).isEqualTo(-1L);
+  }
+
   private static org.assertj.core.groups.Tuple tuple(final Object... values) {
     return org.assertj.core.groups.Tuple.tuple(values);
   }
