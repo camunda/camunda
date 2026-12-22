@@ -18,8 +18,12 @@ jobs:
   # approve pull requests, and that job runs no code from the PR head.
   validate:
     # Only run for PRs from release branches created by the monorepo release process,
-    # which opens them as the monorepo-release GitHub App
-    if: startsWith(github.head_ref, 'release-') && github.event.pull_request.user.login == 'monorepo-release[bot]'
+    # which opens them as the monorepo-release GitHub App. Never for dry-run branches.
+    if: >-
+      startsWith(github.head_ref, 'release-')
+      && !contains(github.head_ref, 'dryrun')
+      && !contains(github.head_ref, 'dry-run')
+      && github.event.pull_request.user.login == 'monorepo-release[bot]'
     name: Validate release merge-back
     runs-on: ubuntu-latest
     timeout-minutes: 240
@@ -47,8 +51,9 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          # Ensure release-X.Y.Z targets stable/X.Y (prevents wrong stable branch)
-          if [[ "$HEAD_REF" =~ ^release-([0-9]+)\.([0-9]+)\. ]]; then
+          # Ensure release-X.Y.Z(-alphaN) targets stable/X.Y (prevents wrong stable branch).
+          # Full match: any other suffix (for example -dryrun) is rejected.
+          if [[ "$HEAD_REF" =~ ^release-([0-9]+)\.([0-9]+)\.([0-9]+)(-alpha[0-9]+)?$ ]]; then
             EXPECTED_BASE="stable/${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
             if [[ "$BASE_REF" != "$EXPECTED_BASE" ]]; then
               echo "❌ Branch mismatch: $HEAD_REF should target $EXPECTED_BASE, not $BASE_REF"
