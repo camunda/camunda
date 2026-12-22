@@ -7,9 +7,6 @@
  */
 package io.camunda.optimize.service.security.access;
 
-import static io.camunda.optimize.service.db.DatabaseConstants.MAX_RESPONSE_SIZE_LIMIT;
-
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.GroupRepository;
@@ -28,7 +25,6 @@ import io.camunda.security.validation.RoleValidator;
 import io.camunda.security.validation.TenantValidator;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
@@ -42,9 +38,6 @@ import org.springframework.stereotype.Component;
 @Component
 @Conditional(CslAccessStoreCondition.class)
 public class AccessStoreValidation {
-
-  public static final int DEFAULT_PAGE_OFFSET = 0;
-  public static final int DEFAULT_PAGE_LIMIT = 100;
 
   private final RoleValidator roleValidator;
   private final GroupValidator groupValidator;
@@ -162,31 +155,6 @@ public class AccessStoreValidation {
   private boolean groupExists(final String groupId) {
     return securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
         || groupRepository.get(groupId).isPresent();
-  }
-
-  /**
-   * The requested offset, or {@link #DEFAULT_PAGE_OFFSET} when the caller sent none or no page.
-   * Rejects a page that ends past {@link
-   * io.camunda.optimize.service.db.DatabaseConstants#MAX_RESPONSE_SIZE_LIMIT} results, which the
-   * database refuses to read.
-   */
-  public static int offsetOf(final PaginationRequestDto pagination) {
-    final int offset =
-        Optional.ofNullable(pagination)
-            .map(PaginationRequestDto::getOffset)
-            .orElse(DEFAULT_PAGE_OFFSET);
-    if ((long) offset + limitOf(pagination) > MAX_RESPONSE_SIZE_LIMIT) {
-      throw new BadRequestException(
-          "offset + limit must not exceed " + MAX_RESPONSE_SIZE_LIMIT + " results");
-    }
-    return offset;
-  }
-
-  /** The requested limit, or {@link #DEFAULT_PAGE_LIMIT} when the caller sent none or no page. */
-  public static int limitOf(final PaginationRequestDto pagination) {
-    return Optional.ofNullable(pagination)
-        .map(PaginationRequestDto::getLimit)
-        .orElse(DEFAULT_PAGE_LIMIT);
   }
 
   /** Rejects a request with these violations as a bad request; a no-op when there are none. */

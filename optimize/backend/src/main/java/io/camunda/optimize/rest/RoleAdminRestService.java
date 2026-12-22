@@ -11,8 +11,8 @@ import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.RoleAdminService;
 import jakarta.validation.Valid;
@@ -42,9 +42,9 @@ public class RoleAdminRestService {
   }
 
   @PostMapping("/search")
-  public Page<RoleDto> getRoles(
-      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
-    return service.getRoles(pagination);
+  public SearchQueryResult<RoleDto> getRoles(
+      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+    return service.getRoles(query);
   }
 
   @GetMapping("/{roleId}")
@@ -70,11 +70,11 @@ public class RoleAdminRestService {
   }
 
   @PostMapping("/{roleId}/{memberType:users|clients|groups|mapping-rules}/search")
-  public Page<RoleMemberDto> getMembers(
+  public SearchQueryResult<RoleMemberDto> getMembers(
       @PathVariable final String roleId,
       @PathVariable final String memberType,
-      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
-    return service.getMembers(roleId, AdminMemberPaths.memberType(memberType), pagination);
+      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+    return service.getMembers(roleId, AdminMemberPaths.memberType(memberType), query);
   }
 
   @PutMapping("/{roleId}/{memberType:users|clients|groups|mapping-rules}/{memberId}")

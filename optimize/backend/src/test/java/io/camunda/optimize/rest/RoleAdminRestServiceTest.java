@@ -19,9 +19,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
 import io.camunda.optimize.service.security.access.RoleAdminService;
 import io.camunda.security.api.model.authz.EntityType;
@@ -57,41 +57,34 @@ class RoleAdminRestServiceTest {
   @Test
   void shouldSearchThePageOfRolesGivenInTheBody() throws Exception {
     // given
-    when(service.getRoles(new PaginationRequestDto(10, 20)))
-        .thenReturn(new Page<>(20, 10, 25L, "roleId", SortOrder.ASC, List.of()));
+    when(service.getRoles(new SearchQueryRequest<>(null, new SearchQueryPage(20, 10))))
+        .thenReturn(new SearchQueryResult<>(List.of(), 25L));
 
     // when / then
     mvc.perform(
             post("/api/admin/roles/search")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"offset\":20,\"limit\":10}"))
+                .content("{\"page\":{\"from\":20,\"limit\":10}}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.offset").value(20))
-        .andExpect(jsonPath("$.limit").value(10))
-        .andExpect(jsonPath("$.total").value(25));
+        .andExpect(jsonPath("$.page.totalItems").value(25));
   }
 
   @Test
   void shouldSearchThePageOfMembersOfTheTypeInThePath() throws Exception {
     // given
-    when(service.getMembers("ops", EntityType.USER, new PaginationRequestDto(10, 0)))
+    when(service.getMembers(
+            "ops", EntityType.USER, new SearchQueryRequest<>(null, new SearchQueryPage(0, 10))))
         .thenReturn(
-            new Page<>(
-                0,
-                10,
-                1L,
-                "memberId",
-                SortOrder.ASC,
-                List.of(new RoleMemberDto(EntityType.USER, "alice"))));
+            new SearchQueryResult<>(List.of(new RoleMemberDto(EntityType.USER, "alice")), 1L));
 
     // when / then
     mvc.perform(
             post("/api/admin/roles/ops/users/search")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"limit\":10,\"offset\":0}"))
+                .content("{\"page\":{\"from\":0,\"limit\":10}}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.results[0].memberId").value("alice"))
-        .andExpect(jsonPath("$.total").value(1));
+        .andExpect(jsonPath("$.items[0].memberId").value("alice"))
+        .andExpect(jsonPath("$.page.totalItems").value(1));
   }
 
   @Test

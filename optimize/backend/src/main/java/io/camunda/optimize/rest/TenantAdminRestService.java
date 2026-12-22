@@ -9,10 +9,10 @@ package io.camunda.optimize.rest;
 
 import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.TenantAdminService;
 import jakarta.validation.Valid;
@@ -42,9 +42,9 @@ public class TenantAdminRestService {
   }
 
   @PostMapping("/search")
-  public Page<TenantDto> getTenants(
-      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
-    return service.getTenants(pagination);
+  public SearchQueryResult<TenantDto> getTenants(
+      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+    return service.getTenants(query);
   }
 
   @GetMapping("/{tenantId}")
@@ -71,11 +71,11 @@ public class TenantAdminRestService {
   }
 
   @PostMapping("/{tenantId}/{memberType:users|clients|groups|roles|mapping-rules}/search")
-  public Page<TenantMemberDto> getMembers(
+  public SearchQueryResult<TenantMemberDto> getMembers(
       @PathVariable final String tenantId,
       @PathVariable final String memberType,
-      @Valid @RequestBody(required = false) final PaginationRequestDto pagination) {
-    return service.getMembers(tenantId, AdminMemberPaths.memberType(memberType), pagination);
+      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+    return service.getMembers(tenantId, AdminMemberPaths.memberType(memberType), query);
   }
 
   @PutMapping("/{tenantId}/{memberType:users|clients|groups|roles|mapping-rules}/{memberId}")

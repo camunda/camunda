@@ -7,10 +7,10 @@
  */
 package io.camunda.optimize.service.security.access;
 
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.TenantRepository;
@@ -46,9 +46,8 @@ public class TenantAdminService {
     this.validation = validation;
   }
 
-  public Page<TenantDto> getTenants(final PaginationRequestDto pagination) {
-    return tenantRepository.search(
-        AccessStoreValidation.offsetOf(pagination), AccessStoreValidation.limitOf(pagination));
+  public SearchQueryResult<TenantDto> getTenants(final SearchQueryRequest<?> query) {
+    return tenantRepository.search(SearchQueryRequest.pageOf(query));
   }
 
   public TenantDto getTenant(final String tenantId) {
@@ -80,14 +79,10 @@ public class TenantAdminService {
     tenantRepository.delete(tenantId);
   }
 
-  public Page<TenantMemberDto> getMembers(
-      final String tenantId, final EntityType memberType, final PaginationRequestDto pagination) {
+  public SearchQueryResult<TenantMemberDto> getMembers(
+      final String tenantId, final EntityType memberType, final SearchQueryRequest<?> query) {
     getTenant(tenantId);
-    return tenantRepository.searchMembers(
-        tenantId,
-        memberType,
-        AccessStoreValidation.offsetOf(pagination),
-        AccessStoreValidation.limitOf(pagination));
+    return tenantRepository.searchMembers(tenantId, memberType, SearchQueryRequest.pageOf(query));
   }
 
   public void addMember(final String tenantId, final EntityType memberType, final String memberId) {

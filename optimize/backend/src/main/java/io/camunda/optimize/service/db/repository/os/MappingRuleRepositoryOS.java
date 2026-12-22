@@ -17,7 +17,8 @@ import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM
 import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.MAPPING_RULE_ID;
 
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
 import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
@@ -79,14 +80,13 @@ public class MappingRuleRepositoryOS implements MappingRuleRepository {
   }
 
   @Override
-  public Page<MappingRuleDto> search(final int offset, final int limit) {
+  public SearchQueryResult<MappingRuleDto> search(final SearchQueryPage page) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         MAPPING_RULE_INDEX_NAME,
         matchAll(),
         List.of(MAPPING_RULE_ID),
-        offset,
-        limit,
+        page,
         MappingRuleDto::fromDocument,
         "Could not read mapping rules");
   }

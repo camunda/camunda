@@ -24,7 +24,8 @@ import co.elastic.clients.elasticsearch.core.GetResponse;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
 import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
@@ -101,14 +102,13 @@ public class MappingRuleRepositoryES implements MappingRuleRepository {
   }
 
   @Override
-  public Page<MappingRuleDto> search(final int offset, final int limit) {
+  public SearchQueryResult<MappingRuleDto> search(final SearchQueryPage page) {
     return ElasticsearchReaderUtil.searchPage(
         esClient,
         MAPPING_RULE_INDEX_NAME,
         Query.of(q -> q.matchAll(m -> m)),
         List.of(MAPPING_RULE_ID),
-        offset,
-        limit,
+        page,
         MappingRuleDto::fromDocument,
         "Could not read mapping rules");
   }

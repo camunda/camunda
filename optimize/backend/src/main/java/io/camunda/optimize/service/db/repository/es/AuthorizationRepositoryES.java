@@ -30,7 +30,8 @@ import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
 import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
@@ -94,12 +95,11 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
   }
 
   @Override
-  public Page<AuthorizationDto> search(
+  public SearchQueryResult<AuthorizationDto> search(
       final AuthorizationOwnerType ownerType,
       final String ownerId,
       final Collection<String> resourceIds,
-      final int offset,
-      final int limit) {
+      final SearchQueryPage page) {
     final List<Query> filters = new ArrayList<>();
     if (ownerType != null) {
       filters.add(term(OWNER_TYPE, ownerType.name()));
@@ -115,8 +115,7 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
         AUTHORIZATION_INDEX_NAME,
         and(filters.toArray(Query[]::new)),
         List.of(ID),
-        offset,
-        limit,
+        page,
         AuthorizationDto::fromDocument,
         "Could not read authorizations");
   }

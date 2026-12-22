@@ -8,7 +8,8 @@
 package io.camunda.optimize.service.db.repository;
 
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,7 +28,7 @@ public interface MappingRuleRepository {
   List<MappingRuleDto> getAll();
 
   /** One page of the mapping rules, ordered by mapping rule id. */
-  Page<MappingRuleDto> search(int offset, int limit);
+  SearchQueryResult<MappingRuleDto> search(SearchQueryPage page);
 
   /** Inserts the mapping rule, or replaces it when one with the same id exists. */
   void upsert(MappingRuleDto mappingRule);

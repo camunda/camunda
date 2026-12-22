@@ -13,9 +13,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
@@ -188,11 +189,11 @@ class RoleAdminServiceTest {
     service.createRole(new RoleDto("b", "B", null));
 
     // when
-    final var page = service.getRoles(new PaginationRequestDto(1, 1));
+    final var page = service.getRoles(new SearchQueryRequest<>(null, new SearchQueryPage(1, 1)));
 
     // then
-    assertThat(page.getResults()).extracting(RoleDto::roleId).containsExactly("b");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(RoleDto::roleId).containsExactly("b");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test
@@ -205,26 +206,29 @@ class RoleAdminServiceTest {
     service.addMember("ops", EntityType.CLIENT, "alice");
 
     // when
-    final var page = service.getMembers("ops", EntityType.USER, new PaginationRequestDto(2, 1));
+    final var page =
+        service.getMembers(
+            "ops", EntityType.USER, new SearchQueryRequest<>(null, new SearchQueryPage(1, 2)));
 
     // then
-    assertThat(page.getResults())
-        .extracting(RoleMemberDto::memberId)
-        .containsExactly("bob", "carol");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(RoleMemberDto::memberId).containsExactly("bob", "carol");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test
   void shouldListTheFirstPageOfTheDefaultSizeWhenNoPageIsRequested() {
     // given
-    service.createRole(new RoleDto("ops", "Ops", null));
+    for (int i = 0; i <= SearchQueryPage.DEFAULT_LIMIT; i++) {
+      service.createRole(new RoleDto("role-" + i, "Role " + i, null));
+    }
 
     // when
-    final var page = service.getRoles(new PaginationRequestDto());
+    final var page = service.getRoles(new SearchQueryRequest<>(null, null));
 
     // then
-    assertThat(page.getOffset()).isEqualTo(AccessStoreValidation.DEFAULT_PAGE_OFFSET);
-    assertThat(page.getLimit()).isEqualTo(AccessStoreValidation.DEFAULT_PAGE_LIMIT);
+    assertThat(page.items()).hasSize(SearchQueryPage.DEFAULT_LIMIT);
+    assertThat(page.items()).first().extracting(RoleDto::roleId).isEqualTo("role-0");
+    assertThat(page.page().totalItems()).isEqualTo(SearchQueryPage.DEFAULT_LIMIT + 1);
   }
 
   @Test
@@ -267,7 +271,8 @@ class RoleAdminServiceTest {
     // then
     assertThat(created).isEqualTo(new RoleDto("ops", "Ops", "Operations"));
     assertThat(service.getRole("ops")).isEqualTo(created);
-    assertThat(service.getRoles(new PaginationRequestDto(100, 0)).getResults())
+    assertThat(
+            service.getRoles(new SearchQueryRequest<>(null, new SearchQueryPage(0, 100))).items())
         .containsExactly(created);
     assertThat(membersOf("ops")).isEmpty();
   }
@@ -361,8 +366,9 @@ class RoleAdminServiceTest {
         .flatMap(
             type ->
                 service
-                    .getMembers(roleId, type, new PaginationRequestDto(100, 0))
-                    .getResults()
+                    .getMembers(
+                        roleId, type, new SearchQueryRequest<>(null, new SearchQueryPage(0, 100)))
+                    .items()
                     .stream())
         .sorted(
             Comparator.comparing(RoleMemberDto::memberId).thenComparing(RoleMemberDto::memberType))

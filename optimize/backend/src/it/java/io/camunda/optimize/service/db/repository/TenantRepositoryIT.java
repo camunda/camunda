@@ -10,6 +10,7 @@ package io.camunda.optimize.service.db.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.security.api.model.authz.EntityType;
@@ -324,17 +325,17 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     tenantRepository.upsert(new TenantDto(prefix + "-b", "B", null));
 
     // when
-    final var all = tenantRepository.search(0, 1000);
-    final var first = tenantRepository.search(0, 1);
+    final var all = tenantRepository.search(new SearchQueryPage(0, 1000));
+    final var first = tenantRepository.search(new SearchQueryPage(0, 1));
 
     // then
-    assertThat(all.getResults())
+    assertThat(all.items())
         .extracting(TenantDto::tenantId)
         .filteredOn(id -> id.startsWith(prefix))
         .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
-    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
-    assertThat(first.getResults()).hasSize(1);
-    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+    assertThat(all.page().totalItems()).isGreaterThanOrEqualTo(3);
+    assertThat(first.items()).hasSize(1);
+    assertThat(first.page().totalItems()).isEqualTo(all.page().totalItems());
   }
 
   @Test
@@ -348,11 +349,12 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.CLIENT, "alice"));
 
     // when
-    final var page = tenantRepository.searchMembers(tenantId, EntityType.USER, 1, 1);
+    final var page =
+        tenantRepository.searchMembers(tenantId, EntityType.USER, new SearchQueryPage(1, 1));
 
     // then
-    assertThat(page.getResults()).extracting(TenantMemberDto::memberId).containsExactly("bob");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(TenantMemberDto::memberId).containsExactly("bob");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   private static String uniqueId(final String prefix) {

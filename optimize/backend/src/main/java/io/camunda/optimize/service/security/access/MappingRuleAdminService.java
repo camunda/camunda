@@ -8,8 +8,8 @@
 package io.camunda.optimize.service.security.access;
 
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
@@ -51,9 +51,8 @@ public class MappingRuleAdminService {
     this.validation = validation;
   }
 
-  public Page<MappingRuleDto> getMappingRules(final PaginationRequestDto pagination) {
-    return mappingRuleRepository.search(
-        AccessStoreValidation.offsetOf(pagination), AccessStoreValidation.limitOf(pagination));
+  public SearchQueryResult<MappingRuleDto> getMappingRules(final SearchQueryRequest<?> query) {
+    return mappingRuleRepository.search(SearchQueryRequest.pageOf(query));
   }
 
   public MappingRuleDto getMappingRule(final String mappingRuleId) {

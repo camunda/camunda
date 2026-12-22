@@ -9,8 +9,8 @@ package io.camunda.optimize.service.security.access;
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.RoleRepository;
@@ -54,9 +54,8 @@ public class RoleAdminService {
     this.adminHolders = adminHolders;
   }
 
-  public Page<RoleDto> getRoles(final PaginationRequestDto pagination) {
-    return roleRepository.search(
-        AccessStoreValidation.offsetOf(pagination), AccessStoreValidation.limitOf(pagination));
+  public SearchQueryResult<RoleDto> getRoles(final SearchQueryRequest<?> query) {
+    return roleRepository.search(SearchQueryRequest.pageOf(query));
   }
 
   public RoleDto getRole(final String roleId) {
@@ -100,14 +99,10 @@ public class RoleAdminService {
     roleRepository.delete(roleId);
   }
 
-  public Page<RoleMemberDto> getMembers(
-      final String roleId, final EntityType memberType, final PaginationRequestDto pagination) {
+  public SearchQueryResult<RoleMemberDto> getMembers(
+      final String roleId, final EntityType memberType, final SearchQueryRequest<?> query) {
     getRole(roleId);
-    return roleRepository.searchMembers(
-        roleId,
-        memberType,
-        AccessStoreValidation.offsetOf(pagination),
-        AccessStoreValidation.limitOf(pagination));
+    return roleRepository.searchMembers(roleId, memberType, SearchQueryRequest.pageOf(query));
   }
 
   public void addMember(final String roleId, final EntityType memberType, final String memberId) {

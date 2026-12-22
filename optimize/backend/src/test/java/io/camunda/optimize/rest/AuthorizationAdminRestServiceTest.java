@@ -17,9 +17,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
-import io.camunda.optimize.dto.optimize.access.AuthorizationSearchRequest;
-import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.AuthorizationFilter;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
 import io.camunda.optimize.service.security.access.AuthorizationAdminService;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -89,37 +90,36 @@ class AuthorizationAdminRestServiceTest {
             "optimize",
             Set.of(PermissionType.ACCESS));
     when(service.search(
-            new AuthorizationSearchRequest(
-                AuthorizationOwnerType.ROLE, "admin", List.of("optimize"), null, null)))
-        .thenReturn(new Page<>(0, 20, 1L, "id", SortOrder.ASC, List.of(grant)));
+            new SearchQueryRequest<>(
+                new AuthorizationFilter(AuthorizationOwnerType.ROLE, "admin", List.of("optimize")),
+                null)))
+        .thenReturn(new SearchQueryResult<>(List.of(grant), 1L));
 
     // when / then
     mvc.perform(
             post("/api/admin/authorizations/search")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"ownerType\":\"ROLE\",\"ownerId\":\"admin\","
-                        + "\"resourceIds\":[\"optimize\"]}"))
+                    "{\"filter\":{\"ownerType\":\"ROLE\",\"ownerId\":\"admin\","
+                        + "\"resourceIds\":[\"optimize\"]}}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.results[0].id").value("7f1c"))
-        .andExpect(jsonPath("$.total").value(1));
+        .andExpect(jsonPath("$.items[0].id").value("7f1c"))
+        .andExpect(jsonPath("$.page.totalItems").value(1));
   }
 
   @Test
   void shouldSearchThePageGivenInTheBody() throws Exception {
     // given
-    when(service.search(new AuthorizationSearchRequest(null, null, null, 10, 20)))
-        .thenReturn(new Page<>(20, 10, 25L, "id", SortOrder.ASC, List.of()));
+    when(service.search(new SearchQueryRequest<>(null, new SearchQueryPage(20, 10))))
+        .thenReturn(new SearchQueryResult<>(List.of(), 25L));
 
     // when / then
     mvc.perform(
             post("/api/admin/authorizations/search")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"offset\":20,\"limit\":10}"))
+                .content("{\"page\":{\"from\":20,\"limit\":10}}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.offset").value(20))
-        .andExpect(jsonPath("$.limit").value(10))
-        .andExpect(jsonPath("$.total").value(25));
+        .andExpect(jsonPath("$.page.totalItems").value(25));
   }
 
   @Test

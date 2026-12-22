@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
 import java.util.UUID;
@@ -176,17 +177,17 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     groupRepository.upsert(new GroupDto(prefix + "-b", "B", null));
 
     // when
-    final var all = groupRepository.search(0, 1000);
-    final var first = groupRepository.search(0, 1);
+    final var all = groupRepository.search(new SearchQueryPage(0, 1000));
+    final var first = groupRepository.search(new SearchQueryPage(0, 1));
 
     // then
-    assertThat(all.getResults())
+    assertThat(all.items())
         .extracting(GroupDto::groupId)
         .filteredOn(id -> id.startsWith(prefix))
         .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
-    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
-    assertThat(first.getResults()).hasSize(1);
-    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+    assertThat(all.page().totalItems()).isGreaterThanOrEqualTo(3);
+    assertThat(first.items()).hasSize(1);
+    assertThat(first.page().totalItems()).isEqualTo(all.page().totalItems());
   }
 
   @Test
@@ -200,11 +201,12 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     groupRepository.addMember(groupId, new GroupMemberDto(EntityType.CLIENT, "alice"));
 
     // when
-    final var page = groupRepository.searchMembers(groupId, EntityType.USER, 1, 1);
+    final var page =
+        groupRepository.searchMembers(groupId, EntityType.USER, new SearchQueryPage(1, 1));
 
     // then
-    assertThat(page.getResults()).extracting(GroupMemberDto::memberId).containsExactly("bob");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(GroupMemberDto::memberId).containsExactly("bob");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test

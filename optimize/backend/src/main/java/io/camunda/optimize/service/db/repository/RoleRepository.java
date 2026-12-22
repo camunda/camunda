@@ -9,7 +9,8 @@ package io.camunda.optimize.service.db.repository;
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.Collection;
 import java.util.List;
@@ -27,7 +28,7 @@ public interface RoleRepository {
   List<RoleDto> getAll();
 
   /** One page of the roles, ordered by role id. */
-  Page<RoleDto> search(int offset, int limit);
+  SearchQueryResult<RoleDto> search(SearchQueryPage page);
 
   /**
    * Inserts the role, or replaces it when one with the same id exists; members are kept. A new role
@@ -57,7 +58,8 @@ public interface RoleRepository {
   List<RoleMemberDto> getMembers(String roleId);
 
   /** One page of the members of the role with this type, ordered by member id. */
-  Page<RoleMemberDto> searchMembers(String roleId, EntityType memberType, int offset, int limit);
+  SearchQueryResult<RoleMemberDto> searchMembers(
+      String roleId, EntityType memberType, SearchQueryPage page);
 
   /**
    * The members of the role, or none when the role does not exist, so members left without their

@@ -15,9 +15,10 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -199,7 +200,10 @@ class MappingRuleAdminServiceTest {
 
     // then
     assertThat(service.getMappingRule("mr")).isEqualTo(created);
-    assertThat(service.getMappingRules(new PaginationRequestDto(100, 0)).getResults())
+    assertThat(
+            service
+                .getMappingRules(new SearchQueryRequest<>(null, new SearchQueryPage(0, 100)))
+                .items())
         .containsExactly(created);
   }
 
@@ -211,24 +215,29 @@ class MappingRuleAdminServiceTest {
     service.createMappingRule(new MappingRuleDto("b", "groups", "b", "B"));
 
     // when
-    final var page = service.getMappingRules(new PaginationRequestDto(1, 1));
+    final var page =
+        service.getMappingRules(new SearchQueryRequest<>(null, new SearchQueryPage(1, 1)));
 
     // then
-    assertThat(page.getResults()).extracting(MappingRuleDto::mappingRuleId).containsExactly("b");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(MappingRuleDto::mappingRuleId).containsExactly("b");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test
   void shouldListTheFirstPageOfTheDefaultSizeWhenNoPageIsRequested() {
     // given
-    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+    for (int i = 0; i <= SearchQueryPage.DEFAULT_LIMIT; i++) {
+      service.createMappingRule(
+          new MappingRuleDto("rule-" + i, "groups", "value-" + i, "Rule " + i));
+    }
 
     // when
-    final var page = service.getMappingRules(new PaginationRequestDto());
+    final var page = service.getMappingRules(new SearchQueryRequest<>(null, null));
 
     // then
-    assertThat(page.getOffset()).isEqualTo(AccessStoreValidation.DEFAULT_PAGE_OFFSET);
-    assertThat(page.getLimit()).isEqualTo(AccessStoreValidation.DEFAULT_PAGE_LIMIT);
+    assertThat(page.items()).hasSize(SearchQueryPage.DEFAULT_LIMIT);
+    assertThat(page.items()).first().extracting(MappingRuleDto::mappingRuleId).isEqualTo("rule-0");
+    assertThat(page.page().totalItems()).isEqualTo(SearchQueryPage.DEFAULT_LIMIT + 1);
   }
 
   @Test

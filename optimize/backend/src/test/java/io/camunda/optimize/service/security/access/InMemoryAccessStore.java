@@ -13,10 +13,10 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
-import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
@@ -58,16 +58,11 @@ final class InMemoryAccessStore {
     }
 
     @Override
-    public Page<RoleDto> search(final int offset, final int limit) {
+    public SearchQueryResult<RoleDto> search(final SearchQueryPage page) {
       final List<RoleDto> sorted =
           roles.values().stream().sorted(Comparator.comparing(RoleDto::roleId)).toList();
-      return new Page<>(
-          offset,
-          limit,
-          (long) sorted.size(),
-          "roleId",
-          SortOrder.ASC,
-          sorted.stream().skip(offset).limit(limit).toList());
+      return new SearchQueryResult<>(
+          sorted.stream().skip(page.from()).limit(page.limit()).toList(), (long) sorted.size());
     }
 
     @Override
@@ -102,20 +97,15 @@ final class InMemoryAccessStore {
     }
 
     @Override
-    public Page<RoleMemberDto> searchMembers(
-        final String roleId, final EntityType memberType, final int offset, final int limit) {
+    public SearchQueryResult<RoleMemberDto> searchMembers(
+        final String roleId, final EntityType memberType, final SearchQueryPage page) {
       final List<RoleMemberDto> sorted =
           getMembers(roleId).stream()
               .filter(member -> member.memberType() == memberType)
               .sorted(Comparator.comparing(RoleMemberDto::memberId))
               .toList();
-      return new Page<>(
-          offset,
-          limit,
-          (long) sorted.size(),
-          "memberId",
-          SortOrder.ASC,
-          sorted.stream().skip(offset).limit(limit).toList());
+      return new SearchQueryResult<>(
+          sorted.stream().skip(page.from()).limit(page.limit()).toList(), (long) sorted.size());
     }
 
     @Override
@@ -178,16 +168,11 @@ final class InMemoryAccessStore {
     }
 
     @Override
-    public Page<GroupDto> search(final int offset, final int limit) {
+    public SearchQueryResult<GroupDto> search(final SearchQueryPage page) {
       final List<GroupDto> sorted =
           groups.values().stream().sorted(Comparator.comparing(GroupDto::groupId)).toList();
-      return new Page<>(
-          offset,
-          limit,
-          (long) sorted.size(),
-          "groupId",
-          SortOrder.ASC,
-          sorted.stream().skip(offset).limit(limit).toList());
+      return new SearchQueryResult<>(
+          sorted.stream().skip(page.from()).limit(page.limit()).toList(), (long) sorted.size());
     }
 
     @Override
@@ -222,20 +207,15 @@ final class InMemoryAccessStore {
     }
 
     @Override
-    public Page<GroupMemberDto> searchMembers(
-        final String groupId, final EntityType memberType, final int offset, final int limit) {
+    public SearchQueryResult<GroupMemberDto> searchMembers(
+        final String groupId, final EntityType memberType, final SearchQueryPage page) {
       final List<GroupMemberDto> sorted =
           getMembers(groupId).stream()
               .filter(member -> member.memberType() == memberType)
               .sorted(Comparator.comparing(GroupMemberDto::memberId))
               .toList();
-      return new Page<>(
-          offset,
-          limit,
-          (long) sorted.size(),
-          "memberId",
-          SortOrder.ASC,
-          sorted.stream().skip(offset).limit(limit).toList());
+      return new SearchQueryResult<>(
+          sorted.stream().skip(page.from()).limit(page.limit()).toList(), (long) sorted.size());
     }
 
     @Override
@@ -303,16 +283,11 @@ final class InMemoryAccessStore {
     }
 
     @Override
-    public Page<TenantDto> search(final int offset, final int limit) {
+    public SearchQueryResult<TenantDto> search(final SearchQueryPage page) {
       final List<TenantDto> sorted =
           tenants.values().stream().sorted(Comparator.comparing(TenantDto::tenantId)).toList();
-      return new Page<>(
-          offset,
-          limit,
-          (long) sorted.size(),
-          "tenantId",
-          SortOrder.ASC,
-          sorted.stream().skip(offset).limit(limit).toList());
+      return new SearchQueryResult<>(
+          sorted.stream().skip(page.from()).limit(page.limit()).toList(), (long) sorted.size());
     }
 
     @Override
@@ -347,20 +322,15 @@ final class InMemoryAccessStore {
     }
 
     @Override
-    public Page<TenantMemberDto> searchMembers(
-        final String tenantId, final EntityType memberType, final int offset, final int limit) {
+    public SearchQueryResult<TenantMemberDto> searchMembers(
+        final String tenantId, final EntityType memberType, final SearchQueryPage page) {
       final List<TenantMemberDto> sorted =
           getMembers(tenantId).stream()
               .filter(member -> member.memberType() == memberType)
               .sorted(Comparator.comparing(TenantMemberDto::memberId))
               .toList();
-      return new Page<>(
-          offset,
-          limit,
-          (long) sorted.size(),
-          "memberId",
-          SortOrder.ASC,
-          sorted.stream().skip(offset).limit(limit).toList());
+      return new SearchQueryResult<>(
+          sorted.stream().skip(page.from()).limit(page.limit()).toList(), (long) sorted.size());
     }
 
     @Override
@@ -429,18 +399,13 @@ final class InMemoryAccessStore {
     }
 
     @Override
-    public Page<MappingRuleDto> search(final int offset, final int limit) {
+    public SearchQueryResult<MappingRuleDto> search(final SearchQueryPage page) {
       final List<MappingRuleDto> sorted =
           mappingRules.values().stream()
               .sorted(Comparator.comparing(MappingRuleDto::mappingRuleId))
               .toList();
-      return new Page<>(
-          offset,
-          limit,
-          (long) sorted.size(),
-          "mappingRuleId",
-          SortOrder.ASC,
-          sorted.stream().skip(offset).limit(limit).toList());
+      return new SearchQueryResult<>(
+          sorted.stream().skip(page.from()).limit(page.limit()).toList(), (long) sorted.size());
     }
 
     @Override
@@ -478,12 +443,11 @@ final class InMemoryAccessStore {
     }
 
     @Override
-    public Page<AuthorizationDto> search(
+    public SearchQueryResult<AuthorizationDto> search(
         final AuthorizationOwnerType ownerType,
         final String ownerId,
         final Collection<String> resourceIds,
-        final int offset,
-        final int limit) {
+        final SearchQueryPage page) {
       final List<AuthorizationDto> matches =
           authorizations.values().stream()
               .filter(a -> ownerType == null || a.ownerType() == ownerType)
@@ -491,13 +455,8 @@ final class InMemoryAccessStore {
               .filter(a -> resourceIds.isEmpty() || resourceIds.contains(a.resourceId()))
               .sorted(Comparator.comparing(AuthorizationDto::id))
               .toList();
-      return new Page<>(
-          offset,
-          limit,
-          (long) matches.size(),
-          "id",
-          SortOrder.ASC,
-          matches.stream().skip(offset).limit(limit).toList());
+      return new SearchQueryResult<>(
+          matches.stream().skip(page.from()).limit(page.limit()).toList(), (long) matches.size());
     }
 
     @Override

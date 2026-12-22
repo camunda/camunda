@@ -10,8 +10,9 @@ package io.camunda.optimize.rest;
 import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
-import io.camunda.optimize.dto.optimize.access.AuthorizationSearchRequest;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.AuthorizationFilter;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.security.access.AuthorizationAdminService;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -40,9 +41,9 @@ public class AuthorizationAdminRestService {
   }
 
   @PostMapping("/search")
-  public Page<AuthorizationDto> search(
-      @Valid @RequestBody(required = false) final AuthorizationSearchRequest request) {
-    return service.search(request);
+  public SearchQueryResult<AuthorizationDto> search(
+      @Valid @RequestBody(required = false) final SearchQueryRequest<AuthorizationFilter> query) {
+    return service.search(query);
   }
 
   @PostMapping

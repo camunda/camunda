@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
 import java.util.UUID;
@@ -185,17 +186,17 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     roleRepository.upsert(new RoleDto(prefix + "-b", "B", null));
 
     // when
-    final var all = roleRepository.search(0, 1000);
-    final var first = roleRepository.search(0, 1);
+    final var all = roleRepository.search(new SearchQueryPage(0, 1000));
+    final var first = roleRepository.search(new SearchQueryPage(0, 1));
 
     // then
-    assertThat(all.getResults())
+    assertThat(all.items())
         .extracting(RoleDto::roleId)
         .filteredOn(id -> id.startsWith(prefix))
         .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
-    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
-    assertThat(first.getResults()).hasSize(1);
-    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+    assertThat(all.page().totalItems()).isGreaterThanOrEqualTo(3);
+    assertThat(first.items()).hasSize(1);
+    assertThat(first.page().totalItems()).isEqualTo(all.page().totalItems());
   }
 
   @Test
@@ -209,11 +210,12 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     roleRepository.addMember(roleId, new RoleMemberDto(EntityType.CLIENT, "alice"));
 
     // when
-    final var page = roleRepository.searchMembers(roleId, EntityType.USER, 1, 1);
+    final var page =
+        roleRepository.searchMembers(roleId, EntityType.USER, new SearchQueryPage(1, 1));
 
     // then
-    assertThat(page.getResults()).extracting(RoleMemberDto::memberId).containsExactly("bob");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(RoleMemberDto::memberId).containsExactly("bob");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test

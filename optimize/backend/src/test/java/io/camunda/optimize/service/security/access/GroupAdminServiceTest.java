@@ -15,9 +15,10 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
@@ -185,7 +186,8 @@ class GroupAdminServiceTest {
 
     // then
     assertThat(service.getGroup("devs")).isEqualTo(created);
-    assertThat(service.getGroups(new PaginationRequestDto(100, 0)).getResults())
+    assertThat(
+            service.getGroups(new SearchQueryRequest<>(null, new SearchQueryPage(0, 100))).items())
         .containsExactly(created);
     assertThat(membersOf("devs")).isEmpty();
   }
@@ -216,11 +218,11 @@ class GroupAdminServiceTest {
     service.createGroup(new GroupDto("b", "B", null));
 
     // when
-    final var page = service.getGroups(new PaginationRequestDto(1, 1));
+    final var page = service.getGroups(new SearchQueryRequest<>(null, new SearchQueryPage(1, 1)));
 
     // then
-    assertThat(page.getResults()).extracting(GroupDto::groupId).containsExactly("b");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(GroupDto::groupId).containsExactly("b");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test
@@ -233,26 +235,29 @@ class GroupAdminServiceTest {
     service.addMember("devs", EntityType.USER, "alice");
 
     // when
-    final var page = service.getMembers("devs", EntityType.CLIENT, new PaginationRequestDto(2, 1));
+    final var page =
+        service.getMembers(
+            "devs", EntityType.CLIENT, new SearchQueryRequest<>(null, new SearchQueryPage(1, 2)));
 
     // then
-    assertThat(page.getResults())
-        .extracting(GroupMemberDto::memberId)
-        .containsExactly("bob", "carol");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(GroupMemberDto::memberId).containsExactly("bob", "carol");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test
   void shouldListTheFirstPageOfTheDefaultSizeWhenNoPageIsRequested() {
     // given
-    service.createGroup(new GroupDto("devs", "Devs", null));
+    for (int i = 0; i <= SearchQueryPage.DEFAULT_LIMIT; i++) {
+      service.createGroup(new GroupDto("group-" + i, "Group " + i, null));
+    }
 
     // when
-    final var page = service.getGroups(new PaginationRequestDto());
+    final var page = service.getGroups(new SearchQueryRequest<>(null, null));
 
     // then
-    assertThat(page.getOffset()).isEqualTo(AccessStoreValidation.DEFAULT_PAGE_OFFSET);
-    assertThat(page.getLimit()).isEqualTo(AccessStoreValidation.DEFAULT_PAGE_LIMIT);
+    assertThat(page.items()).hasSize(SearchQueryPage.DEFAULT_LIMIT);
+    assertThat(page.items()).first().extracting(GroupDto::groupId).isEqualTo("group-0");
+    assertThat(page.page().totalItems()).isEqualTo(SearchQueryPage.DEFAULT_LIMIT + 1);
   }
 
   @Test
@@ -312,8 +317,9 @@ class GroupAdminServiceTest {
         .flatMap(
             type ->
                 service
-                    .getMembers(groupId, type, new PaginationRequestDto(100, 0))
-                    .getResults()
+                    .getMembers(
+                        groupId, type, new SearchQueryRequest<>(null, new SearchQueryPage(0, 100)))
+                    .items()
                     .stream())
         .sorted(
             Comparator.comparing(GroupMemberDto::memberId)
