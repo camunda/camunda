@@ -106,15 +106,20 @@ public final class MultiInstanceBodyProcessor
 
     eventSubscriptionBehavior.unsubscribeFromEvents(context);
 
+    return completeBody(element, context);
+  }
+
+  private Either<Failure, ?> completeBody(
+      final ExecutableMultiInstanceBody element, final BpmnElementContext completing) {
     element
         .getLoopCharacteristics()
         .getOutputCollection()
-        .ifPresent(variableName -> stateBehavior.propagateVariable(context, variableName));
+        .ifPresent(variableName -> stateBehavior.propagateVariable(completing, variableName));
 
-    compensationSubscriptionBehaviour.createCompensationSubscription(element, context);
+    compensationSubscriptionBehaviour.createCompensationSubscription(element, completing);
 
     return stateTransitionBehavior
-        .transitionToCompleted(element, context)
+        .transitionToCompleted(element, completing)
         .thenDo(
             completed -> {
               compensationSubscriptionBehaviour.completeCompensationHandler(completed);
