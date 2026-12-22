@@ -110,7 +110,7 @@ with whether it is implemented as a scenario in [`load-tests/`](../../load-tests
 #### Breakpoint test
 
 * _Question: Where exactly does the system's capacity limit lie?_
-* Incrementally increases load until the system fails or an SLO is breached, to discover the ceiling rather than assume one. Our `stress` scenario instead targets a fixed, pre-determined load (650 PI/s, 550 PI/s for secondary storages other than Elasticsearch).
+* Incrementally increases load until the system fails or an SLO is breached, to discover the ceiling rather than assume one. Our `stress` scenario instead targets a fixed, pre-determined load (650 PI/s, 700 PI/s without secondary storage, 550 PI/s for secondary storages other than Elasticsearch).
 * We do not run this as a dedicated scenario.
 * Resources:
   * [k6: Breakpoint testing](https://grafana.com/docs/k6/latest/testing-guides/test-types/breakpoint-testing/)
@@ -186,7 +186,7 @@ Reducing the used feature set to a small amount allows easy comparison between t
 * 650 process instances per second (PI/s) completed with Elasticsearch, 700 PI/s without secondary storage, 550 PI/s with any other secondary storage.
 * 650 task instances per second (TI/s) completed with Elasticsearch, 700 TI/s without secondary storage, 550 TI/s with any other secondary storage
 
-_SLO: the system sustains this load and performs reliably. The load is deliberately a little below the capacity of the setup, so that the result is stable (see below)._
+_SLO: the system sustains this load and performs reliably. On main, the load is deliberately a little below the capacity of the setup, so that the result is stable (see below). The stable branch 8.8 does not hold 650 PI/s yet._
 
 #### Regression test vs maximum test
 
