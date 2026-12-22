@@ -600,6 +600,8 @@ runs:
       filters: |
         scripts-change:
           - '.github/scripts/**'
+          # test_resolve_daily.py compares the daily matrix with resolve-daily.py
+          - '.github/workflows/camunda-daily-load-tests.yml'
           - '.ci/db-versions.yml'
         load-test-scripts-change:
           - 'load-tests/loadtestctl/**'

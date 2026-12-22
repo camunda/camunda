@@ -126,12 +126,14 @@ class TestRateOverrides:
 
     @pytest.mark.parametrize("storage", ["opensearch", "postgresql"])
     def test_grpc_run_without_a_daily_variant_still_compares_the_rate_with_optimal(self, storage):
-        # when / then: it is compared with the Elasticsearch gRPC daily, which runs at another rate
+        # when / then: optimal.json sets the rate of these storages once for both protocols, so the
+        # rate row is not compared with the Elasticsearch gRPC daily
         assert "throughput-per-second" in rc.rate_overrides(self._optimal(), storage, "grpc")
 
     def test_setups_with_a_daily_variant_come_from_the_resolver(self):
         # given: resolve-daily.py defines the daily variants, the renderer must not copy them
         # when / then
+        assert rc.SETUPS_WITH_OWN_DAILY is rc._resolver.SETUPS_WITH_OWN_DAILY
         assert rc.SETUPS_WITH_OWN_DAILY == {
             ("none", "grpc"),
             ("none", "rest"),
