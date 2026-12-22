@@ -839,6 +839,13 @@
       internalChecksFilter: "strict",
     },
     {
+      description: "Docker registries other than Docker Hub publish no release timestamp, so the release age above can never be met and their updates would be held forever. Raise them without the age check; Docker Hub images keep it.",
+      matchDatasources: [
+        "docker",
+      ],
+      minimumReleaseAgeBehaviour: "timestamp-optional",
+    },
+    {
       description: "Disable release cooldown for trusted first-party and bpmn-io ecosystem packages.",
       matchPackageNames: [
         "@camunda{/,}**",
