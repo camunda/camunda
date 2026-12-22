@@ -16,6 +16,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import io.atomix.cluster.AtomixCluster;
+import io.atomix.utils.concurrent.AtomixThread;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.api.context.OidcClaimsProvider;
@@ -34,6 +35,7 @@ import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.SystemContextTestFactory;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
+import io.camunda.zeebe.broker.system.configuration.RaftCfg.FlushConfig;
 import io.camunda.zeebe.broker.test.TestActorSchedulerFactory;
 import io.camunda.zeebe.broker.test.TestBrokerClientFactory;
 import io.camunda.zeebe.broker.test.TestClusterFactory;
@@ -115,6 +117,8 @@ final class PhysicalTenantPartitionManagerIT {
     cfg.getCluster().setClusterSize(1);
     cfg.getCluster().setPartitionsCount(1);
     cfg.getCluster().setReplicationFactor(1);
+    // delayed flushing creates the second Raft thread context, so both Raft threads are checked
+    cfg.getCluster().getRaft().setFlush(new FlushConfig(true, Duration.ofMillis(10)));
     cfg.setExporters(Map.of(TestExporterFactory.EXPORTER_ID, new ExporterCfg()));
     cfg.init(tmp.toAbsolutePath().toString());
 
@@ -249,6 +253,10 @@ final class PhysicalTenantPartitionManagerIT {
           assertThat(readBudgetExhausted(pools, DEFAULT_PHYSICAL_TENANT_ID))
               .succeedsWithin(Duration.ofSeconds(5))
               .isEqualTo(false);
+
+          for (final var tenant : tenants) {
+            assertRaftRunsWithExhaustedBudget(pools.activePool(tenant).orElseThrow());
+          }
           assertThat(childGroup.get(10, TimeUnit.SECONDS))
               .isSameAs(pools.threadGroupOf("tenant2").orElseThrow());
           assertThat(accounting.usage("not-a-tenant")).isEmpty();
@@ -330,6 +338,46 @@ final class PhysicalTenantPartitionManagerIT {
           }
         };
     return new ExporterRepository(List.of(new ExporterDescriptor(factory.exporterId(), factory)));
+  }
+
+  private static void assertRaftRunsWithExhaustedBudget(final TenantScheduler pool)
+      throws Exception {
+    final var threads =
+        Thread.getAllStackTraces().keySet().stream()
+            .filter(thread -> thread.getThreadGroup() == pool.threadGroup())
+            .filter(AtomixThread.class::isInstance)
+            .map(AtomixThread.class::cast)
+            .toList();
+    final var server = raftThread(threads, "raft-server-");
+    final var flusher = raftThread(threads, "raft-log-");
+
+    final var gate = pool.scheduler().cpuBudgetGate();
+    // Hold the gate monitor so the sampler cannot refill the budget while the tasks run.
+    synchronized (gate) {
+      final var wasExhausted = gate.isExhausted();
+      gate.setExhausted(true);
+      try {
+        final var serverTask =
+            CompletableFuture.supplyAsync(Thread::currentThread, server.getContext());
+        final var flushTask = new CompletableFuture<Thread>();
+        flusher
+            .getContext()
+            .schedule(Duration.ZERO, () -> flushTask.complete(Thread.currentThread()));
+
+        assertThat(serverTask.get(5, TimeUnit.SECONDS)).isSameAs(server);
+        assertThat(flushTask.get(5, TimeUnit.SECONDS)).isSameAs(flusher);
+        assertThat(gate.isExhausted()).isTrue();
+      } finally {
+        gate.setExhausted(wasExhausted);
+      }
+    }
+  }
+
+  private static AtomixThread raftThread(final List<AtomixThread> threads, final String prefix) {
+    return threads.stream()
+        .filter(thread -> thread.getName().startsWith(prefix))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("Missing " + prefix + " thread in " + threads));
   }
 
   private static CompletableFuture<Boolean> readBudgetExhausted(

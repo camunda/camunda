@@ -25,6 +25,7 @@ import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.partition.impl.RaftPartitionServer;
 import io.camunda.cluster.PartitionId;
@@ -41,6 +42,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,6 +56,7 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   private final RaftPartitionConfig config;
   private final File dataDirectory;
   private final MeterRegistry meterRegistry;
+  private final @Nullable RaftThreadContextFactory threadContextFactory;
   private final Set<RaftRoleChangeListener> deferredRoleChangeListeners =
       new CopyOnWriteArraySet<>();
   private final PartitionMetadata partitionMetadata;
@@ -64,11 +67,21 @@ public final class RaftPartition implements Partition, HealthMonitorable {
       final RaftPartitionConfig config,
       final File dataDirectory,
       final MeterRegistry meterRegistry) {
+    this(partitionMetadata, config, dataDirectory, meterRegistry, null);
+  }
+
+  public RaftPartition(
+      final PartitionMetadata partitionMetadata,
+      final RaftPartitionConfig config,
+      final File dataDirectory,
+      final MeterRegistry meterRegistry,
+      final @Nullable RaftThreadContextFactory threadContextFactory) {
     partitionId = partitionMetadata.id();
     this.partitionMetadata = partitionMetadata;
     this.config = config;
     this.dataDirectory = dataDirectory;
     this.meterRegistry = meterRegistry;
+    this.threadContextFactory = threadContextFactory;
   }
 
   public void addRoleChangeListener(final RaftRoleChangeListener listener) {
@@ -178,7 +191,8 @@ public final class RaftPartition implements Partition, HealthMonitorable {
         managementService.getMessagingService(),
         snapshotStore,
         partitionMetadata,
-        meterRegistry);
+        meterRegistry,
+        threadContextFactory);
   }
 
   /**

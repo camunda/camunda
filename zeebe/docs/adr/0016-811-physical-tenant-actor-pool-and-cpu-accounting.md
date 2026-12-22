@@ -43,10 +43,11 @@ switch cannot be overridden per tenant. Thread counts size pools; they do not as
 limit how much CPU a tenant can use. A later decision about CPU allocation will define that policy.
 
 **D4. A Java thread group identifies the threads of a tenant.**
-The broker creates the actor threads of a tenant in a thread group for that tenant. A thread that
-one of these threads starts is in the same group, and the broker charges its CPU time to the tenant.
-This includes the threads that exporters start, because the exporters of a partition run on the
-actor threads of its tenant.
+The broker creates the actor threads of a tenant in a thread group for that tenant. When the tenant
+has a dedicated pool, the broker also creates the Raft server and log threads of its partitions in
+that group. A thread that one of these threads starts is in the same group, and the broker charges
+its CPU time to the tenant. This includes the threads that exporters start, because the exporters of
+a partition run on the actor threads of its tenant.
 
 **D5. One sampler for each broker measures the CPU time of the thread groups.**
 In each period, the sampler reads the CPU time of the threads in each registered group. It uses CPU

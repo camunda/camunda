@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.scheduler;
 
+import io.camunda.zeebe.util.concurrency.ThreadGroups;
 import java.util.Objects;
 import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.RunnableScheduledFuture;
@@ -27,14 +28,14 @@ public final class CpuBudgetScheduledThreadPoolExecutor extends ScheduledThreadP
       final int corePoolSize,
       final ThreadFactory threadFactory,
       final RejectedExecutionHandler handler) {
-    super(corePoolSize, inGroup(threadGroup, threadFactory), handler);
+    super(corePoolSize, ThreadGroups.inGroup(threadGroup, threadFactory), handler);
     this.threadGroup = threadGroup;
     this.gate = Objects.requireNonNull(gate);
   }
 
   @Override
   public void setThreadFactory(final ThreadFactory threadFactory) {
-    super.setThreadFactory(inGroup(threadGroup, threadFactory));
+    super.setThreadFactory(ThreadGroups.inGroup(threadGroup, threadFactory));
   }
 
   @Override
@@ -86,31 +87,5 @@ public final class CpuBudgetScheduledThreadPoolExecutor extends ScheduledThreadP
       future.cancel(false);
       thread.interrupt();
     }
-  }
-
-  private static ThreadFactory inGroup(final ThreadGroup group, final ThreadFactory factory) {
-    Objects.requireNonNull(group);
-    Objects.requireNonNull(factory);
-    // Callers may create the executor from outside the tenant thread or supply a factory that
-    // chooses another group, so the inherited group is not guaranteed.
-    return runnable -> {
-      final var thread = factory.newThread(runnable);
-      if (thread == null || thread.getThreadGroup() == group) {
-        return thread;
-      }
-      if (thread.isVirtual() || thread.getState() != Thread.State.NEW) {
-        throw new IllegalArgumentException("Expected an unstarted platform thread");
-      }
-      // A thread's group cannot be changed. Preserve its settings, not custom run semantics.
-      final var worker = new Thread(group, runnable, thread.getName());
-      worker.setDaemon(thread.isDaemon());
-      worker.setPriority(thread.getPriority());
-      worker.setContextClassLoader(thread.getContextClassLoader());
-      final var handler = thread.getUncaughtExceptionHandler();
-      if (handler != thread.getThreadGroup()) {
-        worker.setUncaughtExceptionHandler(handler);
-      }
-      return worker;
-    };
   }
 }

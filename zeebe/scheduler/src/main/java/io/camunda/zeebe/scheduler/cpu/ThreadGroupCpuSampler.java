@@ -11,6 +11,7 @@ import com.google.errorprone.annotations.concurrent.GuardedBy;
 import com.sun.management.ThreadMXBean;
 import io.camunda.zeebe.scheduler.CpuBudgetGate;
 import io.camunda.zeebe.util.VisibleForTesting;
+import io.camunda.zeebe.util.concurrency.ThreadGroups;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
@@ -36,7 +37,11 @@ import org.slf4j.LoggerFactory;
 /**
  * Charges the CPU time of the threads of each registered {@link ThreadGroup}, and of its subgroups,
  * against a CPU budget, and closes the {@link CpuBudgetGate} of the group while it has debt. The
- * broker registers one group per physical tenant; registered groups must not be nested.
+ * broker registers one group per physical tenant; registered groups must not be nested. Sampling a
+ * group only accounts CPU time and updates the gate's state; it does not pause threads in the
+ * group. Only code that explicitly checks the gate is paused, such as actor dispatch and {@link
+ * io.camunda.zeebe.scheduler.CpuBudgetScheduledThreadPoolExecutor}. Threads that are only placed in
+ * the group, such as Raft threads, are charged but never gated.
  *
  * <p>The budget of a sample is the time since the last sample times the quota of the group. CPU
  * time above the budget is kept as debt, up to what the group repays at its quota within the
@@ -60,7 +65,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   private final long maxRepayNanos;
   private final UnaryOperator<long[]> threadCpuNanos;
   private final LongSupplier nanoClock;
-  private final ThreadGroup rootGroup = rootGroup();
+  private final ThreadGroup rootGroup = ThreadGroups.rootGroup();
   private final Logger sampleFailureLog = new ThrottledLogger(LOG, Duration.ofMinutes(1));
   private final Logger readFailureLog = new ThrottledLogger(LOG, Duration.ofMinutes(1));
   private final Map<String, Account> accounts = new ConcurrentHashMap<>();
@@ -356,14 +361,6 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
       }
     }
     return null;
-  }
-
-  private static ThreadGroup rootGroup() {
-    var group = Thread.currentThread().getThreadGroup();
-    while (group.getParent() != null) {
-      group = group.getParent();
-    }
-    return group;
   }
 
   @VisibleForTesting
