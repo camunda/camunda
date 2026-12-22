@@ -12,16 +12,22 @@ import static io.camunda.gateway.mapping.http.validator.RequestValidator.validat
 import io.camunda.gateway.protocol.model.TenantCreateRequest;
 import io.camunda.gateway.protocol.model.TenantUpdateRequest;
 import io.camunda.security.api.model.authz.EntityType;
+import io.camunda.security.validation.IdentifierValidator;
 import io.camunda.security.validation.TenantValidator;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.http.ProblemDetail;
 
 public final class TenantRequestValidator {
 
   private final TenantValidator tenantValidator;
+  private final IdentifierValidator identifierValidator;
 
-  public TenantRequestValidator(final TenantValidator tenantValidator) {
+  public TenantRequestValidator(
+      final TenantValidator tenantValidator, final IdentifierValidator identifierValidator) {
     this.tenantValidator = tenantValidator;
+    this.identifierValidator = identifierValidator;
   }
 
   public Optional<ProblemDetail> validateCreateRequest(final TenantCreateRequest request) {
@@ -30,6 +36,15 @@ public final class TenantRequestValidator {
 
   public Optional<ProblemDetail> validateUpdateRequest(final TenantUpdateRequest request) {
     return validate(() -> tenantValidator.validateUpdate(request.getName()));
+  }
+
+  public Optional<ProblemDetail> validateTenantId(final String tenantId) {
+    return validate(
+        () -> {
+          final List<String> violations = new ArrayList<>();
+          identifierValidator.validateTenantId(tenantId, violations);
+          return violations;
+        });
   }
 
   public Optional<ProblemDetail> validateMemberRequest(

@@ -27,10 +27,13 @@ public class TenantRequestValidatorTest {
   private static final Pattern ID_PATTERN =
       Pattern.compile(CamundaSecurityLibraryProperties.DEFAULT_ID_REGEX);
 
+  private static final io.camunda.security.validation.IdentifierValidator IDENTIFIER_VALIDATOR =
+      new io.camunda.security.validation.IdentifierValidator(ID_PATTERN, ID_PATTERN);
+
   private static final TenantRequestValidator VALIDATOR =
       new TenantRequestValidator(
-          new io.camunda.security.validation.TenantValidator(
-              new io.camunda.security.validation.IdentifierValidator(ID_PATTERN, ID_PATTERN)));
+          new io.camunda.security.validation.TenantValidator(IDENTIFIER_VALIDATOR),
+          IDENTIFIER_VALIDATOR);
 
   @ParameterizedTest
   @MethodSource("validTenantIds")

@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.gateway.rest.controller.usermanagement;
 
+import static io.camunda.gateway.mapping.http.validator.RequestValidator.validateWithPathParameter;
 import static io.camunda.security.api.model.authz.EntityType.GROUP;
 import static io.camunda.zeebe.gateway.rest.mapper.RestErrorMapper.mapErrorToResponse;
 
@@ -77,7 +78,9 @@ public class GroupController {
     this.authenticationProvider = authenticationProvider;
     this.mappingRuleMembershipPolicy = mappingRuleMembershipPolicy;
     groupMapper =
-        new GroupMapper(new GroupRequestValidator(new GroupValidator(identifierValidator)));
+        new GroupMapper(
+            new GroupRequestValidator(
+                new GroupValidator(identifierValidator), identifierValidator));
   }
 
   @CamundaPostMapping
@@ -195,7 +198,9 @@ public class GroupController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String groupId,
       @RequestBody(required = false) final GroupUserSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toGroupMemberQuery(query)
+    return validateWithPathParameter(
+            groupMapper.validateGroupId(groupId),
+            SearchQueryRequestMapper.toGroupMemberQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             groupQuery -> searchUsersInGroup(physicalTenantId, groupId, groupQuery));
@@ -207,7 +212,9 @@ public class GroupController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String groupId,
       @RequestBody(required = false) final MappingRuleSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toMappingRuleQuery(query)
+    return validateWithPathParameter(
+            groupMapper.validateGroupId(groupId),
+            SearchQueryRequestMapper.toMappingRuleQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             mappingRuleQuery -> searchMappingsInGroup(physicalTenantId, groupId, mappingRuleQuery));
@@ -219,7 +226,8 @@ public class GroupController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String groupId,
       @RequestBody(required = false) final RoleSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toRoleQuery(query)
+    return validateWithPathParameter(
+            groupMapper.validateGroupId(groupId), SearchQueryRequestMapper.toRoleQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             userQuery -> searchRolesInGroup(physicalTenantId, groupId, userQuery));
@@ -231,7 +239,9 @@ public class GroupController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String groupId,
       @RequestBody(required = false) final GroupClientSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toGroupMemberQuery(query)
+    return validateWithPathParameter(
+            groupMapper.validateGroupId(groupId),
+            SearchQueryRequestMapper.toGroupMemberQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             groupMemberQuery -> searchClientsInGroup(physicalTenantId, groupId, groupMemberQuery));
