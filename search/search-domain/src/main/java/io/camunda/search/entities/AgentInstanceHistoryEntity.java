@@ -83,20 +83,39 @@ public record AgentInstanceHistoryEntity(
     DISCARDED
   }
 
-  /** A tool call embedded in a history item. */
+  /**
+   * A tool call embedded in a history item. {@code argumentDocuments} are the Camunda documents
+   * that the tool call got in its arguments; empty when it got none.
+   */
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record ToolCall(
       String toolCallId,
       String toolName,
       @Nullable String elementId,
-      @Nullable Map<String, Object> arguments) {
+      @Nullable Map<String, Object> arguments,
+      @Nullable List<DocumentEntry> argumentDocuments) {
 
     public ToolCall {
       Objects.requireNonNull(toolCallId, "toolCallId");
       Objects.requireNonNull(toolName, "toolName");
       arguments = arguments != null ? new HashMap<>(arguments) : new HashMap<>();
+      argumentDocuments =
+          argumentDocuments != null ? new ArrayList<>(argumentDocuments) : new ArrayList<>();
+    }
+
+    public ToolCall(
+        final String toolCallId,
+        final String toolName,
+        final @Nullable String elementId,
+        final @Nullable Map<String, Object> arguments) {
+      this(toolCallId, toolName, elementId, arguments, null);
     }
   }
+
+  /** A Camunda document and the handle that stands for it in the conversation. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record DocumentEntry(
+      Map<String, Object> handle, @Nullable DocumentReference documentReference) {}
 
   /** Per-call token and latency metrics. Null when metrics were not provided at creation time. */
   @JsonIgnoreProperties(ignoreUnknown = true)

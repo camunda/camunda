@@ -126,6 +126,19 @@
           "changeset.priority"
         ]
       }
+    },
+    {
+      "reason": "The document handle of a content block is optional on a request and reads as null on a response when the document has none. The schema of the content block serves both directions, and the response models of this API write null for an absent value.",
+      "fields": {
+        "createAgentInstance": [
+          "history[].content[].handle",
+          "history[].systemPrompt[].handle"
+        ],
+        "updateAgentInstance": [
+          "history[].content[].handle",
+          "history[].systemPrompt[].handle"
+        ]
+      }
     }
   ]
 }

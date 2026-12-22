@@ -15,6 +15,7 @@ import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue.AgentHisto
 import io.camunda.zeebe.protocol.record.value.DocumentReferenceValue;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Maps the {@code AgentHistoryMessageContentValue} content-block protocol type to the {@link
@@ -40,7 +41,9 @@ public final class AgentContentMapper {
                           ContentType.DOCUMENT,
                           null,
                           mapDocumentReference(c.getDocumentReference()),
-                          null);
+                          null,
+                          emptyToNull(c.getHandle()),
+                          ExportUtil.emptyToNull(c.getDelivery()));
                   case OBJECT -> new ContentItem(ContentType.OBJECT, null, null, c.getObject());
                   case UNSPECIFIED ->
                       throw new IllegalStateException(
@@ -49,7 +52,11 @@ public final class AgentContentMapper {
         .toList();
   }
 
-  private static DocumentReference mapDocumentReference(final DocumentReferenceValue ref) {
+  private static Map<String, Object> emptyToNull(final Map<String, Object> handle) {
+    return handle == null || handle.isEmpty() ? null : handle;
+  }
+
+  public static DocumentReference mapDocumentReference(final DocumentReferenceValue ref) {
     if (ref == null) {
       return null;
     }

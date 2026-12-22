@@ -157,7 +157,7 @@ describe('<ConversationHistory />', () => {
 		const assistant = screen.getByRole('article', {name: 'Assistant message'});
 		await expect.element(assistant).toMatchTextContent('Let me check.');
 		await expect.element(assistant).toMatchTextContent(/"plan": "search"/);
-		await expect.element(assistant.getByRole('list', {name: 'Documents'})).toHaveTextContent('itinerary.pdf');
+		await expect.element(assistant.getByRole('group', {name: 'itinerary.pdf'})).toBeVisible();
 		await expect.element(assistant.getByRole('list', {name: 'Tool calls'})).toHaveTextContent('searchFlights');
 		await expect.element(assistant.getByText('120 tokens')).toBeVisible();
 		await expect.element(assistant.getByText('1.50s')).toBeVisible();

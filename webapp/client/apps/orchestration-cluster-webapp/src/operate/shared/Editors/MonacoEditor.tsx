@@ -28,6 +28,7 @@ type Props = {
 	onChange?: (value: string) => void;
 	onValidate?: (isValid: boolean) => void;
 	onMount?: (editor: EditorHandle) => void;
+	onEditorMount?: (editor: editor.IStandaloneCodeEditor, monaco: Monaco) => void;
 	height?: string;
 	width?: string;
 	options?: editor.IStandaloneEditorConstructionOptions;
@@ -47,6 +48,7 @@ const MonacoEditor = observer(
 		onChange,
 		onValidate,
 		onMount,
+		onEditorMount,
 		height = '60vh',
 		width = '100%',
 		options,
@@ -154,6 +156,7 @@ const MonacoEditor = observer(
 						},
 						hideMarkers: () => editor.trigger('', 'closeMarkersNavigation', undefined),
 					});
+					onEditorMount?.(editor, monaco);
 				}}
 			/>
 		);

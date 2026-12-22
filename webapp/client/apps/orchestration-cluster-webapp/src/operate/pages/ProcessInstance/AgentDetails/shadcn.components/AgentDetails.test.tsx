@@ -167,7 +167,7 @@ describe('<AgentDetails />', () => {
 		await expect.element(systemPrompt).toMatchTextContent('You are a helpful assistant.');
 		await expect.element(systemPrompt.getByRole('button', {name: 'Expand'})).toBeInTheDocument();
 		await expect.element(systemPrompt.getByRole('button', {name: 'Copy to clipboard'})).toBeInTheDocument();
-		await expect.element(systemPrompt.getByRole('list', {name: 'Documents'})).toHaveTextContent('policy.pdf');
+		await expect.element(systemPrompt.getByRole('group', {name: 'policy.pdf'})).toBeVisible();
 	});
 
 	it('should load the conversation history once its section is opened', async ({worker}) => {

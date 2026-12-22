@@ -21,6 +21,8 @@ import static org.assertj.core.groups.Tuple.tuple;
 
 import com.github.tomakehurst.wiremock.http.RequestMethod;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import io.camunda.client.api.command.AgentInstanceDocumentEntry;
+import io.camunda.client.api.command.AgentInstanceDocumentHandle;
 import io.camunda.client.api.command.AgentInstanceHistoryContent;
 import io.camunda.client.api.command.AgentInstanceHistoryItem;
 import io.camunda.client.api.command.AgentInstanceHistoryMetrics;
@@ -29,10 +31,12 @@ import io.camunda.client.api.command.AgentInstanceLimits;
 import io.camunda.client.api.command.AgentInstanceUpdateStatus;
 import io.camunda.client.api.command.AgentTool;
 import io.camunda.client.api.response.UpdateAgentInstanceResponse;
+import io.camunda.client.api.search.enums.AgentInstanceDocumentDelivery;
 import io.camunda.client.api.search.enums.AgentInstanceHistoryRole;
 import io.camunda.client.impl.response.DocumentReferenceResponseImpl;
 import io.camunda.client.protocol.rest.AgentInstanceCreatedHistoryItem;
 import io.camunda.client.protocol.rest.AgentInstanceDocumentContent;
+import io.camunda.client.protocol.rest.AgentInstanceDocumentDeliveryEnum;
 import io.camunda.client.protocol.rest.AgentInstanceHistoryRoleEnum;
 import io.camunda.client.protocol.rest.AgentInstanceTextContent;
 import io.camunda.client.protocol.rest.AgentInstanceToolCall;
@@ -46,6 +50,8 @@ import io.camunda.client.util.RestGatewayService;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -342,6 +348,106 @@ class UpdateAgentInstanceCommandTest extends ClientRestTest {
                 assertThat(docContent.getDocumentReference().getDocumentId()).isEqualTo("doc-abc");
                 assertThat(docContent.getDocumentReference().getStoreId()).isEqualTo("store-1");
               });
+    }
+
+    @Test
+    void shouldMapDocumentContentHandleAndDelivery() {
+      // given
+      gatewayService.onUpdateAgentInstanceRequest(AGENT_INSTANCE_KEY);
+      final DocumentReferenceResponseImpl doc =
+          new DocumentReferenceResponseImpl(
+              new DocumentReference()
+                  .camundaDocumentType(CamundaDocumentTypeEnum.CAMUNDA)
+                  .documentId("doc-abc")
+                  .storeId("store-1"));
+      final AgentInstanceHistoryItem item =
+          historyItem("item-1")
+              .content(
+                  Arrays.asList(
+                      AgentInstanceHistoryContent.document(
+                          doc,
+                          new AgentInstanceDocumentHandle(
+                              "camunda.agenticai.documentHandle", "doc_8e43b2a46a99"),
+                          AgentInstanceDocumentDelivery.REFERENCE),
+                      AgentInstanceHistoryContent.document(doc, null, null),
+                      AgentInstanceHistoryContent.document(doc)));
+
+      // when
+      client
+          .newUpdateAgentInstanceCommand(AGENT_INSTANCE_KEY)
+          .elementInstanceKey(ELEMENT_INSTANCE_KEY)
+          .jobKey(JOB_KEY)
+          .jobLeaseToken(JOB_LEASE_TOKEN)
+          .history(Collections.singletonList(item))
+          .execute();
+
+      // then
+      final AgentInstanceUpdateRequest body =
+          gatewayService.getLastRequest(AgentInstanceUpdateRequest.class);
+      final List<AgentInstanceDocumentContent> blocks =
+          body.getHistory().get(0).getContent().stream()
+              .map(AgentInstanceDocumentContent.class::cast)
+              .collect(Collectors.toList());
+      assertThat(blocks.get(0).getHandle().getType()).isEqualTo("camunda.agenticai.documentHandle");
+      assertThat(blocks.get(0).getHandle().getId()).isEqualTo("doc_8e43b2a46a99");
+      assertThat(blocks.get(0).getDelivery())
+          .isEqualTo(AgentInstanceDocumentDeliveryEnum.REFERENCE);
+      assertThat(blocks.get(1).getHandle()).isNull();
+      assertThat(blocks.get(1).getDelivery()).isNull();
+      assertThat(blocks.get(2).getHandle()).isNull();
+      assertThat(blocks.get(2).getDelivery()).isNull();
+    }
+
+    @Test
+    void shouldMapArgumentDocumentsOfToolCall() {
+      // given
+      gatewayService.onUpdateAgentInstanceRequest(AGENT_INSTANCE_KEY);
+      final DocumentReferenceResponseImpl doc =
+          new DocumentReferenceResponseImpl(
+              new DocumentReference()
+                  .camundaDocumentType(CamundaDocumentTypeEnum.CAMUNDA)
+                  .documentId("doc-abc")
+                  .storeId("store-1"));
+      final AgentInstanceHistoryItem item =
+          historyItem("item-1")
+              .toolCalls(
+                  Arrays.asList(
+                      new AgentInstanceHistoryToolCall()
+                          .toolCallId("call-1")
+                          .toolName("read")
+                          .arguments(Collections.emptyMap())
+                          .argumentDocuments(
+                              Collections.singletonList(
+                                  new AgentInstanceDocumentEntry(
+                                      new AgentInstanceDocumentHandle(
+                                          "camunda.agenticai.documentHandle", "doc_8e43b2a46a99"),
+                                      doc))),
+                      new AgentInstanceHistoryToolCall()
+                          .toolCallId("call-2")
+                          .toolName("list")
+                          .arguments(Collections.emptyMap())));
+
+      // when
+      client
+          .newUpdateAgentInstanceCommand(AGENT_INSTANCE_KEY)
+          .elementInstanceKey(ELEMENT_INSTANCE_KEY)
+          .jobKey(JOB_KEY)
+          .jobLeaseToken(JOB_LEASE_TOKEN)
+          .history(Collections.singletonList(item))
+          .execute();
+
+      // then
+      final AgentInstanceUpdateRequest body =
+          gatewayService.getLastRequest(AgentInstanceUpdateRequest.class);
+      final List<AgentInstanceToolCall> toolCalls = body.getHistory().get(0).getToolCalls();
+      assertThat(toolCalls.get(0).getArgumentDocuments()).hasSize(1);
+      final io.camunda.client.protocol.rest.AgentInstanceDocumentEntry entry =
+          toolCalls.get(0).getArgumentDocuments().get(0);
+      assertThat(entry.getHandle().getType()).isEqualTo("camunda.agenticai.documentHandle");
+      assertThat(entry.getHandle().getId()).isEqualTo("doc_8e43b2a46a99");
+      assertThat(entry.getDocumentReference().getDocumentId()).isEqualTo("doc-abc");
+      assertThat(entry.getDocumentReference().getStoreId()).isEqualTo("store-1");
+      assertThat(toolCalls.get(1).getArgumentDocuments()).isEmpty();
     }
 
     @Test

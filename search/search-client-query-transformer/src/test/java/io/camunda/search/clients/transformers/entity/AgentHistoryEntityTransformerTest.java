@@ -8,6 +8,7 @@
 package io.camunda.search.clients.transformers.entity;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.search.entities.AgentInstanceHistoryEntity;
 import io.camunda.search.entities.AgentInstanceHistoryEntity.AgentInstanceHistoryCommitStatus;
@@ -17,6 +18,7 @@ import io.camunda.search.entities.ContentItem.ContentType;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryCommitStatus;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryContentValue;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity;
+import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity.AgentHistoryDocumentEntry;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity.AgentHistoryEmbeddedToolCallValue;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity.AgentHistoryLimitsValue;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity.AgentHistoryToolValue;
@@ -104,6 +106,73 @@ class AgentHistoryEntityTransformerTest {
     assertThat(result.toolCalls().get(0).toolName()).isEqualTo("search");
     assertThat(result.toolCalls().get(0).elementId()).isEqualTo("elem-1");
     assertThat(result.toolCalls().get(0).arguments()).isEqualTo(Map.of("query", "weather"));
+  }
+
+  @Test
+  void shouldMapHandleAndDeliveryOfDocumentBlocksAndArgumentDocumentsOfToolCalls() {
+    // given
+    final var docRef = documentReference("doc-1");
+    final var otherRef = documentReference("doc-2");
+    final var handle =
+        Map.<String, Object>of(
+            "type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99");
+    final var argumentHandle =
+        Map.<String, Object>of(
+            "type", "camunda.agenticai.documentHandle", "id", "doc_5a7d3c1e9b02");
+    final var source = buildSource();
+    source.setContent(
+        List.of(
+            AgentHistoryContentValue.text("see"),
+            AgentHistoryContentValue.document(docRef, handle, "REFERENCE"),
+            AgentHistoryContentValue.document(otherRef)));
+    source.setToolCalls(
+        List.of(
+            new AgentHistoryEmbeddedToolCallValue(
+                "tc-1",
+                "search",
+                "searchElement",
+                Map.of("query", "weather"),
+                List.of(new AgentHistoryDocumentEntry(argumentHandle, otherRef)))));
+
+    // when
+    final AgentInstanceHistoryEntity result = transformer.apply(source);
+
+    // then — a block stored without handle and delivery reads as having none
+    assertThat(result.content())
+        .extracting(c -> c.handle(), c -> c.delivery())
+        .containsExactly(tuple(null, null), tuple(handle, "REFERENCE"), tuple(null, null));
+    assertThat(result.toolCalls()).hasSize(1);
+    assertThat(result.toolCalls().get(0).argumentDocuments())
+        .singleElement()
+        .satisfies(
+            entry -> {
+              assertThat(entry.handle()).isEqualTo(argumentHandle);
+              assertThat(entry.documentReference().documentId()).isEqualTo("doc-2");
+            });
+  }
+
+  @Test
+  void shouldReadItemsStoredWithoutHandleDeliveryAndArgumentDocumentsAsHavingNone() {
+    // given — an item written before handle, delivery and argument documents existed
+    final var source = buildSource();
+    source.setContent(List.of(AgentHistoryContentValue.document(documentReference("doc-1"))));
+
+    // when
+    final AgentInstanceHistoryEntity result = transformer.apply(source);
+
+    // then
+    assertThat(result.content().get(0).handle()).isNull();
+    assertThat(result.content().get(0).delivery()).isNull();
+    assertThat(result.toolCalls().get(0).argumentDocuments()).isEmpty();
+  }
+
+  private static DocumentReferenceEntity documentReference(final String documentId) {
+    return new DocumentReferenceEntity(
+        documentId,
+        "store-1",
+        "hash",
+        new DocumentReferenceMetadataEntity(
+            "application/pdf", "a.pdf", null, 10L, null, null, Map.of()));
   }
 
   @Test

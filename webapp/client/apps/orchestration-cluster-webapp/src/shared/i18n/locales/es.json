@@ -2143,6 +2143,7 @@
 						"userMessage": "Mensaje del usuario",
 						"assistantMessage": "Mensaje del asistente",
 						"expand": "Ampliar",
+						"expandLabel": "Ampliar {{label}}",
 						"preview": "Vista previa",
 						"source": "Fuente",
 						"thinking": "Pensando",
@@ -2150,6 +2151,19 @@
 						"toolCallTitle": "Llamada a la herramienta: {{name}}",
 						"noToolInput": "Herramienta llamada sin argumentos de entrada.",
 						"emptyToolResult": "La llamada a la herramienta no devolvió contenido.",
+						"noTextContent": "Sin contenido de texto.",
+						"documentDelivery": {
+							"content": "Contenido enviado",
+							"contentTooltip": "El modelo recibió el contenido del archivo.",
+							"reference": "Solo metadatos",
+							"referenceTooltip": "El modelo recibió el nombre, el tipo y el tamaño del archivo, no su contenido."
+						},
+						"documentMark": {
+							"hint": "Haz clic para previsualizar o descargar",
+							"inputTitle": "Documento de entrada",
+							"outputTitle": "Documento de salida",
+							"messageTitle": "Documento"
+						},
 						"documents": "Documentos",
 						"toolCalls": "Llamadas a herramientas",
 						"moreDocuments": "{{count}} más",
@@ -2786,6 +2800,8 @@
 					"copied": "Copiado",
 					"copyToClipboard": "Copiar al portapapeles",
 					"copiedToClipboard": "Copiado al portapapeles",
+					"copyLabelToClipboard": "Copiar {{label}} al portapapeles",
+					"copiedLabelToClipboard": "{{label}} copiado al portapapeles",
 					"copyFailed": "No se pudo copiar al portapapeles"
 				},
 				"filterMultiSelect": {

@@ -8,12 +8,15 @@
 package io.camunda.zeebe.protocol.impl.record.value.agenthistory;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.camunda.zeebe.msgpack.property.ArrayProperty;
 import io.camunda.zeebe.msgpack.property.DocumentProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.ObjectValue;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
+import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue.AgentHistoryDocumentEntryValue;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue.AgentHistoryEmbeddedToolCallValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.util.List;
 import java.util.Map;
 
 @JsonIgnoreProperties({"encodedLength", "empty"})
@@ -24,13 +27,16 @@ public final class AgentHistoryEmbeddedToolCall extends ObjectValue
   private final StringProperty toolNameProp = new StringProperty("toolName", "");
   private final StringProperty elementIdProp = new StringProperty("elementId", "");
   private final DocumentProperty argumentsProp = new DocumentProperty("arguments");
+  private final ArrayProperty<AgentHistoryDocumentEntry> argumentDocumentsProp =
+      new ArrayProperty<>("argumentDocuments", AgentHistoryDocumentEntry::new);
 
   public AgentHistoryEmbeddedToolCall() {
-    super(4);
+    super(5);
     declareProperty(toolCallIdProp)
         .declareProperty(toolNameProp)
         .declareProperty(elementIdProp)
-        .declareProperty(argumentsProp);
+        .declareProperty(argumentsProp)
+        .declareProperty(argumentDocumentsProp);
   }
 
   @Override
@@ -73,10 +79,38 @@ public final class AgentHistoryEmbeddedToolCall extends ObjectValue
     return this;
   }
 
+  @Override
+  public List<AgentHistoryDocumentEntryValue> getArgumentDocuments() {
+    return argumentDocumentsProp.stream()
+        .map(
+            element -> {
+              final var copy = new AgentHistoryDocumentEntry();
+              copy.copy(element);
+              return (AgentHistoryDocumentEntryValue) copy;
+            })
+        .toList();
+  }
+
+  public AgentHistoryEmbeddedToolCall setArgumentDocuments(
+      final List<? extends AgentHistoryDocumentEntryValue> argumentDocuments) {
+    argumentDocumentsProp.reset();
+    for (final var item : argumentDocuments) {
+      argumentDocumentsProp.add().copy(item);
+    }
+    return this;
+  }
+
+  public AgentHistoryEmbeddedToolCall addArgumentDocument(
+      final AgentHistoryDocumentEntry argumentDocument) {
+    argumentDocumentsProp.add().copy(argumentDocument);
+    return this;
+  }
+
   public void copy(final AgentHistoryEmbeddedToolCallValue other) {
     setToolCallId(other.getToolCallId());
     setToolName(other.getToolName());
     setElementId(other.getElementId());
     setArguments(other.getArguments());
+    setArgumentDocuments(other.getArgumentDocuments());
   }
 }

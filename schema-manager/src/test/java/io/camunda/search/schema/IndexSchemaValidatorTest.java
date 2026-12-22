@@ -294,6 +294,178 @@ public class IndexSchemaValidatorTest {
   }
 
   @Test
+  void shouldCollectObjectPropertyWithAddedSubPropertyAsNewField() throws IOException {
+    // given
+    final var index =
+        createTestIndexDescriptor("index_name", "/mappings-nested-object-added-property.json");
+    final var currentIndices =
+        Map.of(
+            index.getFullQualifiedName(),
+            jsonToIndexMappingProperties(
+                "/mappings-nested-object.json", index.getFullQualifiedName()));
+
+    // when
+    final var difference = VALIDATOR.validateIndexMappings(currentIndices, Set.of(index), Map.of());
+
+    // then - the full new definition of the top-level property is collected, so that the put
+    // mapping request merges the new sub-property into the existing object
+    assertThat(difference).containsOnlyKeys(index);
+    assertThat(difference.get(index))
+        .containsExactly(
+            new IndexMappingProperty.Builder()
+                .name("content")
+                .typeDefinition(
+                    Map.of(
+                        "type",
+                        "object",
+                        "properties",
+                        Map.of(
+                            "name",
+                            Map.of("type", "keyword"),
+                            "handle",
+                            Map.of("type", "object", "enabled", false),
+                            "document",
+                            Map.of(
+                                "type",
+                                "object",
+                                "properties",
+                                Map.of("id", Map.of("type", "keyword"))))))
+                .build());
+  }
+
+  @Test
+  void shouldCollectObjectPropertyWithAddedDeeplyNestedSubPropertyAsNewField() throws IOException {
+    // given
+    final var index =
+        createTestIndexDescriptor("index_name", "/mappings-nested-object-added-deep-property.json");
+    final var currentIndices =
+        Map.of(
+            index.getFullQualifiedName(),
+            jsonToIndexMappingProperties(
+                "/mappings-nested-object.json", index.getFullQualifiedName()));
+
+    // when
+    final var difference = VALIDATOR.validateIndexMappings(currentIndices, Set.of(index), Map.of());
+
+    // then
+    assertThat(difference).containsOnlyKeys(index);
+    assertThat(difference.get(index))
+        .extracting(IndexMappingProperty::name)
+        .containsExactly("content");
+  }
+
+  @Test
+  void shouldCollectTemplateObjectPropertyWithAddedSubPropertyAsNewField() throws IOException {
+    // given
+    final var indexTemplate =
+        createTestTemplateDescriptor(
+            "template_name", "/mappings-nested-object-added-property.json");
+    final var currentMappings =
+        Map.of(
+            indexTemplate.getFullQualifiedName(),
+            jsonToIndexMappingProperties(
+                "/mappings-nested-object.json", indexTemplate.getFullQualifiedName()));
+    final var templateMappings =
+        Map.of(
+            indexTemplate.getTemplateName(),
+            jsonToIndexMappingProperties(
+                "/mappings-nested-object.json", indexTemplate.getTemplateName()));
+
+    // when
+    final var difference =
+        VALIDATOR.validateIndexMappings(currentMappings, Set.of(indexTemplate), templateMappings);
+
+    // then - the backing index and the stored template agree on the single changed property
+    assertThat(difference).containsOnlyKeys(indexTemplate);
+    assertThat(difference.get(indexTemplate))
+        .extracting(IndexMappingProperty::name)
+        .containsExactly("content");
+  }
+
+  @Test
+  void shouldDetectRetypedSubPropertyOfObjectProperty() throws IOException {
+    // given - "content.name" changes from keyword to text next to an added sub-property
+    final var index =
+        createTestIndexDescriptor("index_name", "/mappings-nested-object-changed-type.json");
+    final var currentIndices =
+        Map.of(
+            index.getFullQualifiedName(),
+            jsonToIndexMappingProperties(
+                "/mappings-nested-object.json", index.getFullQualifiedName()));
+
+    // when
+    // then
+    assertThatThrownBy(
+            () -> VALIDATOR.validateIndexMappings(currentIndices, Set.of(index), Map.of()))
+        .isInstanceOf(IndexSchemaValidationException.class)
+        .hasMessageContaining(
+            "Unsupported index changes have been introduced. Data migration is required.")
+        .hasMessageContaining(index.getFullQualifiedName());
+  }
+
+  @Test
+  void shouldDetectChangedParameterOfObjectPropertyWithAddedSubProperty() throws IOException {
+    // given - the object itself gets "enabled": false next to an added sub-property
+    final var index =
+        createTestIndexDescriptor("index_name", "/mappings-nested-object-changed-parameter.json");
+    final var currentIndices =
+        Map.of(
+            index.getFullQualifiedName(),
+            jsonToIndexMappingProperties(
+                "/mappings-nested-object.json", index.getFullQualifiedName()));
+
+    // when
+    // then
+    assertThatThrownBy(
+            () -> VALIDATOR.validateIndexMappings(currentIndices, Set.of(index), Map.of()))
+        .isInstanceOf(IndexSchemaValidationException.class)
+        .hasMessageContaining(
+            "Unsupported index changes have been introduced. Data migration is required.");
+  }
+
+  @Test
+  void shouldDetectLeafSubPropertyThatGainsSubProperties() throws IOException {
+    // given - "content.name" is a keyword in the existing mapping and cannot become an object
+    final var index =
+        createTestIndexDescriptor(
+            "index_name", "/mappings-nested-object-leaf-added-sub-property.json");
+    final var currentIndices =
+        Map.of(
+            index.getFullQualifiedName(),
+            jsonToIndexMappingProperties(
+                "/mappings-nested-object.json", index.getFullQualifiedName()));
+
+    // when
+    // then
+    assertThatThrownBy(
+            () -> VALIDATOR.validateIndexMappings(currentIndices, Set.of(index), Map.of()))
+        .isInstanceOf(IndexSchemaValidationException.class)
+        .hasMessageContaining(
+            "Unsupported index changes have been introduced. Data migration is required.");
+  }
+
+  @Test
+  void shouldDetectRemovedSubPropertyOfObjectProperty() throws IOException {
+    // given - unlike a removed top-level property, which is ignored, a removed sub-property is
+    // kept strict because the put mapping request cannot remove it from the existing object
+    final var index =
+        createTestIndexDescriptor("index_name", "/mappings-nested-object-deleted-property.json");
+    final var currentIndices =
+        Map.of(
+            index.getFullQualifiedName(),
+            jsonToIndexMappingProperties(
+                "/mappings-nested-object.json", index.getFullQualifiedName()));
+
+    // when
+    // then
+    assertThatThrownBy(
+            () -> VALIDATOR.validateIndexMappings(currentIndices, Set.of(index), Map.of()))
+        .isInstanceOf(IndexSchemaValidationException.class)
+        .hasMessageContaining(
+            "Unsupported index changes have been introduced. Data migration is required.");
+  }
+
+  @Test
   void shouldNameAllMatchingIndicesWhenSameUnsupportedChangeAffectsMultipleIndices()
       throws IOException {
     // given
@@ -542,6 +714,30 @@ public class IndexSchemaValidatorTest {
                         .name("foo")
                         .typeDefinition(Map.of("type", "text"))
                         .build())));
+  }
+
+  @Test
+  void shouldCollectTheDocumentFieldsOfTheAgentHistoryMappingAsNewFields() throws IOException {
+    // given - an agent history index created before the handle and the delivery of document
+    // content and the argument documents of tool calls
+    final var index =
+        createTestIndexDescriptor(
+            "agent_history", "/schema/elasticsearch/create/template/camunda-agent-history.json");
+    final var currentIndices =
+        Map.of(
+            index.getFullQualifiedName(),
+            jsonToIndexMappingProperties(
+                "/mappings-agent-history-before-document-delivery.json",
+                index.getFullQualifiedName()));
+
+    // when
+    final var difference = VALIDATOR.validateIndexMappings(currentIndices, Set.of(index), Map.of());
+
+    // then - the three object properties that gained sub-properties are put as new fields
+    assertThat(difference).containsOnlyKeys(index);
+    assertThat(difference.get(index))
+        .extracting(IndexMappingProperty::name)
+        .containsExactlyInAnyOrder("content", "toolCalls", "systemPrompt");
   }
 
   @SuppressWarnings("unchecked")

@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useRef, useState} from 'react';
+import {useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {IconButton, Text} from '@camunda/design-system';
 import {Maximize2} from '@camunda/design-system/icons';
@@ -17,7 +17,10 @@ import type {
 	AgentInstanceToolCall,
 } from '@camunda/camunda-api-zod-schemas/8.11';
 import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
-import {DocumentAttachments} from './DocumentAttachments';
+import {toDocumentInfo} from '#/operate/shared/Documents/documentInfo';
+import {getDocumentHandle} from '../documentDelivery';
+import {collectDocumentHandles, findHandleBlockOf, findHandleBlocks} from '../documentHandles';
+import {DocumentChip} from './DocumentChip';
 import {MarkdownMessage} from './MarkdownMessage';
 import {MessageDetailsModal} from './MessageDetailsModal';
 import {MessageMetrics} from './MessageMetrics';
@@ -71,9 +74,11 @@ type MessageContentProps = {
 	value: string;
 	children: React.ReactNode;
 	onExpandClick: (trigger: HTMLButtonElement) => void;
+	/** Names what the buttons act on, when one message has several such rows. */
+	labelSuffix?: string;
 };
 
-const MessageContent: React.FC<MessageContentProps> = ({value, children, onExpandClick}) => {
+const MessageContent: React.FC<MessageContentProps> = ({value, children, onExpandClick, labelSuffix}) => {
 	const {t} = useTranslation();
 
 	return (
@@ -84,10 +89,14 @@ const MessageContent: React.FC<MessageContentProps> = ({value, children, onExpan
 					variant="ghost"
 					size="sm"
 					icon={Maximize2}
-					label={t('operate.processInstance.details.agent.expand')}
+					label={
+						labelSuffix === undefined
+							? t('operate.processInstance.details.agent.expand')
+							: t('operate.processInstance.details.agent.expandLabel', {label: labelSuffix})
+					}
 					onClick={(event) => onExpandClick(event.currentTarget)}
 				/>
-				<CopyButton value={value} hasIconOnly tooltipAlignment="end" />
+				<CopyButton value={value} labelSuffix={labelSuffix} hasIconOnly tooltipAlignment="end" />
 			</div>
 		</div>
 	);
@@ -109,6 +118,8 @@ const ConversationMessage: React.FC<ConversationMessageProps> = ({actor, content
 		setMessageDetails(details);
 	};
 	const title = t(TITLE_KEY_BY_ACTOR[actor]);
+	const documentHandles = useMemo(() => collectDocumentHandles(content), [content]);
+	const handleBlocks = useMemo(() => findHandleBlocks(content), [content]);
 
 	return (
 		<article
@@ -122,9 +133,31 @@ const ConversationMessage: React.FC<ConversationMessageProps> = ({actor, content
 				<MessageMetrics metrics={metrics} />
 			</div>
 			{content.map((entry, index) => {
+				if (handleBlocks.some((handleBlock) => handleBlock.index === index)) {
+					return null;
+				}
+
 				switch (entry.contentType) {
-					case 'DOCUMENT':
-						return null;
+					case 'DOCUMENT': {
+						const handle = getDocumentHandle(entry);
+						const handleBlock = handle === null ? undefined : findHandleBlockOf(handleBlocks, index, handle);
+						if (handleBlock === undefined) {
+							return <DocumentChip key={index} block={entry} />;
+						}
+
+						return (
+							<MessageContent
+								key={index}
+								value={handleBlock.value}
+								labelSuffix={toDocumentInfo(entry.documentReference).fileName}
+								onExpandClick={(trigger) => openDetails(trigger, {language: 'json', content: handleBlock.value})}
+							>
+								<div className="min-w-0 flex-1">
+									<DocumentChip block={entry} />
+								</div>
+							</MessageContent>
+						);
+					}
 					case 'OBJECT': {
 						if (actor === 'ASSISTANT' && isReasoning(entry.object)) {
 							const reasoningText = getReasoningText(entry.object);
@@ -158,16 +191,13 @@ const ConversationMessage: React.FC<ConversationMessageProps> = ({actor, content
 						);
 				}
 			})}
-			<DocumentAttachments
-				content={content}
-				modalTitleSuffix={t('operate.processInstance.details.agent.conversationMessageDocumentsSuffix')}
-			/>
 			<ToolCallAttachments toolCalls={toolCalls} />
 			{messageDetails !== null && (
 				<MessageDetailsModal
 					title={title}
 					language={messageDetails.language}
 					content={messageDetails.content}
+					documentHandles={documentHandles}
 					onClose={() => {
 						setMessageDetails(null);
 						triggerRef.current?.focus();

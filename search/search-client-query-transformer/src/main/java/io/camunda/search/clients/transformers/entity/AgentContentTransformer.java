@@ -38,12 +38,17 @@ final class AgentContentTransformer {
       case TEXT -> new ContentItem(ContentType.TEXT, value.text(), null, null);
       case DOCUMENT ->
           new ContentItem(
-              ContentType.DOCUMENT, null, toDocumentReference(value.documentReference()), null);
+              ContentType.DOCUMENT,
+              null,
+              toDocumentReference(value.documentReference()),
+              null,
+              value.handle(),
+              value.delivery());
       case OBJECT -> new ContentItem(ContentType.OBJECT, null, null, value.object());
     };
   }
 
-  private static DocumentReference toDocumentReference(final DocumentReferenceEntity entity) {
+  static DocumentReference toDocumentReference(final DocumentReferenceEntity entity) {
     if (entity == null) {
       return null;
     }

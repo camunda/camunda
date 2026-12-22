@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import type {DocumentReference} from '@camunda/camunda-api-zod-schemas/8.11';
+import type {AgentInstanceMessageContent, DocumentReference} from '@camunda/camunda-api-zod-schemas/8.11';
 
 function createDocumentReference(
 	overrides: Partial<Omit<DocumentReference, 'metadata'>> & {metadata?: Partial<DocumentReference['metadata']>} = {},
@@ -31,4 +31,25 @@ function createDocumentReference(
 	};
 }
 
-export {createDocumentReference};
+type DocumentContent = Extract<AgentInstanceMessageContent, {contentType: 'DOCUMENT'}>;
+
+/**
+ * `handle` and `delivery` take any value, because readers must survive values that they do not know.
+ */
+function createDocumentContent({
+	handle,
+	delivery,
+	...reference
+}: Parameters<typeof createDocumentReference>[0] & {
+	handle?: unknown;
+	delivery?: string | null;
+} = {}): DocumentContent {
+	return {
+		contentType: 'DOCUMENT',
+		documentReference: createDocumentReference(reference),
+		...(handle === undefined ? {} : {handle}),
+		...(delivery === undefined ? {} : {delivery}),
+	} as DocumentContent;
+}
+
+export {createDocumentContent, createDocumentReference};

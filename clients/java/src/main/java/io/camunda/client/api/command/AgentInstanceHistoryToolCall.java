@@ -15,6 +15,7 @@
  */
 package io.camunda.client.api.command;
 
+import java.util.List;
 import java.util.Map;
 
 /** A tool call associated with an ASSISTANT agent instance history item. */
@@ -23,6 +24,7 @@ public final class AgentInstanceHistoryToolCall {
   private String toolName;
   private String elementId;
   private Map<String, Object> arguments;
+  private List<AgentInstanceDocumentEntry> argumentDocuments;
 
   public AgentInstanceHistoryToolCall toolCallId(final String toolCallId) {
     this.toolCallId = toolCallId;
@@ -44,6 +46,16 @@ public final class AgentInstanceHistoryToolCall {
     return this;
   }
 
+  /**
+   * Sets the Camunda documents that the tool call got in its arguments, each with the handle that
+   * stands for it in the arguments.
+   */
+  public AgentInstanceHistoryToolCall argumentDocuments(
+      final List<AgentInstanceDocumentEntry> argumentDocuments) {
+    this.argumentDocuments = argumentDocuments;
+    return this;
+  }
+
   public String getToolCallId() {
     return toolCallId;
   }
@@ -58,5 +70,13 @@ public final class AgentInstanceHistoryToolCall {
 
   public Map<String, Object> getArguments() {
     return arguments;
+  }
+
+  /**
+   * Returns the Camunda documents that the tool call got in its arguments, or {@code null} when
+   * none was set. A server response has an empty list when the tool call got none.
+   */
+  public List<AgentInstanceDocumentEntry> getArgumentDocuments() {
+    return argumentDocuments;
   }
 }

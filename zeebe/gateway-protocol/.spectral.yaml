@@ -572,6 +572,9 @@ rules:
           CreateGlobalTaskListenerRequest: [id]
           GlobalTaskListenerResult: [id]
           GlobalTaskListenerSearchQueryFilterRequest: [id]
+          # The handle is the identity of an object in the conversation JSON of an agent. Its
+          # shape is set by the writers of that conversation, which name the identifier `id`.
+          AgentInstanceDocumentHandle: [id]
 
   # Same ban for truly-inline schemas (request/response bodies, parameters).
   # Uses `resolved: false` so $ref pointers (which point at component schemas

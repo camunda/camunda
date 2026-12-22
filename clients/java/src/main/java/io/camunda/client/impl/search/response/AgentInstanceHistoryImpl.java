@@ -15,12 +15,15 @@
  */
 package io.camunda.client.impl.search.response;
 
+import io.camunda.client.api.command.AgentInstanceDocumentEntry;
+import io.camunda.client.api.command.AgentInstanceDocumentHandle;
 import io.camunda.client.api.command.AgentInstanceHistoryContent;
 import io.camunda.client.api.command.AgentInstanceHistoryContent.DocumentContent;
 import io.camunda.client.api.command.AgentInstanceHistoryContent.ObjectContent;
 import io.camunda.client.api.command.AgentInstanceHistoryContent.TextContent;
 import io.camunda.client.api.command.AgentInstanceHistoryMetrics;
 import io.camunda.client.api.command.AgentInstanceHistoryToolCall;
+import io.camunda.client.api.search.enums.AgentInstanceDocumentDelivery;
 import io.camunda.client.api.search.enums.AgentInstanceHistoryCommitStatus;
 import io.camunda.client.api.search.enums.AgentInstanceHistoryRole;
 import io.camunda.client.api.search.response.AgentInstance;
@@ -199,9 +202,12 @@ public class AgentInstanceHistoryImpl implements AgentInstanceHistory {
     if (proto instanceof AgentInstanceTextContent) {
       return new TextContent(((AgentInstanceTextContent) proto).getText());
     } else if (proto instanceof AgentInstanceDocumentContent) {
-      final Object ref = ((AgentInstanceDocumentContent) proto).getDocumentReference();
+      final AgentInstanceDocumentContent document = (AgentInstanceDocumentContent) proto;
+      final Object ref = document.getDocumentReference();
       return new DocumentContent(
-          ref != null ? new DocumentReferenceResponseImpl((DocumentReference) ref) : null);
+          ref != null ? new DocumentReferenceResponseImpl((DocumentReference) ref) : null,
+          document.getHandle() == null ? null : toHandle(document.getHandle()),
+          EnumUtil.convert(document.getDelivery(), AgentInstanceDocumentDelivery.class));
     } else if (proto instanceof AgentInstanceObjectContent) {
       return new ObjectContent(((AgentInstanceObjectContent) proto).getObject());
     }
@@ -214,8 +220,20 @@ public class AgentInstanceHistoryImpl implements AgentInstanceHistory {
         .toolCallId(proto.getToolCallId())
         .toolName(proto.getToolName())
         .elementId(proto.getElementId())
-        .arguments(
-            proto.getArguments() != null ? (Map<String, Object>) proto.getArguments() : null);
+        .arguments(proto.getArguments() != null ? (Map<String, Object>) proto.getArguments() : null)
+        .argumentDocuments(
+            proto.getArgumentDocuments().stream()
+                .map(
+                    entry ->
+                        new AgentInstanceDocumentEntry(
+                            toHandle(entry.getHandle()),
+                            new DocumentReferenceResponseImpl(entry.getDocumentReference())))
+                .collect(Collectors.toList()));
+  }
+
+  private static AgentInstanceDocumentHandle toHandle(
+      final io.camunda.client.protocol.rest.AgentInstanceDocumentHandle proto) {
+    return new AgentInstanceDocumentHandle(proto.getType(), proto.getId());
   }
 
   private static AgentInstanceHistoryMetrics toMetrics(

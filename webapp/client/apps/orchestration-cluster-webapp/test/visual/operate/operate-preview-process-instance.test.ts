@@ -30,6 +30,7 @@ import {
 	createQueryAgentInstanceHistoryResponse,
 } from '#/shared-test-modules/api-mocks/agent-instances';
 import {createIncident} from '#/shared-test-modules/api-mocks/incidents';
+import {createDocumentContent} from '#/shared-test-modules/api-mocks/documents';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {createQueryVariablesByUserTaskResponse, createVariable} from '#/shared-test-modules/api-mocks/variables';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
@@ -399,7 +400,15 @@ test('should match the process instance details tab snapshot with AI agent detai
 				createQueryAgentInstanceHistoryResponse([
 					createAgentInstanceHistoryItem({
 						role: 'ASSISTANT',
-						content: [{contentType: 'TEXT', text: 'I found two possible options.'}],
+						content: [
+							{contentType: 'TEXT', text: 'I found two possible options.'},
+							createDocumentContent({metadata: {fileName: 'itinerary.pdf', size: 24576}}),
+							createDocumentContent({
+								delivery: 'REFERENCE',
+								handle: {type: 'drive', id: 'file-1'},
+								metadata: {fileName: 'travel-policy.pdf', size: 1048576, expiresAt: '2000-01-01T00:00:00.000Z'},
+							}),
+						],
 					}),
 				]),
 			),

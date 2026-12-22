@@ -143,6 +143,15 @@
           "object": {
             "type": "object",
             "enabled": false
+          },
+          "handle": {
+            "type": "object",
+            "enabled": false
+          },
+          "delivery": {
+            "type": "keyword",
+            "index": false,
+            "doc_values": false
           }
         }
       },
@@ -165,6 +174,10 @@
             "doc_values": false
           },
           "arguments": {
+            "type": "object",
+            "enabled": false
+          },
+          "argumentDocuments": {
             "type": "object",
             "enabled": false
           }
@@ -286,6 +299,15 @@
           "object": {
             "type": "object",
             "enabled": false
+          },
+          "handle": {
+            "type": "object",
+            "enabled": false
+          },
+          "delivery": {
+            "type": "keyword",
+            "index": false,
+            "doc_values": false
           }
         }
       }

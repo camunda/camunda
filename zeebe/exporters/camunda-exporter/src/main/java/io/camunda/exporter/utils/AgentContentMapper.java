@@ -8,13 +8,16 @@
 package io.camunda.exporter.utils;
 
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryContentValue;
+import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity.AgentHistoryDocumentEntry;
 import io.camunda.webapps.schema.entities.document.DocumentReferenceEntity;
 import io.camunda.webapps.schema.entities.document.DocumentReferenceMetadataEntity;
+import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue.AgentHistoryDocumentEntryValue;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue.AgentHistoryMessageContentValue;
 import io.camunda.zeebe.protocol.record.value.DocumentReferenceValue;
 import io.camunda.zeebe.util.DateUtil;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Maps the {@code AgentHistoryMessageContentValue} content-block protocol type to the {@link
@@ -35,7 +38,9 @@ public final class AgentContentMapper {
                   case TEXT -> AgentHistoryContentValue.text(ExporterUtil.emptyToNull(c.getText()));
                   case DOCUMENT ->
                       AgentHistoryContentValue.document(
-                          mapDocumentReference(c.getDocumentReference()));
+                          mapDocumentReference(c.getDocumentReference()),
+                          emptyToNull(c.getHandle()),
+                          ExporterUtil.emptyToNull(c.getDelivery()));
                   case OBJECT -> AgentHistoryContentValue.object(c.getObject());
                   // should never happen — protocol UNSPECIFIED is always overwritten before export
                   case UNSPECIFIED ->
@@ -43,6 +48,24 @@ public final class AgentContentMapper {
                           "Unexpected UNSPECIFIED AgentHistoryContentType on an exported record");
                 })
         .toList();
+  }
+
+  /** The documents that a tool call got in its arguments; {@code null} when it got none. */
+  public static List<AgentHistoryDocumentEntry> mapArgumentDocuments(
+      final List<? extends AgentHistoryDocumentEntryValue> entries) {
+    if (entries == null || entries.isEmpty()) {
+      return null;
+    }
+    return entries.stream()
+        .map(
+            e ->
+                new AgentHistoryDocumentEntry(
+                    emptyToNull(e.getHandle()), mapDocumentReference(e.getDocumentReference())))
+        .toList();
+  }
+
+  private static Map<String, Object> emptyToNull(final Map<String, Object> handle) {
+    return handle == null || handle.isEmpty() ? null : handle;
   }
 
   private static DocumentReferenceEntity mapDocumentReference(final DocumentReferenceValue ref) {

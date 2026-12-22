@@ -357,7 +357,7 @@ test.describe('Details tab', () => {
 		await expect(operatePreviewProcessInstancePage.tabPanel).toBeVisible();
 		await expect(page.getByRole('heading', {name: 'Agent Instance'})).toBeVisible();
 		await expect(page.getByText('Latest AI assistant update')).toBeVisible();
-		await expect(page.getByRole('heading', {name: 'Documents'})).toBeVisible();
+		await expect(page.getByRole('group', {name: 'invoice.pdf'})).toBeVisible();
 		await expect(page.getByRole('heading', {name: 'Tool calls'})).toBeVisible();
 
 		const results = await makeAxeBuilder().analyze();

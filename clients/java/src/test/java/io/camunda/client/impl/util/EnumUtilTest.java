@@ -17,6 +17,7 @@ package io.camunda.client.impl.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.client.api.search.enums.AgentInstanceDocumentDelivery;
 import io.camunda.client.api.search.enums.AuditLogEntityTypeEnum;
 import io.camunda.client.api.search.enums.BatchOperationErrorType;
 import io.camunda.client.api.search.enums.BatchOperationItemState;
@@ -35,6 +36,7 @@ import io.camunda.client.api.search.enums.ProcessDefinitionState;
 import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.camunda.client.api.search.enums.ResourceType;
 import io.camunda.client.api.search.enums.UserTaskState;
+import io.camunda.client.protocol.rest.AgentInstanceDocumentDeliveryEnum;
 import io.camunda.client.protocol.rest.BatchOperationError;
 import io.camunda.client.protocol.rest.BatchOperationItemResponse;
 import io.camunda.client.protocol.rest.BatchOperationStateEnum;
@@ -128,6 +130,34 @@ public class EnumUtilTest {
       if (protocolValue
           == io.camunda.client.protocol.rest.PermissionTypeEnum.UNKNOWN_DEFAULT_OPEN_API) {
         assertThat(value).isEqualTo(PermissionType.UNKNOWN_ENUM_VALUE);
+      } else {
+        assertThat(value.name()).isEqualTo(protocolValue.name());
+      }
+    }
+  }
+
+  @Test
+  public void shouldConvertAgentInstanceDocumentDelivery() {
+
+    for (final AgentInstanceDocumentDelivery value : AgentInstanceDocumentDelivery.values()) {
+      final AgentInstanceDocumentDeliveryEnum protocolValue =
+          EnumUtil.convert(value, AgentInstanceDocumentDeliveryEnum.class);
+      assertThat(protocolValue).isNotNull();
+      if (value == AgentInstanceDocumentDelivery.UNKNOWN_ENUM_VALUE) {
+        assertThat(protocolValue)
+            .isEqualTo(AgentInstanceDocumentDeliveryEnum.UNKNOWN_DEFAULT_OPEN_API);
+      } else {
+        assertThat(protocolValue.name()).isEqualTo(value.name());
+      }
+    }
+
+    for (final AgentInstanceDocumentDeliveryEnum protocolValue :
+        AgentInstanceDocumentDeliveryEnum.values()) {
+      final AgentInstanceDocumentDelivery value =
+          EnumUtil.convert(protocolValue, AgentInstanceDocumentDelivery.class);
+      assertThat(value).isNotNull();
+      if (protocolValue == AgentInstanceDocumentDeliveryEnum.UNKNOWN_DEFAULT_OPEN_API) {
+        assertThat(value).isEqualTo(AgentInstanceDocumentDelivery.UNKNOWN_ENUM_VALUE);
       } else {
         assertThat(value.name()).isEqualTo(protocolValue.name());
       }

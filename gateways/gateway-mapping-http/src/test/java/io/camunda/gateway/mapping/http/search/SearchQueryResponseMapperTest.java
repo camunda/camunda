@@ -11,6 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.gateway.protocol.model.AgentDefinitionTypeEnum;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentContent;
+import io.camunda.gateway.protocol.model.AgentInstanceDocumentDeliveryEnum;
 import io.camunda.gateway.protocol.model.BatchOperationItemResponse;
 import io.camunda.gateway.protocol.model.BatchOperationItemResponse.StateEnum;
 import io.camunda.gateway.protocol.model.BatchOperationResponse;
@@ -2303,6 +2305,114 @@ class SearchQueryResponseMapperTest {
       final var content = result.getContent().get(0);
       assertThat(content.getContentType()).isEqualTo("DOCUMENT");
       assertThat(result.getRole().getValue()).isEqualTo("ASSISTANT");
+    }
+
+    @Test
+    void shouldMapDocumentHandleAndDeliveryAndReadAbsentDeliveryAsContent() {
+      // given
+      final var docRef = documentReference("doc-1");
+      final var handle =
+          Map.<String, Object>of(
+              "type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99");
+      final var entity =
+          historyEntity(
+              List.of(
+                  new ContentItem(ContentType.DOCUMENT, null, docRef, null),
+                  new ContentItem(ContentType.DOCUMENT, null, docRef, null, handle, "REFERENCE"),
+                  new ContentItem(ContentType.DOCUMENT, null, docRef, null, null, "reference")),
+              List.of());
+
+      // when
+      final var result = SearchQueryResponseMapper.toAgentHistoryItemResult(entity);
+
+      // then — a block without a handle has none; one without a delivery was content
+      final var content =
+          result.getContent().stream().map(AgentInstanceDocumentContent.class::cast).toList();
+      assertThat(content)
+          .extracting(
+              c ->
+                  c.getHandle() == null
+                      ? null
+                      : c.getHandle().getType() + "/" + c.getHandle().getId(),
+              AgentInstanceDocumentContent::getDelivery)
+          .containsExactly(
+              tuple(null, AgentInstanceDocumentDeliveryEnum.CONTENT),
+              tuple(
+                  "camunda.agenticai.documentHandle/doc_8e43b2a46a99",
+                  AgentInstanceDocumentDeliveryEnum.REFERENCE),
+              tuple(null, AgentInstanceDocumentDeliveryEnum.REFERENCE));
+    }
+
+    @Test
+    void shouldMapArgumentDocumentsOfToolCalls() {
+      // given
+      final var handle =
+          Map.<String, Object>of(
+              "type", "camunda.agenticai.documentHandle", "id", "doc_5a7d3c1e9b02");
+      final var entity =
+          historyEntity(
+              List.of(),
+              List.of(
+                  new AgentInstanceHistoryEntity.ToolCall(
+                      "call-1",
+                      "read",
+                      "readElement",
+                      Map.of(),
+                      List.of(
+                          new AgentInstanceHistoryEntity.DocumentEntry(
+                              handle, documentReference("doc-9")))),
+                  new AgentInstanceHistoryEntity.ToolCall(
+                      "call-2", "search", "searchElement", Map.of())));
+
+      // when
+      final var result = SearchQueryResponseMapper.toAgentHistoryItemResult(entity);
+
+      // then
+      assertThat(result.getToolCalls()).hasSize(2);
+      assertThat(result.getToolCalls().get(0).getArgumentDocuments())
+          .singleElement()
+          .satisfies(
+              entry -> {
+                assertThat(entry.getHandle().getType())
+                    .isEqualTo("camunda.agenticai.documentHandle");
+                assertThat(entry.getHandle().getId()).isEqualTo("doc_5a7d3c1e9b02");
+                assertThat(entry.getDocumentReference().getDocumentId()).isEqualTo("doc-9");
+              });
+      assertThat(result.getToolCalls().get(1).getArgumentDocuments()).isEmpty();
+    }
+
+    private static DocumentReference documentReference(final String documentId) {
+      final var docMeta =
+          new DocumentMetadata("text/pdf", "report.pdf", null, 1024L, "pd-1", 999L, Map.of());
+      return new DocumentReference("store-1", documentId, "hash-abc", docMeta);
+    }
+
+    private static AgentInstanceHistoryEntity historyEntity(
+        final List<ContentItem> content,
+        final List<AgentInstanceHistoryEntity.ToolCall> toolCalls) {
+      return new AgentInstanceHistoryEntity(
+          1L,
+          "history-item-1",
+          2L,
+          3L,
+          4L,
+          5L,
+          "pd-1",
+          "<default>",
+          6L,
+          "",
+          1,
+          AgentInstanceHistoryRole.USER,
+          content,
+          toolCalls,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          AgentInstanceHistoryCommitStatus.PENDING,
+          OffsetDateTime.now());
     }
 
     @Test

@@ -6,12 +6,14 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle, Heading, Text} from '@camunda/design-system';
-import type {AgentInstanceMessageContent} from '@camunda/camunda-api-zod-schemas/8.11';
+import type {AgentInstanceMessageContent, AgentInstanceToolCall} from '@camunda/camunda-api-zod-schemas/8.11';
 import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
-import {RichTextEditor} from '#/operate/shared/Editors/shadcn.components/RichTextEditor';
+import {collectArgumentHandles, collectDocumentHandles} from '../documentHandles';
 import {getToolCallResult} from '../getToolCallResult';
+import {DocumentMarkEditor} from './DocumentMarkEditor';
 
 const PREVIEW_OPTIONS = {overviewRulerLanes: 0};
 
@@ -19,14 +21,25 @@ type ToolResultModalProps = {
 	toolName: string;
 	description: string | null;
 	input: Record<string, unknown> | null;
+	argumentDocuments?: AgentInstanceToolCall['argumentDocuments'];
 	content: AgentInstanceMessageContent[];
 	onClose: () => void;
 };
 
-const ToolResultModal: React.FC<ToolResultModalProps> = ({toolName, description, input, content, onClose}) => {
+const ToolResultModal: React.FC<ToolResultModalProps> = ({
+	toolName,
+	description,
+	input,
+	argumentDocuments,
+	content,
+	onClose,
+}) => {
 	const {t} = useTranslation();
 	const inputValue = input === null ? null : JSON.stringify(input, null, 2);
 	const result = getToolCallResult(content);
+	const inputHandles = useMemo(() => collectArgumentHandles(argumentDocuments), [argumentDocuments]);
+	const outputHandles = useMemo(() => collectDocumentHandles(content), [content]);
+	const hasDocuments = content.some((item) => item.contentType === 'DOCUMENT');
 	const inputLabel = t('operate.processInstance.details.agent.input');
 	const outputLabel = t('operate.processInstance.details.agent.output');
 
@@ -64,7 +77,15 @@ const ToolResultModal: React.FC<ToolResultModalProps> = ({toolName, description,
 								</span>
 							) : (
 								<div className="col-span-full h-[40vh] self-start">
-									<RichTextEditor value={inputValue} readOnly language="json" height="100%" options={PREVIEW_OPTIONS} />
+									<DocumentMarkEditor
+										handles={inputHandles}
+										dialogTitle={t('operate.processInstance.details.agent.documentMark.inputTitle')}
+										value={inputValue}
+										readOnly
+										language="json"
+										height="100%"
+										options={PREVIEW_OPTIONS}
+									/>
 								</div>
 							)}
 						</section>
@@ -78,11 +99,17 @@ const ToolResultModal: React.FC<ToolResultModalProps> = ({toolName, description,
 							{result !== null && <CopyButton value={result.value} hasIconOnly tooltipAlignment="end" />}
 							{result === null ? (
 								<span className="col-span-full self-start text-sm text-[var(--neutral-foreground-subtle)]">
-									{t('operate.processInstance.details.agent.emptyToolResult')}
+									{t(
+										hasDocuments
+											? 'operate.processInstance.details.agent.noTextContent'
+											: 'operate.processInstance.details.agent.emptyToolResult',
+									)}
 								</span>
 							) : (
 								<div className="col-span-full h-[40vh] self-start">
-									<RichTextEditor
+									<DocumentMarkEditor
+										handles={outputHandles}
+										dialogTitle={t('operate.processInstance.details.agent.documentMark.outputTitle')}
 										value={result.value}
 										readOnly
 										language={result.language}

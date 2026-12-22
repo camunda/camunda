@@ -9,6 +9,8 @@ package io.camunda.search.schema;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.Maps;
+import io.camunda.search.schema.IndexMappingDifference.OrderInsensitiveEquivalence;
+import io.camunda.search.schema.IndexMappingDifference.PropertyDifference;
 import io.camunda.search.schema.exceptions.IndexSchemaValidationException;
 import io.camunda.webapps.schema.descriptors.IndexDescriptor;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
@@ -28,6 +30,9 @@ import org.slf4j.LoggerFactory;
  *       IndexTemplateDescriptor} has the same mappings as provided by the descriptor
  *   <li>The mapping provided by the descriptor has new fields compared to the existing indices
  *       corresponding to an {@link IndexDescriptor} or {@link IndexTemplateDescriptor}.
+ *   <li>The mapping provided by the descriptor has new sub-properties in an existing property
+ *       compared to the existing indices, and is otherwise unchanged. The property is treated as a
+ *       new field and put with its full new definition.
  *   <li>The mapping provided by the descriptor has removed some fields compared to the existing
  *       indices corresponding to an {@link IndexDescriptor} or {@link IndexTemplateDescriptor}.
  * </ul>
@@ -48,6 +53,7 @@ import org.slf4j.LoggerFactory;
  */
 public class IndexSchemaValidator {
   private static final Logger LOGGER = LoggerFactory.getLogger(IndexSchemaValidator.class);
+  private static final String PROPERTIES = "properties";
 
   private final ObjectMapper objectMapper;
 
@@ -102,14 +108,23 @@ public class IndexSchemaValidator {
           differingIndices.indexNames(),
           difference);
 
-      if (!difference.entriesDiffering().isEmpty()) {
+      final Set<PropertyDifference> unsupportedChanges =
+          difference.entriesDiffering().stream()
+              .filter(propertyDifference -> !isExtendedWithSubProperties(propertyDifference))
+              .collect(Collectors.toSet());
+      if (!unsupportedChanges.isEmpty()) {
         final String errorMsg =
             String.format(
                 "Index names: %s. Unsupported index changes have been introduced. Data migration is required. Changes found: %s",
-                differingIndices.indexNames(), difference.entriesDiffering());
+                differingIndices.indexNames(), unsupportedChanges);
         LOGGER.error(errorMsg);
         throw new IndexSchemaValidationException(errorMsg);
       }
+
+      // A property that only gained sub-properties is a new field: its full new definition is put,
+      // so that the search engine merges the new sub-properties into the existing property.
+      final Set<IndexMappingProperty> addedFields = new HashSet<>(difference.entriesOnlyOnLeft());
+      difference.entriesDiffering().forEach(d -> addedFields.add(d.leftValue()));
 
       if (!difference.entriesOnlyOnRight().isEmpty()) {
         LOGGER.info(
@@ -117,15 +132,63 @@ public class IndexSchemaValidator {
             differingIndices.indexNames(),
             difference.entriesOnlyOnRight());
 
-      } else if (!difference.entriesOnlyOnLeft().isEmpty()) {
+      } else if (!addedFields.isEmpty()) {
         // Collect the new fields
-        newFields.put(indexDescriptor, difference.entriesOnlyOnLeft());
+        newFields.put(indexDescriptor, addedFields);
       } else {
         LOGGER.debug("Index fields are up to date for Index '{}'.", indexDescriptor.getIndexName());
       }
     } else {
       LOGGER.debug("Index fields are up to date for Index '{}'.", indexDescriptor.getIndexName());
     }
+  }
+
+  /**
+   * Whether the new definition of a property only adds sub-properties (under {@code properties}, at
+   * any depth) to the existing one: all other mapping parameters and all existing sub-properties
+   * are unchanged, so the search engine can merge the new definition into the existing mapping.
+   */
+  private boolean isExtendedWithSubProperties(final PropertyDifference propertyDifference) {
+    return isExtendedWithSubProperties(
+        propertyDifference.leftValue().typeDefinition(),
+        propertyDifference.rightValue().typeDefinition());
+  }
+
+  private boolean isExtendedWithSubProperties(
+      final Object newDefinition, final Object existingDefinition) {
+    if (OrderInsensitiveEquivalence.equals().equivalent(newDefinition, existingDefinition)) {
+      return true;
+    }
+    if (!(newDefinition instanceof final Map<?, ?> newMap)
+        || !(existingDefinition instanceof final Map<?, ?> existingMap)) {
+      return false;
+    }
+
+    final Set<Object> parameters = new HashSet<>(newMap.keySet());
+    parameters.addAll(existingMap.keySet());
+    parameters.remove(PROPERTIES);
+    for (final Object parameter : parameters) {
+      if (!OrderInsensitiveEquivalence.equals()
+          .equivalent(newMap.get(parameter), existingMap.get(parameter))) {
+        return false;
+      }
+    }
+
+    if (!(newMap.get(PROPERTIES) instanceof final Map<?, ?> newSubProperties)) {
+      return false;
+    }
+    // A definition without sub-properties (a leaf or an object that is not mapped) cannot gain
+    // them: the search engine rejects that mapping update.
+    if (!(existingMap.get(PROPERTIES) instanceof final Map<?, ?> existingSubProperties)) {
+      return false;
+    }
+    return existingSubProperties.entrySet().stream()
+        .allMatch(
+            existingSubProperty ->
+                newSubProperties.containsKey(existingSubProperty.getKey())
+                    && isExtendedWithSubProperties(
+                        newSubProperties.get(existingSubProperty.getKey()),
+                        existingSubProperty.getValue()));
   }
 
   private void compareWithExistingTemplates(

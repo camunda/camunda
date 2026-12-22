@@ -27,7 +27,6 @@ import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryCommitStatus;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryContentType;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryContentValue;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity;
-import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity.AgentHistoryEmbeddedToolCallValue;
 import io.camunda.zeebe.exporter.test.ExporterTestConfiguration;
 import io.camunda.zeebe.exporter.test.ExporterTestContext;
 import io.camunda.zeebe.exporter.test.ExporterTestController;
@@ -35,10 +34,13 @@ import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AgentHistoryIntent;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryDocumentEntryValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryEmbeddedToolCallValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryMessageContentValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryMetricsValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableDocumentReferenceMetadataValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableDocumentReferenceValue;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import io.camunda.zeebe.util.DateUtil;
 import java.io.IOException;
@@ -66,6 +68,10 @@ final class AgentHistoryExportConsistencyIT {
   // only producedAt survival is asserted; this documents the CREATED event's timestamp
   private static final long CREATED_TIMESTAMP_MS = 1_500_000_000_000L;
   private static final long TERMINAL_TIMESTAMP_MS = 1_600_000_000_000L;
+  private static final Map<String, Object> DOCUMENT_HANDLE =
+      Map.of("type", "camunda.agenticai.documentHandle", "id", "doc_8e43b2a46a99");
+  private static final Map<String, Object> ARGUMENT_DOCUMENT_HANDLE =
+      Map.of("type", "camunda.agenticai.documentHandle", "id", "doc_5a7d3c1e9b02");
 
   @RegisterExtension private static final SearchDBExtension SEARCH_DB = SearchDBExtension.create();
 
@@ -207,12 +213,44 @@ final class AgentHistoryExportConsistencyIT {
             .withObject(Map.of())
             .build();
 
+    // a document block with a handle and a delivery, and a tool call with an argument document: the
+    // handle, the delivery and the argument document must survive the terminal event
+    final var documentContent =
+        ImmutableAgentHistoryMessageContentValue.builder()
+            .withContentType(
+                io.camunda.zeebe.protocol.record.value.AgentHistoryContentType.DOCUMENT)
+            .withText("")
+            .withObject(Map.of())
+            .withDocumentReference(
+                ImmutableDocumentReferenceValue.builder()
+                    .withDocumentId("doc-1")
+                    .withStoreId("store-1")
+                    .withContentHash("abc123")
+                    .withMetadata(
+                        ImmutableDocumentReferenceMetadataValue.builder()
+                            .withContentType("application/pdf")
+                            .withFileName("report.pdf")
+                            .withSize(2048L)
+                            .withExpiresAt(-1L)
+                            .withProcessInstanceKey(-1L)
+                            .build())
+                    .build())
+            .withHandle(DOCUMENT_HANDLE)
+            .withDelivery("REFERENCE")
+            .build();
+
     final var toolCall =
         ImmutableAgentHistoryEmbeddedToolCallValue.builder()
             .withToolCallId("tc-1")
             .withToolName("search")
             .withElementId("searchElement")
             .withArguments(Map.of("query", "weather"))
+            .withArgumentDocuments(
+                List.of(
+                    ImmutableAgentHistoryDocumentEntryValue.builder()
+                        .withHandle(ARGUMENT_DOCUMENT_HANDLE)
+                        .withDocumentReference(documentContent.getDocumentReference())
+                        .build()))
             .build();
 
     return ImmutableAgentHistoryRecordValue.builder()
@@ -234,7 +272,7 @@ final class AgentHistoryExportConsistencyIT {
                 .withOutputTokens(30L)
                 .withDurationMs(1200L)
                 .build())
-        .withContent(List.of(content))
+        .withContent(List.of(content, documentContent))
         .withToolCalls(List.of(toolCall))
         .build();
   }
@@ -266,16 +304,45 @@ final class AgentHistoryExportConsistencyIT {
     }
     softly
         .assertThat(entity.getContent())
-        .as("%s: content must still hold the original CREATED text", label)
-        .containsExactly(
+        .as("%s: content must still hold the original CREATED text and document", label)
+        .hasSize(2);
+    softly
+        .assertThat(entity.getContent())
+        .as("%s: the text block must be the original CREATED text", label)
+        .first()
+        .isEqualTo(
             new AgentHistoryContentValue(
                 AgentHistoryContentType.TEXT, "the original user prompt", null, null));
     softly
+        .assertThat(entity.getContent())
+        .as("%s: the document block must still hold its handle and delivery", label)
+        .last()
+        .satisfies(
+            document -> {
+              assertThat(document.contentType()).isEqualTo(AgentHistoryContentType.DOCUMENT);
+              assertThat(document.documentReference().documentId()).isEqualTo("doc-1");
+              assertThat(document.handle()).isEqualTo(DOCUMENT_HANDLE);
+              assertThat(document.delivery()).isEqualTo("REFERENCE");
+            });
+    softly
         .assertThat(entity.getToolCalls())
         .as("%s: toolCalls must still hold the original CREATED tool call", label)
-        .containsExactly(
-            new AgentHistoryEmbeddedToolCallValue(
-                "tc-1", "search", "searchElement", Map.of("query", "weather")));
+        .singleElement()
+        .satisfies(
+            toolCall -> {
+              assertThat(toolCall.toolCallId()).isEqualTo("tc-1");
+              assertThat(toolCall.toolName()).isEqualTo("search");
+              assertThat(toolCall.elementId()).isEqualTo("searchElement");
+              assertThat(toolCall.arguments()).isEqualTo(Map.of("query", "weather"));
+              assertThat(toolCall.argumentDocuments())
+                  .as("the argument document must hold its handle and document")
+                  .singleElement()
+                  .satisfies(
+                      d -> {
+                        assertThat(d.handle()).isEqualTo(ARGUMENT_DOCUMENT_HANDLE);
+                        assertThat(d.documentReference().documentId()).isEqualTo("doc-1");
+                      });
+            });
     softly
         .assertThat(entity.getInputTokens())
         .as("%s: inputTokens must still hold the original CREATED value", label)

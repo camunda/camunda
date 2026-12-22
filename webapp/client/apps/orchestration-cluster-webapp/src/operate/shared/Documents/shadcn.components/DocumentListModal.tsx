@@ -18,12 +18,14 @@ import {DownloadDocumentButton} from './DownloadDocumentButton';
 type Props = {
 	documents: DocumentInfo[];
 	labelSuffix: string;
+	/** Replaces the default title, which counts the documents. */
+	title?: string;
 	onClose: () => void;
 	loadingHint?: string;
 	errorHint?: string;
 };
 
-const DocumentListModal: React.FC<Props> = ({documents, labelSuffix, onClose, loadingHint, errorHint}) => {
+const DocumentListModal: React.FC<Props> = ({documents, labelSuffix, title, onClose, loadingHint, errorHint}) => {
 	const {t} = useTranslation();
 	const isFullyLoaded = !loadingHint && !errorHint;
 	const count = documents.length;
@@ -41,10 +43,11 @@ const DocumentListModal: React.FC<Props> = ({documents, labelSuffix, onClose, lo
 			<DialogContent size="md" aria-describedby={undefined} closeLabel={t('operate.shared.editors.close')}>
 				<DialogHeader>
 					<DialogTitle>
-						{t(
-							count !== 1 ? 'operate.shared.documents.listTitleMultiple' : 'operate.shared.documents.listTitleSingle',
-							{amount, label: labelSuffix},
-						)}
+						{title ??
+							t(
+								count !== 1 ? 'operate.shared.documents.listTitleMultiple' : 'operate.shared.documents.listTitleSingle',
+								{amount, label: labelSuffix},
+							)}
 					</DialogTitle>
 				</DialogHeader>
 				<DialogBody>

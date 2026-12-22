@@ -10,6 +10,7 @@ package io.camunda.webapps.schema.entities.agenthistory;
 import io.camunda.webapps.schema.entities.ExporterEntity;
 import io.camunda.webapps.schema.entities.PartitionedEntity;
 import io.camunda.webapps.schema.entities.SinceVersion;
+import io.camunda.webapps.schema.entities.document.DocumentReferenceEntity;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -550,9 +551,29 @@ public final class AgentHistoryEntity
         + '}';
   }
 
-  /** A tool call embedded in a history entry. */
+  /**
+   * A tool call embedded in a history entry. {@code argumentDocuments} are the Camunda documents
+   * that the tool call got in its arguments; absent on tool calls that were exported without them.
+   */
   public record AgentHistoryEmbeddedToolCallValue(
-      String toolCallId, String toolName, String elementId, Map<String, Object> arguments) {}
+      String toolCallId,
+      String toolName,
+      String elementId,
+      Map<String, Object> arguments,
+      List<AgentHistoryDocumentEntry> argumentDocuments) {
+
+    public AgentHistoryEmbeddedToolCallValue(
+        final String toolCallId,
+        final String toolName,
+        final String elementId,
+        final Map<String, Object> arguments) {
+      this(toolCallId, toolName, elementId, arguments, null);
+    }
+  }
+
+  /** A Camunda document and the handle that stands for it in the conversation. */
+  public record AgentHistoryDocumentEntry(
+      Map<String, Object> handle, DocumentReferenceEntity documentReference) {}
 
   /** A tool made available to the agent by a CONFIGURATION history entry. */
   public record AgentHistoryToolValue(String name, String description, String elementId) {}

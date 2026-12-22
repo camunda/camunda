@@ -2155,6 +2155,7 @@
 						"userMessage": "User message",
 						"assistantMessage": "Assistant message",
 						"expand": "Expand",
+						"expandLabel": "Expand {{label}}",
 						"preview": "Preview",
 						"source": "Source",
 						"thinking": "Thinking",
@@ -2162,6 +2163,19 @@
 						"toolCallTitle": "Tool call: {{name}}",
 						"noToolInput": "Tool called without input arguments.",
 						"emptyToolResult": "The tool call did not return content.",
+						"noTextContent": "No text content.",
+						"documentDelivery": {
+							"content": "Content sent",
+							"contentTooltip": "The model got the content of the file.",
+							"reference": "Metadata only",
+							"referenceTooltip": "The model got the name, type and size of the file, not its content."
+						},
+						"documentMark": {
+							"hint": "Click to preview or download",
+							"inputTitle": "Input document",
+							"outputTitle": "Output document",
+							"messageTitle": "Document"
+						},
 						"documents": "Documents",
 						"toolCalls": "Tool calls",
 						"moreDocuments": "{{count}} more",
@@ -2798,6 +2812,8 @@
 					"copied": "Copied",
 					"copyToClipboard": "Copy to clipboard",
 					"copiedToClipboard": "Copied to clipboard",
+					"copyLabelToClipboard": "Copy {{label}} to clipboard",
+					"copiedLabelToClipboard": "Copied {{label}} to clipboard",
 					"copyFailed": "Couldn't copy to clipboard"
 				},
 				"filterMultiSelect": {
