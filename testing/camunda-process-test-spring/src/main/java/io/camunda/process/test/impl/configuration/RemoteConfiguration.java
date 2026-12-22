@@ -36,6 +36,8 @@ public class RemoteConfiguration {
   private Duration runtimeConnectionTimeout =
       CamundaProcessTestRuntimeDefaults.DEFAULT_REMOTE_RUNTIME_CONNECTION_TIMEOUT;
 
+  private String physicalTenantId;
+
   public CamundaClientProperties getClient() {
     return client;
   }
@@ -68,10 +70,28 @@ public class RemoteConfiguration {
     this.runtimeConnectionTimeout = runtimeConnectionTimeout;
   }
 
+  public String getPhysicalTenantId() {
+    return physicalTenantId;
+  }
+
+  /**
+   * Sets the physical tenant of the remote runtime to run the tests on. The client uses it as well.
+   * This isolates the test runs from the other data of the runtime. The ID must be lowercase
+   * alphanumeric ({@code [a-z0-9]+}) and at most 64 characters long.
+   *
+   * @param physicalTenantId the ID of the physical tenant
+   */
+  public void setPhysicalTenantId(final String physicalTenantId) {
+    this.physicalTenantId = physicalTenantId;
+  }
+
   @Override
   public int hashCode() {
     return Objects.hash(
-        camundaMonitoringApiAddress, connectorsRestApiAddress, runtimeConnectionTimeout);
+        camundaMonitoringApiAddress,
+        connectorsRestApiAddress,
+        runtimeConnectionTimeout,
+        physicalTenantId);
   }
 
   @Override
@@ -82,6 +102,7 @@ public class RemoteConfiguration {
     final RemoteConfiguration that = (RemoteConfiguration) o;
     return Objects.equals(camundaMonitoringApiAddress, that.camundaMonitoringApiAddress)
         && Objects.equals(connectorsRestApiAddress, that.connectorsRestApiAddress)
-        && Objects.equals(runtimeConnectionTimeout, that.runtimeConnectionTimeout);
+        && Objects.equals(runtimeConnectionTimeout, that.runtimeConnectionTimeout)
+        && Objects.equals(physicalTenantId, that.physicalTenantId);
   }
 }

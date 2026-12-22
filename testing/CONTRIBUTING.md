@@ -221,16 +221,17 @@ Configuration comes from two sources, applied in this order:
 Key property names (see the `*Properties` classes in
 `io.camunda.process.test.impl.runtime.properties`):
 
-|                                                  Property                                                  |                                     Purpose                                     |
-|------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
-| `runtimeMode`                                                                                              | `MANAGED` / `SHARED` / `REMOTE`.                                                |
-| `multiTenancyEnabled`                                                                                      | Runtime toggles.                                                                |
-| `camunda.client.gateway.grpc.address`, `camunda.client.gateway.rest.address`                               | Client endpoints and configuration ( see `io.camunda.client.ClientProperties`). |
-| `remote.camundaMonitoringApiAddress`, `remote.connectorsRestApiAddress`, `remote.runtimeConnectionTimeout` | Remote runtime endpoints/timeout.                                               |
-| `assertion.timeout`, `assertion.interval`                                                                  | Awaitility tuning for assertions.                                               |
-| `coverage.reportDirectory`, `coverage.excludedProcesses`, `coverage.excludedDecisions`                     | Coverage report output.                                                         |
-| `judge.chatModel.provider`, `judge.threshold`, …                                                           | LLM-as-a-judge (see `JudgeProperties`).                                         |
-| `similarity.embeddingModel.provider`, `similarity.threshold`, …                                            | Semantic similarity (see `SemanticSimilarityProperties`).                       |
+|                                                  Property                                                  |                                     Purpose                                      |
+|------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|
+| `runtimeMode`                                                                                              | `MANAGED` / `SHARED` / `REMOTE`.                                                 |
+| `multiTenancyEnabled`                                                                                      | Runtime toggles.                                                                 |
+| `camunda.client.gateway.grpc.address`, `camunda.client.gateway.rest.address`                               | Client endpoints and configuration ( see `io.camunda.client.ClientProperties`).  |
+| `remote.camundaMonitoringApiAddress`, `remote.connectorsRestApiAddress`, `remote.runtimeConnectionTimeout` | Remote runtime endpoints/timeout.                                                |
+| `remote.physicalTenantId`                                                                                  | Physical tenant of the remote runtime: set on the client; purge is scoped to it. |
+| `assertion.timeout`, `assertion.interval`                                                                  | Awaitility tuning for assertions.                                                |
+| `coverage.reportDirectory`, `coverage.excludedProcesses`, `coverage.excludedDecisions`                     | Coverage report output.                                                          |
+| `judge.chatModel.provider`, `judge.threshold`, …                                                           | LLM-as-a-judge (see `JudgeProperties`).                                          |
+| `similarity.embeddingModel.provider`, `similarity.threshold`, …                                            | Semantic similarity (see `SemanticSimilarityProperties`).                        |
 
 The Docker image name/version are **not** hard-coded in the file — they are resolved from the Maven
 properties `io.camunda.process.test.camundaDockerImageName` / `…camundaDockerImageVersion` (and the

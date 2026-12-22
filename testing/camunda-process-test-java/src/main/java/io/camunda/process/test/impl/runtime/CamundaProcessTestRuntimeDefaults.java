@@ -95,6 +95,9 @@ public class CamundaProcessTestRuntimeDefaults {
   public static final Duration REMOTE_RUNTIME_CONNECTION_TIMEOUT =
       PROPERTIES_UTIL.getRemoteRuntimeConnectionTimeout();
 
+  public static final String REMOTE_PHYSICAL_TENANT_ID =
+      PROPERTIES_UTIL.getRemotePhysicalTenantId();
+
   public static final CamundaClientBuilderFactory CAMUNDA_CLIENT_BUILDER_FACTORY =
       PROPERTIES_UTIL.getCamundaClientBuilderFactory();
 

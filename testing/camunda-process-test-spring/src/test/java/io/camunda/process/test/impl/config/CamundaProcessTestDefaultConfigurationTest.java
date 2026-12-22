@@ -16,6 +16,7 @@
 package io.camunda.process.test.impl.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -32,9 +33,12 @@ import io.camunda.client.impl.oauth.OAuthCredentialsProvider;
 import io.camunda.client.impl.util.Environment;
 import io.camunda.process.test.api.CamundaClientBuilderFactory;
 import io.camunda.process.test.api.DataDeletionMode;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.configuration.CamundaProcessTestAutoConfiguration;
 import io.camunda.process.test.impl.configuration.CamundaProcessTestRuntimeConfiguration;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilderImpl;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeDefaults;
+import io.camunda.process.test.impl.runtime.CamundaSpringProcessTestRuntimeBuilder;
 import java.net.URI;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -290,6 +294,98 @@ public class CamundaProcessTestDefaultConfigurationTest {
 
     private CamundaClientConfiguration buildConfiguration() {
       return CamundaProcessTestDefaultConfigurationTest.buildConfiguration(clientBuilderFactory);
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {
+        "camunda.process-test.runtime-mode=remote",
+        "camunda.process-test.remote.physical-tenant-id=moonmission"
+      })
+  class ShouldApplyRemotePhysicalTenant {
+
+    @Autowired private CamundaClientBuilderFactory clientBuilderFactory;
+    @Autowired private CamundaProcessTestRuntimeConfiguration runtimeConfiguration;
+
+    @Test
+    void shouldBindPhysicalTenant() {
+      assertThat(runtimeConfiguration.getRemote().getPhysicalTenantId()).isEqualTo("moonmission");
+    }
+
+    @Test
+    void shouldApplyPhysicalTenantToClient() {
+      // when
+      final CamundaProcessTestRuntime runtime = buildRuntime();
+
+      // then
+      assertThat(
+              CamundaProcessTestDefaultConfigurationTest.buildConfiguration(
+                      runtime.getCamundaClientBuilderFactory())
+                  .getPhysicalTenantId())
+          .isEqualTo("moonmission");
+    }
+
+    private CamundaProcessTestRuntime buildRuntime() {
+      return CamundaSpringProcessTestRuntimeBuilder.buildRuntime(
+          new CamundaProcessTestRuntimeBuilderImpl()
+              .withCamundaClientBuilderFactory(clientBuilderFactory),
+          runtimeConfiguration);
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {
+        "camunda.process-test.runtime-mode=remote",
+        "camunda.process-test.remote.physical-tenant-id=moonmission",
+        "camunda.client.physical-tenant-id=moonmission"
+      })
+  class ShouldAcceptMatchingClientPhysicalTenant {
+
+    @Autowired private CamundaClientBuilderFactory clientBuilderFactory;
+    @Autowired private CamundaProcessTestRuntimeConfiguration runtimeConfiguration;
+
+    @Test
+    void shouldBuildRuntime() {
+      // when
+      final CamundaProcessTestRuntime runtime =
+          CamundaSpringProcessTestRuntimeBuilder.buildRuntime(
+              new CamundaProcessTestRuntimeBuilderImpl()
+                  .withCamundaClientBuilderFactory(clientBuilderFactory),
+              runtimeConfiguration);
+
+      // then
+      assertThat(
+              CamundaProcessTestDefaultConfigurationTest.buildConfiguration(
+                      runtime.getCamundaClientBuilderFactory())
+                  .getPhysicalTenantId())
+          .isEqualTo("moonmission");
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {
+        "camunda.process-test.runtime-mode=remote",
+        "camunda.process-test.remote.physical-tenant-id=remotetenant",
+        "camunda.client.physical-tenant-id=clienttenant"
+      })
+  class ShouldRejectMismatchingClientPhysicalTenant {
+
+    @Autowired private CamundaClientBuilderFactory clientBuilderFactory;
+    @Autowired private CamundaProcessTestRuntimeConfiguration runtimeConfiguration;
+
+    @Test
+    void shouldFailWithBothPhysicalTenants() {
+      assertThatThrownBy(
+              () ->
+                  CamundaSpringProcessTestRuntimeBuilder.buildRuntime(
+                      new CamundaProcessTestRuntimeBuilderImpl()
+                          .withCamundaClientBuilderFactory(clientBuilderFactory),
+                      runtimeConfiguration))
+          .hasMessageContaining("remotetenant")
+          .hasMessageContaining("clienttenant");
     }
   }
 
