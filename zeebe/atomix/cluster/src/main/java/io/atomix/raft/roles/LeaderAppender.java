@@ -881,6 +881,8 @@ final class LeaderAppender {
       final AppendResponse response,
       final long appendWatermark,
       final long timestamp) {
+    // before the handling, as it can tell listeners that read the response time of the member
+    member.setResponseTime(System.currentTimeMillis());
     if (response.status() == RaftResponse.Status.OK) {
       handleAppendResponseOk(member, sizedRequest, response, appendWatermark);
     } else {
@@ -1077,6 +1079,7 @@ final class LeaderAppender {
       final ConfigureRequest request,
       final ConfigureResponse response,
       final long timestamp) {
+    member.setResponseTime(System.currentTimeMillis());
     if (response.status() == RaftResponse.Status.OK) {
       handleConfigureResponseOk(member, request, response);
     } else if (response.term() > raft.getTerm()) {
@@ -1103,6 +1106,7 @@ final class LeaderAppender {
       final InstallRequest request,
       final InstallResponse response,
       final long timestamp) {
+    member.setResponseTime(System.currentTimeMillis());
     if (response.status() == RaftResponse.Status.OK) {
       handleInstallResponseOk(member, request, response);
     } else {
@@ -1215,7 +1219,6 @@ final class LeaderAppender {
     // Update the member's heartbeat time. This will be used when calculating the quorum heartbeat
     // time.
     member.setHeartbeatTime(timestamp);
-    member.setResponseTime(System.currentTimeMillis());
 
     // Compute the quorum heartbeat time.
     final long quorumHeartbeatTime = computeHeartbeatTime();

@@ -284,6 +284,58 @@ final class RaftConfigurationReadTest {
   }
 
   @Test
+  void shouldRecordTheAnswerThatCommitsAConfigurationBeforeTellingTheListener() {
+    // given a leader with a listener that reads the replication state when it is told of a commit,
+    // and again as soon as the Raft thread is done with the answer that committed it
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var followers = followersOf(cluster, leader);
+    final var committedIndex = new AtomicReference<Long>();
+    final var whenTold = new AtomicReference<List<MemberReplicationState>>();
+    final var afterwards = new CompletableFuture<List<MemberReplicationState>>();
+    final var armed = new java.util.concurrent.atomic.AtomicBoolean();
+    leader.addConfigurationListener(
+        view -> {
+          if (armed.get() && view != null && view.committed() && committedIndex.get() == null) {
+            committedIndex.set(view.index());
+            whenTold.set(leader.replicationState().join());
+            // the time that the Raft thread takes before it is done with the answer
+            try {
+              Thread.sleep(20);
+            } catch (final InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            leader
+                .getContext()
+                .getThreadContext()
+                .execute(() -> afterwards.complete(leader.replicationState().join()));
+          }
+        });
+    armed.set(true);
+
+    // when a change that removes a voter commits on the answer of a follower
+    final var members =
+        List.of(
+            member(idOf(leader), Type.ACTIVE, 0L),
+            member(idOf(followers.getFirst()), Type.ACTIVE, 0L));
+    sendReconfigure(leader, members, List.of(), 4L).orTimeout(30, TimeUnit.SECONDS).join();
+
+    // then the listener already had the time of the answer that made it commit: the Raft thread
+    // does not record that time after the listener ran
+    final var after = afterwards.orTimeout(10, TimeUnit.SECONDS).join();
+    final var committers =
+        whenTold.get().stream()
+            .filter(state -> state.matchIndex() >= committedIndex.get())
+            .toList();
+    assertThat(committers).isNotEmpty();
+    for (final var committer : committers) {
+      assertThat(after.stream().filter(state -> state.memberId().equals(committer.memberId())))
+          .extracting(MemberReplicationState::lastResponseTime)
+          .containsExactly(committer.lastResponseTime());
+    }
+  }
+
+  @Test
   void shouldGiveTheReplicationStateOfEachMemberOnTheLeaderOnly() {
     // given three voters and a leader that replicated an entry to them
     final var cluster = startCluster(true, ID1, ID2, ID3);
