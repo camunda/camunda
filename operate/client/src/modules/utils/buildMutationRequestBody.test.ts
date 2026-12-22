@@ -109,6 +109,52 @@ describe('buildMutationRequestBody', () => {
     });
   });
 
+  it('should keep the process instance key filter when excludeIds are present', () => {
+    // given
+    const searchParams = createSearchParams({
+      active: 'true',
+      processInstanceKey: '1,2,3',
+    });
+
+    // when
+    const body: Body = buildMutationRequestBody({
+      searchParams,
+      excludeIds: ['3'],
+    });
+
+    // then
+    expect(body).toEqual({
+      filter: {
+        state: {$eq: 'ACTIVE'},
+        hasIncident: false,
+        processInstanceKey: {$in: ['1', '2', '3'], $notIn: ['3']},
+      },
+    });
+  });
+
+  it('should narrow the process instance key filter to includeIds', () => {
+    // given
+    const searchParams = createSearchParams({
+      active: 'true',
+      processInstanceKey: '1,2,3',
+    });
+
+    // when
+    const body: Body = buildMutationRequestBody({
+      searchParams,
+      includeIds: ['1'],
+    });
+
+    // then
+    expect(body).toEqual({
+      filter: {
+        state: {$eq: 'ACTIVE'},
+        hasIncident: false,
+        processInstanceKey: {$in: ['1']},
+      },
+    });
+  });
+
   it('omits processInstanceKey when both include/exclude lists are empty', () => {
     const searchParams = createSearchParams({
       elementId: 'taskA',
