@@ -343,6 +343,29 @@ describe('useBatchOperationMutationRequestBody', () => {
     });
   });
 
+  it('should keep the process instance key filter when in EXCLUDE mode', () => {
+    // given
+    processInstancesSelectionStore.state.selectionMode = 'EXCLUDE';
+    processInstancesSelectionStore.state.selectedIds = ['222'];
+
+    // when
+    const {result} = renderHook(() => useBatchOperationMutationRequestBody(), {
+      wrapper: getWrapper({
+        active: 'true',
+        processInstanceKey: '111,222,333',
+      }),
+    });
+
+    // then
+    expect(result.current).toEqual({
+      filter: {
+        state: {$eq: 'ACTIVE'},
+        hasIncident: false,
+        processInstanceKey: {$in: ['111', '222', '333'], $notIn: ['222']},
+      },
+    });
+  });
+
   it('should not include excludeIds when in ALL mode', () => {
     processInstancesSelectionStore.state.selectionMode = 'ALL';
     processInstancesSelectionStore.state.selectedIds = [];
