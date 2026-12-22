@@ -108,6 +108,24 @@ public final class RaftLog implements Closeable {
   }
 
   /**
+   * To be called by a reader that has nothing to read at an index, and that reads the entries the
+   * log holds whether they are committed or not.
+   *
+   * <p>An appended entry is readable before the log counts it as written, and a restart ends the
+   * log before an entry that was lost before it was flushed. So the log holds no gap that is not
+   * corruption, committed or not.
+   *
+   * @throws CorruptedJournalException when the log should contain an entry up to the index, but
+   *     cannot return it; the failure names the first such entry
+   */
+  public void failIfEntryIsMissing(final long index) {
+    final var missingIndex = findMissingEntry(index);
+    if (missingIndex.isPresent()) {
+      throw missingEntry(missingIndex.getAsLong());
+    }
+  }
+
+  /**
    * Tells a missing entry apart from a reader that has nothing to read because it was left behind:
    * the segment it reads was compacted away, or the log was reset for a snapshot. Only a new reader
    * shows which one it is, and it does not move the reader that stopped, which stays where it is
@@ -136,6 +154,15 @@ public final class RaftLog implements Closeable {
           ? OptionalLong.of(index)
           : OptionalLong.empty();
     }
+  }
+
+  private CorruptedJournalException missingEntry(final long index) {
+    if (index <= commitIndex) {
+      return missingCommittedEntry(index);
+    }
+    return new CorruptedJournalException(
+        "Expected to read the uncommitted entry at index %d (commit index %d, last index %d), but the log has no entry at that index"
+            .formatted(index, commitIndex, getLastIndex()));
   }
 
   /** Counts the entry as missing and returns the failure for it. */

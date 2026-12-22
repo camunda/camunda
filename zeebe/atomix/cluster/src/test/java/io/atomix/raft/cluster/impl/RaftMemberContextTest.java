@@ -423,12 +423,13 @@ final class RaftMemberContextTest {
   }
 
   @Test
-  void shouldNotFailWhenAMissingEntryIsNotCommittedForAnActiveMember() throws IOException {
-    // given - the same zeroed range, but only up to index 3 is committed
+  void shouldNotFailForAPassiveMemberBeforeTheMissingEntryIsCommitted() throws IOException {
+    // given - the same zeroed range, but only up to index 3 is committed, which is as far as the
+    // committed reader of a PASSIVE member reads
     setupLog();
     raftLog.setCommitIndex(3);
 
-    final var member = new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now());
+    final var member = new DefaultRaftMember(MemberId.from("1"), Type.PASSIVE, Instant.now());
     final var context = new RaftMemberContext(member, mock(RaftClusterContext.class), 1);
     context.openReplicationContext(raftLog);
     context.reset(4);
@@ -436,6 +437,11 @@ final class RaftMemberContextTest {
 
     // when / then
     assertThat(context.hasNextEntry()).isFalse();
+
+    raftLog.setCommitIndex(4);
+    assertThatThrownBy(context::hasNextEntry)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("committed entry at index 4");
   }
 
   @Test
@@ -531,8 +537,9 @@ final class RaftMemberContextTest {
   }
 
   @Test
-  void shouldNotFailResetAcrossAMissingEntryThatIsNotCommitted() throws IOException {
-    // given - the member is reset beyond the zeroed entries 4 to 6, none of them committed
+  void shouldFailResetAcrossAMissingEntryThatIsNotCommitted() throws IOException {
+    // given - the member is reset beyond the zeroed entries 4 to 6, none of them committed: no
+    // member can get them, so the commit index would never reach them
     setupLog();
     raftLog.setCommitIndex(3);
 
@@ -540,18 +547,13 @@ final class RaftMemberContextTest {
     context.openReplicationContext(raftLog);
     zeroRange();
 
-    // when
-    context.reset(9);
-
-    // then - like any other uncommitted end of the log, until the missing entries are committed
-    assertThat(context.hasNextEntry()).isFalse();
+    // when / then
+    assertThatThrownBy(() -> context.reset(9))
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("uncommitted entry at index 4");
+    assertThatThrownBy(context::hasNextEntry).isInstanceOf(CorruptedJournalException.class);
     assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
         .isZero();
-
-    raftLog.setCommitIndex(9);
-    assertThatThrownBy(context::hasNextEntry)
-        .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 4");
   }
 
   @Test
@@ -571,20 +573,17 @@ final class RaftMemberContextTest {
   }
 
   @Test
-  void shouldOpenReplicationBeforeAMissingEntryThatIsNotCommitted() throws IOException {
+  void shouldFailOpeningReplicationAcrossAMissingEntryThatIsNotCommitted() throws IOException {
     // given
     setupLog();
     raftLog.setCommitIndex(3);
     zeroRange();
     final var context = newContext();
 
-    // when
-    context.openReplicationContext(raftLog);
-
-    // then - the reader stops at the last entry before the gap, like at the end of the log
-    assertThat(context.getCurrentIndex()).isEqualTo(3);
-    assertThat(context.getNextIndex()).isEqualTo(4);
-    assertThat(context.hasNextEntry()).isFalse();
+    // when / then
+    assertThatThrownBy(() -> context.openReplicationContext(raftLog))
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("uncommitted entry at index 4");
   }
 
   @Test
@@ -766,8 +765,9 @@ final class RaftMemberContextTest {
   }
 
   @Test
-  void shouldNotFailWhenTheNextMissingEntryForAMemberIsNotCommitted() throws IOException {
-    // given
+  void shouldFailWhenTheNextEntryForAMemberIsMissingAndNotCommitted() throws IOException {
+    // given - entries 4 to 6 read back as zeros before any follower got them, so the commit index
+    // stays at 3 and only failing lets another member lead
     setupLog();
     raftLog.setCommitIndex(3);
 
@@ -778,7 +778,11 @@ final class RaftMemberContextTest {
     zeroRange();
 
     // when / then
-    assertThat(context.hasNextEntry()).isFalse();
+    assertThatThrownBy(context::hasNextEntry)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("uncommitted entry at index 4");
+    assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
+        .isZero();
   }
 
   @Test

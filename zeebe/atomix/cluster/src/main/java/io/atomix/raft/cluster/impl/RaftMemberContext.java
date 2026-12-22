@@ -59,6 +59,8 @@ public final class RaftMemberContext {
   // A reset is also called while handling a response, where a failure only completes a future.
   // Kept to fail the next read for the member, which the heartbeat does on the Raft thread.
   private CorruptedJournalException readerFailure;
+  // a PASSIVE member's reader reads only up to the commit index
+  private boolean readsCommittedOnly;
   private SnapshotChunkReader snapshotChunkReader;
   private IndexedRaftLogEntry currentEntry;
   // the index of the next entry to send, also when there is no current entry because the log
@@ -159,6 +161,7 @@ public final class RaftMemberContext {
   private void openReader(final RaftLog log) {
     raftLog = log;
     readerFailure = null;
+    readsCommittedOnly = member.getType() == RaftMember.Type.PASSIVE;
     reader = newReader(log);
     if (reader != null) {
       resetReaderAtEndOfLog(reader);
@@ -181,9 +184,9 @@ public final class RaftMemberContext {
     try {
       reader.seekToLast();
     } catch (final MissingRecord e) {
-      raftLog.failIfCommittedEntryIsMissing(e.index());
-      // an uncommitted entry: start at the entry before it, as at the end of the log
-      reader.seek(e.index() - 1);
+      failIfEntryIsMissing(e.index());
+      // the entry is there after all: the log was compacted or reset while the reader walked it
+      reader.seekToLast();
     }
     if (reader.hasNext()) {
       currentEntry = reader.next();
@@ -626,8 +629,8 @@ public final class RaftMemberContext {
   }
 
   /**
-   * @throws io.camunda.zeebe.journal.CorruptedJournalException when the next entry is committed,
-   *     but missing from the log
+   * @throws io.camunda.zeebe.journal.CorruptedJournalException when the log holds the next entry,
+   *     but cannot return it
    */
   public boolean hasNextEntry() {
     if (readerFailure != null) {
@@ -638,14 +641,15 @@ public final class RaftMemberContext {
       return true;
     }
 
-    // legitimate ends: the uncommitted tail, compacted entries, and a log reset for a snapshot
-    if (nextIndex > raftLog.getCommitIndex()
+    // legitimate ends: the end of the log, or of what a committed reader may read, compacted
+    // entries, and a log reset for a snapshot
+    if ((readsCommittedOnly && nextIndex > raftLog.getCommitIndex())
         || nextIndex < raftLog.getFirstIndex()
         || nextIndex > raftLog.getLastIndex()) {
       return false;
     }
 
-    raftLog.failIfCommittedEntryIsMissing(nextIndex);
+    failIfEntryIsMissing(nextIndex);
 
     // the entry is there: the reader's segment was compacted, and it only moves on after a seek
     reader.seek(nextIndex);
@@ -689,23 +693,35 @@ public final class RaftMemberContext {
    * Returns the entry at the index and leaves the reader after it, or returns null if the log has
    * no such entry.
    *
-   * @throws CorruptedJournalException when the reader stops at a committed entry that is missing
+   * @throws CorruptedJournalException when the reader stops at an entry that is missing
    */
   private IndexedRaftLogEntry seekToEntry(final long index) {
     final long stoppedAt;
     try {
       stoppedAt = reader.seek(index);
     } catch (final MissingRecord e) {
-      raftLog.failIfCommittedEntryIsMissing(e.index());
-      // the reader stops before an uncommitted entry, an end of the log that hasNextEntry accepts
+      failIfEntryIsMissing(e.index());
+      // the entry is there after all: the log was compacted or reset while the reader walked it
       return null;
     }
 
     // a PASSIVE member's committed reader stops at a missing entry without failing
     if (stoppedAt <= index && !reader.hasNext()) {
-      raftLog.failIfCommittedEntryIsMissing(stoppedAt);
+      failIfEntryIsMissing(stoppedAt);
     }
     return stoppedAt == index && reader.hasNext() ? reader.next() : null;
+  }
+
+  /**
+   * A PASSIVE member's committed reader ends at the commit index; an entry after it is not missing
+   * yet. Every other reader reads the whole log, where any entry it cannot read is missing.
+   */
+  private void failIfEntryIsMissing(final long index) {
+    if (readsCommittedOnly) {
+      raftLog.failIfCommittedEntryIsMissing(index);
+    } else {
+      raftLog.failIfEntryIsMissing(index);
+    }
   }
 
   public void beginSnapshotInstall(final RaftLog log, final PersistedSnapshot persistedSnapshot) {
