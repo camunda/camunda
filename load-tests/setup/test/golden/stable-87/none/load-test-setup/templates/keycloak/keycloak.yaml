@@ -73,10 +73,6 @@ spec:
         requiredDuringSchedulingIgnoredDuringExecution:
           nodeSelectorTerms:
             - matchExpressions:
-                - key: component
-                  operator: In
-                  values:
-                    - "benchmark-n2-standard-4"
                 - key: topology.kubernetes.io/zone
                   operator: In
                   values:
@@ -86,3 +82,11 @@ spec:
         key: nodepool
         operator: Equal
         value: n2-standard-4
+
+  # `scheduling` has no `nodeSelector` field.
+  # TODO: remove this block to migrate to node pool generation=v3
+  unsupported:
+    podTemplate:
+      spec:
+        nodeSelector:
+          component: benchmark-n2-standard-4
