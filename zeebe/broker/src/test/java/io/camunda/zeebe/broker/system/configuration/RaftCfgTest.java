@@ -23,7 +23,7 @@ final class RaftCfgTest {
         TestConfigReader.readConfig("empty", Map.of()).getCluster().getRaft().getFlush();
 
     // then
-    assertThat(flush).isEqualTo(new FlushConfig(true, Duration.ZERO));
+    assertThat(flush).isEqualTo(new FlushConfig(true, Duration.ZERO, false));
   }
 
   @Test
@@ -36,7 +36,7 @@ final class RaftCfgTest {
         TestConfigReader.readConfig("empty", environment).getCluster().getRaft().getFlush();
 
     // then
-    assertThat(flush).isEqualTo(new FlushConfig(true, Duration.ofSeconds(15)));
+    assertThat(flush).isEqualTo(new FlushConfig(true, Duration.ofSeconds(15), false));
   }
 
   @Test
@@ -49,7 +49,20 @@ final class RaftCfgTest {
         TestConfigReader.readConfig("empty", environment).getCluster().getRaft().getFlush();
 
     // then
-    assertThat(flush).isEqualTo(new FlushConfig(true, Duration.ZERO));
+    assertThat(flush).isEqualTo(new FlushConfig(true, Duration.ZERO, false));
+  }
+
+  @Test
+  void shouldKeepFlushEnabledWhenOnlyCoalescedIsSet() {
+    // given
+    final var environment = Map.of("zeebe.broker.cluster.raft.flush.coalesced", "true");
+
+    // when
+    final var flush =
+        TestConfigReader.readConfig("empty", environment).getCluster().getRaft().getFlush();
+
+    // then
+    assertThat(flush).isEqualTo(new FlushConfig(true, Duration.ZERO, true));
   }
 
   @Test
