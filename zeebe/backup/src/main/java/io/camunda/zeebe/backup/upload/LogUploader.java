@@ -20,6 +20,9 @@ import io.camunda.zeebe.backup.upload.StoreTailLookup.StoreTail;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.log.format.RaftEntry;
 import io.camunda.zeebe.log.format.RaftEntryReader;
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.api.trace.Tracer;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
@@ -90,6 +93,7 @@ public final class LogUploader {
   private final HistorySupplier historySupplier;
   private final Supplier<InitialUploadStart> initialStartSupplier;
   private final LogUploadMetrics metrics;
+  private final Tracer tracer;
   private final Options options;
   private final StoreTailLookup storeTailLookup;
   private final BackupSegmentUploader segmentUploader;
@@ -112,7 +116,8 @@ public final class LogUploader {
       final BackupCompressor compressor,
       final Path scratchDirectory,
       final LogUploadMetrics metrics,
-      final Options options) {
+      final Options options,
+      final OpenTelemetry openTelemetry) {
     this(
         partitionId,
         objectStore,
@@ -125,6 +130,7 @@ public final class LogUploader {
         scratchDirectory,
         metrics,
         options,
+        openTelemetry,
         LIST_PAGE_SIZE);
   }
 
@@ -140,6 +146,7 @@ public final class LogUploader {
       final Path scratchDirectory,
       final LogUploadMetrics metrics,
       final Options options,
+      final OpenTelemetry openTelemetry,
       final int listPageSize) {
     if (partitionId < 0) {
       throw new IllegalArgumentException("Expected non-negative partitionId, got " + partitionId);
@@ -153,6 +160,7 @@ public final class LogUploader {
     this.initialStartSupplier =
         Objects.requireNonNull(initialStartSupplier, "initialStartSupplier");
     this.metrics = Objects.requireNonNull(metrics, "metrics");
+    tracer = openTelemetry.getTracer("io.camunda.zeebe.backup");
     this.options = Objects.requireNonNull(options, "options");
     storeTailLookup = new StoreTailLookup(objectStore, listPageSize);
     segmentUploader =
@@ -259,6 +267,37 @@ public final class LogUploader {
         return new UploadResult.UpToDate(start.resumeAfterIndex());
       }
 
+      return uploadBatch(
+          reader,
+          targetIndex,
+          logId,
+          history,
+          start,
+          initialStart.confirmedCheckpointIndex(),
+          clearWatermark);
+    } catch (final IOException e) {
+      throw new UncheckedIOException("Failed to upload backup log for partition " + partitionId, e);
+    }
+  }
+
+  private UploadResult uploadBatch(
+      final JournalReader reader,
+      final long targetIndex,
+      final LogId logId,
+      final HistoryInfo history,
+      final StartState start,
+      final long confirmedCheckpointIndex,
+      final long clearWatermark)
+      throws IOException {
+    final var historyId = history.historyId();
+    final var span =
+        tracer
+            .spanBuilder("camunda.backup.log_upload")
+            .setAttribute("camunda.physical_tenant.id", history.tenantId())
+            .setAttribute("camunda.partition.id", partitionId)
+            .setAttribute("camunda.backup.first_index", start.resumeAfterIndex() + 1L)
+            .startSpan();
+    try (final var ignored = span.makeCurrent()) {
       ensureHistoryManifest(logId, history);
 
       long lastUploadedIndex = start.resumeAfterIndex();
@@ -284,6 +323,7 @@ public final class LogUploader {
         awaitReplication(logId, historyId, segment.key());
 
         lastUploadedIndex = footer.indices().last();
+        span.setAttribute("camunda.backup.last_index", lastUploadedIndex);
         if (footer.positions().isPresent()) {
           lastPosition = OptionalLong.of(footer.positions().get().last());
         }
@@ -324,14 +364,17 @@ public final class LogUploader {
         seekExactly(reader, lastUploadedIndex + 1L);
       }
 
-      recordLag(
-          reader, lastUploadedIndex + 1L, lastPosition, initialStart.confirmedCheckpointIndex());
+      recordLag(reader, lastUploadedIndex + 1L, lastPosition, confirmedCheckpointIndex);
       if (latestUploaded == null) {
         return new UploadResult.UpToDate(lastUploadedIndex);
       }
       return new UploadResult.Uploaded(latestUploaded, objectsWritten, totalCompressedBytes);
-    } catch (final IOException e) {
-      throw new UncheckedIOException("Failed to upload backup log for partition " + partitionId, e);
+    } catch (final IOException | RuntimeException | Error error) {
+      span.setStatus(StatusCode.ERROR);
+      span.recordException(error);
+      throw error;
+    } finally {
+      span.end();
     }
   }
 

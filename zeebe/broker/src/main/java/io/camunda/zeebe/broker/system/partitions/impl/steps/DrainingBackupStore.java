@@ -154,6 +154,11 @@ final class DrainingBackupStore implements BackupStore {
     return track(delegate::verifyConnection);
   }
 
+  @Override
+  public int maxConcurrentObjectStoreRequests() {
+    return delegate.maxConcurrentObjectStoreRequests();
+  }
+
   /**
    * Returns the delegate's object store. Its operations are synchronous and not tracked by the
    * drain; their callers stop using it before the last partition releases this store.

@@ -201,6 +201,11 @@ public final class S3BackupStore implements BackupStore {
     return new S3BackupStore(config, buildClient(config), readRateLimiter);
   }
 
+  @Override
+  public int maxConcurrentObjectStoreRequests() {
+    return FileSetManager.maxConcurrentTransfers(config);
+  }
+
   /**
    * Returns the {@link ObjectStore} of the streaming backup log.
    *

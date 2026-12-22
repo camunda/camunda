@@ -9,8 +9,14 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
+import io.camunda.zeebe.backup.common.TracingBackupStore;
+import io.camunda.zeebe.backup.metrics.ObjectStoreMetricsDoc;
 import io.camunda.zeebe.broker.system.InvalidConfigurationException;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
+import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -65,8 +71,14 @@ public final class TenantBackupStore {
   private static final ThreadFactory INIT_THREAD_FACTORY =
       Thread.ofVirtual().name("zeebe-backup-store-init-", 0).factory();
 
+  private static final Executor INIT_EXECUTOR =
+      runnable -> INIT_THREAD_FACTORY.newThread(runnable).start();
+
   private final Function<BackupCfg, @Nullable BackupStore> storeFactory;
   private final Executor initExecutor;
+  private final @Nullable MeterRegistry registry;
+  private final String physicalTenantId;
+  private @Nullable Gauge limit;
   private final Object lock = new Object();
   private final Map<Integer, PartitionBackupCoordinator> partitionCoordinators =
       new ConcurrentHashMap<>();
@@ -80,22 +92,42 @@ public final class TenantBackupStore {
   /** Non-null once {@link #closeAsync()} was called; this holder is then terminally closed. */
   private @Nullable CompletableFuture<Void> closeFuture;
 
-  public TenantBackupStore(final BackupReadRateLimiter readRateLimiter) {
+  public TenantBackupStore(
+      final BackupReadRateLimiter readRateLimiter,
+      final MeterRegistry registry,
+      final String physicalTenantId,
+      final OpenTelemetry openTelemetry) {
     this(
         backupCfg -> {
           final var store =
               BackupCfg.BackupStoreFactory.createStore(
                   backupCfg, Objects.requireNonNull(readRateLimiter, "readRateLimiter"));
-          return store == null ? null : new DrainingBackupStore(store);
-        });
+          return store == null
+              ? null
+              : new DrainingBackupStore(
+                  new TracingBackupStore(store, openTelemetry, physicalTenantId));
+        },
+        INIT_EXECUTOR,
+        registry,
+        physicalTenantId);
   }
 
   public TenantBackupStore(final Function<BackupCfg, @Nullable BackupStore> storeFactory) {
-    this(storeFactory, runnable -> INIT_THREAD_FACTORY.newThread(runnable).start());
+    this(storeFactory, INIT_EXECUTOR);
   }
 
   public TenantBackupStore(
       final Function<BackupCfg, @Nullable BackupStore> storeFactory, final Executor initExecutor) {
+    this(storeFactory, initExecutor, null, "");
+  }
+
+  private TenantBackupStore(
+      final Function<BackupCfg, @Nullable BackupStore> storeFactory,
+      final Executor initExecutor,
+      final @Nullable MeterRegistry registry,
+      final String physicalTenantId) {
+    this.registry = registry;
+    this.physicalTenantId = physicalTenantId;
     this.storeFactory = Objects.requireNonNull(storeFactory, "storeFactory");
     this.initExecutor = Objects.requireNonNull(initExecutor, "initExecutor");
   }
@@ -220,7 +252,7 @@ public final class TenantBackupStore {
       }
       toClose = store;
       final var detachedInit = pendingInit;
-      store = null;
+      detachStore();
       pendingInit = null;
       if (toClose != null) {
         cleanup = trackCleanup();
@@ -250,7 +282,7 @@ public final class TenantBackupStore {
         return closeFuture.copy();
       }
       toClose = store;
-      store = null;
+      detachStore();
       pendingInit = null;
       cleanups = List.copyOf(pendingCleanups);
       result = new CompletableFuture<>();
@@ -269,6 +301,32 @@ public final class TenantBackupStore {
             .thenCompose(ignored -> storeClosed),
         result);
     return result.copy();
+  }
+
+  private void registerLimit(final BackupStore created) {
+    if (registry == null) {
+      return;
+    }
+    try {
+      final var doc = ObjectStoreMetricsDoc.INFLIGHT_LIMIT;
+      limit =
+          Gauge.builder(doc.getName(), created, BackupStore::maxConcurrentObjectStoreRequests)
+              .description(doc.getDescription())
+              .tag(PartitionKeyNames.PHYSICAL_TENANT.asString(), physicalTenantId)
+              .register(registry);
+    } catch (final RuntimeException e) {
+      // A registry failure must not strand the pending acquisition.
+      LOGGER.warn("Failed to register the backup store transfer limit", e);
+    }
+  }
+
+  // Detach under lock: a new store can be installed before the old client finishes closing.
+  private void detachStore() {
+    store = null;
+    if (registry != null && limit != null) {
+      registry.remove(limit);
+      limit = null;
+    }
   }
 
   private CompletableFuture<@Nullable BackupStore> createAsync(final BackupCfg backupCfg) {
@@ -297,6 +355,7 @@ public final class TenantBackupStore {
     final @Nullable IllegalStateException rejection;
     synchronized (lock) {
       if (pendingInit == init) {
+        registerLimit(created);
         store = created;
         pendingInit = null;
         rejection = null;

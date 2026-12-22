@@ -8,12 +8,13 @@
 package io.camunda.zeebe.backup.metrics;
 
 import io.camunda.zeebe.util.micrometer.ExtendedMeterDocumentation;
+import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.common.docs.KeyName;
 import io.micrometer.core.instrument.Meter.Type;
 import java.time.Duration;
 import java.util.stream.Stream;
 
-/** Meters recorded by {@link MeteredObjectStore}. */
+/** Object store meters. */
 @SuppressWarnings("NullableProblems")
 public enum ObjectStoreMetricsDoc implements ExtendedMeterDocumentation {
 
@@ -38,6 +39,29 @@ public enum ObjectStoreMetricsDoc implements ExtendedMeterDocumentation {
     @Override
     public KeyName[] getKeyNames() {
       return new KeyName[] {MetricKeyName.OPERATION};
+    }
+  },
+
+  /** Transfer budget shared across all partitions of one tenant on this broker. */
+  INFLIGHT_LIMIT {
+    @Override
+    public String getDescription() {
+      return "Maximum concurrent object store transfers, shared with file backups";
+    }
+
+    @Override
+    public String getName() {
+      return "zeebe.backup.object.store.inflight.limit";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.GAUGE;
+    }
+
+    @Override
+    public KeyName[] getKeyNames() {
+      return new KeyName[] {PartitionKeyNames.PHYSICAL_TENANT};
     }
   },
 

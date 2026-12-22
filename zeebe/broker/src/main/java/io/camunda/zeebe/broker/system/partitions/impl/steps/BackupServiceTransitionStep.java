@@ -33,7 +33,6 @@ import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.util.SemanticVersion;
-import io.micrometer.core.instrument.Tags;
 import java.time.InstantSource;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -64,8 +63,6 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
    * service already tracks.
    */
   static final int MAX_CONCURRENT_PREPARATIONS = 4;
-
-  static final Tags BACKUP_SERVICE_METRIC_TAGS = Tags.of("component", "backup-service");
 
   /**
    * First release candidate of the first release, 8.11.0-alpha3, whose brokers replay streaming
@@ -206,9 +203,9 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
           () -> CompletableFuture.completedFuture(null));
     }
 
+    final var partition = context.partitionId();
     final var historySupplier =
-        ClusterHistorySupplier.of(
-            context::getClusterConfigurationService, context.partitionId().group());
+        ClusterHistorySupplier.of(context::getClusterConfigurationService, partition.group());
     // Opened by the first streaming backup, so an unavailable backup store fails that backup
     // instead of the transition to leader.
     final var backupStore = Objects.requireNonNull(context.getBackupStore(), "backupStore");
@@ -219,7 +216,7 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
             context.getPartitionId(),
             () ->
                 LayeredObjectStore.open(
-                    backupStore, meterRegistry, openTelemetry, BACKUP_SERVICE_METRIC_TAGS));
+                    backupStore, meterRegistry, openTelemetry, partition, "backup-service"));
     final var snapshotArchive = new SnapshotArchive(objectStore, InstantSource.system());
     final BackupFormatGate formatGate = context.getBackupFormatGate();
     final var prepareExecutor =

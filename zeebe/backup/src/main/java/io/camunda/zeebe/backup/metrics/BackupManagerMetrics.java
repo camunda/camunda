@@ -69,6 +69,7 @@ public class BackupManagerMetrics implements AutoCloseable {
   private Timer registerBackupLatency(final OperationType operationType) {
     return Timer.builder(BACKUP_OPERATIONS_LATENCY.getName())
         .description(BACKUP_OPERATIONS_LATENCY.getDescription())
+        .serviceLevelObjectives(BACKUP_OPERATIONS_LATENCY.getTimerSLOs())
         .tag(MetricKeyName.OPERATION.asString(), operationType.getValue())
         .register(registry);
   }
