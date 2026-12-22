@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.processing.bpmn.multiinstance;
 
+import static io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceBatchActivateProcessor.PARENT_NOT_ACTIVE_ERROR_MESSAGE;
 import static io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceBatchActivateProcessor.PARENT_NOT_FOUND_ERROR_MESSAGE;
 import static io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent.ELEMENT_ACTIVATED;
 import static io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent.ELEMENT_COMPLETED;
@@ -129,6 +130,83 @@ public class MultiInstanceConcurrencyTest {
                 .getFirst()
                 .getRejectionReason())
         .isEqualTo(PARENT_NOT_FOUND_ERROR_MESSAGE.formatted(multiInstanceKey));
+  }
+
+  @Test
+  public void shouldRejectPiBatchActivateWhenBodyIsNotActivated() {
+    // given
+    final var processId = helper.getBpmnProcessId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .serviceTask("serviceTask1", t -> t.zeebeJobType(helper.getJobType()))
+                .serviceTask("serviceTask2", t -> t.zeebeJobType(helper.getJobType() + "2"))
+                .multiInstance(
+                    mi ->
+                        mi.zeebeInputCollectionExpression("[1,2,3]")
+                            .zeebeInputElement("item")
+                            .parallel())
+                .endEvent()
+                .done())
+        .deploy();
+    final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    final var serviceTask =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementType(BpmnElementType.SERVICE_TASK)
+            .getFirst();
+    final var task1Job =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    final var multiInstance =
+        Records.processInstance(processInstanceKey, processId)
+            .setBpmnElementType(BpmnElementType.MULTI_INSTANCE_BODY)
+            .setElementId("serviceTask2")
+            .setFlowScopeKey(processInstanceKey)
+            .setProcessDefinitionKey(serviceTask.getValue().getProcessDefinitionKey());
+    final var multiInstanceKey = task1Job.getKey() + 10000;
+    final var batchActivateKey = multiInstanceKey + 1;
+
+    // when
+    // The body only reaches ELEMENT_ACTIVATING, so it exists but is not ELEMENT_ACTIVATED.
+    ENGINE.stop();
+    RecordingExporter.reset();
+    ENGINE.writeRecords(
+        RecordToWrite.event()
+            .key(multiInstanceKey)
+            .processInstance(ProcessInstanceIntent.ELEMENT_ACTIVATING, multiInstance),
+        RecordToWrite.command()
+            .key(batchActivateKey)
+            .processInstanceBatch(
+                ProcessInstanceBatchIntent.ACTIVATE,
+                Records.processInstanceBatch(processInstanceKey, multiInstanceKey)));
+    ENGINE.start();
+
+    // then
+    assertThat(
+            RecordingExporter.processInstanceBatchRecords(ProcessInstanceBatchIntent.ACTIVATE)
+                .onlyCommandRejections()
+                .withProcessInstanceKey(processInstanceKey)
+                .withRecordKey(batchActivateKey)
+                .getFirst()
+                .getRejectionReason())
+        .isEqualTo(
+            PARENT_NOT_ACTIVE_ERROR_MESSAGE.formatted(
+                multiInstanceKey, ProcessInstanceIntent.ELEMENT_ACTIVATING));
+    final List<Record<?>> furtherBatchCommands =
+        RecordingExporter.expectNoMatchingRecords(
+            stream ->
+                stream
+                    .onlyCommands()
+                    .filter(r -> r.getIntent() == ProcessInstanceBatchIntent.ACTIVATE)
+                    .filter(r -> r.getKey() > batchActivateKey)
+                    .collect(Collectors.toList()));
+    assertThat(furtherBatchCommands)
+        .describedAs("the chain stops: no further batch ACTIVATE command is written")
+        .isEmpty();
   }
 
   @Test
