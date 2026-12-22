@@ -18,6 +18,7 @@ import {
   assertBadRequest,
   assertNotFoundRequest,
   assertForbiddenRequest,
+  assertStatusCode,
 } from '../../../utils/http';
 import {
   uploadDocument,

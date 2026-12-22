@@ -10,7 +10,7 @@ import {test} from 'fixtures';
 import {expect} from '@playwright/test';
 import {uploadDocument, type StoredDocument} from 'utils/documentFixtures';
 import {openDocumentUrl, decodedImageWidth} from '@pages/DocumentContentPage';
-import {navigateToAppHome} from '@pages/UtilitiesPage';
+import {navigateToApp} from '@pages/UtilitiesPage';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 
 // Markers a rendered document would put on the tab. Asserted against every
@@ -46,8 +46,10 @@ test.beforeAll(async ({request}) => {
 });
 
 test.describe('Document Content Browser Rendering', () => {
-  test.beforeEach(async ({page}) => {
-    await navigateToAppHome(page, 'operate');
+  test.beforeEach(async ({page, loginPage, operateHomePage}) => {
+    await navigateToApp(page, 'operate');
+    await loginPage.login('demo', 'demo');
+    await expect(operateHomePage.operateBanner).toBeVisible();
   });
 
   test.afterEach(async ({page}, testInfo) => {
