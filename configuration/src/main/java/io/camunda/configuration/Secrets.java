@@ -1266,6 +1266,12 @@ public class Secrets {
    * Configuration for a HashiCorp Vault (or OpenBao) store reading a KV secrets engine. No
    * credential is accepted here by design: only the file or environment variable it is read from.
    * Startup is refused, naming the setting, when a setting can never work or is not safe.
+   *
+   * <p>When a read gets 403, the store asks Vault with {@code auth/token/lookup-self} whether it
+   * still accepts the token: the policy of the token must allow it (the {@code default} policy
+   * does). Without it, a path the policy denies is reported as unavailable once a sign-in cannot
+   * run, or makes the store sign in again every 30 seconds, and a token revoked meanwhile is not
+   * told from a denial. A policy added to the role is picked up at the next sign-in, not on a 403.
    */
   public static class HashiCorpVaultStore {
 
@@ -1341,7 +1347,9 @@ public class Secrets {
      * inherits, so tenants can only use another method than the root's when the root sets no
      * credential source (for example with {@code kubernetes}); otherwise, set the method and its
      * credential source per tenant instead of at the root. A tenant that switches method also
-     * inherits the root's {@code auth-mount}, so it must override {@code auth-mount} too.
+     * inherits the root's {@code auth-mount}, so it must override {@code auth-mount} too. The
+     * token's policy must allow {@code auth/token/lookup-self}, which the {@code default} policy
+     * does: the store uses it to tell a denied path from a token Vault no longer accepts.
      */
     private @Nullable AuthMethod authMethod;
 
@@ -1387,13 +1395,23 @@ public class Secrets {
 
     /**
      * Token sign-in: the file holding the token. Exactly one of this and {@link #tokenEnv} is
-     * required. The token is never renewed: once it expires, reads with it fail.
+     * required. The token is never renewed. When Vault answers a read with 403, the store asks
+     * Vault whether it still accepts the token ({@code auth/token/lookup-self}): if it does, the
+     * 403 is a denial and the file is not read again; if not, the file is read again, and a token
+     * that differs from the one in use is used from then on. A token that is no longer accepted and
+     * has not changed makes the store report Vault unavailable. Add {@code auth/token/lookup-self}
+     * to the token's policy (the {@code default} policy has it): without it, a path the policy
+     * denies is reported as unavailable. Every read, and every check, uses one use of a token that
+     * has limited uses.
      */
     private @Nullable String tokenFile;
 
     /**
      * Token sign-in: the environment variable holding the token. Exactly one of this and {@link
-     * #tokenFile} is required. The token is never renewed: once it expires, reads with it fail.
+     * #tokenFile} is required. The token is never renewed: once it expires, reads with it fail. The
+     * variable cannot change while the process runs, so a token that Vault no longer accepts makes
+     * the store report Vault unavailable: each read still tries the token, until the process is
+     * restarted with a new one. See {@link #tokenFile} for the policy this needs.
      */
     private @Nullable String tokenEnv;
 

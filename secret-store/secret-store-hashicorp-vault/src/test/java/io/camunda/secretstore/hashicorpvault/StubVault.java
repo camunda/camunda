@@ -35,7 +35,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A local HTTP(S) server standing in for HashiCorp Vault: it records every request and answers each
- * with one fixed status and body, or never answers at all.
+ * with a fixed status and body, or the next queued one (globally, or for a path or token), or never
+ * answers at all.
  */
 final class StubVault implements AutoCloseable {
 
@@ -58,6 +59,10 @@ final class StubVault implements AutoCloseable {
   private volatile int status = 200;
   private volatile String body = OK_BODY;
   private final Map<String, Answer> routes = new ConcurrentHashMap<>();
+  private final Map<String, Answer> tokens = new ConcurrentHashMap<>();
+  private final Map<String, Duration> pathDelays = new ConcurrentHashMap<>();
+  private final Map<String, Answer> lookups = new ConcurrentHashMap<>();
+  private final Map<String, String> contentTypes = new ConcurrentHashMap<>();
   private final ConcurrentLinkedQueue<Answer> queued = new ConcurrentLinkedQueue<>();
   private final Map<String, ConcurrentLinkedQueue<Answer>> queuedByPath = new ConcurrentHashMap<>();
   private volatile boolean hanging;
@@ -105,6 +110,49 @@ final class StubVault implements AutoCloseable {
    */
   StubVault answering(final String pathPrefix, final int status, final String body) {
     routes.put(pathPrefix, new Answer(status, body));
+    return this;
+  }
+
+  /**
+   * Answers requests that carry {@code token} with {@code status} and {@code body}, as Vault does
+   * for a revoked token; other requests, those to {@code /v1/auth/} included, are answered as
+   * before. Queued answers still come first.
+   */
+  StubVault answeringForToken(final String token, final int status, final String body) {
+    tokens.put(token, new Answer(status, body));
+    return this;
+  }
+
+  /**
+   * Answers {@code auth/token/lookup-self} with {@code token} as Vault does: 200 with the token's
+   * data, as an unlisted token is too, or {@code status} and an error body for a token Vault no
+   * longer accepts, or for one whose policy lacks lookup-self.
+   */
+  StubVault answeringLookupFor(final String token, final int status) {
+    lookups.put(
+        token, status == 200 ? new Answer(200, lookupBody(token)) : new Answer(status, "{}"));
+    return this;
+  }
+
+  /** Answers {@code auth/token/lookup-self} for {@code token} with {@code body}, status 200. */
+  StubVault answeringLookupFor(final String token, final String body) {
+    lookups.put(token, new Answer(200, body));
+    return this;
+  }
+
+  /** Sends answers to requests whose path starts with {@code pathPrefix} with this type. */
+  StubVault answeringWithContentType(final String pathPrefix, final String contentType) {
+    contentTypes.put(pathPrefix, contentType);
+    return this;
+  }
+
+  private static String lookupBody(final String token) {
+    return "{\"data\":{\"id\":\"" + token + "\",\"ttl\":3600}}";
+  }
+
+  /** Waits this long before answering requests whose path starts with {@code pathPrefix}. */
+  StubVault delayingAnswers(final String pathPrefix, final Duration delay) {
+    pathDelays.put(pathPrefix, delay);
     return this;
   }
 
@@ -201,10 +249,11 @@ final class StubVault implements AutoCloseable {
         released.await();
         return;
       }
-      TimeUnit.NANOSECONDS.sleep(delay.toNanos());
-      final var answer = answerFor(exchange.getRequestURI().getRawPath());
+      final var path = exchange.getRequestURI().getRawPath();
+      TimeUnit.NANOSECONDS.sleep(delayFor(path).toNanos());
+      final var answer = answerFor(path, exchange.getRequestHeaders().getFirst("X-Vault-Token"));
       final var bytes = answer.body().getBytes(StandardCharsets.UTF_8);
-      exchange.getResponseHeaders().add("Content-Type", "application/json");
+      exchange.getResponseHeaders().add("Content-Type", contentTypeFor(path));
       final var redirect = location;
       if (redirect != null) {
         exchange.getResponseHeaders().add("Location", redirect);
@@ -220,7 +269,23 @@ final class StubVault implements AutoCloseable {
     }
   }
 
-  private Answer answerFor(final String rawPath) {
+  private String contentTypeFor(final String rawPath) {
+    return contentTypes.entrySet().stream()
+        .filter(entry -> rawPath.startsWith(entry.getKey()))
+        .map(Map.Entry::getValue)
+        .findFirst()
+        .orElse("application/json");
+  }
+
+  private Duration delayFor(final String rawPath) {
+    return pathDelays.entrySet().stream()
+        .filter(delayed -> rawPath.startsWith(delayed.getKey()))
+        .map(Map.Entry::getValue)
+        .findFirst()
+        .orElse(delay);
+  }
+
+  private Answer answerFor(final String rawPath, final @Nullable String token) {
     final var next = queued.poll();
     if (next != null) {
       return next;
@@ -233,11 +298,27 @@ final class StubVault implements AutoCloseable {
         }
       }
     }
+    if (rawPath.startsWith("/v1/auth/token/lookup-self")) {
+      final var forLookup = token == null ? null : lookups.get(token);
+      if (forLookup != null) {
+        return forLookup;
+      }
+    }
+    // reads only: a token that is refused for its reads is still renewed or looked up by Vault
+    final var forToken =
+        token == null || rawPath.startsWith("/v1/auth/") ? null : tokens.get(token);
+    if (forToken != null) {
+      return forToken;
+    }
     return routes.entrySet().stream()
         .filter(route -> rawPath.startsWith(route.getKey()))
         .map(Map.Entry::getValue)
         .findFirst()
-        .orElseGet(() -> new Answer(status, body));
+        .orElseGet(
+            () ->
+                rawPath.startsWith("/v1/auth/token/lookup-self") && status == 200 && token != null
+                    ? new Answer(200, lookupBody(token))
+                    : new Answer(status, body));
   }
 
   private static InetSocketAddress loopback() {
