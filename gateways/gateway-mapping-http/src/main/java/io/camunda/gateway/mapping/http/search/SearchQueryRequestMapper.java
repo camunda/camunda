@@ -567,6 +567,18 @@ public final class SearchQueryRequestMapper {
   }
 
   public static Either<ProblemDetail, FlowNodeInstanceQuery> toElementInstanceQuery(
+      final io.camunda.gateway.protocol.model.simple.@Nullable ElementInstanceSearchQuery query) {
+    return toElementInstanceQuery(
+        query == null
+            ? null
+            : ElementInstanceSearchQuery.Builder.create()
+                .filter(SimpleSearchQueryMapper.toElementInstanceFilter(query.getFilter()))
+                .page(SimpleSearchQueryMapper.toPageRequest(query.getPage()))
+                .sort(query.getSort() == null ? List.of() : query.getSort())
+                .build());
+  }
+
+  public static Either<ProblemDetail, FlowNodeInstanceQuery> toElementInstanceQuery(
       final @Nullable ElementInstanceSearchQuery request) {
     if (request == null) {
       return Either.right(SearchQueryBuilders.flownodeInstanceSearchQuery().build());
@@ -1318,6 +1330,20 @@ public final class SearchQueryRequestMapper {
 
     return buildSearchQuery(
         filterResult, sortResult, pageResult, SearchQueryBuilders::deployedResourceSearchQuery);
+  }
+
+  public static Either<ProblemDetail, ElementInstanceWaitStateQuery>
+      toElementInstanceWaitStateQuery(
+          final io.camunda.gateway.protocol.model.simple.@Nullable ElementInstanceWaitStateQuery
+              query) {
+    return toElementInstanceWaitStateQuery(
+        query == null
+            ? null
+            : io.camunda.gateway.protocol.model.ElementInstanceWaitStateQuery.Builder.create()
+                .filter(SimpleSearchQueryMapper.toElementInstanceWaitStateFilter(query.getFilter()))
+                .page(SimpleSearchQueryMapper.toPageRequest(query.getPage()))
+                .sort(query.getSort() == null ? List.of() : query.getSort())
+                .build());
   }
 
   public static Either<ProblemDetail, ElementInstanceWaitStateQuery>
