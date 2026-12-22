@@ -165,9 +165,8 @@ final class IncrementalPlacementStrategy {
 
   /**
    * Whether intermediate placement may exceed broker capacity. {@link #ENFORCE} rejects any replica
-   * placement that would overflow a broker. {@link #ALLOW_OVERLOAD} is only used to build the
-   * greedy reference layout for balance scoring, which may exceed capacity and is never returned as
-   * a target.
+   * placement that would overflow a broker. {@link #ALLOW_OVERLOAD} permits temporary overloads for
+   * bounded repair and for the greedy balance reference, never in a returned target.
    */
   private enum CapacityPolicy {
     ENFORCE,
@@ -211,8 +210,11 @@ final class IncrementalPlacementStrategy {
     private PlanResult plan() {
       validateFeasibilityLowerBounds(desired);
       final var retained = WorkingState.retainExisting(current, desired);
+      final var addsTenant =
+          !current.tenantShares().keySet().containsAll(desired.tenantShares().keySet());
       final var canRepair =
           hasBrokerChanges
+              || addsTenant
               || !increasedShareTenants.isEmpty()
               || exceedsCapacity(retained.maxLoad(), desired.brokerCapacity());
       placeMissingReplicas(

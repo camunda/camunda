@@ -48,7 +48,7 @@ use this rule:
 
 |                Change                 |                                                                                              What can move?                                                                                              |
 |---------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Add a tenant                          | Only new replicas. Reject an addition that needs other replicas to move.                                                                                                                                 |
+| Add a tenant                          | Place new replicas first. Move existing replicas only to repair overloads if the new replicas do not fit.                                                                                                |
 | Remove a tenant or decrease its share | Leave other replicas in place if the remaining layout fits.                                                                                                                                              |
 | Increase a share                      | If it fits, move nothing. Otherwise try the affected tenants first. If stuck, discard that attempt and retry from the original layout with all tenants eligible, subject to the remaining search budget. |
 | Add or remove brokers                 | Rehome displaced replicas, repair overloads, then improve balance. Use as many brokers as there are replicas or brokers, whichever is smaller.                                                           |
@@ -68,8 +68,19 @@ flowchart TD
     H -->|Fits| G
     H -->|No plan| I[Report failure]
     D -->|Stuck without broker change| I
-    B -->|Tenant addition cannot fit| I
 ```
+
+### Example: making room for a new tenant
+
+Two brokers each reserve 4 of 10 units. A new tenant needs one replica of share 7. Neither broker
+has room, but moving one existing replica gives loads of 8 and 7. The planner considers the
+intermediate overload only in memory. If the new replica had share 6, it would fit without a move.
+
+The [bounded repair policy](adr/0003-811-bounded-repair-on-tenant-addition.md) differs from the
+[original no-movement policy](https://github.com/camunda/camunda/issues/71369).
+With unchanged brokers, an addition can trigger bounded repair, even alongside a share increase,
+but never optional balancing or full redistribution. If repair fails, the planner rejects the
+addition. The search budget limits candidate evaluations, not the number of copies.
 
 ### Example: why retry from the original layout?
 

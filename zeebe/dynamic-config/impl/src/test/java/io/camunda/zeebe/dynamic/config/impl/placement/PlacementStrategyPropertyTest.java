@@ -81,7 +81,7 @@ final class PlacementStrategyPropertyTest {
   }
 
   @Property
-  void shouldNeverMoveExistingReplicasOnTenantAdd(
+  void shouldPreserveExistingReplicasWhenNewTenantsFit(
       @ForAll("initialWorkloads") final PlacementWorkload initialWorkload,
       @ForAll("tenantChanges") final List<TenantSpec> addedTenants,
       @ForAll @IntRange(min = 1, max = 3) final int rf,

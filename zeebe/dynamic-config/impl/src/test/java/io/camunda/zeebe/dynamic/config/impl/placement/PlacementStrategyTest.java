@@ -142,7 +142,7 @@ final class PlacementStrategyTest {
   @Nested
   class TenantChanges {
     @Test
-    void shouldFailExplicitlyWithoutMovingExistingOnFragmentedTenantAdd() {
+    void shouldMakeRoomForNewTenantWithOneRepairMove() {
       // given — each broker has two spare units. Moving a replica would free four.
       final var current =
           zone(
@@ -157,6 +157,30 @@ final class PlacementStrategyTest {
               1,
               Map.of("existing", 2.0, "new", 3.0),
               partitionsOf(Map.of("existing", 6, "new", 1)));
+
+      // when
+      final var target = incremental.plan(current, desired);
+
+      // then — one new replica and one relocation
+      assertValidPlacement(target, desired);
+      assertThat(target.copiedReplicasFrom(current.placement())).isEqualTo(2);
+    }
+
+    @Test
+    void shouldRejectTenantAdditionWhenNoRepairMoveFits() {
+      // given — aggregate capacity is sufficient, but no two replicas fit together.
+      final var current =
+          zone(
+              Map.of("existing", 6.0),
+              broker(0, new PartitionId("existing", 1)),
+              broker(1, new PartitionId("existing", 2)));
+      final var desired =
+          new DesiredZone(
+              current.brokers(),
+              10L,
+              1,
+              Map.of("existing", 6.0, "new", 7.0),
+              partitionsOf(Map.of("existing", 2, "new", 1)));
 
       // when / then
       assertThatThrownBy(() -> incremental.plan(current, desired))
