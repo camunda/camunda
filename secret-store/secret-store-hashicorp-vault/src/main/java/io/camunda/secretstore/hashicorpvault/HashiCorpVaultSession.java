@@ -45,9 +45,10 @@ import org.slf4j.event.Level;
  * renewable is not looked at. If renewing fails, or its answer holds no TTL, the store signs in
  * again as above. Until that works the old client stays published, even if its token is dead; once
  * it works, the old token lives on until its TTL. A token that is not renewable is replaced by
- * signing in again at that point; one that never expires is left alone. Signing in again at the
- * maximum lifetime or after a revocation is camunda/camunda#71202. A token given with the token
- * method is never renewed: once it expires, calls with it fail.
+ * signing in again at that point; one that never expires is left alone. A renewal that answers a
+ * shorter TTL than the sign-in did was cut short by the token's maximum lifetime: the store then
+ * signs in again after about two thirds of what is left, as for a token that is not renewable. A
+ * token given with the token method is never renewed: once it expires, calls with it fail.
  *
  * <p>Every refused AppRole sign-in counts towards Vault's lockout of the role, which then refuses
  * the right secret_id too, on every node. So a refused secret_id is sent again only after 15
@@ -87,6 +88,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
   // only touched by the scheduler thread, which also renews the token
   private Duration retryDelay;
   private boolean notRenewableLogged;
+  private boolean cutShortLogged;
   private boolean signedInLogged;
   // not `failing`: that would log a failed sign-in after a renewal at DEBUG, and lose its WARN
   private boolean renewalFailed;
@@ -245,11 +247,17 @@ final class HashiCorpVaultSession implements AutoCloseable {
       return;
     }
     signedIn();
-    scheduleRenewal(signedIn, started);
+    scheduleRenewal(signedIn, signedIn.lease(), started);
   }
 
-  /** Nothing is scheduled for a token that never expires, which is also what a token method is. */
-  private void scheduleRenewal(final SignedIn signedIn, final long started) {
+  /**
+   * Nothing is scheduled for a token that never expires, which is also what a token method is.
+   *
+   * @param signedIn the token and the TTL it has left as Vault last said
+   * @param fullLease the TTL Vault gave at sign-in: a renewal that answers less was cut short by
+   *     the token's maximum lifetime
+   */
+  private void scheduleRenewal(final SignedIn signedIn, final long fullLease, final long started) {
     if (signedIn.lease() <= 0) {
       return;
     }
@@ -259,8 +267,21 @@ final class HashiCorpVaultSession implements AutoCloseable {
             minRetryDelay,
             ThreadLocalRandom.current().nextDouble(),
             Duration.ofNanos(System.nanoTime() - started));
+    if (signedIn.lease() < fullLease) {
+      if (!cutShortLogged) {
+        cutShortLogged = true;
+        LOG.info(
+            "HashiCorp Vault store for '{}': a renewal of its token answered a shorter TTL than the"
+                + " sign-in, so its maximum lifetime is near: it signs in again after about two thirds"
+                + " of the remaining {} seconds",
+            config.address(),
+            signedIn.lease());
+      }
+      schedule(this::attempt, wait);
+      return;
+    }
     if (signedIn.renewable()) {
-      schedule(() -> renew(signedIn.vault()), wait);
+      schedule(() -> renew(signedIn.vault(), fullLease), wait);
       return;
     }
     if (!notRenewableLogged) {
@@ -274,7 +295,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
     schedule(this::attempt, wait);
   }
 
-  private void renew(final Vault vault) {
+  private void renew(final Vault vault, final long fullLease) {
     if (closed) {
       return;
     }
@@ -299,7 +320,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
     }
     LOG.debug(
         "HashiCorp Vault store for '{}' renewed its token for {} seconds", config.address(), lease);
-    scheduleRenewal(new SignedIn(vault, lease, true), started);
+    scheduleRenewal(new SignedIn(vault, lease, true), fullLease, started);
   }
 
   private void scheduleRetry() {

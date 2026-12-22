@@ -894,6 +894,139 @@ final class HashiCorpVaultSessionTest {
   }
 
   @Test
+  void shouldSignInAgainWhenTheMaximumLifetimeCutsTheTtlShortAndNotRenewAgain() throws Exception {
+    // given: a TTL of 3 s at sign-in, a renewal that answers 1 s because the token's maximum
+    // lifetime is nearly over, then a new token; queued per path, as reads must not take them
+    try (final var vault = StubVault.http();
+        final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.DEBUG)) {
+      vault
+          .answeringNextFor(LOGIN, 200, auth("t1", 3, true))
+          .answeringNextFor(RENEW, 200, auth("t1", 1, true))
+          .answeringNextFor(LOGIN, 200, auth("t2", 3600, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+
+      // when
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        awaitSignedIn(session);
+
+        // then: the old token was renewed once and never again, and the new client carries t2
+        await().atMost(PATIENCE).until(() -> requestsTo(vault, LOGIN).size() == 2);
+        awaitServing(vault, session, "t2");
+        assertThat(requestsTo(vault, LOGIN)).hasSize(2);
+        assertThat(requestsTo(vault, RENEW)).hasSize(1);
+        assertThat(log.messagesAt(Level.INFO))
+            .anyMatch(m -> m.contains("answered a shorter TTL than the sign-in"))
+            .noneMatch(m -> m.contains("not renewable"));
+        assertThat(log.messagesAt(Level.WARN)).isEmpty();
+      }
+    }
+  }
+
+  @Test
+  void shouldKeepRenewingWhenARenewalAnswersALongerTtlThanTheSignIn() throws Exception {
+    // given: a TTL of 2 s at sign-in, and a renewal that answers 3 s, which is no cut-short
+    try (final var vault = StubVault.http()) {
+      vault
+          .answeringNextWith(200, auth("t1", 2, true))
+          .answeringNextWith(200, auth("t1", 3, true))
+          .answeringNextWith(200, auth("t1", 3600, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+
+      // when
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        awaitSignedIn(session);
+
+        // then: renewed twice, and not signed in again
+        await()
+            .atMost(PATIENCE)
+            .untilAsserted(() -> assertThat(requestsTo(vault, RENEW)).hasSize(2));
+        assertThat(requestsTo(vault, LOGIN)).hasSize(1);
+      }
+    }
+  }
+
+  @Test
+  void shouldSignInAgainWithKubernetesWhenTheMaximumLifetimeCutsTheTtlShort() throws Exception {
+    // given
+    final var jwt = Files.writeString(tempDir.resolve("jwt"), "the-jwt");
+    try (final var vault = StubVault.http()) {
+      vault
+          .answeringNextFor("/v1/auth/kubernetes/login", 200, auth("t1", 3, true))
+          .answeringNextFor(RENEW, 200, auth("t1", 1, true))
+          .answeringNextFor("/v1/auth/kubernetes/login", 200, auth("t2", 3600, true));
+      final var config = TestConfig.at(vault.address("http")).kubernetes("r");
+      config.jwtPath = jwt.toString();
+
+      // when
+      try (final var session = started(config, Map.of())) {
+        awaitSignedIn(session);
+
+        // then
+        await()
+            .atMost(PATIENCE)
+            .until(() -> requestsTo(vault, "/v1/auth/kubernetes/login").size() == 2);
+        awaitServing(vault, session, "t2");
+      }
+    }
+  }
+
+  @Test
+  void
+      shouldKeepTheOldClientWhenSigningInAfterTheMaximumLifetimeIsRefusedAndNotSendThatSecretIdAgain()
+          throws Exception {
+    // given: the second sign-in, the one the cut-short TTL asks for, is refused
+    try (final var vault = StubVault.http();
+        final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.DEBUG)) {
+      vault
+          .answeringNextWith(200, auth("t1", 3, true))
+          .answeringNextWith(200, auth("t1", 1, true))
+          .answeringNextWith(403, "{\"errors\":[\"denied\"]}");
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+
+      // when
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        awaitSignedIn(session);
+        final var first = session.client();
+        await().atMost(PATIENCE).until(() -> requestsTo(vault, LOGIN).size() == 2);
+
+        // then: the refused secret_id is held back, so no third sign-in, and the old client stays
+        await()
+            .during(Duration.ofMillis(800))
+            .atMost(PATIENCE)
+            .untilAsserted(
+                () -> {
+                  assertThat(requestsTo(vault, LOGIN)).hasSize(2);
+                  assertThat(session.client()).isSameAs(first);
+                });
+        assertThat(log.messagesAt(Level.WARN)).singleElement().asString().contains("HTTP 403");
+      }
+    }
+  }
+
+  @Test
+  void shouldKeepTheOldClientAndRetryWhenSigningInAfterTheMaximumLifetimeFails() throws Exception {
+    // given: the sign-in the cut-short TTL asks for gets a 503 twice, then works
+    try (final var vault = StubVault.http()) {
+      vault
+          .answeringNextFor(LOGIN, 200, auth("t1", 3, true))
+          .answeringNextFor(RENEW, 200, auth("t1", 1, true))
+          .answeringNextFor(LOGIN, 503, "{}")
+          .answeringNextFor(LOGIN, 503, "{}")
+          .answeringNextFor(LOGIN, 200, auth("t2", 3600, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+
+      // when
+      try (final var session = started(config, Map.of("SECRET", "s"))) {
+        awaitSignedIn(session);
+
+        // then: the old client stays until the new sign-in works
+        await().atMost(PATIENCE).until(() -> requestsTo(vault, LOGIN).size() == 4);
+        awaitServing(vault, session, "t2");
+      }
+    }
+  }
+
+  @Test
   void shouldLeaveATokenThatNeverExpiresAlone() throws Exception {
     // given: a lease of 0 means no expiry, whether Vault calls it renewable or not
     try (final var vault = StubVault.http().answering(LOGIN, 200, auth("t1", 0, true))) {
@@ -1032,6 +1165,18 @@ final class HashiCorpVaultSessionTest {
     config.tokenFile = null;
     config.tokenEnv = "TOKEN";
     return config;
+  }
+
+  /** Waits until reads go out with {@code token}, without relying on which client came first. */
+  private static void awaitServing(
+      final StubVault vault, final Running session, final String token) {
+    await()
+        .atMost(PATIENCE)
+        .untilAsserted(
+            () -> {
+              session.client().logical().read("secret/a");
+              assertThat(vault.requests().getLast().header(TOKEN_HEADER)).containsExactly(token);
+            });
   }
 
   /** Waits until signed in: the client is unavailable until then, which is not an assertion. */
