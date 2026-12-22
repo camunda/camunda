@@ -174,6 +174,13 @@ public class GroupRepositoryOS implements GroupRepository {
   }
 
   @Override
+  public List<String> getMemberIds(final String groupId, final EntityType memberType) {
+    return searchAll(and(membersOf(groupId), term(MEMBER_TYPE, memberType.name()))).stream()
+        .map(document -> GroupMemberDto.fromDocument(document).memberId())
+        .toList();
+  }
+
+  @Override
   public List<GroupMemberDto> getMembersIfExists(final String groupId) {
     final Query query =
         Query.of(q -> q.hasParent(h -> h.parentType(JOIN_PARENT).query(term(GROUP_ID, groupId))));

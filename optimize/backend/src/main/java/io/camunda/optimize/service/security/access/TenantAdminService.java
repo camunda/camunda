@@ -88,10 +88,7 @@ public class TenantAdminService {
   /** The ids of all the tenant's members of the type, to read them in full from their own index. */
   public List<String> getMemberIds(final String tenantId, final EntityType memberType) {
     getTenant(tenantId);
-    return tenantRepository.getMembers(tenantId).stream()
-        .filter(member -> member.memberType() == memberType)
-        .map(TenantMemberDto::memberId)
-        .toList();
+    return tenantRepository.getMemberIds(tenantId, memberType);
   }
 
   public void addMember(final String tenantId, final EntityType memberType, final String memberId) {

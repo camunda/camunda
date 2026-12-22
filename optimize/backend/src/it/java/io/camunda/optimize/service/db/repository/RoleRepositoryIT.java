@@ -334,4 +334,21 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   private static String uniqueId(final String prefix) {
     return prefix + "-" + UUID.randomUUID();
   }
+
+  @Test
+  void shouldReturnOnlyTheIdsOfTheMembersOfOneType() {
+    // given
+    final String roleId = uniqueId("role");
+    final String userId = uniqueId("user");
+    roleRepository.insertIfAbsent(new RoleDto(roleId, "Analysts", null));
+    roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, userId));
+    roleRepository.addMember(
+        roleId, new RoleMemberDto(EntityType.MAPPING_RULE, uniqueId("mapping-rule")));
+
+    // when
+    final List<String> userIds = roleRepository.getMemberIds(roleId, EntityType.USER);
+
+    // then
+    assertThat(userIds).containsExactly(userId);
+  }
 }

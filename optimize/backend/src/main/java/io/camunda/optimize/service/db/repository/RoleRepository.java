@@ -60,6 +60,9 @@ public interface RoleRepository {
 
   List<RoleMemberDto> getMembers(String roleId);
 
+  /** The ids of all the role's members of the type. */
+  List<String> getMemberIds(String roleId, EntityType memberType);
+
   /** One page of the members of the role with this type, ordered by member id. */
   SearchQueryResult<RoleMemberDto> searchMembers(
       String roleId, EntityType memberType, SearchQueryPage page);

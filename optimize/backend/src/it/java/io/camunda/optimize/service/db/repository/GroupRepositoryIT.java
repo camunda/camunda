@@ -350,4 +350,21 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   private static String uniqueId(final String prefix) {
     return prefix + "-" + UUID.randomUUID();
   }
+
+  @Test
+  void shouldReturnOnlyTheIdsOfTheMembersOfOneType() {
+    // given
+    final String groupId = uniqueId("group");
+    final String userId = uniqueId("user");
+    groupRepository.insertIfAbsent(new GroupDto(groupId, "Analysts", null));
+    groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, userId));
+    groupRepository.addMember(
+        groupId, new GroupMemberDto(EntityType.MAPPING_RULE, uniqueId("mapping-rule")));
+
+    // when
+    final List<String> userIds = groupRepository.getMemberIds(groupId, EntityType.USER);
+
+    // then
+    assertThat(userIds).containsExactly(userId);
+  }
 }

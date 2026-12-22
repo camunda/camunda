@@ -360,4 +360,21 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   private static String uniqueId(final String prefix) {
     return prefix + "-" + UUID.randomUUID();
   }
+
+  @Test
+  void shouldReturnOnlyTheIdsOfTheMembersOfOneType() {
+    // given
+    final String tenantId = uniqueId("tenant");
+    final String userId = uniqueId("user");
+    tenantRepository.insertIfAbsent(new TenantDto(tenantId, "Analysts", "Can open Optimize"));
+    tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, userId));
+    tenantRepository.addMember(
+        tenantId, new TenantMemberDto(EntityType.MAPPING_RULE, uniqueId("mapping-rule")));
+
+    // when
+    final List<String> userIds = tenantRepository.getMemberIds(tenantId, EntityType.USER);
+
+    // then
+    assertThat(userIds).containsExactly(userId);
+  }
 }

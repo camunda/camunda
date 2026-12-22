@@ -55,6 +55,9 @@ public interface TenantRepository {
 
   List<TenantMemberDto> getMembers(String tenantId);
 
+  /** The ids of all the tenant's members of the type. */
+  List<String> getMemberIds(String tenantId, EntityType memberType);
+
   /** One page of the members of the tenant with this type, ordered by member id. */
   SearchQueryResult<TenantMemberDto> searchMembers(
       String tenantId, EntityType memberType, SearchQueryPage page);

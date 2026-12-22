@@ -115,10 +115,7 @@ public class RoleAdminService {
   /** The ids of all the role's members of the type, to read them in full from their own index. */
   public List<String> getMemberIds(final String roleId, final EntityType memberType) {
     getRole(roleId);
-    return roleRepository.getMembers(roleId).stream()
-        .filter(member -> member.memberType() == memberType)
-        .map(RoleMemberDto::memberId)
-        .toList();
+    return roleRepository.getMemberIds(roleId, memberType);
   }
 
   public void addMember(final String roleId, final EntityType memberType, final String memberId) {

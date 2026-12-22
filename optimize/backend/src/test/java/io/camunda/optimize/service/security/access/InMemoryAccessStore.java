@@ -106,6 +106,14 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public List<String> getMemberIds(final String roleId, final EntityType memberType) {
+      return getMembers(roleId).stream()
+          .filter(member -> member.memberType() == memberType)
+          .map(RoleMemberDto::memberId)
+          .toList();
+    }
+
+    @Override
     public SearchQueryResult<RoleMemberDto> searchMembers(
         final String roleId, final EntityType memberType, final SearchQueryPage page) {
       final List<RoleMemberDto> sorted =
@@ -213,6 +221,14 @@ final class InMemoryAccessStore {
     @Override
     public List<GroupMemberDto> getMembers(final String groupId) {
       return List.copyOf(members.getOrDefault(groupId, List.of()));
+    }
+
+    @Override
+    public List<String> getMemberIds(final String groupId, final EntityType memberType) {
+      return getMembers(groupId).stream()
+          .filter(member -> member.memberType() == memberType)
+          .map(GroupMemberDto::memberId)
+          .toList();
     }
 
     @Override
@@ -328,6 +344,14 @@ final class InMemoryAccessStore {
     @Override
     public List<TenantMemberDto> getMembers(final String tenantId) {
       return List.copyOf(members.getOrDefault(tenantId, List.of()));
+    }
+
+    @Override
+    public List<String> getMemberIds(final String tenantId, final EntityType memberType) {
+      return getMembers(tenantId).stream()
+          .filter(member -> member.memberType() == memberType)
+          .map(TenantMemberDto::memberId)
+          .toList();
     }
 
     @Override

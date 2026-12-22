@@ -57,6 +57,9 @@ public interface GroupRepository {
 
   List<GroupMemberDto> getMembers(String groupId);
 
+  /** The ids of all the group's members of the type. */
+  List<String> getMemberIds(String groupId, EntityType memberType);
+
   /** One page of the members of the group with this type, ordered by member id. */
   SearchQueryResult<GroupMemberDto> searchMembers(
       String groupId, EntityType memberType, SearchQueryPage page);
