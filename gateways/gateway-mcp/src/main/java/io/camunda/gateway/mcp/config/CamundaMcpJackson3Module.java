@@ -14,10 +14,7 @@ import io.camunda.gateway.mcp.model.McpProcessInstanceCreationInstruction;
 import io.camunda.gateway.mcp.model.McpProcessInstanceFilter;
 import io.camunda.gateway.mcp.model.McpUserTaskAssignmentRequest;
 import io.camunda.gateway.mcp.model.McpUserTaskFilter;
-import io.camunda.gateway.mcp.model.McpUserTaskResult;
-import io.camunda.gateway.mcp.model.McpUserTaskSearchQuery;
 import io.camunda.gateway.mcp.model.McpVariableFilter;
-import io.camunda.gateway.protocol.model.UserTaskResult;
 import io.camunda.gateway.protocol.model.simple.ElementInstanceFilter;
 import io.camunda.gateway.protocol.model.simple.IncidentFilter;
 import io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilter;
@@ -25,7 +22,6 @@ import io.camunda.gateway.protocol.model.simple.ProcessInstanceCreationInstructi
 import io.camunda.gateway.protocol.model.simple.ProcessInstanceFilter;
 import io.camunda.gateway.protocol.model.simple.UserTaskAssignmentRequest;
 import io.camunda.gateway.protocol.model.simple.UserTaskFilter;
-import io.camunda.gateway.protocol.model.simple.UserTaskSearchQuery;
 import io.camunda.gateway.protocol.model.simple.VariableFilter;
 import tools.jackson.databind.module.SimpleModule;
 
@@ -52,8 +48,6 @@ public class CamundaMcpJackson3Module extends SimpleModule {
     setMixInAnnotation(ProcessInstanceFilter.class, McpProcessInstanceFilter.class);
     setMixInAnnotation(UserTaskAssignmentRequest.class, McpUserTaskAssignmentRequest.class);
     setMixInAnnotation(UserTaskFilter.class, McpUserTaskFilter.class);
-    setMixInAnnotation(UserTaskSearchQuery.class, McpUserTaskSearchQuery.class);
-    setMixInAnnotation(UserTaskResult.class, McpUserTaskResult.class);
     setMixInAnnotation(VariableFilter.class, McpVariableFilter.class);
   }
 }

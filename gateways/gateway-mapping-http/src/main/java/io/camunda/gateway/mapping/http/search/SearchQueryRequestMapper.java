@@ -619,6 +619,7 @@ public final class SearchQueryRequestMapper {
                 .filter(SimpleSearchQueryMapper.toUserTaskFilter(query.getFilter()))
                 .page(SimpleSearchQueryMapper.toPageRequest(query.getPage()))
                 .sort(query.getSort() == null ? List.of() : query.getSort())
+                .includeVariables(query.getIncludeVariables())
                 .build());
   }
 

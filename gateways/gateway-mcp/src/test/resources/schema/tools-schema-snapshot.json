@@ -1054,7 +1054,7 @@
     {
       "name": "getUserTask",
       "title": "getUserTask",
-      "description": "Get user task by key. Note: Results are eventually consistent and may not immediately reflect recent changes.",
+      "description": "Get user task by key. The `variables` list is always empty: use `searchUserTasks` with `includeVariables`, or `searchUserTaskVariables`. Note: Results are eventually consistent and may not immediately reflect recent changes.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1159,7 +1159,7 @@
     {
       "name": "searchUserTasks",
       "title": "searchUserTasks",
-      "description": "Search for user tasks. Variable values in filters need to be in serialized JSON format. Example string value: `\\\"myValue\\\"`. Example nested JSON value: `{\\\"myVar\\\":\\\"myValue\\\"}`. Note: Results are eventually consistent and may not immediately reflect recent changes.",
+      "description": "Search for user tasks. Name variables in `includeVariables` to return them with each user task in `variables`. Each value is a preview: when `isTruncated` is true the value is cut and is not valid JSON; to get the full value, call `searchUserTaskVariables` with the `userTaskKey`, a `name` filter and `truncateValues` false. The variable value is returned in serialized JSON format. Variable values in filters need to be in serialized JSON format. Example string value: `\\\"myValue\\\"`. Example nested JSON value: `{\\\"myVar\\\":\\\"myValue\\\"}`. Note: Results are eventually consistent and may not immediately reflect recent changes.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1342,6 +1342,13 @@
               }
             },
             "description": "The user task search filters."
+          },
+          "includeVariables": {
+            "description": "The names of the variables to return with each user task. It never filters user tasks: every user task that matches the filter is returned, each with the named variables it has, so a user task that has only some or none of them is still returned. An empty array returns an empty `variables` array for every user task. A name repeated in the array still counts toward the limit, and its variable is returned once.  The request is rejected with a 400 `INVALID_ARGUMENT` if it names more than 10 variables or if `page.limit` is greater than 100. An empty array is not limited.  Keep the values of the named variables small. The cost of a request grows with the size of its page: user tasks × variables × characters per value. Naming short, known variables (ids, statuses, amounts) keeps the search fast and does not affect other requests served by the cluster; long values make each request heavier, and many of them at the same time slow down every other search. ",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "page": {
             "type": "object",
