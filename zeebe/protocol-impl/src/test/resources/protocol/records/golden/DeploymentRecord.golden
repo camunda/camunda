@@ -64,8 +64,6 @@ public final class DeploymentRecord extends UnifiedRecordValue implements Deploy
 
   private final LongProperty deploymentKeyProp = new LongProperty("deploymentKey", -1);
 
-  private final LongProperty reconstructionKeyProp = new LongProperty("reconstructionKey", -1);
-
   public DeploymentRecord() {
     super(9);
     declareProperty(resourcesProp)
@@ -212,19 +210,6 @@ public final class DeploymentRecord extends UnifiedRecordValue implements Deploy
 
   public DeploymentRecord setDeploymentKey(final long deploymentKey) {
     deploymentKeyProp.setValue(deploymentKey);
-    return this;
-  }
-
-  /**
-   * @return the last key whose Deployment was reconstructed
-   */
-  @JsonIgnore
-  public long getReconstructionKey() {
-    return reconstructionKeyProp.getValue();
-  }
-
-  public DeploymentRecord setReconstructionKey(final long deploymentKey) {
-    reconstructionKeyProp.setValue(deploymentKey);
     return this;
   }
 

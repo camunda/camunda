@@ -478,7 +478,7 @@ final class JsonSerializableToJsonTest {
                   .setDeploymentKey(deploymentKey)
                   .setDuplicate(true)
                   .setVersionTag(versionTag);
-              record.setTenantId("tenant-23").setReconstructionKey(123);
+              record.setTenantId("tenant-23");
               return record;
             },
         """
