@@ -12,6 +12,7 @@ import io.camunda.zeebe.util.VersionUtil;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -241,6 +242,43 @@ public final class ClusterBehavior {
       }
     }
     return true;
+  }
+
+  /**
+   * The ordinals of {@code enabled} that {@code supported} lacks, in ascending order, at most
+   * {@code limit} of them. With a positive limit, it is empty exactly when {@link #isSuperset
+   * isSuperset(supported, enabled)} is {@code true}. Like {@link #isSuperset}, it ignores the
+   * behavior versions, and counts ordinals that the catalog of this binary does not list.
+   *
+   * <p>The limit keeps the result small when {@code enabled} is not a set that a binary wrote, for
+   * example a damaged view: it can stand for up to 2<sup>31</sup> ordinals, but takes a few bytes.
+   *
+   * <p>Examples, with each set written as its ordinals:
+   *
+   * <pre>
+   * missing({0, 1, 2, 5}, {0, 2}, 10)  == []      // every enabled ordinal is supported
+   * missing({0, 1, 2}, {0, 3, 7}, 10)  == [3, 7]  // 3 and 7 are enabled but not supported
+   * missing({0, 1, 2}, {0, 3, 7}, 1)   == [3]     // only the first one, because of the limit
+   * missing({}, {0, 1}, 10)            == [0, 1]  // the empty set lacks every enabled ordinal
+   * </pre>
+   *
+   * @param supported the set that should contain the other one, for example the capabilities that
+   *     this binary supports
+   * @param enabled the set to look for in {@code supported}, for example the capabilities that the
+   *     cluster has enabled
+   * @param limit the most ordinals to return; must not be negative
+   * @return the first {@code limit} ordinals of {@code enabled} that are not in {@code supported}
+   */
+  public static int[] missing(
+      final ClusterBehavior supported, final ClusterBehavior enabled, final int limit) {
+    // every ordinal below the first unsupported one is in the supported set
+    return IntStream.rangeClosed(
+            supported.firstUnsupportedCapability, enabled.lastSupportedCapability)
+        .filter(
+            ordinal ->
+                enabled.isCapabilityEnabled(ordinal) && !supported.isCapabilityEnabled(ordinal))
+        .limit(limit)
+        .toArray();
   }
 
   /**
