@@ -493,6 +493,8 @@ class AgentRunEnrichmentIT extends AbstractBrokerlessZeebeCCSMIT {
 
   private long seedCompletedRun() {
     final long runKey = nextKey();
+    // runKey + 1 is the key of the run's element instance, so no other key may take it
+    nextKey();
     seedAgentRecord(runKey, AgentInstanceIntent.CREATED, AgentInstanceStatus.INITIALIZING);
     seedAgentRecord(runKey, AgentInstanceIntent.COMPLETED, AgentInstanceStatus.COMPLETED);
     return runKey;
