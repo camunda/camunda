@@ -397,8 +397,8 @@ final class ReplicationAwaiterTest {
 
   @Test
   void shouldTimeOutWhenObjectsStayPending() {
-    // given
-    final var awaiter = awaiter(Duration.ofMillis(100));
+    // given a deadline that leaves enough time to see that "a" is replicated
+    final var awaiter = awaiter(Duration.ofSeconds(1));
     reportStatuses("a", ReplicationStatus.COMPLETED);
     reportStatuses("b", ReplicationStatus.PENDING);
 
