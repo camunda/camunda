@@ -96,9 +96,22 @@ describe('UserTypeahead service', () => {
       const users = [{id: 'USER:1', identity: identities[0]!}];
       const result = getItems(false, 'John', identities, [], users, [], false);
       expect(result).toEqual([
-        {id: 'John', label: 'John'},
+        {id: 'USER:John', label: 'John', subText: null},
         {id: 'USER:2', label: 'Jane Smith', subText: 'jane@example.com'},
       ]);
+    });
+
+    it('should not offer the typed value again once it is added', () => {
+      const users = [{id: 'USER:a', identity: {id: 'a', name: 'a'}}];
+      const selected = [{id: 'USER:a', label: 'a', subText: null}];
+      const result = getItems(false, 'a', [], selected, users, [], false);
+      expect(result).toEqual(selected);
+    });
+
+    it('should still offer a typed value that is already a collection member', () => {
+      const collectionUsers = [{id: 'USER:sara', identity: {id: 'sara', name: 'sara'}}];
+      const result = getItems(false, 'sara', [], [], [], collectionUsers, false);
+      expect(result).toEqual([{id: 'USER:sara', label: 'sara', subText: null}]);
     });
   });
 
@@ -110,6 +123,20 @@ describe('UserTypeahead service', () => {
         id: 'USER:1',
         label: 'John Doe',
         subText: 'john@example.com',
+      });
+    });
+
+    it('should show an entered email only once', () => {
+      const identity = {
+        id: 'jane@example.com',
+        name: 'jane@example.com',
+        email: 'jane@example.com',
+      };
+      const result = identityToItem(identity);
+      expect(result).toEqual({
+        id: 'USER:jane@example.com',
+        label: 'jane@example.com',
+        subText: null,
       });
     });
   });
@@ -127,7 +154,7 @@ describe('UserTypeahead service', () => {
 
     it('should return null if the selected identity does not exist', () => {
       const result = getSelectedIdentity('USER:3', [], [], []);
-      expect(result).toEqual({id: 'USER:3'});
+      expect(result).toEqual({id: '3'});
     });
 
     it('should return null if id is null', () => {
