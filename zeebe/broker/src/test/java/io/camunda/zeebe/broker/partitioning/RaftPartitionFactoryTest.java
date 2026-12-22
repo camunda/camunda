@@ -8,14 +8,20 @@
 package io.camunda.zeebe.broker.partitioning;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.partition.RaftPartition;
+import io.atomix.raft.storage.log.CoalescedFlusher;
+import io.atomix.raft.storage.log.DelayedFlusher;
+import io.atomix.raft.storage.log.RaftLogFlusher;
+import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.broker.partitioning.startup.RaftPartitionFactory;
 import io.camunda.zeebe.broker.partitioning.startup.RaftPartitionFactory.PartitionSettings;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
+import io.camunda.zeebe.broker.system.configuration.RaftCfg.FlushConfig;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
@@ -31,6 +37,33 @@ import org.springframework.util.unit.DataSize;
 
 public final class RaftPartitionFactoryTest {
   @AutoClose MeterRegistry meterRegistry = new SimpleMeterRegistry();
+
+  @Test
+  void shouldCoalesceDurableFlushesByDefault() {
+    assertFlusher(new BrokerCfg(), CoalescedFlusher.class);
+  }
+
+  @Test
+  void shouldPreserveDelayedFlushes() {
+    final var cfg = new BrokerCfg();
+    cfg.getCluster().getRaft().setFlush(new FlushConfig(true, Duration.ofSeconds(1)));
+    assertFlusher(cfg, DelayedFlusher.class);
+  }
+
+  @Test
+  void shouldPreserveDisabledFlushes() {
+    final var cfg = new BrokerCfg();
+    cfg.getCluster().getRaft().setFlush(new FlushConfig(false, Duration.ZERO));
+    assertFlusher(cfg, RaftLogFlusher.NoopFlusher.class);
+  }
+
+  private void assertFlusher(final BrokerCfg cfg, final Class<? extends RaftLogFlusher> type) {
+    final var storage = buildRaftPartition(cfg).getPartitionConfig().getStorageConfig();
+    try (final var flusher =
+        storage.flusherFactory().createFlusher(() -> mock(ThreadContext.class))) {
+      assertThat(flusher).isInstanceOf(type);
+    }
+  }
 
   @Test
   void shouldSetElectionTimeout() {

@@ -274,8 +274,8 @@ final class LeaderAppender {
 
   /** Updates the match index when a response is received. */
   private void updateMatchIndex(final RaftMemberContext member, final AppendResponse response) {
-    // If the replica returned a valid match index then update the existing match index.
-    member.setMatchIndex(response.lastLogIndex());
+    // A later append can be acknowledged before the callback for an earlier flush runs.
+    member.setMatchIndex(Math.max(member.getMatchIndex(), response.lastLogIndex()));
     completeReplicationWaits(member);
     observeRemainingMemberEntries(member);
   }
