@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.response.DocumentReferenceResponse;
 import io.camunda.qa.util.cluster.TestCamundaApplication;
 import io.camunda.qa.util.multidb.MultiDbConfigurator;
@@ -198,6 +199,26 @@ final class DocumentStoreS3CompatibleIT {
     assertThatThrownBy(
             () -> s3AdminClient.headObject(b -> b.bucket(bucketName).key(ref.getDocumentId())))
         .isInstanceOf(NoSuchKeyException.class);
+  }
+
+  @Test
+  void shouldReturnNotFoundWhenDeletingUnknownDocument() {
+    // given
+    startCamundaWith(null);
+    final var documentId = "unknown-" + UUID.randomUUID();
+
+    // when
+    final var exception =
+        (ProblemException)
+            assertThatThrownBy(
+                    () -> camundaClient.newDeleteDocumentCommand(documentId).send().join())
+                .isInstanceOf(ProblemException.class)
+                .actual();
+
+    // then
+    assertThat(exception.details().getStatus()).isEqualTo(404);
+    assertThat(exception.details().getDetail())
+        .isEqualTo("Document with id '%s' not found".formatted(documentId));
   }
 
   private DocumentReferenceResponse uploadDocument(final byte[] payload) {
