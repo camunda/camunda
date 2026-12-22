@@ -486,6 +486,38 @@ final class RaftReadLeaderConfigurationTest {
   }
 
   @Test
+  void shouldNotRelayTheAnswerOfALeaderThatAForcedConfigurationRetainedAsPassive() {
+    // given five voters, two of which force a configuration that keeps the leader only as a passive
+    // member, and the leader misses the request while it still reaches the other two and so a
+    // quorum of its old members
+    final var cluster = startCluster(true, ID1, ID2, ID3, ID4, ID5);
+    final var leader = awaitLeader(cluster);
+    final var caller = followersOf(cluster, leader).get(0);
+    final var kept = followersOf(cluster, leader).get(1);
+    caller.disallowCampaigning().join();
+    kept.disallowCampaigning().join();
+    final var members =
+        List.of(
+            member(idOf(caller), Type.ACTIVE, 0L),
+            member(idOf(kept), Type.ACTIVE, 0L),
+            member(idOf(leader), Type.PASSIVE, 0L));
+    // the leader misses the force request
+    protocols.get(idOf(caller)).disconnect(idOf(leader));
+    caller.forceConfigure(members, List.of(), 3L).orTimeout(30, TimeUnit.SECONDS).join();
+    protocols.get(idOf(caller)).reconnect(idOf(leader));
+    assertThat(leader.isLeader()).isTrue();
+
+    // when one of them reads the configuration of the leader through the other
+    final var read = kept.readLeaderConfiguration(idOf(caller));
+
+    // then it does not get the stale configuration of a leader that is no voter of the forced one
+    assertThat(read)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(RaftException.NoLeader.class);
+  }
+
+  @Test
   void shouldNotAnswerAReadWhoseConfigurationChangedBeforeAQuorumConfirmedIt() {
     // given a leader that waits for the answers of its followers to confirm a read
     final var cluster = startCluster(true, ID1, ID2, ID3);
