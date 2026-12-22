@@ -184,10 +184,6 @@ final class PlacementSupport {
     return loads.isEmpty() ? 0.0 : Collections.max(loads.values());
   }
 
-  static int nonEmptyBrokerCount(final Map<MemberId, Double> loads) {
-    return (int) loads.values().stream().filter(load -> load > 0.0).count();
-  }
-
   static int requiredPopulatedBrokers(final DesiredZone desired) {
     final var totalReplicas =
         (long) desired.partitions().size() * (long) desired.replicationFactor();

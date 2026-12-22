@@ -325,6 +325,28 @@ final class PlacementStrategyTest {
     }
 
     @Test
+    void shouldCoverThreeBrokersDespiteRoundingAfterReplicaTrimming() {
+      // given — removing three shares of 0.1 leaves a positive residual load on broker 1.
+      final var first = new PartitionId("tenant", 1);
+      final var second = new PartitionId("tenant", 2);
+      final var third = new PartitionId("tenant", 3);
+      final var current =
+          zone(
+              Map.of("tenant", 0.1),
+              broker(0, first, second),
+              broker(1, first, second, third),
+              broker(2, third));
+      final var desired = resize(current, 4, 10, 1);
+
+      // when
+      final var target = incremental.plan(current, desired);
+
+      // then
+      assertValidPlacement(target, desired);
+      PlacementInvariants.assertCovered(target, desired);
+    }
+
+    @Test
     void shouldNeverTradeEmptyBrokersOnSparseScaleOut() {
       // given — redistributing two replicas across four brokers cannot improve coverage.
       final var current =

@@ -151,9 +151,9 @@ final class IncrementalPlacementStrategy {
     }
 
     boolean isSatisfiedBy(final WorkingState state) {
-      return hasCoverage(state)
-          && state.peakUtilizationPct(capacity) <= maxPeakPct
-          && state.utilizationVariancePctSq(capacity) <= maxVariancePctSq;
+      return state.peakUtilizationPct(capacity) <= maxPeakPct
+          && state.utilizationVariancePctSq(capacity) <= maxVariancePctSq
+          && hasCoverage(state);
     }
   }
 
@@ -578,8 +578,8 @@ final class IncrementalPlacementStrategy {
       return PlacementSupport.maxLoad(loads);
     }
 
-    private int nonEmptyBrokerCount() {
-      return PlacementSupport.nonEmptyBrokerCount(loads);
+    private long nonEmptyBrokerCount() {
+      return layout.values().stream().flatMap(Set::stream).distinct().count();
     }
 
     private double peakUtilizationPct(final double brokerCapacity) {
