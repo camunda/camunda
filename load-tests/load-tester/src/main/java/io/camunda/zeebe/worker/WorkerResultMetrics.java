@@ -14,7 +14,7 @@ import io.camunda.zeebe.metrics.WorkerMetricsDoc.WorkerMetricKeyNames;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.util.Collection;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Counts the results of the requests sent by the worker by outcome and error type. */
 final class WorkerResultMetrics {
@@ -23,21 +23,15 @@ final class WorkerResultMetrics {
   private final String jobType;
   private final Counter publicationSuccess;
   private final Counter completionSuccess;
-  private final Counter trackingDropped;
+  private final AtomicInteger pendingCompletions = new AtomicInteger();
 
-  WorkerResultMetrics(
-      final MeterRegistry registry, final String jobType, final Collection<?> pendingCompletions) {
+  WorkerResultMetrics(final MeterRegistry registry, final String jobType) {
     this.registry = registry;
     this.jobType = jobType;
-    trackingDropped =
-        Counter.builder(WorkerMetricsDoc.JOB_COMPLETION_TRACKING_DROPPED.getName())
-            .description(WorkerMetricsDoc.JOB_COMPLETION_TRACKING_DROPPED.getDescription())
-            .tag(WorkerMetricKeyNames.JOB_TYPE.asString(), jobType)
-            .register(registry);
     Gauge.builder(
             WorkerMetricsDoc.JOB_COMPLETIONS_PENDING.getName(),
             pendingCompletions,
-            Collection::size)
+            AtomicInteger::get)
         .description(WorkerMetricsDoc.JOB_COMPLETIONS_PENDING.getDescription())
         .tag(WorkerMetricKeyNames.JOB_TYPE.asString(), jobType)
         .register(registry);
@@ -53,17 +47,27 @@ final class WorkerResultMetrics {
     counter(WorkerMetricsDoc.MESSAGE_PUBLICATIONS, "failure", ErrorType.of(error)).increment();
   }
 
-  void recordJobCompletion() {
-    completionSuccess.increment();
+  /**
+   * Marks a sent job completion request as pending. Call before registering the callback, since the
+   * future may already be complete.
+   */
+  void recordJobCompletionSent() {
+    pendingCompletions.incrementAndGet();
   }
 
+  /**
+   * Removes one pending request and records its outcome. Call exactly once per {@link
+   * #recordJobCompletionSent()} when the request's future completes.
+   *
+   * @param error the cause of failure, or {@code null} on success
+   */
   void recordJobCompletion(final Throwable error) {
-    counter(WorkerMetricsDoc.JOB_COMPLETIONS, "failure", ErrorType.of(error)).increment();
-  }
-
-  /** Counts a completion whose result will never be recorded because the queue was full. */
-  void recordTrackingDropped() {
-    trackingDropped.increment();
+    pendingCompletions.decrementAndGet();
+    if (error == null) {
+      completionSuccess.increment();
+    } else {
+      counter(WorkerMetricsDoc.JOB_COMPLETIONS, "failure", ErrorType.of(error)).increment();
+    }
   }
 
   private Counter successCounter(final WorkerMetricsDoc doc) {

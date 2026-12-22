@@ -52,20 +52,6 @@ class WorkerMetricsDocTest {
   }
 
   @Test
-  void shouldDefineJobCompletionTrackingDroppedCounter() {
-    // given
-    final var metric = WorkerMetricsDoc.JOB_COMPLETION_TRACKING_DROPPED;
-
-    // when / then
-    assertThat(metric.getName()).isEqualTo("worker.job.completion.tracking.dropped");
-    assertThat(metric.getType()).isEqualTo(Type.COUNTER);
-    assertThat(metric.getDescription())
-        .isEqualTo(
-            "Total number of job completions dropped from result tracking because the queue was full.");
-    assertThat(metric.getKeyNames()).containsExactly(WorkerMetricKeyNames.JOB_TYPE);
-  }
-
-  @Test
   void shouldDefineJobCompletionsPendingGauge() {
     // given
     final var metric = WorkerMetricsDoc.JOB_COMPLETIONS_PENDING;
@@ -74,7 +60,7 @@ class WorkerMetricsDocTest {
     assertThat(metric.getName()).isEqualTo("worker.job.completions.pending");
     assertThat(metric.getType()).isEqualTo(Type.GAUGE);
     assertThat(metric.getDescription())
-        .isEqualTo("Number of job completion requests queued and not yet awaited.");
+        .isEqualTo("Number of job completion requests awaiting a result.");
     assertThat(metric.getKeyNames()).containsExactly(WorkerMetricKeyNames.JOB_TYPE);
   }
 

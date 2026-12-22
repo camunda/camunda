@@ -14,8 +14,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
-import java.util.ArrayList;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class WorkerResultMetricsTest {
@@ -23,15 +21,16 @@ class WorkerResultMetricsTest {
   private static final String JOB_TYPE = "benchmark-task";
 
   private final MeterRegistry registry = new SimpleMeterRegistry();
-  private final List<Object> pending = new ArrayList<>();
-  private final WorkerResultMetrics metrics = new WorkerResultMetrics(registry, JOB_TYPE, pending);
+  private final WorkerResultMetrics metrics = new WorkerResultMetrics(registry, JOB_TYPE);
 
   @Test
   void shouldTagEveryMetricWithTheJobType() {
     // given / when
     metrics.recordMessagePublication();
     metrics.recordMessagePublication(new IllegalStateException("failed"));
-    metrics.recordJobCompletion();
+    metrics.recordJobCompletionSent();
+    metrics.recordJobCompletionSent();
+    metrics.recordJobCompletion(null);
     metrics.recordJobCompletion(new IllegalStateException("failed"));
 
     // then
@@ -41,26 +40,13 @@ class WorkerResultMetricsTest {
   }
 
   @Test
-  void shouldCountDroppedTracking() {
-    // given
-    final var name = WorkerMetricsDoc.JOB_COMPLETION_TRACKING_DROPPED.getName();
-
-    // when
-    metrics.recordTrackingDropped();
-    metrics.recordTrackingDropped();
-
-    // then
-    assertThat(registry.get(name).counter().count()).isEqualTo(2.0);
-  }
-
-  @Test
   void shouldReportPendingCompletions() {
     // given
     final var name = WorkerMetricsDoc.JOB_COMPLETIONS_PENDING.getName();
 
     // when
-    pending.add(new Object());
-    pending.add(new Object());
+    metrics.recordJobCompletionSent();
+    metrics.recordJobCompletionSent();
 
     // then
     assertThat(registry.get(name).gauge().value()).isEqualTo(2.0);
@@ -70,10 +56,12 @@ class WorkerResultMetricsTest {
   void shouldNotTagSuccessWithError() {
     // given
     final var prometheus = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
-    final var prometheusMetrics = new WorkerResultMetrics(prometheus, JOB_TYPE, pending);
+    final var prometheusMetrics = new WorkerResultMetrics(prometheus, JOB_TYPE);
+    prometheusMetrics.recordJobCompletionSent();
+    prometheusMetrics.recordJobCompletionSent();
 
     // when
-    prometheusMetrics.recordJobCompletion();
+    prometheusMetrics.recordJobCompletion(null);
     prometheusMetrics.recordJobCompletion(new IllegalStateException("failed"));
 
     // then
