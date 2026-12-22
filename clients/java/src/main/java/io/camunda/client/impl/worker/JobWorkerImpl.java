@@ -275,12 +275,15 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
     jobPoller.poll(
         maxJobsToActivate,
         this::handleJob,
+        this::reportPollCompleted,
         activatedJobs -> onPollSuccess(jobPoller, activatedJobs),
         error -> onPollError(jobPoller, error),
         this::isOpen);
   }
 
   private void onPollSuccess(final JobPoller jobPoller, final int activatedJobs) {
+    // no-op when the poller already reported the response; ends the poll for a poller that never
+    // does
     reportPollCompleted();
     if (!isOpen()) {
       releaseJobPoller(jobPoller);
