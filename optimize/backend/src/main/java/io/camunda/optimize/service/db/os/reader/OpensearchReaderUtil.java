@@ -7,7 +7,8 @@
  */
 package io.camunda.optimize.service.db.os.reader;
 
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
 import io.camunda.optimize.service.db.os.client.sync.OpenSearchDocumentOperations;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
@@ -40,21 +41,20 @@ public class OpensearchReaderUtil {
   private static final Logger LOG = org.slf4j.LoggerFactory.getLogger(OpensearchReaderUtil.class);
 
   @SuppressWarnings("unchecked")
-  public static <T> Page<T> searchPage(
+  public static <T> SearchQueryResult<T> searchPage(
       final OptimizeOpenSearchClient osClient,
       final String indexName,
       final Query query,
       final List<String> sortFields,
-      final int offset,
-      final int limit,
+      final SearchQueryPage page,
       final Function<Map<String, Object>, T> toDto,
       final String errorMessage) {
     final SearchRequest.Builder request =
         new SearchRequest.Builder()
             .index(indexName)
             .query(query)
-            .from(offset)
-            .size(limit)
+            .from(page.from())
+            .size(page.limit())
             // an exact total, not one capped at 10,000
             .trackTotalHits(t -> t.enabled(true));
     sortFields.forEach(
@@ -67,13 +67,7 @@ public class OpensearchReaderUtil {
             .map(source -> toDto.apply((Map<String, Object>) source))
             .toList();
     final var total = response.hits().total();
-    return new Page<>(
-        offset,
-        limit,
-        total == null ? items.size() : total.value(),
-        sortFields.getFirst(),
-        io.camunda.optimize.dto.optimize.query.sorting.SortOrder.ASC,
-        items);
+    return new SearchQueryResult<>(items, total == null ? items.size() : total.value());
   }
 
   public static <T> List<T> extractResponseValues(final SearchResponse<T> searchResponse) {

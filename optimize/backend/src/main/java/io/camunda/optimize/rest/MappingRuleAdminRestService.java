@@ -10,8 +10,8 @@ package io.camunda.optimize.rest;
 import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessFilter;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.MappingRuleAdminService;
@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -46,9 +47,10 @@ public class MappingRuleAdminRestService {
     this.service = service;
   }
 
-  @GetMapping
-  public Page<MappingRuleDto> getMappingRules(@Valid final PaginationRequestDto pagination) {
-    return service.getMappingRules(pagination);
+  @PostMapping("/search")
+  public SearchQueryResult<MappingRuleDto> getMappingRules(
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
+    return service.getMappingRules(query);
   }
 
   @GetMapping("/{mappingRuleId}")
@@ -60,6 +62,14 @@ public class MappingRuleAdminRestService {
   @ResponseStatus(HttpStatus.CREATED)
   public MappingRuleDto createMappingRule(@RequestBody final MappingRuleDto mappingRule) {
     return service.createMappingRule(mappingRule);
+  }
+
+  @PutMapping("/{mappingRuleId}")
+  public MappingRuleDto updateMappingRule(
+      @PathVariable final String mappingRuleId, @RequestBody final MappingRuleDto mappingRule) {
+    return service.updateMappingRule(
+        new MappingRuleDto(
+            mappingRuleId, mappingRule.claimName(), mappingRule.claimValue(), mappingRule.name()));
   }
 
   @DeleteMapping("/{mappingRuleId}")

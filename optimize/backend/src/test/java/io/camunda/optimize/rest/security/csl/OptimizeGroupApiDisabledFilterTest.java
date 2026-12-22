@@ -22,7 +22,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class OptimizeGroupApiDisabledFilterTest {
 
   @ParameterizedTest
-  @ValueSource(strings = {"/api/admin/groups", "/api/admin/groups/devs/USER/alice"})
+  @ValueSource(strings = {"/api/admin/groups", "/api/admin/groups/devs/users/alice"})
   void shouldAnswerTheGroupsApiWith403AndTheReasonWithoutCallingTheChain(final String uri)
       throws Exception {
     // given

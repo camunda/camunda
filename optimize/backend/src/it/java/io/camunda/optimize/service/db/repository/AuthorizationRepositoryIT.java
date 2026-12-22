@@ -11,7 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
@@ -53,7 +54,10 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // then
     assertThat(authorizationRepository.get(authorization.id())).contains(authorization);
-    assertThat(authorizationRepository.search(null, null, List.of(), 0, 100).getResults())
+    assertThat(
+            authorizationRepository
+                .search(null, null, List.of(), new SearchQueryPage(0, 100))
+                .items())
         .containsExactly(authorization);
   }
 
@@ -69,11 +73,12 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     authorizationRepository.upsert(second);
 
     // when
-    final Page<AuthorizationDto> page = authorizationRepository.search(null, null, List.of(), 1, 1);
+    final SearchQueryResult<AuthorizationDto> page =
+        authorizationRepository.search(null, null, List.of(), new SearchQueryPage(1, 1));
 
     // then
-    assertThat(page.getResults()).containsExactly(second);
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).containsExactly(second);
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test
@@ -113,7 +118,10 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     authorizationRepository.upsert(changed);
 
     // then
-    assertThat(authorizationRepository.search(null, null, List.of(), 0, 100).getResults())
+    assertThat(
+            authorizationRepository
+                .search(null, null, List.of(), new SearchQueryPage(0, 100))
+                .items())
         .containsExactly(changed);
   }
 
@@ -147,7 +155,10 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // then
     assertThat(authorizationRepository.get(deleted.id())).isEmpty();
-    assertThat(authorizationRepository.search(null, null, List.of(), 0, 100).getResults())
+    assertThat(
+            authorizationRepository
+                .search(null, null, List.of(), new SearchQueryPage(0, 100))
+                .items())
         .containsExactly(kept);
   }
 
@@ -261,7 +272,9 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
       final AuthorizationOwnerType ownerType,
       final String ownerId,
       final List<String> resourceIds) {
-    return authorizationRepository.search(ownerType, ownerId, resourceIds, 0, 100).getResults();
+    return authorizationRepository
+        .search(ownerType, ownerId, resourceIds, new SearchQueryPage(0, 100))
+        .items();
   }
 
   private static AuthorizationDto componentGrant(

@@ -19,9 +19,10 @@ import static io.camunda.optimize.service.db.schema.index.TenantIndex.MEMBER_ID;
 import static io.camunda.optimize.service.db.schema.index.TenantIndex.MEMBER_TYPE;
 import static io.camunda.optimize.service.db.schema.index.TenantIndex.TENANT_ID;
 
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
 import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
@@ -43,6 +44,7 @@ import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.UpdateRequest;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -80,6 +82,25 @@ public class TenantRepositoryOS implements TenantRepository {
       osClient.deleteByQuery(membersOf(tenant.tenantId()), true, true, TENANT_INDEX_NAME);
     }
     index(tenant, OpType.Index);
+  }
+
+  @Override
+  public boolean update(final TenantDto tenant) {
+    try {
+      osClient.update(
+          new UpdateRequest.Builder<Void, Map<String, Object>>()
+              .index(TENANT_INDEX_NAME)
+              .id(TenantDto.documentId(tenant.tenantId()))
+              .doc(tenant.toDocument())
+              .refresh(Refresh.True),
+          "Could not update tenant " + tenant.tenantId());
+      return true;
+    } catch (final RuntimeException e) {
+      if (OpenSearchWriterUtil.isNotFound(e)) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   @Override
@@ -121,28 +142,26 @@ public class TenantRepositoryOS implements TenantRepository {
   }
 
   @Override
-  public Page<TenantDto> search(final int offset, final int limit) {
+  public SearchQueryResult<TenantDto> search(final SearchQueryPage page) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         TENANT_INDEX_NAME,
         term(JOIN, JOIN_PARENT),
         List.of(TENANT_ID),
-        offset,
-        limit,
+        page,
         TenantDto::fromDocument,
         "Could not read tenants");
   }
 
   @Override
-  public Page<TenantMemberDto> searchMembers(
-      final String tenantId, final int offset, final int limit) {
+  public SearchQueryResult<TenantMemberDto> searchMembers(
+      final String tenantId, final EntityType memberType, final SearchQueryPage page) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         TENANT_INDEX_NAME,
-        membersOf(tenantId),
+        and(membersOf(tenantId), term(MEMBER_TYPE, memberType.name())),
         List.of(MEMBER_ID, MEMBER_TYPE),
-        offset,
-        limit,
+        page,
         TenantMemberDto::fromDocument,
         "Could not read members of tenant " + tenantId);
   }
@@ -150,6 +169,13 @@ public class TenantRepositoryOS implements TenantRepository {
   @Override
   public List<TenantMemberDto> getMembers(final String tenantId) {
     return searchAll(membersOf(tenantId)).stream().map(TenantMemberDto::fromDocument).toList();
+  }
+
+  @Override
+  public List<String> getMemberIds(final String tenantId, final EntityType memberType) {
+    return searchAll(and(membersOf(tenantId), term(MEMBER_TYPE, memberType.name()))).stream()
+        .map(document -> TenantMemberDto.fromDocument(document).memberId())
+        .toList();
   }
 
   @Override

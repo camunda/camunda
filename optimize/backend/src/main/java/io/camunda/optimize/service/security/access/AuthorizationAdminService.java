@@ -11,9 +11,8 @@ import static io.camunda.optimize.service.security.access.CslAccessStoreInitiali
 import static io.camunda.optimize.service.security.access.CslAccessStoreInitializer.OPTIMIZE_COMPONENT;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
-import io.camunda.optimize.dto.optimize.access.AuthorizationSearchRequest;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.AuthorizationSearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
@@ -59,16 +58,14 @@ public class AuthorizationAdminService {
   }
 
   /** One page of the authorizations matching every filter of the request */
-  public Page<AuthorizationDto> search(
-      final AuthorizationSearchRequest request, final PaginationRequestDto pagination) {
-    final AuthorizationSearchRequest filters =
-        Optional.ofNullable(request).orElse(new AuthorizationSearchRequest(null, null, null));
+  public SearchQueryResult<AuthorizationDto> search(final AuthorizationSearchQueryRequest query) {
+    final AuthorizationSearchQueryRequest request =
+        Optional.ofNullable(query).orElseGet(AuthorizationSearchQueryRequest::new);
     return authorizationRepository.search(
-        filters.ownerType(),
-        filters.ownerId(),
-        filters.resourceIds(),
-        AccessStoreValidation.offsetOf(pagination),
-        AccessStoreValidation.limitOf(pagination));
+        request.filter().ownerType(),
+        request.filter().ownerId(),
+        request.filter().resourceIds(),
+        request.page());
   }
 
   /**

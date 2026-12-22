@@ -21,7 +21,8 @@ import static io.camunda.optimize.service.db.schema.index.GroupIndex.MEMBER_TYPE
 
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
 import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
@@ -43,6 +44,7 @@ import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.UpdateRequest;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -70,14 +72,13 @@ public class GroupRepositoryOS implements GroupRepository {
   }
 
   @Override
-  public Page<GroupDto> search(final int offset, final int limit) {
+  public SearchQueryResult<GroupDto> search(final SearchQueryPage page) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         GROUP_INDEX_NAME,
         term(JOIN, JOIN_PARENT),
         List.of(GROUP_ID),
-        offset,
-        limit,
+        page,
         GroupDto::fromDocument,
         "Could not read groups");
   }
@@ -95,6 +96,25 @@ public class GroupRepositoryOS implements GroupRepository {
       osClient.deleteByQuery(membersOf(group.groupId()), true, true, GROUP_INDEX_NAME);
     }
     index(group, OpType.Index);
+  }
+
+  @Override
+  public boolean update(final GroupDto group) {
+    try {
+      osClient.update(
+          new UpdateRequest.Builder<Void, Map<String, Object>>()
+              .index(GROUP_INDEX_NAME)
+              .id(GroupDto.documentId(group.groupId()))
+              .doc(group.toDocument())
+              .refresh(Refresh.True),
+          "Could not update group " + group.groupId());
+      return true;
+    } catch (final RuntimeException e) {
+      if (OpenSearchWriterUtil.isNotFound(e)) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   @Override
@@ -136,15 +156,14 @@ public class GroupRepositoryOS implements GroupRepository {
   }
 
   @Override
-  public Page<GroupMemberDto> searchMembers(
-      final String groupId, final int offset, final int limit) {
+  public SearchQueryResult<GroupMemberDto> searchMembers(
+      final String groupId, final EntityType memberType, final SearchQueryPage page) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         GROUP_INDEX_NAME,
-        membersOf(groupId),
+        and(membersOf(groupId), term(MEMBER_TYPE, memberType.name())),
         List.of(MEMBER_ID, MEMBER_TYPE),
-        offset,
-        limit,
+        page,
         GroupMemberDto::fromDocument,
         "Could not read members of group " + groupId);
   }
@@ -152,6 +171,13 @@ public class GroupRepositoryOS implements GroupRepository {
   @Override
   public List<GroupMemberDto> getMembers(final String groupId) {
     return searchAll(membersOf(groupId)).stream().map(GroupMemberDto::fromDocument).toList();
+  }
+
+  @Override
+  public List<String> getMemberIds(final String groupId, final EntityType memberType) {
+    return searchAll(and(membersOf(groupId), term(MEMBER_TYPE, memberType.name()))).stream()
+        .map(document -> GroupMemberDto.fromDocument(document).memberId())
+        .toList();
   }
 
   @Override

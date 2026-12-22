@@ -10,6 +10,7 @@ package io.camunda.optimize.service.db.repository.es;
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 import static io.camunda.optimize.service.db.DatabaseConstants.MAPPING_RULE_INDEX_NAME;
 import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.and;
+import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.stringTerms;
 import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.term;
 import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM_NAME;
 import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM_VALUE;
@@ -24,18 +25,21 @@ import co.elastic.clients.elasticsearch.core.GetResponse;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
 import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeIndexRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeSearchRequestBuilderES;
+import io.camunda.optimize.service.db.es.builders.OptimizeUpdateRequestBuilderES;
 import io.camunda.optimize.service.db.es.reader.ElasticsearchReaderUtil;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.condition.ElasticSearchCondition;
 import java.io.IOException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -100,14 +104,27 @@ public class MappingRuleRepositoryES implements MappingRuleRepository {
   }
 
   @Override
-  public Page<MappingRuleDto> search(final int offset, final int limit) {
+  public SearchQueryResult<MappingRuleDto> search(final SearchQueryPage page) {
+    return searchPage(Query.of(q -> q.matchAll(m -> m)), page);
+  }
+
+  @Override
+  public SearchQueryResult<MappingRuleDto> search(
+      final SearchQueryPage page, final Collection<String> mappingRuleIds) {
+    if (mappingRuleIds.isEmpty()) {
+      return new SearchQueryResult<>(List.of(), 0);
+    }
+    return searchPage(stringTerms(MAPPING_RULE_ID, mappingRuleIds), page);
+  }
+
+  private SearchQueryResult<MappingRuleDto> searchPage(
+      final Query query, final SearchQueryPage page) {
     return ElasticsearchReaderUtil.searchPage(
         esClient,
         MAPPING_RULE_INDEX_NAME,
-        Query.of(q -> q.matchAll(m -> m)),
+        query,
         List.of(MAPPING_RULE_ID),
-        offset,
-        limit,
+        page,
         MappingRuleDto::fromDocument,
         "Could not read mapping rules");
   }
@@ -140,6 +157,29 @@ public class MappingRuleRepositoryES implements MappingRuleRepository {
   @Override
   public void upsert(final MappingRuleDto mappingRule) {
     index(mappingRule, OpType.Index);
+  }
+
+  @Override
+  public boolean update(final MappingRuleDto mappingRule) {
+    try {
+      esClient.update(
+          OptimizeUpdateRequestBuilderES.<Object, Map<String, Object>>of(
+              u ->
+                  u.optimizeIndex(esClient, MAPPING_RULE_INDEX_NAME)
+                      .id(mappingRule.mappingRuleId())
+                      .doc(mappingRule.toDocument())
+                      .refresh(Refresh.True)),
+          Object.class);
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.NOT_FOUND.value()) {
+        return false;
+      }
+      throw e;
+    } catch (final IOException e) {
+      throw new OptimizeRuntimeException(
+          "Could not update mapping rule " + mappingRule.mappingRuleId(), e);
+    }
   }
 
   @Override

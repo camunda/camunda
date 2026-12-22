@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
 import java.util.UUID;
@@ -25,6 +26,37 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   @BeforeEach
   void setup() {
     groupRepository = embeddedOptimizeExtension.getBean(GroupRepository.class);
+  }
+
+  @Test
+  void shouldUpdateAnExistingGroupAndKeepItsMembers() {
+    // given
+    final String groupId = uniqueId("group");
+    final GroupMemberDto member = new GroupMemberDto(EntityType.USER, uniqueId("user"));
+    groupRepository.insertIfAbsent(new GroupDto(groupId, "Analysts", "Can open Optimize"));
+    groupRepository.addMember(groupId, member);
+
+    // when
+    final boolean updated = groupRepository.update(new GroupDto(groupId, "Report analysts", null));
+
+    // then
+    assertThat(updated).isTrue();
+    assertThat(groupRepository.get(groupId))
+        .contains(new GroupDto(groupId, "Report analysts", null));
+    assertThat(groupRepository.getMembers(groupId)).containsExactly(member);
+  }
+
+  @Test
+  void shouldNotCreateAGroupOnUpdate() {
+    // given
+    final String groupId = uniqueId("group");
+
+    // when
+    final boolean updated = groupRepository.update(new GroupDto(groupId, "Analysts", null));
+
+    // then
+    assertThat(updated).isFalse();
+    assertThat(groupRepository.get(groupId)).isEmpty();
   }
 
   @Test
@@ -145,34 +177,36 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     groupRepository.upsert(new GroupDto(prefix + "-b", "B", null));
 
     // when
-    final var all = groupRepository.search(0, 1000);
-    final var first = groupRepository.search(0, 1);
+    final var all = groupRepository.search(new SearchQueryPage(0, 1000));
+    final var first = groupRepository.search(new SearchQueryPage(0, 1));
 
     // then
-    assertThat(all.getResults())
+    assertThat(all.items())
         .extracting(GroupDto::groupId)
         .filteredOn(id -> id.startsWith(prefix))
         .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
-    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
-    assertThat(first.getResults()).hasSize(1);
-    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+    assertThat(all.page().totalItems()).isGreaterThanOrEqualTo(3);
+    assertThat(first.items()).hasSize(1);
+    assertThat(first.page().totalItems()).isEqualTo(all.page().totalItems());
   }
 
   @Test
-  void shouldReturnOnePageOfMembersOrderedByMemberId() {
+  void shouldReturnOnePageOfTheMembersOfOneTypeOrderedByMemberId() {
     // given
     final String groupId = uniqueId("group");
     groupRepository.upsert(new GroupDto(groupId, "Analysts", null));
     groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, "carol"));
     groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, "alice"));
     groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, "bob"));
+    groupRepository.addMember(groupId, new GroupMemberDto(EntityType.CLIENT, "alice"));
 
     // when
-    final var page = groupRepository.searchMembers(groupId, 1, 1);
+    final var page =
+        groupRepository.searchMembers(groupId, EntityType.USER, new SearchQueryPage(1, 1));
 
     // then
-    assertThat(page.getResults()).extracting(GroupMemberDto::memberId).containsExactly("bob");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(GroupMemberDto::memberId).containsExactly("bob");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test
@@ -315,5 +349,22 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
   private static String uniqueId(final String prefix) {
     return prefix + "-" + UUID.randomUUID();
+  }
+
+  @Test
+  void shouldReturnOnlyTheIdsOfTheMembersOfOneType() {
+    // given
+    final String groupId = uniqueId("group");
+    final String userId = uniqueId("user");
+    groupRepository.insertIfAbsent(new GroupDto(groupId, "Analysts", null));
+    groupRepository.addMember(groupId, new GroupMemberDto(EntityType.USER, userId));
+    groupRepository.addMember(
+        groupId, new GroupMemberDto(EntityType.MAPPING_RULE, uniqueId("mapping-rule")));
+
+    // when
+    final List<String> userIds = groupRepository.getMemberIds(groupId, EntityType.USER);
+
+    // then
+    assertThat(userIds).containsExactly(userId);
   }
 }

@@ -10,6 +10,7 @@ package io.camunda.optimize.service.db.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.security.api.model.authz.EntityType;
@@ -25,6 +26,38 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   @BeforeEach
   void setup() {
     tenantRepository = embeddedOptimizeExtension.getBean(TenantRepository.class);
+  }
+
+  @Test
+  void shouldUpdateAnExistingTenantAndKeepItsMembers() {
+    // given
+    final String tenantId = uniqueId("tenant");
+    final TenantMemberDto member = new TenantMemberDto(EntityType.USER, uniqueId("user"));
+    tenantRepository.insertIfAbsent(new TenantDto(tenantId, "Analysts", "Can open Optimize"));
+    tenantRepository.addMember(tenantId, member);
+
+    // when
+    final boolean updated =
+        tenantRepository.update(new TenantDto(tenantId, "Report analysts", null));
+
+    // then
+    assertThat(updated).isTrue();
+    assertThat(tenantRepository.get(tenantId))
+        .contains(new TenantDto(tenantId, "Report analysts", null));
+    assertThat(tenantRepository.getMembers(tenantId)).containsExactly(member);
+  }
+
+  @Test
+  void shouldNotCreateATenantOnUpdate() {
+    // given
+    final String tenantId = uniqueId("tenant");
+
+    // when
+    final boolean updated = tenantRepository.update(new TenantDto(tenantId, "Analysts", null));
+
+    // then
+    assertThat(updated).isFalse();
+    assertThat(tenantRepository.get(tenantId)).isEmpty();
   }
 
   @Test
@@ -292,37 +325,56 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     tenantRepository.upsert(new TenantDto(prefix + "-b", "B", null));
 
     // when
-    final var all = tenantRepository.search(0, 1000);
-    final var first = tenantRepository.search(0, 1);
+    final var all = tenantRepository.search(new SearchQueryPage(0, 1000));
+    final var first = tenantRepository.search(new SearchQueryPage(0, 1));
 
     // then
-    assertThat(all.getResults())
+    assertThat(all.items())
         .extracting(TenantDto::tenantId)
         .filteredOn(id -> id.startsWith(prefix))
         .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
-    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
-    assertThat(first.getResults()).hasSize(1);
-    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+    assertThat(all.page().totalItems()).isGreaterThanOrEqualTo(3);
+    assertThat(first.items()).hasSize(1);
+    assertThat(first.page().totalItems()).isEqualTo(all.page().totalItems());
   }
 
   @Test
-  void shouldReturnOnePageOfMembersOrderedByMemberId() {
+  void shouldReturnOnePageOfTheMembersOfOneTypeOrderedByMemberId() {
     // given
     final String tenantId = uniqueId("tenant");
     tenantRepository.upsert(new TenantDto(tenantId, "Finance", null));
     tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, "carol"));
     tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, "alice"));
     tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, "bob"));
+    tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.CLIENT, "alice"));
 
     // when
-    final var page = tenantRepository.searchMembers(tenantId, 1, 1);
+    final var page =
+        tenantRepository.searchMembers(tenantId, EntityType.USER, new SearchQueryPage(1, 1));
 
     // then
-    assertThat(page.getResults()).extracting(TenantMemberDto::memberId).containsExactly("bob");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(TenantMemberDto::memberId).containsExactly("bob");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   private static String uniqueId(final String prefix) {
     return prefix + "-" + UUID.randomUUID();
+  }
+
+  @Test
+  void shouldReturnOnlyTheIdsOfTheMembersOfOneType() {
+    // given
+    final String tenantId = uniqueId("tenant");
+    final String userId = uniqueId("user");
+    tenantRepository.insertIfAbsent(new TenantDto(tenantId, "Analysts", "Can open Optimize"));
+    tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, userId));
+    tenantRepository.addMember(
+        tenantId, new TenantMemberDto(EntityType.MAPPING_RULE, uniqueId("mapping-rule")));
+
+    // when
+    final List<String> userIds = tenantRepository.getMemberIds(tenantId, EntityType.USER);
+
+    // then
+    assertThat(userIds).containsExactly(userId);
   }
 }

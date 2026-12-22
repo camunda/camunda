@@ -9,8 +9,8 @@ package io.camunda.optimize.service.security.access;
 
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.GroupRepository;
@@ -54,15 +54,12 @@ public class GroupAdminService {
     this.validation = validation;
   }
 
-  public Page<GroupDto> getGroups(final PaginationRequestDto pagination) {
-    return groupRepository.search(
-        AccessStoreValidation.offsetOf(pagination), AccessStoreValidation.limitOf(pagination));
+  public SearchQueryResult<GroupDto> getGroups(final SearchQueryRequest query) {
+    return groupRepository.search(SearchQueryRequest.pageOf(query));
   }
 
   public GroupDto getGroup(final String groupId) {
-    return groupRepository
-        .get(groupId)
-        .orElseThrow(() -> new NotFoundException("Group '" + groupId + "' does not exist"));
+    return groupRepository.get(groupId).orElseThrow(() -> notFound(groupId));
   }
 
   public GroupDto createGroup(final GroupDto group) {
@@ -82,6 +79,16 @@ public class GroupAdminService {
     return group;
   }
 
+  /** Replaces the name and description of the group; its members and authorizations are kept. */
+  public GroupDto updateGroup(final GroupDto group) {
+    AccessStoreValidation.requireNoViolations(
+        validation.validateGroup(group.groupId(), group.name()));
+    if (!groupRepository.update(group)) {
+      throw notFound(group.groupId());
+    }
+    return group;
+  }
+
   /**
    * Deletes the group, its members, the authorizations it owns and its role and tenant memberships.
    */
@@ -97,13 +104,16 @@ public class GroupAdminService {
     tenantRepository.removeMemberFromAllTenants(EntityType.GROUP, groupId);
   }
 
-  public Page<GroupMemberDto> getMembers(
-      final String groupId, final PaginationRequestDto pagination) {
+  public SearchQueryResult<GroupMemberDto> getMembers(
+      final String groupId, final EntityType memberType, final SearchQueryRequest query) {
     getGroup(groupId);
-    return groupRepository.searchMembers(
-        groupId,
-        AccessStoreValidation.offsetOf(pagination),
-        AccessStoreValidation.limitOf(pagination));
+    return groupRepository.searchMembers(groupId, memberType, SearchQueryRequest.pageOf(query));
+  }
+
+  /** The ids of all the group's members of the type, to read them in full from their own index. */
+  public List<String> getMemberIds(final String groupId, final EntityType memberType) {
+    getGroup(groupId);
+    return groupRepository.getMemberIds(groupId, memberType);
   }
 
   public void addMember(final String groupId, final EntityType type, final String memberId) {
@@ -135,5 +145,9 @@ public class GroupAdminService {
     if (type == null || !MEMBER_TYPES.contains(type)) {
       throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
     }
+  }
+
+  private static NotFoundException notFound(final String groupId) {
+    return new NotFoundException("Group '" + groupId + "' does not exist");
   }
 }

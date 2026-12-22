@@ -30,12 +30,14 @@ import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
 import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeIndexRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeSearchRequestBuilderES;
+import io.camunda.optimize.service.db.es.builders.OptimizeUpdateRequestBuilderES;
 import io.camunda.optimize.service.db.es.reader.ElasticsearchReaderUtil;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
@@ -92,14 +94,13 @@ public class GroupRepositoryES implements GroupRepository {
   }
 
   @Override
-  public Page<GroupDto> search(final int offset, final int limit) {
+  public SearchQueryResult<GroupDto> search(final SearchQueryPage page) {
     return ElasticsearchReaderUtil.searchPage(
         esClient,
         GROUP_INDEX_NAME,
         term(JOIN, JOIN_PARENT),
         List.of(GROUP_ID),
-        offset,
-        limit,
+        page,
         GroupDto::fromDocument,
         "Could not read groups");
   }
@@ -118,6 +119,28 @@ public class GroupRepositoryES implements GroupRepository {
       deleteOrphanedMembers(group.groupId());
     }
     index(group, OpType.Index);
+  }
+
+  @Override
+  public boolean update(final GroupDto group) {
+    try {
+      esClient.update(
+          OptimizeUpdateRequestBuilderES.<Object, Map<String, Object>>of(
+              u ->
+                  u.optimizeIndex(esClient, GROUP_INDEX_NAME)
+                      .id(GroupDto.documentId(group.groupId()))
+                      .doc(group.toDocument())
+                      .refresh(Refresh.True)),
+          Object.class);
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.NOT_FOUND.value()) {
+        return false;
+      }
+      throw e;
+    } catch (final IOException e) {
+      throw new OptimizeRuntimeException("Could not update group " + group.groupId(), e);
+    }
   }
 
   @Override
@@ -179,15 +202,14 @@ public class GroupRepositoryES implements GroupRepository {
   }
 
   @Override
-  public Page<GroupMemberDto> searchMembers(
-      final String groupId, final int offset, final int limit) {
+  public SearchQueryResult<GroupMemberDto> searchMembers(
+      final String groupId, final EntityType memberType, final SearchQueryPage page) {
     return ElasticsearchReaderUtil.searchPage(
         esClient,
         GROUP_INDEX_NAME,
-        membersOf(groupId),
+        and(membersOf(groupId), term(MEMBER_TYPE, memberType.name())),
         List.of(MEMBER_ID, MEMBER_TYPE),
-        offset,
-        limit,
+        page,
         GroupMemberDto::fromDocument,
         "Could not read members of group " + groupId);
   }
@@ -196,6 +218,16 @@ public class GroupRepositoryES implements GroupRepository {
   public List<GroupMemberDto> getMembers(final String groupId) {
     return searchAll(membersOf(groupId), "members of group " + groupId).stream()
         .map(GroupMemberDto::fromDocument)
+        .toList();
+  }
+
+  @Override
+  public List<String> getMemberIds(final String groupId, final EntityType memberType) {
+    return searchAll(
+            and(membersOf(groupId), term(MEMBER_TYPE, memberType.name())),
+            "members of group " + groupId)
+        .stream()
+        .map(document -> GroupMemberDto.fromDocument(document).memberId())
         .toList();
   }
 

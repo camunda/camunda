@@ -13,7 +13,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -21,11 +20,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
-import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
 import io.camunda.optimize.service.security.access.GroupAdminService;
+import io.camunda.optimize.service.security.access.MappingRuleAdminService;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -36,8 +37,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class GroupAdminRestServiceTest {
 
   private final GroupAdminService service = mock(GroupAdminService.class);
+  private final MappingRuleAdminService mappingRuleService = mock(MappingRuleAdminService.class);
   private final MockMvc mvc =
-      MockMvcBuilders.standaloneSetup(new GroupAdminRestService(service))
+      MockMvcBuilders.standaloneSetup(new GroupAdminRestService(service, mappingRuleService))
           .setControllerAdvice(new JsonExceptionMapper())
           .build();
 
@@ -67,7 +69,7 @@ class GroupAdminRestServiceTest {
   @Test
   void shouldAddTheMemberGivenInThePath() throws Exception {
     // when / then
-    mvc.perform(put("/api/admin/groups/finance/CLIENT/reporting"))
+    mvc.perform(put("/api/admin/groups/finance/clients/reporting"))
         .andExpect(status().isNoContent());
     verify(service).addMember("finance", EntityType.CLIENT, "reporting");
   }
@@ -75,49 +77,109 @@ class GroupAdminRestServiceTest {
   @Test
   void shouldRemoveTheMemberGivenInThePath() throws Exception {
     // when / then
-    mvc.perform(delete("/api/admin/groups/finance/MAPPING_RULE/rule-1"))
+    mvc.perform(delete("/api/admin/groups/finance/mapping-rules/rule-1"))
         .andExpect(status().isNoContent());
     verify(service).removeMember("finance", EntityType.MAPPING_RULE, "rule-1");
   }
 
   @Test
-  void shouldListThePageOfGroupsGivenInTheQuery() throws Exception {
+  void shouldSearchThePageOfGroupsGivenInTheBody() throws Exception {
     // given
-    when(service.getGroups(new PaginationRequestDto(10, 20)))
-        .thenReturn(new Page<>(20, 10, 25L, "groupId", SortOrder.ASC, List.of()));
+    when(service.getGroups(new SearchQueryRequest(new SearchQueryPage(20, 10))))
+        .thenReturn(new SearchQueryResult<>(List.of(), 25L));
 
     // when / then
-    mvc.perform(get("/api/admin/groups").param("offset", "20").param("limit", "10"))
+    mvc.perform(
+            post("/api/admin/groups/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"page\":{\"from\":20,\"limit\":10}}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.offset").value(20))
-        .andExpect(jsonPath("$.limit").value(10))
-        .andExpect(jsonPath("$.total").value(25));
+        .andExpect(jsonPath("$.page.totalItems").value(25))
+        .andExpect(jsonPath("$.page.hasMoreTotalItems").value(false))
+        .andExpect(jsonPath("$.page.startCursor").value((Object) null))
+        .andExpect(jsonPath("$.page.endCursor").value((Object) null));
   }
 
   @Test
-  void shouldListThePageOfMembersGivenInTheQuery() throws Exception {
-    // given
-    when(service.getMembers("finance", new PaginationRequestDto(10, 0)))
-        .thenReturn(
-            new Page<>(
-                0,
-                10,
-                1L,
-                "memberId",
-                SortOrder.ASC,
-                List.of(new GroupMemberDto(EntityType.USER, "alice"))));
-
+  void shouldRejectAPageThatEndsPastTheResultWindow() throws Exception {
     // when / then
-    mvc.perform(get("/api/admin/groups/finance/members").param("limit", "10").param("offset", "0"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.results[0].memberId").value("alice"))
-        .andExpect(jsonPath("$.total").value(1));
-  }
-
-  @Test
-  void shouldAnswerAnUnknownMemberTypeWith400() throws Exception {
-    // when / then
-    mvc.perform(put("/api/admin/groups/finance/INVALID/alice")).andExpect(status().isBadRequest());
+    mvc.perform(
+            post("/api/admin/groups/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"page\":{\"from\":9999,\"limit\":2}}"))
+        .andExpect(status().isBadRequest());
     verifyNoInteractions(service);
+  }
+
+  @Test
+  void shouldRejectANegativePageStart() throws Exception {
+    // when / then
+    mvc.perform(
+            post("/api/admin/groups/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"page\":{\"from\":-1,\"limit\":10}}"))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void shouldReturnTheMappingRulesOfTheGroupInFull() throws Exception {
+    // given
+    when(service.getMemberIds("finance", EntityType.MAPPING_RULE)).thenReturn(List.of("mr"));
+    when(mappingRuleService.getMappingRules(List.of("mr"), new SearchQueryRequest()))
+        .thenReturn(
+            new SearchQueryResult<>(
+                List.of(new MappingRuleDto("mr", "groups", "devs", "Devs")), 1L));
+
+    // when / then
+    mvc.perform(
+            post("/api/admin/groups/finance/mapping-rules/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].claimName").value("groups"))
+        .andExpect(jsonPath("$.page.totalItems").value(1));
+  }
+
+  @Test
+  void shouldSearchThePageOfMembersOfTheTypeInThePath() throws Exception {
+    // given
+    when(service.getMembers(
+            "finance", EntityType.USER, new SearchQueryRequest(new SearchQueryPage(0, 10))))
+        .thenReturn(
+            new SearchQueryResult<>(List.of(new GroupMemberDto(EntityType.USER, "alice")), 1L));
+
+    // when / then
+    mvc.perform(
+            post("/api/admin/groups/finance/users/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"page\":{\"from\":0,\"limit\":10}}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].username").value("alice"))
+        .andExpect(jsonPath("$.items[0].memberType").doesNotExist())
+        .andExpect(jsonPath("$.page.totalItems").value(1));
+  }
+
+  @Test
+  void shouldNotRouteAMemberTypeGroupsDoNotHave() throws Exception {
+    // when / then
+    mvc.perform(put("/api/admin/groups/finance/roles/ops")).andExpect(status().isNotFound());
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void shouldUpdateTheGroupOfThePath() throws Exception {
+    // given
+    when(service.updateGroup(new GroupDto("finance", "Finance EU", null)))
+        .thenReturn(new GroupDto("finance", "Finance EU", null));
+
+    // when / then
+    mvc.perform(
+            put("/api/admin/groups/finance")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"groupId\":\"other\",\"name\":\"Finance EU\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.groupId").value("finance"));
+    verify(service).updateGroup(new GroupDto("finance", "Finance EU", null));
   }
 }

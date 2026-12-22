@@ -15,14 +15,16 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MappingRuleAdminServiceTest {
@@ -50,6 +52,25 @@ class MappingRuleAdminServiceTest {
           mappingRules, roles, groups, tenants, authorizationService, validation);
 
   @Test
+  void shouldReturnOnePageOfOnlyTheMappingRulesWithTheGivenIds() {
+    // given
+    final MappingRuleDto ops = new MappingRuleDto("mr-ops", "groups", "ops", "Ops");
+    service.createMappingRule(new MappingRuleDto("mr-dev", "groups", "dev", "Dev"));
+    service.createMappingRule(ops);
+    service.createMappingRule(new MappingRuleDto("mr-qa", "groups", "qa", "QA"));
+
+    // when
+    final var page =
+        service.getMappingRules(
+            List.of("mr-qa", "mr-ops", "mr-gone"),
+            new SearchQueryRequest(new SearchQueryPage(0, 1)));
+
+    // then
+    assertThat(page.items()).containsExactly(ops);
+    assertThat(page.page().totalItems()).isEqualTo(2);
+  }
+
+  @Test
   void shouldRejectCreatingAMappingRuleTwice() {
     // given
     service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
@@ -70,6 +91,40 @@ class MappingRuleAdminServiceTest {
             () -> service.createMappingRule(new MappingRuleDto("mr2", "groups", "ops", "Ops 2")))
         .isInstanceOf(OptimizeConflictException.class);
     assertThat(mappingRules.get("mr2")).isEmpty();
+  }
+
+  @Test
+  void shouldUpdateAMappingRuleKeepingOrChangingItsClaim() {
+    // given
+    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+
+    // when the claim stays the same
+    service.updateMappingRule(new MappingRuleDto("mr", "groups", "ops", "Operations"));
+
+    // then
+    assertThat(service.getMappingRule("mr"))
+        .isEqualTo(new MappingRuleDto("mr", "groups", "ops", "Operations"));
+
+    // when the claim changes
+    service.updateMappingRule(new MappingRuleDto("mr", "roles", "sre", "SRE"));
+
+    // then
+    assertThat(service.getMappingRule("mr"))
+        .isEqualTo(new MappingRuleDto("mr", "roles", "sre", "SRE"));
+  }
+
+  @Test
+  void shouldRejectUpdatingAMappingRuleToAClaimAnotherMappingRuleMatches() {
+    // given
+    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+    service.createMappingRule(new MappingRuleDto("mr2", "groups", "devs", "Devs"));
+
+    // then
+    assertThatThrownBy(
+            () -> service.updateMappingRule(new MappingRuleDto("mr2", "groups", "ops", "Ops")))
+        .isInstanceOf(OptimizeConflictException.class);
+    assertThat(service.getMappingRule("mr2"))
+        .isEqualTo(new MappingRuleDto("mr2", "groups", "devs", "Devs"));
   }
 
   @Test
@@ -165,7 +220,7 @@ class MappingRuleAdminServiceTest {
 
     // then
     assertThat(service.getMappingRule("mr")).isEqualTo(created);
-    assertThat(service.getMappingRules(new PaginationRequestDto(100, 0)).getResults())
+    assertThat(service.getMappingRules(new SearchQueryRequest(new SearchQueryPage(0, 100))).items())
         .containsExactly(created);
   }
 
@@ -177,24 +232,28 @@ class MappingRuleAdminServiceTest {
     service.createMappingRule(new MappingRuleDto("b", "groups", "b", "B"));
 
     // when
-    final var page = service.getMappingRules(new PaginationRequestDto(1, 1));
+    final var page = service.getMappingRules(new SearchQueryRequest(new SearchQueryPage(1, 1)));
 
     // then
-    assertThat(page.getResults()).extracting(MappingRuleDto::mappingRuleId).containsExactly("b");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(MappingRuleDto::mappingRuleId).containsExactly("b");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test
   void shouldListTheFirstPageOfTheDefaultSizeWhenNoPageIsRequested() {
     // given
-    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+    for (int i = 0; i <= SearchQueryPage.DEFAULT_LIMIT; i++) {
+      service.createMappingRule(
+          new MappingRuleDto("rule-" + i, "groups", "value-" + i, "Rule " + i));
+    }
 
     // when
-    final var page = service.getMappingRules(new PaginationRequestDto());
+    final var page = service.getMappingRules(new SearchQueryRequest());
 
     // then
-    assertThat(page.getOffset()).isEqualTo(AccessStoreValidation.DEFAULT_PAGE_OFFSET);
-    assertThat(page.getLimit()).isEqualTo(AccessStoreValidation.DEFAULT_PAGE_LIMIT);
+    assertThat(page.items()).hasSize(SearchQueryPage.DEFAULT_LIMIT);
+    assertThat(page.items()).first().extracting(MappingRuleDto::mappingRuleId).isEqualTo("rule-0");
+    assertThat(page.page().totalItems()).isEqualTo(SearchQueryPage.DEFAULT_LIMIT + 1);
   }
 
   @Test
@@ -202,6 +261,17 @@ class MappingRuleAdminServiceTest {
     assertThatThrownBy(() -> service.getMappingRule("ghost"))
         .isInstanceOf(io.camunda.optimize.rest.exceptions.NotFoundException.class);
     assertThatThrownBy(() -> service.deleteMappingRule("ghost"))
+        .isInstanceOf(io.camunda.optimize.rest.exceptions.NotFoundException.class);
+  }
+
+  @Test
+  void shouldAnswerNotFoundForUpdatingAMissingMappingRuleToAClaimInUse() {
+    // given
+    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+
+    // when / then
+    assertThatThrownBy(
+            () -> service.updateMappingRule(new MappingRuleDto("ghost", "groups", "ops", "Ghost")))
         .isInstanceOf(io.camunda.optimize.rest.exceptions.NotFoundException.class);
   }
 

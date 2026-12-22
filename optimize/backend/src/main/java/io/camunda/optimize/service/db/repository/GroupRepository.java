@@ -9,7 +9,8 @@ package io.camunda.optimize.service.db.repository;
 
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.Collection;
 import java.util.List;
@@ -27,7 +28,7 @@ public interface GroupRepository {
   List<GroupDto> getAll();
 
   /** One page of the groups, ordered by group id. */
-  Page<GroupDto> search(int offset, int limit);
+  SearchQueryResult<GroupDto> search(SearchQueryPage page);
 
   /**
    * Inserts the group, or replaces it when one with the same id exists; members are kept. A new
@@ -44,13 +45,24 @@ public interface GroupRepository {
    */
   boolean insertIfAbsent(GroupDto group);
 
+  /**
+   * Replaces the fields of an existing group; its members are kept.
+   *
+   * @return false when the group does not exist, in which case nothing is written
+   */
+  boolean update(GroupDto group);
+
   /** Deletes the group and all its members; a no-op when the group does not exist. */
   void delete(String groupId);
 
   List<GroupMemberDto> getMembers(String groupId);
 
-  /** One page of the members of the group, ordered by member id and then member type. */
-  Page<GroupMemberDto> searchMembers(String groupId, int offset, int limit);
+  /** The ids of all the group's members of the type. */
+  List<String> getMemberIds(String groupId, EntityType memberType);
+
+  /** One page of the members of the group with this type, ordered by member id. */
+  SearchQueryResult<GroupMemberDto> searchMembers(
+      String groupId, EntityType memberType, SearchQueryPage page);
 
   /**
    * The members of the group, or none when the group does not exist, so members left without their

@@ -9,11 +9,13 @@ package io.camunda.optimize.rest;
 
 import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
+import io.camunda.optimize.dto.optimize.access.MemberSearchResult;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
-import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.security.access.MappingRuleAdminService;
 import io.camunda.optimize.service.security.access.RoleAdminService;
 import io.camunda.security.api.model.authz.EntityType;
 import jakarta.validation.Valid;
@@ -37,14 +39,18 @@ public class RoleAdminRestService {
   public static final String ROLE_ADMIN_PATH = "/admin/roles";
 
   private final RoleAdminService service;
+  private final MappingRuleAdminService mappingRuleService;
 
-  public RoleAdminRestService(final RoleAdminService service) {
+  public RoleAdminRestService(
+      final RoleAdminService service, final MappingRuleAdminService mappingRuleService) {
     this.service = service;
+    this.mappingRuleService = mappingRuleService;
   }
 
-  @GetMapping
-  public Page<RoleDto> getRoles(@Valid final PaginationRequestDto pagination) {
-    return service.getRoles(pagination);
+  @PostMapping("/search")
+  public SearchQueryResult<RoleDto> getRoles(
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
+    return service.getRoles(query);
   }
 
   @GetMapping("/{roleId}")
@@ -58,33 +64,50 @@ public class RoleAdminRestService {
     return service.createRole(role);
   }
 
+  @PutMapping("/{roleId}")
+  public RoleDto updateRole(@PathVariable final String roleId, @RequestBody final RoleDto role) {
+    return service.updateRole(new RoleDto(roleId, role.name(), role.description()));
+  }
+
   @DeleteMapping("/{roleId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteRole(@PathVariable final String roleId) {
     service.deleteRole(roleId);
   }
 
-  @GetMapping("/{roleId}/members")
-  public Page<RoleMemberDto> getMembers(
-      @PathVariable final String roleId, @Valid final PaginationRequestDto pagination) {
-    return service.getMembers(roleId, pagination);
+  @PostMapping("/{roleId}/{memberType:users|clients|groups}/search")
+  public SearchQueryResult<MemberSearchResult> getMembers(
+      @PathVariable final String roleId,
+      @PathVariable final String memberType,
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
+    return service
+        .getMembers(roleId, AdminMemberPaths.memberType(memberType), query)
+        .map(member -> MemberSearchResult.of(member.memberType(), member.memberId()));
   }
 
-  @PutMapping("/{roleId}/{memberType}/{memberId}")
+  @PostMapping("/{roleId}/mapping-rules/search")
+  public SearchQueryResult<MappingRuleDto> getMappingRules(
+      @PathVariable final String roleId,
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
+    return mappingRuleService.getMappingRules(
+        service.getMemberIds(roleId, EntityType.MAPPING_RULE), query);
+  }
+
+  @PutMapping("/{roleId}/{memberType:users|clients|groups|mapping-rules}/{memberId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void addMember(
       @PathVariable final String roleId,
-      @PathVariable final EntityType memberType,
+      @PathVariable final String memberType,
       @PathVariable final String memberId) {
-    service.addMember(roleId, memberType, memberId);
+    service.addMember(roleId, AdminMemberPaths.memberType(memberType), memberId);
   }
 
-  @DeleteMapping("/{roleId}/{memberType}/{memberId}")
+  @DeleteMapping("/{roleId}/{memberType:users|clients|groups|mapping-rules}/{memberId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeMember(
       @PathVariable final String roleId,
-      @PathVariable final EntityType memberType,
+      @PathVariable final String memberType,
       @PathVariable final String memberId) {
-    service.removeMember(roleId, memberType, memberId);
+    service.removeMember(roleId, AdminMemberPaths.memberType(memberType), memberId);
   }
 }
