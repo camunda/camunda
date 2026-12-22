@@ -117,12 +117,17 @@ public final class MultiInstanceBodyProcessor
 
     eventSubscriptionBehavior.unsubscribeFromEvents(context);
 
-    multiInstanceOutputCollectionBehavior.propagateOutputCollection(element, context);
+    return completeBody(element, context);
+  }
 
-    compensationSubscriptionBehaviour.createCompensationSubscription(element, context);
+  private Either<Failure, ?> completeBody(
+      final ExecutableMultiInstanceBody element, final BpmnElementContext completing) {
+    multiInstanceOutputCollectionBehavior.propagateOutputCollection(element, completing);
+
+    compensationSubscriptionBehaviour.createCompensationSubscription(element, completing);
 
     return stateTransitionBehavior
-        .transitionToCompleted(element, context)
+        .transitionToCompleted(element, completing)
         .thenDo(
             completed -> {
               compensationSubscriptionBehaviour.completeCompensationHandler(completed);
