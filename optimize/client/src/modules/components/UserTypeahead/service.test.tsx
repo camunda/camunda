@@ -47,12 +47,20 @@ describe('UserTypeahead service', () => {
       expect(get).toHaveBeenCalledWith('api/identity/1');
       expect(result).toEqual({id: '1', name: 'John Doe'});
     });
+
+    it('should encode the id so characters like # stay part of it', async () => {
+      (get as jest.Mock).mockResolvedValue({json: jest.fn().mockResolvedValue({})});
+
+      await getUser('alice#alerts@example.com');
+
+      expect(get).toHaveBeenCalledWith('api/identity/alice%23alerts%40example.com');
+    });
   });
 
   describe('getUserId', () => {
-    it('should return the id with USER: prefix if not already present', () => {
+    it('should prefix the id with USER:', () => {
       expect(getUserId('123')).toBe('USER:123');
-      expect(getUserId('USER:123')).toBe('USER:123');
+      expect(getUserId('USER:123')).toBe('USER:USER:123');
       expect(getUserId(null)).toBe('USER:null');
     });
   });
@@ -88,9 +96,22 @@ describe('UserTypeahead service', () => {
       const users = [{id: 'USER:1', identity: identities[0]!}];
       const result = getItems(false, 'John', identities, [], users, [], false);
       expect(result).toEqual([
-        {id: 'John', label: 'John'},
+        {id: 'USER:John', label: 'John', subText: null},
         {id: 'USER:2', label: 'Jane Smith', subText: 'jane@example.com'},
       ]);
+    });
+
+    it('should not offer the typed value again once it is added', () => {
+      const users = [{id: 'USER:a', identity: {id: 'a', name: 'a'}}];
+      const selected = [{id: 'USER:a', label: 'a', subText: null}];
+      const result = getItems(false, 'a', [], selected, users, [], false);
+      expect(result).toEqual(selected);
+    });
+
+    it('should still offer a typed value that is already a collection member', () => {
+      const collectionUsers = [{id: 'USER:sara', identity: {id: 'sara', name: 'sara'}}];
+      const result = getItems(false, 'sara', [], [], [], collectionUsers, false);
+      expect(result).toEqual([{id: 'USER:sara', label: 'sara', subText: null}]);
     });
   });
 
@@ -102,6 +123,20 @@ describe('UserTypeahead service', () => {
         id: 'USER:1',
         label: 'John Doe',
         subText: 'john@example.com',
+      });
+    });
+
+    it('should show an entered email only once', () => {
+      const identity = {
+        id: 'jane@example.com',
+        name: 'jane@example.com',
+        email: 'jane@example.com',
+      };
+      const result = identityToItem(identity);
+      expect(result).toEqual({
+        id: 'USER:jane@example.com',
+        label: 'jane@example.com',
+        subText: null,
       });
     });
   });
@@ -119,7 +154,15 @@ describe('UserTypeahead service', () => {
 
     it('should return null if the selected identity does not exist', () => {
       const result = getSelectedIdentity('USER:3', [], [], []);
-      expect(result).toEqual({id: 'USER:3'});
+      expect(result).toEqual({id: '3'});
+    });
+
+    it('should keep the USER: prefix of an entered id that starts with it', () => {
+      const [item] = getItems(false, 'USER:alice', [], [], [], [], false);
+      expect(item).toEqual({id: 'USER:USER:alice', label: 'USER:alice', subText: null});
+
+      const result = getSelectedIdentity(item!.id, [], [], []);
+      expect(result).toEqual({id: 'USER:alice'});
     });
 
     it('should return null if id is null', () => {

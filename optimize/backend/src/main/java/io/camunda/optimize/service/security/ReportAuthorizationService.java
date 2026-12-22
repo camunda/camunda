@@ -18,11 +18,10 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProces
 import io.camunda.optimize.rest.exceptions.ForbiddenException;
 import io.camunda.optimize.service.db.reader.ReportReader;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
-import io.camunda.optimize.service.security.access.StoreTenantResolver;
+import io.camunda.optimize.service.security.access.AccessStoreMode;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -31,19 +30,18 @@ public class ReportAuthorizationService {
   private final DataSourceDefinitionAuthorizationService definitionAuthorizationService;
   private final AuthorizedCollectionService collectionAuthorizationService;
   private final ReportReader reportReader;
-  // Only present when Optimize's own store decides access, the one mode that scopes API clients to
-  // their tenants. Management Identity does not.
-  private final StoreTenantResolver storeTenantResolver;
+  // API clients are scoped to their tenants only when Optimize's own store decides access.
+  private final AccessStoreMode accessStoreMode;
 
   public ReportAuthorizationService(
       final DataSourceDefinitionAuthorizationService definitionAuthorizationService,
       final AuthorizedCollectionService collectionAuthorizationService,
       final ReportReader reportReader,
-      final ObjectProvider<StoreTenantResolver> storeTenantResolver) {
+      final AccessStoreMode accessStoreMode) {
     this.definitionAuthorizationService = definitionAuthorizationService;
     this.collectionAuthorizationService = collectionAuthorizationService;
     this.reportReader = reportReader;
-    this.storeTenantResolver = storeTenantResolver.getIfAvailable();
+    this.accessStoreMode = accessStoreMode;
   }
 
   public boolean isAuthorizedToReport(final String userId, final ReportDefinitionDto<?> report) {
@@ -79,7 +77,7 @@ public class ReportAuthorizationService {
   }
 
   public boolean scopesApiClientsToTenants() {
-    return storeTenantResolver != null;
+    return accessStoreMode.isEnabled();
   }
 
   public boolean isApiClientAuthorizedToAccessReportDefinition(

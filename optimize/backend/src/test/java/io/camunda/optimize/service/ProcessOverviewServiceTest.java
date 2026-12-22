@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.optimize.dto.optimize.IdentityDto;
@@ -31,7 +32,9 @@ import io.camunda.optimize.rest.exceptions.ForbiddenException;
 import io.camunda.optimize.service.db.reader.ProcessOverviewReader;
 import io.camunda.optimize.service.db.writer.ProcessOverviewWriter;
 import io.camunda.optimize.service.digest.DigestService;
+import io.camunda.optimize.service.exceptions.OptimizeProcessOwnerNotAnEmailException;
 import io.camunda.optimize.service.identity.AbstractIdentityService;
+import io.camunda.optimize.service.security.access.AccessStoreMode;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,6 +63,7 @@ public class ProcessOverviewServiceTest {
   private final AbstractIdentityService identityService = mock(AbstractIdentityService.class);
   private final KpiService kpiService = mock(KpiService.class);
   private final DigestService digestService = mock(DigestService.class);
+  private final AccessStoreMode accessStoreMode = mock(AccessStoreMode.class);
 
   private final ProcessOverviewService underTest =
       new ProcessOverviewService(
@@ -69,7 +73,24 @@ public class ProcessOverviewServiceTest {
           processOverviewReader,
           identityService,
           kpiService,
-          digestService);
+          digestService,
+          accessStoreMode);
+
+  @Test
+  void shouldRejectAnOwnerThatIsNoEmailAddressWhenTheAccessStoreDecidesAccess() {
+    // given
+    when(accessStoreMode.isEnabled()).thenReturn(true);
+
+    // when
+    final Throwable thrown =
+        catchThrowable(() -> underTest.updateProcessOwnerIfNotSet(USER_ID, PROCESS_KEY, OWNER_ID));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOf(OptimizeProcessOwnerNotAnEmailException.class)
+        .hasMessageContaining(OWNER_ID);
+    verifyNoInteractions(processOverviewWriter);
+  }
 
   @Test
   void shouldReturnProcessOverviewsWhenUserIsAuthorized() {

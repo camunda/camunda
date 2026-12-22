@@ -18,6 +18,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessRepor
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
 import io.camunda.optimize.rest.exceptions.ForbiddenException;
 import io.camunda.optimize.service.db.reader.ReportReader;
+import io.camunda.optimize.service.security.access.AccessStoreMode;
 import io.camunda.optimize.service.security.access.StoreTenantResolver;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import java.util.List;
@@ -85,7 +86,7 @@ class ReportAuthorizationServiceTest {
         definitionAuthorizationService,
         mock(AuthorizedCollectionService.class),
         mock(ReportReader.class),
-        beans.getBeanProvider(StoreTenantResolver.class));
+        new AccessStoreMode(beans.getBeanProvider(StoreTenantResolver.class)));
   }
 
   private static SingleProcessReportDefinitionRequestDto report() {
