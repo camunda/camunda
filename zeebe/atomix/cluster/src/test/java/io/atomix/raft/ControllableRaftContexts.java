@@ -111,6 +111,7 @@ public final class ControllableRaftContexts {
   private final Map<MemberId, TestFileBasedSnapshotStore> snapshotStores = new HashMap<>();
   private final Map<MemberId, MeterRegistry> meterRegistries = new HashMap<>();
   private final Map<MemberId, AtomicBoolean> failNextFlush = new HashMap<>();
+  private final Map<MemberId, RaftLogFlusher.Factory> flusherFactories = new HashMap<>();
   private Duration electionTimeout;
   private Duration heartbeatTimeout;
   private int nextEntry = 0;
@@ -153,6 +154,10 @@ public final class ControllableRaftContexts {
 
   public RaftContext getRaftContext(final MemberId memberId) {
     return raftServers.get(memberId);
+  }
+
+  void setFlusherFactory(final MemberId memberId, final RaftLogFlusher.Factory factory) {
+    flusherFactories.put(memberId, factory);
   }
 
   public void setup(final Path directory, final Random random) throws Exception {
@@ -253,15 +258,15 @@ public final class ControllableRaftContexts {
             new TestConcurrencyControl(),
             meterRegistries.computeIfAbsent(memberId, this::meterRegistryForMember));
     snapshotStores.put(memberId, snapshotStore);
+    final var flusherFactory =
+        flusherFactories.getOrDefault(memberId, ignored -> failableDirectFlusher(memberId));
     final RaftContext raftContext =
         createRaftContext(
             memberId,
             random,
             createStorage(
                 memberId,
-                cfg ->
-                    cfg.withSnapshotStore(snapshotStore)
-                        .withFlusherFactory(ignored -> failableDirectFlusher(memberId))));
+                cfg -> cfg.withSnapshotStore(snapshotStore).withFlusherFactory(flusherFactory)));
     raftServers.put(memberId, raftContext);
     return raftContext;
   }
@@ -466,11 +471,12 @@ public final class ControllableRaftContexts {
     final var failNext = failNextFlush.computeIfAbsent(memberId, m -> new AtomicBoolean());
     return new RaftLogFlusher() {
       @Override
-      public void flush(final Journal journal) throws FlushException {
+      public CompletableFuture<Void> flush(final Journal journal, final long index) {
         if (failNext.getAndSet(false)) {
-          throw new FlushException(new IOException("Injected flush failure"));
+          return CompletableFuture.failedFuture(
+              new FlushException(new IOException("Injected flush failure")));
         }
-        journal.flush();
+        return RaftLogFlusher.Factory.DIRECT.flush(journal, index);
       }
 
       @Override
