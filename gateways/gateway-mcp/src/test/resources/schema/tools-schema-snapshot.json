@@ -879,6 +879,10 @@
                 },
                 "description": "The user task creation date."
               },
+              "displayName": {
+                "type": "string",
+                "description": "The display name of the user task. User tasks without a display name, because the model defines none or its evaluation failed, and user tasks created before version 8.11 have no value to match and cannot be found. "
+              },
               "dueDate": {
                 "type": "object",
                 "properties": {
