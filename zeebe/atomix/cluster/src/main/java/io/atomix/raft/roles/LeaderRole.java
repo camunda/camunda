@@ -711,9 +711,9 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
         return false;
       }
       final var entry = reader.next();
-      return entry.index() == configuration.index()
-          && entry.term() == configuration.term()
-          && entry.entry() instanceof ConfigurationEntry;
+      // not its term: the stored term of a configuration that a legacy request disseminated is the
+      // term of the request, not of the entry
+      return entry.index() == configuration.index() && entry.entry() instanceof ConfigurationEntry;
     }
   }
 

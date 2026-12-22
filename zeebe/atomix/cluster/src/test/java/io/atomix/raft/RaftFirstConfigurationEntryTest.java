@@ -13,9 +13,11 @@ import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.protocol.TestRaftServerProtocol;
 import io.atomix.raft.protocol.VersionedAppendRequest;
+import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
@@ -269,6 +271,88 @@ final class RaftFirstConfigurationEntryTest {
 
     // then the configuration index is the one from before, and there is still one entry
     assertThat(configurationIndex(leader)).isEqualTo(indexBefore);
+    assertThat(entryTypes(leader)).filteredOn("configuration"::equals).hasSize(1);
+  }
+
+  @Test
+  void shouldNotAppendAnotherConfigurationEntryWhenALegacyRequestStoredTheDisseminationTerm() {
+    // given a follower B that learns the configuration from a request without configurationTerm,
+    // sent under a later term than the term of the configuration entry, before it has the entry
+    final var blocked = new AtomicBoolean(true);
+    final var votesBlocked = new AtomicBoolean(false);
+    maxAppendBatchSize = 1;
+    for (final var id : List.of(id1, id2, id3)) {
+      final var protocol = protocols.computeIfAbsent(id, protocolFactory::newServerProtocol);
+      protocol.interceptDelivery(
+          VersionedAppendRequest.class,
+          (receiver, request) ->
+              blocked.get()
+                      && receiver.equals(id3)
+                      && request.entries().stream().anyMatch(entry -> entry.index() >= 2)
+                  ? new CompletableFuture<>()
+                  : CompletableFuture.completedFuture(null));
+      protocol.interceptDelivery(
+          ConfigureRequest.class,
+          (receiver, request) ->
+              blocked.get() && receiver.equals(id3)
+                  ? new CompletableFuture<>()
+                  : CompletableFuture.completedFuture(null));
+      protocol.interceptDelivery(
+          VoteRequest.class,
+          (receiver, request) ->
+              (votesBlocked.get() ? receiver.equals(id3) : request.candidate().equals(id3))
+                  ? CompletableFuture.failedFuture(new IllegalStateException("blocked"))
+                  : CompletableFuture.completedFuture(null));
+    }
+    final var started = startCluster(true, new CopyOnWriteArrayList<>());
+    final var first = awaitLeaderOnly(started);
+    final var target = started.get(2);
+    final var entryTerm = first.getTerm();
+    final var firstConfiguration =
+        onRaftThread(first, () -> first.getContext().getCluster().getConfiguration());
+    assertThat(firstConfiguration.index()).isEqualTo(2L);
+    final var legacyRequest =
+        ConfigureRequest.builder()
+            .withTerm(entryTerm + 3)
+            .withLeader(first.getContext().getCluster().getLocalMember().memberId())
+            .withIndex(firstConfiguration.index())
+            .withTime(firstConfiguration.time())
+            .withNewMembers(firstConfiguration.newMembers())
+            .withOldMembers(firstConfiguration.oldMembers())
+            .withFenced(firstConfiguration.fenced())
+            .withMembershipVersion(firstConfiguration.membershipVersion())
+            .build();
+    onRaftThread(target, () -> target.getContext().getRaftRole().onConfigure(legacyRequest));
+    assertThat(onRaftThread(target, () -> target.getContext().getCluster().getConfiguration()))
+        .satisfies(
+            configuration -> {
+              assertThat(configuration.index()).isEqualTo(2L);
+              assertThat(configuration.term()).isEqualTo(entryTerm + 3);
+            });
+
+    // and B gets the entry (term entryTerm) from a later leader, which is then stopped
+    blocked.set(false);
+    final var second =
+        Awaitility.await("a leader of a later term than the legacy request")
+            .atMost(Duration.ofSeconds(20))
+            .until(
+                () ->
+                    started.stream()
+                        .filter(server -> server.isLeader() && server.getTerm() > entryTerm + 3)
+                        .findFirst()
+                        .orElse(null),
+                java.util.Objects::nonNull);
+    Awaitility.await("B has the configuration entry")
+        .atMost(Duration.ofSeconds(20))
+        .untilAsserted(() -> assertThat(entryTypes(target)).contains("configuration"));
+    votesBlocked.set(true); // the other survivor cannot win, so that B has to
+    stop(second);
+
+    // when B becomes the leader
+    final var leader = awaitLeader(List.of(target));
+    appendEntry(leader).orTimeout(10, TimeUnit.SECONDS).join();
+
+    // then it found the entry in its log, and did not append another one
     assertThat(entryTypes(leader)).filteredOn("configuration"::equals).hasSize(1);
   }
 
