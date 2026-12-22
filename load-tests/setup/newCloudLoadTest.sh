@@ -9,7 +9,8 @@ usage() {
 Usage: newCloudLoadTest.sh <namespace> [ttl_days]
 
 Arguments:
-  namespace          Base namespace name. Will be prefixed with "c8-" if missing.
+  namespace          Base namespace name. Will be lowercased and prefixed with
+                     "c8-" if missing.
   ttl_days           Optional. Non-negative integer for namespace TTL in days. Default: 1.
                      The TTL cleanup workflow deletes the namespace on its deadline date
                      (daily run at 04:00 UTC, benchmark cluster only).
@@ -40,13 +41,7 @@ fi
 ### For a new namespace a new folder will be created
 
 
-namespace=$1
-
-# Add c8- prefix if not present
-if [[ ! "$namespace" =~ ^c8- ]]; then
-  namespace="c8-$namespace"
-  echo "Namespace prefix added: $namespace"
-fi
+namespace="$(parse_namespace "$1")"
 
 ttl_days="$(parse_ttl "${2:-1}")"
 deadline_date="$(compute_deadline_date "$ttl_days")"

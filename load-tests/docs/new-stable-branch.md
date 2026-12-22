@@ -103,6 +103,7 @@ In [`ci.yml`](../../.github/workflows/ci.yml):
 - Remove `load-test-golden-tests` and `load-test-helm-lockfile`. These jobs test the deleted
   `load-tests/setup/` folder.
 - Remove their entries from any `needs:` lists.
+- Remove the `Run load test setup script tests` step from the `shell-script-tests` job.
 
 **Example:** [PR #61295](https://github.com/camunda/camunda/pull/61295):
 [`ci.yml`](https://github.com/camunda/camunda/blob/343b6cd748a93247989864da294360e0eb2e7823/.github/workflows/ci.yml#L242-L322)
