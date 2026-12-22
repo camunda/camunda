@@ -115,6 +115,14 @@ type, add an explicit type witness (for example `Map.<String, Object>of(...)` or
 `List.<T>of(...)`) or keep the explicit type. Generic factory calls such as `List.of`, `Map.of` and
 `Set.of` are common cases, but casts and mixed-value factories can also lose target typing.
 
+To verify that a commit (or PR commit) only replaces explicit local types with `var`, use
+`.github/scripts/gradle/check_var_only_diff.py`. It ignores re-wrapping and unused-import removals:
+
+```bash
+python3 .github/scripts/gradle/check_var_only_diff.py <commit>
+python3 .github/scripts/gradle/check_var_only_diff.py  # defaults to HEAD
+```
+
 ## Packaging and frontend assets
 
 ```bash

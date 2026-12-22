@@ -90,6 +90,10 @@ IT classes: same filter on the `it` task.
   diff and add explicit type witnesses when inference loses target typing. Scope it to the changed
   module: each run rewrites every eligible local in the targeted projects, including files
   intentionally left with explicit types.
+  To check that a commit only replaces explicit local types with `var` (ignoring re-wrapping and
+  unused-import removals), run
+  `python3 .github/scripts/gradle/check_var_only_diff.py <commit>` (defaults to `HEAD`; see
+  [`gradle/README.md`](../../../gradle/README.md#error-prone-patch-mode)).
 - Build and configuration caches are on. Check `UP-TO-DATE` / `FROM-CACHE` with `--info`.
   Some tasks need `--no-configuration-cache` (e.g. `writeDistDependencyReport`).
 
