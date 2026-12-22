@@ -51,6 +51,7 @@ test.describe.parallel('Process Instance Search Incidents Tests', () => {
       const foundJobKeys = await searchJobKeysForProcessInstance(
         request,
         processInstanceKey,
+        3,
       );
       await failJob(request, foundJobKeys[0]);
       await failJob(request, foundJobKeys[1]);

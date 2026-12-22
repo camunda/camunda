@@ -176,6 +176,7 @@ export async function createCancellationBatch(
 export async function searchJobKeysForProcessInstance(
   request: APIRequestContext,
   processInstanceKey: string,
+  expectedJobCount = 1,
 ) {
   const localState: Record<string, unknown> = {};
   await expect(async () => {
@@ -198,7 +199,9 @@ export async function searchJobKeysForProcessInstance(
       res,
     );
     const json = await res.json();
-    expect(json.page.totalItems).toBeGreaterThan(0);
+    // Jobs of parallel tasks are exported independently, so a caller that
+    // indexes several keys must wait until all of them are searchable.
+    expect(json.page.totalItems).toBeGreaterThanOrEqual(expectedJobCount);
     localState['jobKeys'] = json.items.map(
       (job: {jobKey: number}) => job.jobKey,
     );
