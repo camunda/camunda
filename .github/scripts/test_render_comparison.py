@@ -202,3 +202,37 @@ class TestReadResults:
         assert inputs["results"] == {"a": 1}
         assert inputs["daily_results"] == {}
 
+
+
+class TestDailyVariantNote:
+    """The PR comment names the daily variant it compares with, and says when it is not the
+    storage's own."""
+
+    def _body(self, storage, protocol):
+        return rc.render_body({
+            "namespace": "c8-pr", "daily_namespace": "c8-medic-daily-x", "daily_at": "",
+            "duration_seconds": 1800, "storage_type": storage, "protocol": protocol,
+            "queries": [], "optimal_metrics": {}, "rate_overrides": set(),
+            "results": {}, "daily_results": {},
+        })
+
+    @pytest.mark.parametrize("storage,protocol,variant", [
+        ("elasticsearch", "rest", "Elasticsearch REST"),
+        ("none", "grpc", "None-gRPC"),
+        ("opensearch", "rest", "OpenSearch-REST"),
+        ("postgresql", "rest", "PostgreSQL-REST"),
+    ])
+    def test_a_setup_with_its_own_daily_names_it_without_a_warning(self, storage, protocol, variant):
+        body = self._body(storage, protocol)
+        assert f"Daily variant: {variant}" in body
+        assert "no daily of its own" not in body
+
+    @pytest.mark.parametrize("storage,protocol,variant", [
+        ("mysql", "rest", "Elasticsearch REST"),
+        ("oracle", "grpc", "Elasticsearch gRPC"),
+        ("opensearch", "grpc", "Elasticsearch gRPC"),
+    ])
+    def test_a_setup_without_its_own_daily_says_it_compares_with_elasticsearch(
+            self, storage, protocol, variant):
+        body = self._body(storage, protocol)
+        assert f"Daily variant: {variant} (no daily of its own for {storage})" in body

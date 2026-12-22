@@ -199,9 +199,20 @@ def render_body(ctx: dict) -> str:
     heading = f"## 📈 Load Test Metrics - {setup}" if setup else "## 📈 Load Test Metrics"
     daily_at = ctx["daily_at"]
     window_start = daily_window_start(daily_at, ctx["duration_seconds"])
+    protocol = ctx.get("protocol") or "rest"
+    key = _resolver.daily_variant(ctx["storage_type"], protocol)
+    variant = _resolver.VARIANT_LABELS[key]
+    if _resolver.DAILY_VARIANTS[key][1] == "elasticsearch":
+        variant = f"Elasticsearch {variant}"
+    own_daily = (
+        ctx["storage_type"] in ("", "elasticsearch")
+        or (ctx["storage_type"], protocol) in SETUPS_WITH_OWN_DAILY
+    )
     daily_line = (
         f"Daily reference: `{ctx['daily_namespace']}`"
         + (f" · first 30 min from `{window_start}`" if window_start else "")
+        + f" · Daily variant: {variant}"
+        + ("" if own_daily else f" (no daily of its own for {ctx['storage_type'] or 'this setup'})")
         if ctx["daily_namespace"]
         else "_No completed daily-on-main run found; Daily column shows `-`._"
     )
