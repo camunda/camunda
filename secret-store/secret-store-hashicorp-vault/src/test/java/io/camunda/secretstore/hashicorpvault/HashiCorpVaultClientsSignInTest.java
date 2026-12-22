@@ -27,7 +27,8 @@ final class HashiCorpVaultClientsSignInTest {
       try (final var clients = new HashiCorpVaultClients(config.build())) {
 
         // when
-        final var client = clients.loginWithAppRole("the-role", "the-secret-id");
+        final var signedIn = clients.loginWithAppRole("the-role", "the-secret-id");
+        final var client = signedIn.vault();
         client.logical().read(clients.fullPath("api-key"));
 
         // then: the login carried the credentials, the next call carries the issued token
@@ -40,6 +41,8 @@ final class HashiCorpVaultClientsSignInTest {
         assertThat(login.body())
             .contains("\"role_id\":\"the-role\"", "\"secret_id\":\"the-secret-id\"");
         assertThat(vault.requests().get(1).header(TOKEN_HEADER)).containsExactly("signed-in-token");
+        assertThat(signedIn.lease()).isEqualTo(60);
+        assertThat(signedIn.renewable()).isTrue();
       }
     }
   }
@@ -53,7 +56,7 @@ final class HashiCorpVaultClientsSignInTest {
       try (final var clients = new HashiCorpVaultClients(config.build())) {
 
         // when
-        final var client = clients.loginWithKubernetes("the-role", "the-jwt");
+        final var client = clients.loginWithKubernetes("the-role", "the-jwt").vault();
         client.logical().read(clients.fullPath("api-key"));
 
         // then
@@ -100,10 +103,12 @@ final class HashiCorpVaultClientsSignInTest {
                 TestConfig.at(vault.address("http")).appRole("r", null, "ENV").build())) {
 
       // when
-      final var client = clients.loginWithAppRole("r", "s");
-      client.logical().read(clients.fullPath("api-key"));
+      final var signedIn = clients.loginWithAppRole("r", "s");
+      signedIn.vault().logical().read(clients.fullPath("api-key"));
 
       // then
+      assertThat(signedIn.renewable()).isFalse();
+      assertThat(signedIn.lease()).isEqualTo(60);
       assertThat(vault.requests().get(1).header(TOKEN_HEADER)).containsExactly("the-token");
     }
   }

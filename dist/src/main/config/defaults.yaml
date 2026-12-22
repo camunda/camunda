@@ -2152,9 +2152,10 @@ camunda: # Type: io.camunda.configuration.Camunda
         # mount, rotate the `secret_id` instead of waiting for the resend.
         secret-id-file: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_SECRETIDFILE
         # Token sign-in: the environment variable holding the token. Exactly one of this and {@link
-        # #tokenFile} is required.
+        # #tokenFile} is required. The token is never renewed: once it expires, reads with it fail.
         token-env: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_TOKENENV
         # Token sign-in: the file holding the token. Exactly one of this and {@link #tokenEnv} is required.
+        # The token is never renewed: once it expires, reads with it fail.
         token-file: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_TOKENFILE
     
     # How many sequential backend calls a store whose cost scales with call count (`namesPerCall()` less
