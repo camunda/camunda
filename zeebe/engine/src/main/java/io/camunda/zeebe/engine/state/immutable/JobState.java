@@ -52,6 +52,14 @@ public interface JobState {
   long findBackedOffJobs(final long timestamp, final BiPredicate<Long, JobRecord> callback);
 
   /**
+   * Counts the entries of both activatable column families, legacy and by-priority. Scans the whole
+   * column families, so it is O(n) and only meant for seeding a count on recovery.
+   *
+   * @return the number of activatable job entries of all tenants
+   */
+  long countActivatableJobs();
+
+  /**
    * Visits every job key indexed under the given process instance, in key order. Not guaranteed to
    * find every job of the instance, since the index is only filled in at job creation (8.10+) and
    * on suspension.
