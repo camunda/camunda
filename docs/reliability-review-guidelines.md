@@ -156,9 +156,11 @@ every way that work ends: success, failure, rejection, exception, timeout and ca
 ### 5.3 Keep one slow item or path from holding up others
 
 Independent items are not handled one after another, because then one slow item holds up all the
-rest. Users of a shared limit, such as a pool or a set of permits, each keep a share, so one busy
-user cannot take all of it. This differs from rule 5.1: the delay comes from how the work is lined
-up, even on threads that serve nothing else.
+rest: a loop that notifies each subscriber in turn makes the healthy ones wait for the one that
+hangs. Users of a shared limit, such as a pool or a set of permits, each keep a share, so one busy
+user cannot take all of it: one feature's slow calls should not hold every connection of a pool
+that another feature needs too. This differs from rule 5.1: the delay comes from how the work is
+lined up, even on threads that serve nothing else.
 
 - **Look for:** a loop or a single worker that handles independent items or targets in turn, where
   one of them can block; a pool, set of permits or queue shared by several users, with no cap per
