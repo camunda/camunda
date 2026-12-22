@@ -32,9 +32,8 @@ import org.junit.Rule;
 import org.junit.Test;
 
 /**
- * Uses the default command batching of the engine: the race between the batch activation chain and
- * the batch termination chain only shows with it, because with {@code maxCommandsInBatch(1)} the
- * termination chain never catches up with the activation chain.
+ * Reproduces the race between batch activation and batch termination, which only appears with the
+ * default command batching.
  */
 public class MultiInstanceCompletionConditionActivationTest {
 

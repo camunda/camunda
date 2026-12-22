@@ -260,10 +260,7 @@ public final class MultiInstanceBodyProcessor
         return;
       }
 
-      // Leave ELEMENT_ACTIVATED synchronously instead of writing a COMPLETE_ELEMENT command: the
-      // command would leave the body activated until it is processed, so the pending batch
-      // activation of further iterations would still pass the guard, and a second command from
-      // another completing child would hit a body that is already completing.
+      // Complete synchronously: a queued COMPLETE_ELEMENT lets batch activation pass the guard.
       final var completing = stateTransitionBehavior.transitionToCompleting(flowScopeContext);
       eventSubscriptionBehavior.unsubscribeFromEvents(completing);
       if (stateTransitionBehavior.terminateChildInstances(completing)) {
