@@ -25,6 +25,10 @@ import org.slf4j.Logger;
  * check service. The gated part starts everything else, from the system partition to the partitions
  * and the services that use them, once the core part has started.
  *
+ * <p>The gated part does not start on a broker that {@link ClusterBehaviorCheckStep} refused,
+ * because its binary misses a capability that the cluster has enabled. Such a broker runs only the
+ * core part.
+ *
  * <p>The stop runs the parts in reverse: first the gated part, if it started, then the core part. A
  * stop during the core part keeps the gated part from starting.
  */
@@ -69,6 +73,7 @@ public final class BrokerStartupProcess {
     return List.of(
         new ClusterServicesStep(),
         new ClusterBehaviorTrackerStep(),
+        new ClusterBehaviorCheckStep(),
         new LocalViewGossipStep(),
         new MonitoringServerStep());
   }
@@ -103,6 +108,10 @@ public final class BrokerStartupProcess {
     return result;
   }
 
+  /**
+   * @return the context of the started broker, or {@code null} for a refused broker, which has no
+   *     partitions
+   */
   public ActorFuture<BrokerContext> start() {
     final ActorFuture<BrokerContext> result = concurrencyControl.createFuture();
 
@@ -118,7 +127,11 @@ public final class BrokerStartupProcess {
                 new CancellationException("Aborting startup process because shutdown was called"));
           } else {
             context = coreContext;
-            startGatedPart(result);
+            if (context.getHealthCheckService().isRefused()) {
+              result.complete(null);
+            } else {
+              startGatedPart(result);
+            }
           }
         });
     return result;

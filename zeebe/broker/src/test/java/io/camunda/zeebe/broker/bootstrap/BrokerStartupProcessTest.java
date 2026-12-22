@@ -15,15 +15,20 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.atomix.cluster.MemberId;
 import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.partitioning.PartitionManagerImpl;
 import io.camunda.zeebe.broker.system.management.BrokerAdminServiceImpl;
+import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
+import io.camunda.zeebe.broker.system.monitoring.HealthTreeMetrics;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.startup.StartupStep;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -75,6 +80,32 @@ final class BrokerStartupProcessTest {
     // then
     assertThat(started.isCompletedExceptionally()).as("start failed").isTrue();
     verify(gatedStep, never()).startup(any());
+  }
+
+  @Test
+  void shouldRunOnlyTheCorePartWhenTheBrokerIsRefused() {
+    // given a core step refuses the broker, like the cluster behavior check does
+    final var healthCheckService =
+        new BrokerHealthCheckService(
+            MemberId.from("0"), new HealthTreeMetrics(new SimpleMeterRegistry()), Set.of());
+    context.setHealthCheckService(healthCheckService);
+    when(coreStep.startup(any()))
+        .thenAnswer(
+            invocation -> {
+              healthCheckService.refuse();
+              return CompletableActorFuture.completed(invocation.getArgument(0));
+            });
+
+    // when
+    final var started = process.start();
+    final var stopped = process.stop();
+
+    // then
+    assertThat(started).succeedsWithin(TIME_OUT).isNull();
+    assertThat(stopped).succeedsWithin(TIME_OUT);
+    verify(gatedStep, never()).startup(any());
+    verify(gatedStep, never()).shutdown(any());
+    verify(coreStep).shutdown(any());
   }
 
   @Test

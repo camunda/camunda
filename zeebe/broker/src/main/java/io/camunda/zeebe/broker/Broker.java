@@ -178,7 +178,8 @@ public final class Broker implements AutoCloseable {
         });
   }
 
-  // only used for tests
+  // only used for tests; null for a broker whose binary misses a capability that the cluster has
+  // enabled, see ClusterBehaviorCheckStep
   public BrokerContext getBrokerContext() {
     return brokerContext;
   }

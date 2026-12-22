@@ -15,8 +15,10 @@ import static org.mockito.Mockito.when;
 import io.atomix.cluster.BrokerMemberId;
 import io.atomix.cluster.MemberId;
 import io.camunda.application.commons.pt.PerTenantSchemaInitialization.Deferral;
+import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.client.api.BrokerClusterState;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
+import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.dynamic.config.state.BrokerPartitionState;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.Mode;
@@ -110,16 +112,47 @@ final class SchemaInitializationRecoveryCheckTest {
     assertThat(check.shouldDefer(TENANT)).isEqualTo(Deferral.NONE);
   }
 
+  @Test
+  void shouldKeepWaitingPastTheGraceWhileTheLocalBrokerIsRefused() {
+    // given - a broker that refused to start, so it never loaded the cluster configuration, in a
+    // cluster where every broker refused, so no broker publishes its partitions
+    final var check =
+        new SchemaInitializationRecoveryCheck(
+            topologyManager(noClusterConfiguration(), noBrokersDiscovered()),
+            refusedBroker(),
+            ALREADY_EXPIRED);
+
+    // when / then - it cannot tell whether the tenant is being restored, so it leaves it alone, and
+    // names the refusal rather than a recovery as the reason
+    assertThat(check.test(TENANT)).isTrue();
+    assertThat(check.shouldDefer(TENANT)).isEqualTo(Deferral.BROKER_REFUSED);
+  }
+
   private static SchemaInitializationRecoveryCheck checkFor(
       final CurrentClusterConfiguration configuration,
       final List<BrokerMemberId> discoveredBrokers,
       final Duration discoveryGrace) {
+    return new SchemaInitializationRecoveryCheck(
+        topologyManager(configuration, discoveredBrokers), null, discoveryGrace);
+  }
+
+  private static BrokerTopologyManager topologyManager(
+      final CurrentClusterConfiguration configuration,
+      final List<BrokerMemberId> discoveredBrokers) {
     final var topology = mock(BrokerClusterState.class);
     when(topology.getBrokers()).thenReturn(discoveredBrokers);
     final var topologyManager = mock(BrokerTopologyManager.class);
     when(topologyManager.getClusterConfiguration()).thenReturn(configuration);
     when(topologyManager.getTopology(anyString())).thenReturn(topology);
-    return new SchemaInitializationRecoveryCheck(topologyManager, discoveryGrace);
+    return topologyManager;
+  }
+
+  private static SpringBrokerBridge refusedBroker() {
+    final var healthCheckService = mock(BrokerHealthCheckService.class);
+    when(healthCheckService.isRefused()).thenReturn(true);
+    final var bridge = new SpringBrokerBridge();
+    bridge.registerBrokerHealthCheckServiceSupplier(() -> healthCheckService);
+    return bridge;
   }
 
   private static List<BrokerMemberId> noBrokersDiscovered() {
