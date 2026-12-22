@@ -8,13 +8,25 @@
 package io.camunda.migration.es9.migrate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import co.elastic.clients.elasticsearch.indices.IndexState;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.ClusterInspector.CopyState;
+import io.camunda.migration.es9.es.Fence;
+import io.camunda.migration.es9.es.IndexDeleter;
+import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.migrate.IndexCopier.IndexDescription;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -62,6 +74,29 @@ final class IndexCopierTest {
     // when / then
     assertThat(IndexCopier.needsReindexOfTheRest(sourceCount, tmpCount, changed))
         .isEqualTo(expected);
+  }
+
+  @Test
+  void shouldWaitForTheCopyAgainWhenTheSourceRecoversBeforeItDecidesToHold() throws IOException {
+    // given: the copy was green, then the source is unreadable when the state is read and has
+    // recovered when the copier asks whether it is red, so one outage may have hit the copy too
+    final var source = "zeebe-record-job_8.2.0_2023-01-01";
+    final var tmp = TmpCopy.tmpName(source);
+    final var marker = new TmpCopy.Marker(source, Map.of("0", 1L), true, true);
+    final var readable =
+        new CopyState(
+            marker, true, TmpCopy.Source.builder().exists(true).pre8(true).nonEmpty(true).build());
+    final var unreadable = new CopyState(marker, true, TmpCopy.Source.unreadable(true, false));
+    final var ops = mock(IndexOperations.class);
+    final var inspector = mock(ClusterInspector.class);
+    final var stop = new IllegalStateException("stop");
+    when(inspector.copyState(source)).thenReturn(readable, unreadable, readable).thenThrow(stop);
+    when(inspector.isRed(source)).thenReturn(false);
+    final var copier = new IndexCopier(ops, inspector, mock(IndexDeleter.class), mock(Fence.class));
+
+    // when / then: the source is not deleted before the copy is green again
+    assertThatThrownBy(() -> copier.copy(source)).isSameAs(stop);
+    verify(ops, times(2)).awaitGreen(tmp);
   }
 
   @Test

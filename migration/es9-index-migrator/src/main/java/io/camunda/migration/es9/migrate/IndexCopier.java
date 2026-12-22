@@ -151,14 +151,14 @@ public final class IndexCopier {
         }
         case DELETE_COPY -> deleter.deleteIndex(TmpCopy.tmpName(source));
         case HOLD -> {
+          // the copy may have lost a replica in the same outage that made the source unreadable,
+          // and it must be green again before the source can go
+          copyWasGreen = false;
           if (inspector.isRed(source)) {
             // a source that is red after a node restart is not evidence of a write or of a new
             // index, and a HOLD outlives the Job: wait for it, then decide again
             LOG.warn("{} is red, waiting for it before deciding that a human has to look", source);
             ops.awaitGreen(source);
-            // the copy may have lost a replica in the same outage, and it must be green again
-            // before the source can go
-            copyWasGreen = false;
             holdRechecked = false;
           } else if (!holdRechecked) {
             // an unreadable source is read as a changed one, and it may have recovered since
