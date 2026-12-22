@@ -357,8 +357,7 @@ final class IncrementalPlacementStrategy {
     }
 
     private PlanResult handleRepairFailure() {
-      final var detail =
-          "could not reduce peak broker load to broker capacity " + desired.brokerCapacity();
+      final var detail = repairFailureDetail();
       if (hasBrokerChanges) {
         return fallbackToFullGreedyOrThrow(detail);
       }
@@ -367,6 +366,26 @@ final class IncrementalPlacementStrategy {
             detail + " within " + maxCandidateEvaluations + " candidate evaluations");
       }
       throw InfeasiblePlacementException.noPlanFound("single-move repair " + detail);
+    }
+
+    private String repairFailureDetail() {
+      final var base =
+          "could not reduce peak broker load to broker capacity " + desired.brokerCapacity();
+      final var addedPartitions =
+          desired.partitions().stream()
+              .filter(partition -> !current.placement().assignments().containsKey(partition))
+              .sorted()
+              .toList();
+      if (addedPartitions.isEmpty()) {
+        return base;
+      }
+      final var described =
+          String.join(
+              ", ",
+              addedPartitions.stream()
+                  .map(partition -> partition + " (share " + desired.shareOf(partition) + ")")
+                  .toList());
+      return base + "; added partitions: " + described;
     }
 
     private BalanceGoal balanceGoal() {

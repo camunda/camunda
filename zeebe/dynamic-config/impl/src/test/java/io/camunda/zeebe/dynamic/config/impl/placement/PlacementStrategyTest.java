@@ -186,8 +186,17 @@ final class PlacementStrategyTest {
       assertThatThrownBy(() -> incremental.plan(current, desired))
           .isInstanceOf(InfeasiblePlacementException.class)
           .hasMessageStartingWith("No valid placement plan found:")
+          .hasMessageContaining("PartitionId[group=new, number=1]")
+          .hasMessageContaining("share 7.0")
           .extracting(e -> ((InfeasiblePlacementException) e).reason())
           .isEqualTo(Reason.NO_PLAN_FOUND);
+      assertThatThrownBy(() -> new IncrementalPlacementStrategy(0L).plan(current, desired))
+          .isInstanceOf(InfeasiblePlacementException.class)
+          .hasMessageStartingWith("Search budget exhausted:")
+          .hasMessageContaining("PartitionId[group=new, number=1]")
+          .hasMessageContaining("share 7.0")
+          .extracting(e -> ((InfeasiblePlacementException) e).reason())
+          .isEqualTo(Reason.SEARCH_EXHAUSTED);
     }
 
     @Test
