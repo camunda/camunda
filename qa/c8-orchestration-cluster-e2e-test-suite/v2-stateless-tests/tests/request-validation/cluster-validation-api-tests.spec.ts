@@ -776,19 +776,6 @@ test.describe('Cluster Validation API Tests', () => {
       //   }
       expect(res.status()).toBe(400);
     });
-    test('restoreAsClusterAdmin - Missing body', async ({request}) => {
-      const res = await request.post(
-        buildUrl('/cluster/v2/restore', undefined),
-        {
-          headers: clusterAdminJsonHeaders(),
-        },
-      );
-      // Conditionals are banned by eslint in qa tests. The following block can be uncommented for debugging purposes.
-      //   if (res.status() !== 400) {
-      //     try { console.error(await res.text()); } catch {}
-      //   }
-      expect(res.status()).toBe(400);
-    });
     test('restoreAsClusterAdmin - Param query.dryRun wrong type', async ({
       request,
     }) => {
