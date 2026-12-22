@@ -7,7 +7,7 @@
  */
 
 import {randomUUID} from 'node:crypto';
-import {expect, test} from '@playwright/test';
+import {APIRequestContext, expect, test} from '@playwright/test';
 import {
   assertForbiddenRequest,
   assertStatusCode,
@@ -19,6 +19,8 @@ import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {
   createComponentAuthorization,
   createUser,
+  deleteDecisionInstance,
+  deleteDecisionInstancesBatch,
   deployAndEvaluateUniqueDecision,
   getDecisionInstance,
   grantUserResourceAuthorization,
@@ -27,6 +29,10 @@ import {
 
 const READ_FORBIDDEN_DETAIL =
   "Unauthorized to perform operation 'READ_DECISION_INSTANCE' on resource 'DECISION_DEFINITION'";
+const DELETE_FORBIDDEN_DETAIL =
+  "Insufficient permissions to perform operation 'DELETE_DECISION_INSTANCE' on resource 'DECISION_DEFINITION'";
+const BATCH_DELETE_FORBIDDEN_DETAIL =
+  "Insufficient permissions to perform operation 'CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE' on resource 'BATCH'";
 
 type TestUser = {
   username: string;
@@ -262,6 +268,221 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       // Read access to the decision definition does not grant
       // READ_DECISION_INSTANCE, so reading its instances is still rejected with 403.
       await assertForbiddenRequest(res, READ_FORBIDDEN_DETAIL);
+    }).toPass(defaultAssertionOptions);
+  });
+});
+
+test.describe.serial('Decision Instance Deletion Permission API', () => {
+  const suffix = randomUUID().slice(0, 8);
+  // The partially authorized users hold permissions on this decision only.
+  const deletableDecisionId = `di-del-perm-deletable-${suffix}`;
+  // No restricted user holds a permission on this decision.
+  const restrictedDecisionId = `di-del-perm-restricted-${suffix}`;
+  // Matches no decision instance, so the batch operation deletes nothing.
+  const batchFilter = {decisionDefinitionId: `di-del-perm-batch-${suffix}`};
+
+  let userWithDeleteInstancePermission: TestUser;
+  let userWithDeleteInstancePermissionToken: string;
+  let userWithReadInstancePermission: TestUser;
+  let userWithReadInstancePermissionToken: string;
+  let userWithDeleteProcessInstanceBatchPermission: TestUser;
+  let userWithDeleteProcessInstanceBatchPermissionToken: string;
+  let userWithDeleteDecisionInstanceBatchPermission: TestUser;
+  let userWithDeleteDecisionInstanceBatchPermissionToken: string;
+
+  async function createUserWithPermission(
+    request: APIRequestContext,
+    resourceType: string,
+    resourceId: string,
+    permissionType: string,
+  ): Promise<{user: TestUser; token: string}> {
+    const user = await createUser(request);
+    await grantUserResourceAuthorization(request, user);
+    await createComponentAuthorization(request, {
+      ownerId: user.username,
+      ownerType: 'USER',
+      resourceId,
+      resourceType,
+      permissionTypes: [permissionType],
+    });
+    return {user, token: encode(`${user.username}:${user.password}`)};
+  }
+
+  async function getDecisionEvaluationKey(
+    request: APIRequestContext,
+    decisionDefinitionId: string,
+  ): Promise<string> {
+    const body = await searchDecisionInstancesByDecisionDefinitionId(
+      request,
+      decisionDefinitionId,
+    );
+    expect(body.page.totalItems).toBe(1);
+    return body.items[0].decisionEvaluationKey;
+  }
+
+  test.beforeAll(async ({request}) => {
+    await deployAndEvaluateUniqueDecision(request, deletableDecisionId);
+    await deployAndEvaluateUniqueDecision(request, restrictedDecisionId);
+
+    ({
+      user: userWithDeleteInstancePermission,
+      token: userWithDeleteInstancePermissionToken,
+    } = await createUserWithPermission(
+      request,
+      'DECISION_DEFINITION',
+      deletableDecisionId,
+      'DELETE_DECISION_INSTANCE',
+    ));
+    ({
+      user: userWithReadInstancePermission,
+      token: userWithReadInstancePermissionToken,
+    } = await createUserWithPermission(
+      request,
+      'DECISION_DEFINITION',
+      deletableDecisionId,
+      'READ_DECISION_INSTANCE',
+    ));
+    ({
+      user: userWithDeleteProcessInstanceBatchPermission,
+      token: userWithDeleteProcessInstanceBatchPermissionToken,
+    } = await createUserWithPermission(
+      request,
+      'BATCH',
+      '*',
+      'CREATE_BATCH_OPERATION_DELETE_PROCESS_INSTANCE',
+    ));
+    ({
+      user: userWithDeleteDecisionInstanceBatchPermission,
+      token: userWithDeleteDecisionInstanceBatchPermissionToken,
+    } = await createUserWithPermission(
+      request,
+      'BATCH',
+      '*',
+      'CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE',
+    ));
+  });
+
+  test.afterAll(async ({request}) => {
+    await cleanupUsers(request, [
+      userWithDeleteInstancePermission.username,
+      userWithReadInstancePermission.username,
+      userWithDeleteProcessInstanceBatchPermission.username,
+      userWithDeleteDecisionInstanceBatchPermission.username,
+    ]);
+  });
+
+  test('Delete decision instance - forbidden when DELETE_DECISION_INSTANCE is granted on another decision only', async ({
+    request,
+  }) => {
+    await expect(async () => {
+      // given
+      const decisionEvaluationKey = await getDecisionEvaluationKey(
+        request,
+        restrictedDecisionId,
+      );
+
+      // when
+      const res = await deleteDecisionInstance(
+        request,
+        decisionEvaluationKey,
+        userWithDeleteInstancePermissionToken,
+      );
+
+      // then
+      // Deletion requires DELETE_DECISION_INSTANCE on the instance's decision
+      // definition id, so the grant on the deletable decision does not apply.
+      await assertForbiddenRequest(res, DELETE_FORBIDDEN_DETAIL);
+    }).toPass(defaultAssertionOptions);
+  });
+
+  test('Delete decision instance - forbidden with READ_DECISION_INSTANCE only', async ({
+    request,
+  }) => {
+    await expect(async () => {
+      // given
+      const decisionEvaluationKey = await getDecisionEvaluationKey(
+        request,
+        deletableDecisionId,
+      );
+
+      // when
+      const res = await deleteDecisionInstance(
+        request,
+        decisionEvaluationKey,
+        userWithReadInstancePermissionToken,
+      );
+
+      // then
+      // Read access to the decision's instances does not grant
+      // DELETE_DECISION_INSTANCE.
+      await assertForbiddenRequest(res, DELETE_FORBIDDEN_DETAIL);
+    }).toPass(defaultAssertionOptions);
+  });
+
+  test('Delete decision instances (batch) - forbidden with an unrelated batch permission only', async ({
+    request,
+  }) => {
+    await expect(async () => {
+      // when
+      const res = await deleteDecisionInstancesBatch(
+        request,
+        batchFilter,
+        userWithDeleteProcessInstanceBatchPermissionToken,
+      );
+
+      // then
+      // Without BATCH:CREATE the batch needs
+      // BATCH:CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE; a permission for
+      // another batch operation type does not grant it.
+      await assertForbiddenRequest(res, BATCH_DELETE_FORBIDDEN_DETAIL);
+    }).toPass(defaultAssertionOptions);
+  });
+
+  test('Delete decision instances (batch) - allowed with CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE only', async ({
+    request,
+  }) => {
+    await expect(async () => {
+      // when
+      const res = await deleteDecisionInstancesBatch(
+        request,
+        batchFilter,
+        userWithDeleteDecisionInstanceBatchPermissionToken,
+      );
+
+      // then
+      // BATCH:CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE is enough to
+      // create the batch operation without BATCH:CREATE.
+      await assertStatusCode(res, 200);
+      await validateResponse(
+        {path: '/decision-instances/deletion', method: 'POST', status: '200'},
+        res,
+      );
+      const body = await res.json();
+      expect(body.batchOperationType).toBe('DELETE_DECISION_INSTANCE');
+    }).toPass(defaultAssertionOptions);
+  });
+
+  test('Delete decision instance - allowed with DELETE_DECISION_INSTANCE on its decision', async ({
+    request,
+  }) => {
+    await expect(async () => {
+      // given
+      const decisionEvaluationKey = await getDecisionEvaluationKey(
+        request,
+        deletableDecisionId,
+      );
+
+      // when
+      const res = await deleteDecisionInstance(
+        request,
+        decisionEvaluationKey,
+        userWithDeleteInstancePermissionToken,
+      );
+
+      // then
+      // DELETE_DECISION_INSTANCE on the decision is enough; no read permission
+      // is needed to delete its instances.
+      await assertStatusCode(res, 204);
     }).toPass(defaultAssertionOptions);
   });
 });
