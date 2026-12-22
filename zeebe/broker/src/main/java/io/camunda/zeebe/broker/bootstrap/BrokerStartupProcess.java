@@ -16,40 +16,67 @@ import io.camunda.zeebe.scheduler.startup.StartupProcess;
 import io.camunda.zeebe.scheduler.startup.StartupStep;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.concurrent.CancellationException;
 import org.slf4j.Logger;
 
+/**
+ * Starts and stops the services of a broker in two parts. The core part lets the broker take part
+ * in the cluster and report its health: the cluster services, the cluster behavior and the health
+ * check service. The gated part starts everything else, from the system partition to the partitions
+ * and the services that use them, once the core part has started.
+ *
+ * <p>The stop runs the parts in reverse: first the gated part, if it started, then the core part. A
+ * stop during the core part keeps the gated part from starting.
+ */
 public final class BrokerStartupProcess {
 
   private static final Logger LOG = Loggers.SYSTEM_LOGGER;
 
-  private final StartupProcess<BrokerStartupContext> startupProcess;
-
-  private BrokerStartupContext context;
+  private final StartupProcess<BrokerStartupContext> coreProcess;
+  private final StartupProcess<BrokerStartupContext> gatedProcess;
   private final ConcurrencyControl concurrencyControl;
 
+  private BrokerStartupContext context;
+  private boolean gatedStarted;
+  private ActorFuture<Void> stopFuture;
+
   public BrokerStartupProcess(final BrokerStartupContext brokerStartupContext) {
+    this(brokerStartupContext, buildCoreSteps(), buildGatedSteps(brokerStartupContext));
+  }
+
+  BrokerStartupProcess(
+      final BrokerStartupContext brokerStartupContext,
+      final List<StartupStep<BrokerStartupContext>> coreSteps,
+      final List<StartupStep<BrokerStartupContext>> gatedSteps) {
     concurrencyControl = brokerStartupContext.getConcurrencyControl();
     context = brokerStartupContext;
 
     final var brokerStepMetrics = new BrokerStepMetrics(context.getMeterRegistry());
-
-    final var undecoratedSteps = buildStartupSteps(brokerStartupContext);
-
-    final var decoratedSteps =
-        undecoratedSteps.stream()
-            .map(step -> new BrokerStepMetricDecorator(brokerStepMetrics, step))
-            .collect(Collectors.toList());
-    startupProcess = new StartupProcess<>(LOG, decoratedSteps);
+    coreProcess = new StartupProcess<>(LOG, withMetrics(brokerStepMetrics, coreSteps));
+    gatedProcess = new StartupProcess<>(LOG, withMetrics(brokerStepMetrics, gatedSteps));
   }
 
-  private List<StartupStep<BrokerStartupContext>> buildStartupSteps(
+  private static List<StartupStep<BrokerStartupContext>> withMetrics(
+      final BrokerStepMetrics brokerStepMetrics,
+      final List<StartupStep<BrokerStartupContext>> steps) {
+    return steps.stream()
+        .<StartupStep<BrokerStartupContext>>map(
+            step -> new BrokerStepMetricDecorator(brokerStepMetrics, step))
+        .toList();
+  }
+
+  private static List<StartupStep<BrokerStartupContext>> buildCoreSteps() {
+    return List.of(
+        new ClusterServicesStep(),
+        new ClusterBehaviorTrackerStep(),
+        new LocalViewGossipStep(),
+        new MonitoringServerStep());
+  }
+
+  private static List<StartupStep<BrokerStartupContext>> buildGatedSteps(
       final BrokerStartupContext startupContext) {
     final var result = new ArrayList<StartupStep<BrokerStartupContext>>();
 
-    result.add(new ClusterServicesStep());
-    result.add(new ClusterBehaviorTrackerStep());
-    result.add(new LocalViewGossipStep());
     result.add(new SystemPartitionStep());
     result.add(new ClusterConfigurationManagerStep());
     result.add(new TenantCpuAccountingStep());
@@ -57,8 +84,6 @@ public final class BrokerStartupProcess {
     // must be executed before any disk space usage listeners are registered
     result.add(new DiskSpaceUsageMonitorStep());
 
-    result.add(new MonitoringServerStep());
-    // the system partition started before the health check service, which drops earlier calls
     result.add(new SystemPartitionHealthStep());
 
     result.add(new ApiMessagingServiceStep());
@@ -81,36 +106,71 @@ public final class BrokerStartupProcess {
   public ActorFuture<BrokerContext> start() {
     final ActorFuture<BrokerContext> result = concurrencyControl.createFuture();
 
-    final var startupFuture = startupProcess.startup(concurrencyControl, context);
-
     concurrencyControl.runOnCompletion(
-        startupFuture,
-        (bsc, error) -> {
+        coreProcess.startup(concurrencyControl, context),
+        (coreContext, error) -> {
           if (error != null) {
             result.completeExceptionally(error);
+          } else if (stopFuture != null) {
+            // the core part can finish its last step after the stop was called
+            LOG.info("Aborting startup process because shutdown was called");
+            result.completeExceptionally(
+                new CancellationException("Aborting startup process because shutdown was called"));
           } else {
-            context = bsc;
-            result.complete(createBrokerContext(bsc));
+            context = coreContext;
+            startGatedPart(result);
           }
         });
     return result;
   }
 
-  public ActorFuture<Void> stop() {
-    final ActorFuture<Void> result = concurrencyControl.createFuture();
-
-    final var shutdownFuture = startupProcess.shutdown(concurrencyControl, context);
-
+  private void startGatedPart(final ActorFuture<BrokerContext> result) {
+    gatedStarted = true;
     concurrencyControl.runOnCompletion(
-        shutdownFuture,
-        (bsc, error) -> {
+        gatedProcess.startup(concurrencyControl, context),
+        (gatedContext, error) -> {
           if (error != null) {
             result.completeExceptionally(error);
           } else {
-            result.complete(null);
+            context = gatedContext;
+            result.complete(createBrokerContext(gatedContext));
           }
         });
-    return result;
+  }
+
+  public ActorFuture<Void> stop() {
+    if (stopFuture != null) {
+      return stopFuture;
+    }
+
+    stopFuture = concurrencyControl.createFuture();
+    if (gatedStarted) {
+      concurrencyControl.runOnCompletion(
+          gatedProcess.shutdown(concurrencyControl, context),
+          (gatedContext, gatedError) ->
+              stopCorePart(gatedError == null ? gatedContext : context, gatedError));
+    } else {
+      stopCorePart(context, null);
+    }
+    return stopFuture;
+  }
+
+  private void stopCorePart(
+      final BrokerStartupContext shutdownContext, final Throwable gatedError) {
+    concurrencyControl.runOnCompletion(
+        coreProcess.shutdown(concurrencyControl, shutdownContext),
+        (ignored, coreError) -> {
+          if (gatedError == null && coreError == null) {
+            stopFuture.complete(null);
+          } else if (gatedError == null) {
+            stopFuture.completeExceptionally(coreError);
+          } else {
+            if (coreError != null) {
+              gatedError.addSuppressed(coreError);
+            }
+            stopFuture.completeExceptionally(gatedError);
+          }
+        });
   }
 
   private BrokerContext createBrokerContext(final BrokerStartupContext bsc) {

@@ -185,8 +185,8 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
    * bootstrapped locally, without waiting for it to catch up with a leader: that needs a quorum of
    * brokers, which may still be starting.
    *
-   * <p>The start does not touch the health of the broker, so that it can run before the health
-   * check service: {@link #attachHealth()} adds the partition to it later.
+   * <p>The start does not touch the health of the broker: {@link #attachHealth()} adds the
+   * partition to it later.
    */
   public ActorFuture<@Nullable Void> start(
       final ActorSchedulingService schedulingService,
