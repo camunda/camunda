@@ -298,5 +298,8 @@
 # AI PR review trial (camunda/pr-review-agent): each pod owns its caller and config
 /.github/workflows/ai-pr-review-operate-admin.yml   @camunda/operate-admin-pod
 /.github/pr-review-agent/operate-admin.yml          @camunda/operate-admin-pod
+/.github/workflows/ai-pr-review-distributed-systems.yml   @camunda/zeebe-distributed-platform
+/.github/pr-review-agent/distributed-systems.yml          @camunda/zeebe-distributed-platform
+/.github/pr-review-agent/distributed-systems-rubric.md    @camunda/zeebe-distributed-platform
 /.github/workflows/ai-pr-review-tasklist.yml        @camunda/employee-engagement-tasklist
 /.github/pr-review-agent/tasklist.yml               @camunda/employee-engagement-tasklist
