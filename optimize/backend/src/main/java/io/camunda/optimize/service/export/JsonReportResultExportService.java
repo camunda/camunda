@@ -23,7 +23,9 @@ import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.db.report.PlainReportEvaluationHandler;
 import io.camunda.optimize.service.db.report.ReportEvaluationInfo;
 import io.camunda.optimize.service.report.ReportService;
+import io.camunda.optimize.service.security.ReportAuthorizationService;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.slf4j.Logger;
@@ -36,12 +38,15 @@ public class JsonReportResultExportService {
       org.slf4j.LoggerFactory.getLogger(JsonReportResultExportService.class);
   private final PlainReportEvaluationHandler reportEvaluationHandler;
   private final ReportService reportService;
+  private final ReportAuthorizationService reportAuthorizationService;
 
   public JsonReportResultExportService(
       final PlainReportEvaluationHandler reportEvaluationHandler,
-      final ReportService reportService) {
+      final ReportService reportService,
+      final ReportAuthorizationService reportAuthorizationService) {
     this.reportEvaluationHandler = reportEvaluationHandler;
     this.reportService = reportService;
+    this.reportAuthorizationService = reportAuthorizationService;
   }
 
   public PaginatedDataExportDto getJsonForEvaluatedReportResult(
@@ -50,6 +55,7 @@ public class JsonReportResultExportService {
     LOG.info("Exporting provided report " + reportId + " as JSON.");
     final ReportDefinitionDto<ReportDataDto> reportData =
         reportService.getReportDefinition(reportId);
+    reportAuthorizationService.validateApiClientAuthorizedToReportsOrFail(List.of(reportData));
     final ReportDataDto unevaluatedReportData = reportData.getData();
     // If it's a single report (not combined)
     if (unevaluatedReportData instanceof SingleReportDataDto) {
@@ -58,7 +64,7 @@ public class JsonReportResultExportService {
               .getViewProperties()
               .contains(ViewProperty.RAW_DATA);
       final ReportEvaluationInfo.ReportEvaluationInfoBuilder evaluationInfoBuilder =
-          ReportEvaluationInfo.builder(reportId)
+          ReportEvaluationInfo.builder(reportData)
               .timezone(timezone)
               .isCsvExport(false)
               .isJsonExport(true);

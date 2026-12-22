@@ -57,6 +57,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @Validated
 @RestController
@@ -150,6 +151,8 @@ public class PublicApiRestService {
     try {
       return jsonReportResultExportService.getJsonForEvaluatedReportResult(
           reportId, timezone, PaginationScrollableDto.fromPaginationRequest(paginationRequestDto));
+    } catch (final ResponseStatusException ex) {
+      throw ex;
     } catch (final Exception ex) {
       throw new OptimizeRuntimeException(ex);
     }
@@ -176,7 +179,8 @@ public class PublicApiRestService {
     validateCollectionIdNotNull(collectionId);
     final Set<OptimizeEntityExportDto> exportDtos =
         entityImportService.readExportDtoOrFailIfInvalid(exportedDtoJson);
-    return entityImportService.importEntities(collectionId, exportDtos);
+    return entityImportService.importEntities(
+        resolveRequestingClientId(), collectionId, exportDtos);
   }
 
   @DeleteMapping(REPORT_BY_ID_PATH)
@@ -278,6 +282,7 @@ public class PublicApiRestService {
   public void addScopeEntriesToCollection(
       final @PathVariable("id") String collectionId,
       final @RequestBody List<CollectionScopeEntryDto> scopeEntries) {
-    collectionScopeService.addScopeEntriesToCollectionAsAService(collectionId, scopeEntries);
+    collectionScopeService.addScopeEntriesToCollectionAsAService(
+        resolveRequestingClientId(), collectionId, scopeEntries);
   }
 }

@@ -15,30 +15,35 @@ import io.camunda.optimize.dto.optimize.query.report.single.decision.DecisionRep
 import io.camunda.optimize.dto.optimize.query.report.single.decision.SingleDecisionReportDefinitionRequestDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
+import io.camunda.optimize.rest.exceptions.ForbiddenException;
 import io.camunda.optimize.service.db.reader.ReportReader;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
-import io.camunda.optimize.service.identity.AbstractIdentityService;
+import io.camunda.optimize.service.security.access.StoreTenantResolver;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
+import java.util.List;
 import java.util.Optional;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ReportAuthorizationService {
 
-  private final AbstractIdentityService identityService;
   private final DataSourceDefinitionAuthorizationService definitionAuthorizationService;
   private final AuthorizedCollectionService collectionAuthorizationService;
   private final ReportReader reportReader;
+  // Only present when Optimize's own store decides access, the one mode that scopes API clients to
+  // their tenants. Management Identity does not.
+  private final StoreTenantResolver storeTenantResolver;
 
   public ReportAuthorizationService(
-      final AbstractIdentityService identityService,
       final DataSourceDefinitionAuthorizationService definitionAuthorizationService,
       final AuthorizedCollectionService collectionAuthorizationService,
-      final ReportReader reportReader) {
-    this.identityService = identityService;
+      final ReportReader reportReader,
+      final ObjectProvider<StoreTenantResolver> storeTenantResolver) {
     this.definitionAuthorizationService = definitionAuthorizationService;
     this.collectionAuthorizationService = collectionAuthorizationService;
     this.reportReader = reportReader;
+    this.storeTenantResolver = storeTenantResolver.getIfAvailable();
   }
 
   public boolean isAuthorizedToReport(final String userId, final ReportDefinitionDto<?> report) {
@@ -71,6 +76,29 @@ public class ReportAuthorizationService {
       role = RoleType.EDITOR;
     }
     return Optional.ofNullable(role);
+  }
+
+  public boolean scopesApiClientsToTenants() {
+    return storeTenantResolver != null;
+  }
+
+  public boolean isApiClientAuthorizedToAccessReportDefinition(
+      final ReportDefinitionDto<?> report) {
+    return !scopesApiClientsToTenants() || isAuthorizedToAccessReportDefinition(report);
+  }
+
+  public void validateApiClientAuthorizedToReportsOrFail(
+      final List<? extends ReportDefinitionDto<?>> reports) {
+    final List<String> notAuthorizedReportIds =
+        reports.stream()
+            .filter(report -> !isApiClientAuthorizedToAccessReportDefinition(report))
+            .map(ReportDefinitionDto::getId)
+            .toList();
+    if (!notAuthorizedReportIds.isEmpty()) {
+      throw new ForbiddenException(
+          String.format(
+              "Not authorized to the tenants of reports with IDs %s.", notAuthorizedReportIds));
+    }
   }
 
   public boolean isAuthorizedToAccessReportDefinition(final ReportDefinitionDto<?> report) {

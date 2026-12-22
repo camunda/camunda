@@ -8,12 +8,14 @@
 package io.camunda.optimize.service.entities;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Answers.RETURNS_DEEP_STUBS;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,6 +28,7 @@ import io.camunda.optimize.dto.optimize.query.dashboard.filter.data.DashboardStr
 import io.camunda.optimize.dto.optimize.query.dashboard.tile.DashboardReportTileDto;
 import io.camunda.optimize.dto.optimize.query.dashboard.tile.DashboardTileType;
 import io.camunda.optimize.dto.optimize.query.entity.EntityType;
+import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.filter.data.variable.data.DashboardVariableFilterSubDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.rest.DefinitionVersionResponseDto;
@@ -43,10 +46,12 @@ import io.camunda.optimize.service.db.writer.DashboardWriter;
 import io.camunda.optimize.service.db.writer.ReportWriter;
 import io.camunda.optimize.service.entities.dashboard.DashboardImportService;
 import io.camunda.optimize.service.entities.report.ReportImportService;
+import io.camunda.optimize.service.exceptions.OptimizeImportForbiddenException;
 import io.camunda.optimize.service.identity.AbstractIdentityService;
 import io.camunda.optimize.service.relations.DashboardRelationService;
 import io.camunda.optimize.service.report.ReportService;
 import io.camunda.optimize.service.security.AuthorizedCollectionService;
+import io.camunda.optimize.service.security.ReportAuthorizationService;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import io.camunda.optimize.service.util.IdGenerator;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
@@ -68,6 +73,10 @@ public class EntityImportDashboardFlowTest {
   private final ReportWriter reportWriter = mock(ReportWriter.class);
   private final DashboardWriter dashboardWriter = mock(DashboardWriter.class);
   private final ProcessVariableService processVariableService = mock(ProcessVariableService.class);
+  private final DataSourceDefinitionAuthorizationService definitionAuthorizationService =
+      mock(DataSourceDefinitionAuthorizationService.class);
+  private final ReportAuthorizationService reportAuthorizationService =
+      mock(ReportAuthorizationService.class);
   private EntityImportService underTest;
 
   @BeforeEach
@@ -90,8 +99,6 @@ public class EntityImportDashboardFlowTest {
     final OptimizeIndexNameService indexNameService = mock(OptimizeIndexNameService.class);
     when(indexNameService.getIndexPrefix()).thenReturn("");
 
-    final DataSourceDefinitionAuthorizationService definitionAuthorizationService =
-        mock(DataSourceDefinitionAuthorizationService.class);
     when(definitionAuthorizationService.isAuthorizedToAccessDefinition(anyString(), anyList()))
         .thenReturn(true);
 
@@ -102,7 +109,8 @@ public class EntityImportDashboardFlowTest {
             reportWriter,
             definitionService,
             definitionAuthorizationService,
-            indexNameService);
+            indexNameService,
+            reportAuthorizationService);
     final DashboardService dashboardService =
         new DashboardService(
             dashboardWriter,
@@ -137,7 +145,7 @@ public class EntityImportDashboardFlowTest {
 
     // when
     final List<EntityIdResponseDto> importedEntities =
-        underTest.importEntities(null, exportedEntities);
+        underTest.importEntities("api-client", null, exportedEntities);
 
     // then
     assertDashboardImportedWithRemappedTileAndPreservedFilter(importedEntities);
@@ -159,6 +167,42 @@ public class EntityImportDashboardFlowTest {
 
     // then
     assertDashboardImportedWithRemappedTileAndPreservedFilter(importedEntities);
+  }
+
+  @Test
+  public void shouldRejectTheImportOfAReportWhoseTenantsTheApiClientDoesNotHave() {
+    // given
+    when(reportAuthorizationService.scopesApiClientsToTenants()).thenReturn(true);
+    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(anyString(), anyList()))
+        .thenReturn(false);
+    final Set<OptimizeEntityExportDto> exportedEntities =
+        Set.of(exportedReport(IdGenerator.getNextId()));
+
+    // when / then
+    assertThatThrownBy(() -> underTest.importEntities("api-client", null, exportedEntities))
+        .isInstanceOf(OptimizeImportForbiddenException.class)
+        .hasMessageContaining("API client [api-client]");
+    verify(reportWriter, never())
+        .createNewSingleProcessReport(anyString(), any(), anyString(), any(), any());
+  }
+
+  @Test
+  public void shouldRejectTheImportOfAReportWhoseSecondDefinitionTheApiClientCannotAccess() {
+    // given
+    when(reportAuthorizationService.scopesApiClientsToTenants()).thenReturn(true);
+    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(eq("payment"), anyList()))
+        .thenReturn(false);
+    final SingleProcessReportDefinitionExportDto report = exportedReport(IdGenerator.getNextId());
+    report
+        .getData()
+        .getDefinitions()
+        .add(new ReportDataDefinitionDto("payment", null, List.of("1"), List.of("tenant-b")));
+
+    // when / then
+    assertThatThrownBy(() -> underTest.importEntities("api-client", null, Set.of(report)))
+        .isInstanceOf(OptimizeImportForbiddenException.class);
+    verify(reportWriter, never())
+        .createNewSingleProcessReport(anyString(), any(), anyString(), any(), any());
   }
 
   private void assertDashboardImportedWithRemappedTileAndPreservedFilter(
