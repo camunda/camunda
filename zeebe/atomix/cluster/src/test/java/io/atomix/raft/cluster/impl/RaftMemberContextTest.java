@@ -581,15 +581,18 @@ final class RaftMemberContextTest {
   }
 
   @Test
-  void shouldFailOpeningReplicationAcrossAMissingCommittedEntry() throws IOException {
+  void shouldFailReadingAfterOpeningReplicationAcrossAMissingCommittedEntry() throws IOException {
     // given - the reader starts at the end of the log, beyond the zeroed committed entries
     setupLog();
     raftLog.setCommitIndex(6);
     zeroRange();
     final var context = newContext();
 
-    // when / then
-    assertThatThrownBy(() -> context.openReplicationContext(raftLog))
+    // when - opened while the leader starts, where a failure would be lost with the start
+    context.openReplicationContext(raftLog);
+
+    // then - the heartbeat's read fails instead
+    assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
         .hasMessageContaining("committed entry at index 4");
     assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
@@ -597,15 +600,19 @@ final class RaftMemberContextTest {
   }
 
   @Test
-  void shouldFailOpeningReplicationAcrossAMissingEntryThatIsNotCommitted() throws IOException {
+  void shouldFailReadingAfterOpeningReplicationAcrossAMissingEntryThatIsNotCommitted()
+      throws IOException {
     // given
     setupLog();
     raftLog.setCommitIndex(3);
     zeroRange();
     final var context = newContext();
 
-    // when / then
-    assertThatThrownBy(() -> context.openReplicationContext(raftLog))
+    // when
+    context.openReplicationContext(raftLog);
+
+    // then
+    assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
         .hasMessageContaining("uncommitted entry at index 4");
   }

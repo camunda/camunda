@@ -16,6 +16,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
 import org.junit.Rule;
 import org.junit.Test;
@@ -59,6 +60,44 @@ public class RaftLeaderMissingCommittedEntryTest {
               assertThat(laggingFollower.getContext().getCommitIndex())
                   .isGreaterThanOrEqualTo(commitIndex);
             });
+  }
+
+  @Test
+  public void shouldStepAsideWhenElectedWithACommittedEntryMissingFromItsLog() throws Exception {
+    // given - committed entries that read back as zeros on a follower, in its last segment, which
+    // a seek to the end of its log walks
+    raftRule.appendEntries(3);
+    final var leader = raftRule.getLeader().orElseThrow();
+    final var follower = raftRule.getFollower().orElseThrow();
+
+    Path segment;
+    long zeroFrom;
+    do {
+      segment = activeSegment(follower);
+      zeroFrom = endOfData(segment);
+      awaitWritten(follower, raftRule.appendEntry());
+    } while (endOfData(segment) == zeroFrom); // the entry went to a new segment
+    awaitWritten(follower, raftRule.appendEntries(2));
+    assertThat(activeSegment(follower)).isEqualTo(segment);
+    zeroUntilEndOfFile(segment, zeroFrom);
+
+    // when - the follower is elected, and opens the replication to the others at the end of its log
+    leader
+        .handOffLeadershipTo(follower.cluster().getLocalMember().memberId())
+        .get(30, TimeUnit.SECONDS);
+
+    // then - it fails instead of leading without a heartbeat, and another member leads
+    Awaitility.await("elected member with the corrupted log becomes inactive")
+        .until(follower::getRole, role -> role == Role.INACTIVE);
+    Awaitility.await("another member leads")
+        .untilAsserted(
+            () -> assertThat(raftRule.getLeader()).isPresent().get().isNotSameAs(follower));
+    assertThat(raftRule.appendEntry()).isPositive();
+  }
+
+  private static void awaitWritten(final RaftServer server, final long index) {
+    Awaitility.await("member writes the entry at index " + index)
+        .until(() -> server.getContext().getLog().getLastIndex() >= index);
   }
 
   private static Path activeSegment(final RaftServer server) {
