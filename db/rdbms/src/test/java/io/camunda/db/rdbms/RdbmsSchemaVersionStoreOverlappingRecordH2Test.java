@@ -36,9 +36,9 @@ class RdbmsSchemaVersionStoreOverlappingRecordH2Test {
   @Test
   void shouldKeepNewerVersionRecordedBetweenReadAndUpdate() throws Exception {
     // given
-    execute("INSERT INTO RDBMS_SCHEMA_VERSION (ID, VERSION) VALUES (1, '8.11.0')");
+    execute("INSERT INTO RDBMS_SCHEMA_VERSION (ID, VERSION) VALUES (1, '8.10.0')");
 
-    // when: the next minor records its version after the previous minor has read 8.11.0
+    // when: the next minor records its version after the previous minor has read 8.10.0
     olderStoreInterruptedByNewer().recordCurrentVersion();
 
     // then

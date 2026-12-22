@@ -358,12 +358,6 @@ public class RdbmsSchemaVersionStore {
         .orElse(false);
   }
 
-  /**
-   * Records {@code stableVersion} unless a newer version is recorded. A node of another version can
-   * record its own version between the read and the write, so the write only applies to the version
-   * that was read, and a lost race reads again. Each statement commits on its own, so that the read
-   * after a lost race sees the winner's version.
-   */
   private void recordUnlessNewer(
       final Connection connection, final String tableName, final String stableVersion)
       throws SQLException {
