@@ -214,7 +214,9 @@ def test_should_keep_comparison_keys_in_sync_with_display_metadata_and_optimal_v
         PROJECT_DIR / "report-queries-comparison.yaml",
         {"$NAMESPACE": "c8-ck-test", "$DURATION_S": "1800s"},
     )
-    display = yaml.safe_load((scripts_dir / "queries.yaml").read_text(encoding="utf-8"))["queries"]
+    display = yaml.safe_load((PROJECT_DIR / "report-queries-comparison-display.yaml").read_text(encoding="utf-8"))[
+        "queries"
+    ]
     optimal = json.loads((scripts_dir / "optimal.json").read_text(encoding="utf-8"))
 
     keys = [query.key for query in document.queries]

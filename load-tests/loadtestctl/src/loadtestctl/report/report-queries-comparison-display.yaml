@@ -1,6 +1,7 @@
-# Display metadata for the metrics of load-tests/loadtestctl/src/loadtestctl/report/
-# report-queries-comparison.yaml, which holds their PromQL. Entries are matched to the report
-# metrics by name and rendered in this order.
+# Display metadata for the metrics of report-queries-comparison.yaml, which holds their PromQL.
+# Entries are matched to the report metrics by name and rendered in this order: in the PR load
+# test comparison, the load test metrics job summary and the Slack table of `loadtestctl
+# post-results`.
 #
 # Fields per entry:
 #   name              the `key` of the metric in report-queries-comparison.yaml; also the

@@ -194,8 +194,8 @@ jobs:
     name: Notify Slack with results
     runs-on: ubuntu-latest
     needs: aggregate-metrics
-    # Data-presence is checked inside post-load-test-results-to-slack.py after the manifest
-    # download, not here.
+    # Data-presence is checked inside `loadtestctl post-results` after the manifest download,
+    # not here.
     if: >
       always() &&
       needs.aggregate-metrics.result == 'success' &&
@@ -247,18 +247,27 @@ jobs:
           exportEnv: false
           secrets: |
             secret/data/products/camunda/ci/github-actions SLACK_ZEEBOT_RELIABILITY_TESTING_ALERTS_WEBHOOK_URL;
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Build and post Slack results table
-        # queries.yaml is the canonical source of metric names/labels/formats;
-        # the script reads it directly so the Slack table stays in sync.
+        # The table rows come from the display metadata next to the report queries, packaged with
+        # loadtestctl, so the Slack table stays in sync with the collected metrics.
         env:
-          VARIANTS_JSON_FILE: variant-manifest/variants.json
           BENCHMARK: ${{ inputs.benchmark }}
           SLACK_TITLE: ${{ inputs.slack-title }}
-          SLACK_WEBHOOK_URL: ${{ steps.slack-secrets.outputs.SLACK_ZEEBOT_RELIABILITY_TESTING_ALERTS_WEBHOOK_URL }}
+          LOADTESTCTL_POST_RESULTS_SLACK_WEBHOOK_URL: ${{ steps.slack-secrets.outputs.SLACK_ZEEBOT_RELIABILITY_TESTING_ALERTS_WEBHOOK_URL }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           FLAMEGRAPH_LINKS: ${{ steps.flamegraph-artifacts.outputs.links }}
-        run: python3 .github/scripts/post-load-test-results-to-slack.py
+        run: |
+          load-tests/loadtestctl/loadtestctl post-results \
+            --variants-file variant-manifest/variants.json \
+            --benchmark "$BENCHMARK" \
+            --title "$SLACK_TITLE" \
+            --repo "$REPO" \
+            --run-id "$RUN_ID" \
+            --warmup-seconds "$WARMUP_SECONDS" \
+            --metrics-window-seconds "$METRICS_WINDOW_SECONDS" \
+            --flamegraph-links "$FLAMEGRAPH_LINKS"
       - name: Observe build status
         if: always()
         continue-on-error: true
