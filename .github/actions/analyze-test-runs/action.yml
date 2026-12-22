@@ -37,7 +37,8 @@ runs:
     run: |
       set -euo pipefail
       # A segfaulting (test) JVM always writes hs_err_pid<pid>.log into its working directory
-      jvmCrashes=$(find . -name 'hs_err_pid*.log' -not -path '*/node_modules/*' -not -path './.git/*' | sort)
+      # find exits nonzero on unreadable directories; its partial results still count
+      jvmCrashes=$( { find . \( -name node_modules -o -path ./.git \) -prune -o -name 'hs_err_pid*.log' -print || true; } | sort)
       if [ -n "$jvmCrashes" ]; then
         {
           echo 'JVM_CRASHES<<EOF'
