@@ -147,6 +147,12 @@ public class DefaultRaftServer implements RaftServer {
 
   private RaftConfigurationView readResponse(
       final MemberId through, final ReadConfigurationResponse response) {
+    // A relay on the fence list is not a reason to stop the reader: another relay can answer. Only
+    // a trusted FENCED response fences the reader, and responseError does it.
+    if (context.isSystemPartition()
+        && context.getCluster().isFenced(through, response.incarnation())) {
+      throw new RaftException.NoLeader("%s is fenced, so it cannot relay the read", through);
+    }
     final var failure = context.responseError(through, response, null);
     // A lagging reader may not know a replacement relay yet. Trust its successful read, but
     // never act on a fencing rejection from an unexpected incarnation.

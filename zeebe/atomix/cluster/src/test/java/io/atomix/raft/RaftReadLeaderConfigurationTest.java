@@ -518,6 +518,46 @@ final class RaftReadLeaderConfigurationTest {
   }
 
   @Test
+  void shouldFailAReadThroughAFencedRelayAsNoLeaderWithoutFencingTheReader() {
+    // given a leader whose committed configuration fences member 9 with incarnation 5, and a
+    // running server of that identity that the reader uses as relay
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var reader = followersOf(cluster, leader).get(0);
+    final var relayIncarnation = 5L;
+    storeIncarnation(ID9.id(), relayIncarnation);
+    final var relay = createServer(ID9, true, ID1, ID2, ID3);
+    startWithoutConfiguration(relay);
+    final var members = List.copyOf(configurationOf(leader).newMembers());
+    assertThat(
+            sendReconfigure(
+                    leader, members, List.of(new FencedMember(idOf(relay), relayIncarnation)), 1L)
+                .join()
+                .status())
+        .isEqualTo(Status.OK);
+    final var called = new AtomicInteger();
+    reader.addFencedListener(called::incrementAndGet);
+    Awaitility.await("the reader knows the fence")
+        .atMost(Duration.ofSeconds(10))
+        .until(
+            () ->
+                onRaftThread(
+                    reader,
+                    () ->
+                        reader.getContext().getCluster().isFenced(idOf(relay), relayIncarnation)));
+
+    // when it reads through the relay that is on its fence list
+    final var read = reader.readLeaderConfiguration(idOf(relay));
+
+    // then the failure is retriable, not the one that says that the reader is fenced
+    assertThat(read)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(RaftException.NoLeader.class);
+    assertThat(called).hasValue(0);
+  }
+
+  @Test
   void shouldNotAnswerAReadWhoseConfigurationChangedBeforeAQuorumConfirmedIt() {
     // given a leader that waits for the answers of its followers to confirm a read
     final var cluster = startCluster(true, ID1, ID2, ID3);
