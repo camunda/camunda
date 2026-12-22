@@ -135,8 +135,17 @@ final class VersionCompatibilityMatrix {
    * </ul>
    */
   static Stream<Arguments> auto() {
+    return auto(RollingUpdateTest.class);
+  }
+
+  /**
+   * Like {@link #auto()}, but the cached-result filtering of the {@link #full()} matrix considers
+   * the version matrix methods of the given test class, so a version pair is only skipped once that
+   * class has passed it.
+   */
+  static Stream<Arguments> auto(final Class<?> testClass) {
     if (System.getenv("ZEEBE_CI_CHECK_VERSION_COMPATIBILITY") != null) {
-      return useCached().full();
+      return useCached().full(testClass);
     } else if (System.getenv("ZEEBE_CI_CHECK_CURRENT_VERSION_COMPATIBILITY") != null) {
       return useCached().fromPreviousPatchesToCurrent();
     } else if (System.getenv("CI") != null) {
@@ -237,6 +246,10 @@ final class VersionCompatibilityMatrix {
   }
 
   public Stream<Arguments> full() {
+    return full(RollingUpdateTest.class);
+  }
+
+  public Stream<Arguments> full(final Class<?> testClass) {
     final var versionInfos =
         discoverVersions()
             .filter(info -> info.version().compareTo(MINIMUM_SUPPORTED_VERSION) >= 0)
@@ -278,11 +291,7 @@ final class VersionCompatibilityMatrix {
             .map(Integer::parseInt)
             .orElse(1);
     return shardPending(
-        combinations,
-        reportPath(),
-        versionMatrixTestMethods(RollingUpdateTest.class),
-        index,
-        total);
+        combinations, reportPath(), versionMatrixTestMethods(testClass), index, total);
   }
 
   private static Path reportPath() {
