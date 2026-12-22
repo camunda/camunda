@@ -1007,10 +1007,11 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
-  void shouldRejectAMarkerOnlyTheUploadedLogOfPartition2HoldsWhenItsBackupHasMorePartitions()
+  void shouldRejectInconsistentBackupsWhenAnUncountedMarkerCannotExtendTheRange()
       throws IOException {
     // given - as above, but partition 2 took backup 1 with 3 partitions where partition 1 took it
-    // with 2, and recorded no partition count for the marker
+    // with 2, and recorded no partition count for the marker. Such a marker cannot extend the range
+    // of backup 1 with the log uploaded past it, so partition 2 resolves to backup 1 itself.
     final var markerTime = BACKUP_TIME.plusSeconds(120);
     final var laterBackupTime = BACKUP_TIME.plusSeconds(300);
     stubPartition(
@@ -1050,15 +1051,14 @@ final class RestoreValidatorUploadedLogTailTest {
         2,
         metadata(2, OptionalInt.empty(), Optional.of(CLUSTER_ID), BACKUP_TIME, markerTime),
         streamingBackup(3));
-    uploadLog(2, HISTORY_ID, MARKER_POSITION + 10);
     final var validator = new RestoreValidator(2, backupStore, null);
 
     // when - to is the marker's time
     final var result =
         validator.validate(timeRangeRequest(BACKUP_TIME.toString(), markerTime.toString()));
 
-    // then - the validation reads the log of partition 2, resolving the marker, and rejects the
-    // backups that disagree on their partitions before they wipe anything
+    // then - the backups of the partitions disagree on their partitions, which is rejected before
+    // anything is wiped
     assertThat(result.isLeft()).isTrue();
     assertThat(result.getLeft())
         .isInstanceOfSatisfying(
