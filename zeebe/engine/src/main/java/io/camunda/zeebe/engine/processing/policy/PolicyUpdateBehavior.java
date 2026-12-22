@@ -30,7 +30,8 @@ import org.jspecify.annotations.NullMarked;
  * and to reject the commands that follow once the update has ended; see {@code
  * AbstractIdentityCommandProcessor}. A command that is rejected for its content rejects the update,
  * as the same change set would be rejected again; an unexpected error fails it, so it may be tried
- * again.
+ * again. On a hub-managed physical tenant, they also use it to reject every identity command that
+ * is not part of a policy update, as Hub is the only source of its identity data.
  *
  * <p>Distributed commands don't carry the reference, so this only works on the partition that
  * applies the update.
@@ -40,11 +41,15 @@ public final class PolicyUpdateBehavior {
 
   private final PolicyUpdateState policyUpdateState;
   private final StateWriter stateWriter;
+  private final boolean hubManaged;
 
   public PolicyUpdateBehavior(
-      final PolicyUpdateState policyUpdateState, final StateWriter stateWriter) {
+      final PolicyUpdateState policyUpdateState,
+      final StateWriter stateWriter,
+      final boolean hubManaged) {
     this.policyUpdateState = policyUpdateState;
     this.stateWriter = stateWriter;
+    this.hubManaged = hubManaged;
   }
 
   /** The metadata for an identity command of the update. */
@@ -58,6 +63,39 @@ public final class PolicyUpdateBehavior {
   /** Whether the identity command was written for a policy update. */
   private static boolean isPartOfPolicyUpdate(final TypedRecord<?> command) {
     return InternalOperationReference.of(command).type() == InternalOperationType.POLICY_UPDATE;
+  }
+
+  /**
+   * Whether Hub forbids the identity command: Hub manages the physical tenant, and the command is
+   * not part of a policy update, for example as it was sent through the identity APIs. Only Hub may
+   * change the identity data of such a tenant. Reject a forbidden command as {@link
+   * RejectionType#FORBIDDEN}, with {@link #forbiddenByHubReason} as reason.
+   */
+  public boolean isForbiddenByHub(final TypedRecord<?> command) {
+    return hubManaged && !isPartOfPolicyUpdate(command);
+  }
+
+  /** The reason to reject an identity command that {@link #isForbiddenByHub} forbids. */
+  public static String forbiddenByHubReason(final TypedRecord<?> command) {
+    return ("Expected command %s.%s to be part of a policy update from Hub, as Hub manages the"
+            + " identity data of this physical tenant, but it is not")
+        .formatted(command.getValueType(), command.getIntent());
+  }
+
+  /**
+   * Rejects a user command while Hub manages the physical tenant. Its users come from its identity
+   * provider, and Hub never sends users, so no user command may change its identity data.
+   */
+  public Optional<Rejection> checkUserCommandAllowed(final TypedRecord<?> command) {
+    if (!hubManaged) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new Rejection(
+            RejectionType.FORBIDDEN,
+            ("Expected to process command %s.%s, but the users of a hub-managed physical tenant"
+                    + " come from its identity provider")
+                .formatted(command.getValueType(), command.getIntent())));
   }
 
   /**

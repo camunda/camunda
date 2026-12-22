@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.user;
 
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.PermissionsBehavior;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.DistributedTypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
@@ -34,13 +35,15 @@ public class UserUpdateProcessor implements DistributedTypedRecordProcessor<User
   private final TypedResponseWriter responseWriter;
   private final CommandDistributionBehavior distributionBehavior;
   private final PermissionsBehavior permissionsBehavior;
+  private final PolicyUpdateBehavior policyUpdateBehavior;
 
   public UserUpdateProcessor(
       final KeyGenerator keyGenerator,
       final ProcessingState state,
       final Writers writers,
       final CommandDistributionBehavior distributionBehavior,
-      final PermissionsBehavior permissionsBehavior) {
+      final PermissionsBehavior permissionsBehavior,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     this.keyGenerator = keyGenerator;
     userState = state.getUserState();
     stateWriter = writers.state();
@@ -48,10 +51,19 @@ public class UserUpdateProcessor implements DistributedTypedRecordProcessor<User
     responseWriter = writers.response();
     this.distributionBehavior = distributionBehavior;
     this.permissionsBehavior = permissionsBehavior;
+    this.policyUpdateBehavior = policyUpdateBehavior;
   }
 
   @Override
   public void processNewCommand(final TypedRecord<UserRecord> command) {
+    final var rejection = policyUpdateBehavior.checkUserCommandAllowed(command);
+    if (rejection.isPresent()) {
+      rejectionWriter.appendRejection(command, rejection.get().type(), rejection.get().reason());
+      responseWriter.writeRejectedResponseOnCommand(
+          command, rejection.get().type(), rejection.get().reason());
+      return;
+    }
+
     final var record = command.getValue();
     final String username = record.getUsername();
     final var persistedUserOptional = userState.getUser(username);
@@ -73,9 +85,10 @@ public class UserUpdateProcessor implements DistributedTypedRecordProcessor<User
         permissionsBehavior.isAuthorized(
             command, AuthorizationResourceType.USER, PermissionType.UPDATE, username);
     if (authResult.isLeft()) {
-      final var rejection = authResult.getLeft();
-      rejectionWriter.appendRejection(command, rejection.type(), rejection.reason());
-      responseWriter.writeRejectedResponseOnCommand(command, rejection.type(), rejection.reason());
+      final var authRejection = authResult.getLeft();
+      rejectionWriter.appendRejection(command, authRejection.type(), authRejection.reason());
+      responseWriter.writeRejectedResponseOnCommand(
+          command, authRejection.type(), authRejection.reason());
       return;
     }
 

@@ -42,7 +42,10 @@ import org.junit.Test;
 /** Policy updates of several chunks. */
 public final class PolicyUpdateMultiChunkTest {
 
-  @ClassRule public static final EngineRule ENGINE = EngineRule.singlePartition();
+  @ClassRule
+  public static final EngineRule ENGINE =
+      EngineRule.singlePartition()
+          .withEngineConfig(config -> config.setHubManaged(true).setHubTarget("hub-target"));
 
   private static final Map<String, Long> SEQ_NOS = new ConcurrentHashMap<>();
 
