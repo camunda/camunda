@@ -15,6 +15,7 @@ import static io.camunda.it.util.TestHelper.waitForBatchOperationWithCorrectTota
 import static io.camunda.it.util.TestHelper.waitForElementInstances;
 import static io.camunda.it.util.TestHelper.waitForProcessInstances;
 import static io.camunda.it.util.TestHelper.waitForProcessInstancesToBeCompleted;
+import static io.camunda.qa.util.multidb.CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatExceptionOfType;
 
@@ -22,7 +23,9 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.response.DeleteProcessInstanceResponse;
 import io.camunda.client.api.search.enums.BatchOperationState;
+import io.camunda.client.api.search.enums.CaseState;
 import io.camunda.client.api.search.filter.ProcessInstanceFilter;
+import io.camunda.client.api.search.response.Case;
 import io.camunda.client.api.search.response.ProcessInstance;
 import io.camunda.configuration.data.HistoryDeletion;
 import io.camunda.qa.util.multidb.MultiDbTest;
@@ -32,6 +35,7 @@ import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.test.util.Strings;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
@@ -253,6 +257,71 @@ public class DeleteProcessInstanceHistoryIT {
 
     // then - deletion should be successful
     assertThat(result).isNotNull();
+    assertAllProcessInstanceDependantDataDeleted(camundaClient, piKey);
+  }
+
+  @Test
+  void shouldDeleteTheCaseOfADeletedProcessInstance() {
+    // given - a completed case
+    final var processId = Strings.newRandomValidBpmnId();
+    deployProcessAndWaitForIt(
+        camundaClient,
+        Bpmn.createExecutableProcess(processId)
+            .zeebeCase("=caseTitle")
+            .startEvent()
+            .subProcess("stage", s -> s.zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .endEvent()
+            .done(),
+        processId + ".bpmn");
+    final long piKey =
+        camundaClient
+            .newCreateInstanceCommand()
+            .bpmnProcessId(processId)
+            .latestVersion()
+            .variables(Map.of("caseTitle", "Case to delete"))
+            .execute()
+            .getProcessInstanceKey();
+    waitForProcessInstancesToBeCompleted(camundaClient, f -> f.processInstanceKey(piKey), 1);
+    final var completedCase = new AtomicReference<Case>();
+    Awaitility.await("case is completed")
+        .atMost(TIMEOUT_DATA_AVAILABILITY)
+        .ignoreExceptions()
+        .untilAsserted(
+            () -> {
+              final var items =
+                  camundaClient
+                      .newCaseSearchRequest()
+                      .filter(f -> f.processInstanceKey(piKey))
+                      .send()
+                      .join()
+                      .items();
+              assertThat(items)
+                  .singleElement()
+                  .satisfies(c -> assertThat(c.getState()).isEqualTo(CaseState.COMPLETED));
+              completedCase.set(items.getFirst());
+            });
+
+    // when
+    camundaClient.newDeleteProcessInstanceCommand(piKey).send().join();
+
+    // then - the case is gone from search and get
+    Awaitility.await("case is deleted with its process instance")
+        .atMost(DELETION_TIMEOUT)
+        .ignoreExceptions()
+        .untilAsserted(
+            () ->
+                assertThat(
+                        camundaClient
+                            .newCaseSearchRequest()
+                            .filter(f -> f.processInstanceKey(piKey))
+                            .send()
+                            .join()
+                            .items())
+                    .isEmpty());
+    assertThatExceptionOfType(ProblemException.class)
+        .isThrownBy(
+            () -> camundaClient.newCaseGetRequest(completedCase.get().getCaseKey()).execute())
+        .satisfies(error -> assertThat(error.code()).isEqualTo(404));
     assertAllProcessInstanceDependantDataDeleted(camundaClient, piKey);
   }
 
