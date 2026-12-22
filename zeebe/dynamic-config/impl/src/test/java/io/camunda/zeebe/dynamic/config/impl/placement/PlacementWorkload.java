@@ -22,8 +22,6 @@ import java.util.Set;
 
 record PlacementWorkload(Map<String, Double> shares, Set<PartitionId> partitions) {
 
-  record TenantSpec(double share, int partitionCount) {}
-
   static PlacementWorkload fromSpecs(final List<TenantSpec> specs) {
     return new PlacementWorkload(Map.of(), Set.of()).addTenants(specs);
   }
@@ -99,4 +97,6 @@ record PlacementWorkload(Map<String, Double> shares, Set<PartitionId> partitions
     }
     return current;
   }
+
+  record TenantSpec(double share, int partitionCount) {}
 }

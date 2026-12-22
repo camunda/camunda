@@ -32,8 +32,6 @@ final class PlacementSupport {
 
   private PlacementSupport() {}
 
-  record NormalizedZone(SortedSet<MemberId> brokers, SortedMap<String, Double> tenantShares) {}
-
   static NormalizedZone normalizeZone(
       final Collection<MemberId> brokers, final Map<String, Double> tenantShares) {
     return new NormalizedZone(sortedBrokers(brokers), validatedShares(tenantShares));
@@ -243,4 +241,6 @@ final class PlacementSupport {
               + desired.brokerCapacity());
     }
   }
+
+  record NormalizedZone(SortedSet<MemberId> brokers, SortedMap<String, Double> tenantShares) {}
 }
