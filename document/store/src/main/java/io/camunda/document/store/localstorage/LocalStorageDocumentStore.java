@@ -182,8 +182,12 @@ public class LocalStorageDocumentStore implements DocumentStore {
     final Path documentMetadataPath = resolveInStorage(documentId + METADATA_SUFFIX);
 
     try {
-      deleteFile(documentPath);
-      deleteFile(documentMetadataPath);
+      // a leftover from an interrupted create or delete still counts as present, so it gets removed
+      final boolean contentDeleted = deleteFile(documentPath);
+      final boolean metadataDeleted = deleteFile(documentMetadataPath);
+      if (!contentDeleted && !metadataDeleted) {
+        return Either.left(new DocumentNotFound(documentId));
+      }
     } catch (final IOException e) {
       return Either.left(new UnknownDocumentError(e));
     }
@@ -255,7 +259,7 @@ public class LocalStorageDocumentStore implements DocumentStore {
     return Files.exists(path);
   }
 
-  private void deleteFile(final Path path) throws IOException {
-    Files.deleteIfExists(path);
+  private boolean deleteFile(final Path path) throws IOException {
+    return Files.deleteIfExists(path);
   }
 }
