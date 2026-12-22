@@ -40,6 +40,21 @@
   },
   "storage-type-overrides": {
     "none": {
+      "process-instances-started": {
+        "expected": 1260000
+      },
+      "process-instances-completed": {
+        "expected": 1260000
+      },
+      "throughput-per-second": {
+        "expected": 700
+      },
+      "completed-pi-rate-per-second": {
+        "expected": 700
+      },
+      "starter-rate-per-second": {
+        "expected": 700
+      },
       "data-availability": {
         "expected": null
       }

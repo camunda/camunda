@@ -82,9 +82,9 @@ class TestOptimalMetrics:
     def test_no_secondary_storage_expects_the_higher_rate(self):
         # when
         metrics = rc.optimal_metrics(self._load(), "none")
-        # then: 650 PI/s over the 1800 s window, as the stress scenario starts without storage
-        assert metrics["completed-pi-rate-per-second"]["expected"] == 650
-        assert metrics["process-instances-completed"]["expected"] == 1_170_000
+        # then: 700 PI/s over the 1800 s window, as the stress scenario starts without storage
+        assert metrics["completed-pi-rate-per-second"]["expected"] == 700
+        assert metrics["process-instances-completed"]["expected"] == 1_260_000
         assert metrics["data-availability"]["expected"] is None
 
     def test_override_keeps_the_base_tolerance(self):
@@ -103,19 +103,17 @@ class TestRateOverrides:
     def test_storage_at_the_base_rate_has_no_rate_overrides(self):
         # when / then
         assert rc.rate_overrides(self._optimal(), "elasticsearch") == set()
-        assert rc.rate_overrides(self._optimal(), "none") == set()
 
     def test_storage_at_another_rate_overrides_the_rate_metrics_only(self):
-        # when
-        names = rc.rate_overrides(self._optimal(), "postgresql")
-        # then
-        assert names == {
-            "process-instances-started",
-            "process-instances-completed",
-            "throughput-per-second",
-            "completed-pi-rate-per-second",
-            "starter-rate-per-second",
-        }
+        # when / then: 550 PI/s with PostgreSQL, 700 PI/s without secondary storage
+        for storage in ("postgresql", "none"):
+            assert rc.rate_overrides(self._optimal(), storage) == {
+                "process-instances-started",
+                "process-instances-completed",
+                "throughput-per-second",
+                "completed-pi-rate-per-second",
+                "starter-rate-per-second",
+            }
 
     def test_rate_row_compares_with_optimal_and_not_with_the_daily_run(self):
         # given: a healthy 550 PI/s run against a daily run at 650 PI/s

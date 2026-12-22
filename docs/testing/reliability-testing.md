@@ -183,8 +183,8 @@ Reducing the used feature set to a small amount allows easy comparison between t
 
 **The expected load is:**
 
-* 650 process instances per second (PI/s) completed, 550 PI/s with a secondary storage other than Elasticsearch.
-* 650 task instances per second (TI/s) completed, 550 TI/s with a secondary storage other than Elasticsearch
+* 650 process instances per second (PI/s) completed with Elasticsearch, 700 PI/s without secondary storage, 550 PI/s with any other secondary storage.
+* 650 task instances per second (TI/s) completed with Elasticsearch, 700 TI/s without secondary storage, 550 TI/s with any other secondary storage
 
 _SLO: the system sustains this load and performs reliably. The load is deliberately a little below the capacity of the setup, so that the result is stable (see below)._
 
