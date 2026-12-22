@@ -202,8 +202,6 @@ def render_body(ctx: dict) -> str:
     protocol = ctx.get("protocol") or "rest"
     key = _resolver.daily_variant(ctx["storage_type"], protocol)
     variant = _resolver.VARIANT_LABELS[key]
-    if _resolver.DAILY_VARIANTS[key][1] == "elasticsearch":
-        variant = f"Elasticsearch {variant}"
     own_daily = (
         ctx["storage_type"] in ("", "elasticsearch")
         or (ctx["storage_type"], protocol) in SETUPS_WITH_OWN_DAILY

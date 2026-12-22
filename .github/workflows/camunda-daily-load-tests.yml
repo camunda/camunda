@@ -102,12 +102,12 @@ jobs:
         # publish-results job below (in matrix order), or its metrics will be silently dropped
         # from the Slack summary and the combined artifact.
         variant:
-          - key: grpc
-            label: gRPC
+          - key: es-grpc
+            label: Elasticsearch-gRPC
             load-test-load: '--set global.preferRest.enabled=false'
             secondary-storage-type: elasticsearch
-          - key: rest
-            label: REST
+          - key: es-rest
+            label: Elasticsearch-REST
             load-test-load: '--set global.preferRest.enabled=true'
             secondary-storage-type: elasticsearch
           - key: none-grpc
@@ -149,7 +149,7 @@ jobs:
       benchmark: ${{ needs.benchmark-data.outputs.benchmark }}
       # Column order of the Slack table, one "key:label" pair per run-variant matrix entry (a leg
       # missing here is dropped from the results). The key is the -<key> suffix of the leg's name.
-      variant-order: 'grpc:gRPC rest:REST none-grpc:None-gRPC none-rest:None-REST os-rest:OpenSearch-REST pg-rest:PostgreSQL-REST'
+      variant-order: 'es-grpc:Elasticsearch-gRPC es-rest:Elasticsearch-REST none-grpc:None-gRPC none-rest:None-REST os-rest:OpenSearch-REST pg-rest:PostgreSQL-REST'
       # resolve-daily.py finds the benchmark by the prefix of this artifact name, keep it stable.
       metrics-artifact-name: daily-load-test-metrics-${{ needs.benchmark-data.outputs.benchmark }}
       gcs-path: automated/daily/stress

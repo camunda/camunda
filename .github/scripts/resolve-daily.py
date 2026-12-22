@@ -27,8 +27,8 @@ ARTIFACT_NAME_PREFIX = ARTIFACT_PREFIX + "medic-daily-"
 # storage and the protocol. The label is necessary to find the soak job of the variant, because
 # GitHub names the inner jobs of a matrix leg "<label> / <inner job>".
 DAILY_VARIANTS = {
-    "grpc": ("gRPC", "elasticsearch", "grpc"),
-    "rest": ("REST", "elasticsearch", "rest"),
+    "es-grpc": ("Elasticsearch-gRPC", "elasticsearch", "grpc"),
+    "es-rest": ("Elasticsearch-REST", "elasticsearch", "rest"),
     "none-grpc": ("None-gRPC", "none", "grpc"),
     "none-rest": ("None-REST", "none", "rest"),
     "os-rest": ("OpenSearch-REST", "opensearch", "rest"),
@@ -98,7 +98,7 @@ def daily_variant(storage_type: str, protocol: str) -> str:
     for key, (_, storage, variant_protocol) in DAILY_VARIANTS.items():
         if (storage, variant_protocol) == (storage_type, protocol):
             return key
-    return protocol
+    return f"es-{protocol}"
 
 
 def find_run_id(target: date) -> str | None:

@@ -217,7 +217,7 @@ class TestDailyVariantNote:
         })
 
     @pytest.mark.parametrize("storage,protocol,variant", [
-        ("elasticsearch", "rest", "Elasticsearch REST"),
+        ("elasticsearch", "rest", "Elasticsearch-REST"),
         ("none", "grpc", "None-gRPC"),
         ("opensearch", "rest", "OpenSearch-REST"),
         ("postgresql", "rest", "PostgreSQL-REST"),
@@ -228,9 +228,9 @@ class TestDailyVariantNote:
         assert "no daily of its own" not in body
 
     @pytest.mark.parametrize("storage,protocol,variant", [
-        ("mysql", "rest", "Elasticsearch REST"),
-        ("oracle", "grpc", "Elasticsearch gRPC"),
-        ("opensearch", "grpc", "Elasticsearch gRPC"),
+        ("mysql", "rest", "Elasticsearch-REST"),
+        ("oracle", "grpc", "Elasticsearch-gRPC"),
+        ("opensearch", "grpc", "Elasticsearch-gRPC"),
     ])
     def test_a_setup_without_its_own_daily_says_it_compares_with_elasticsearch(
             self, storage, protocol, variant):

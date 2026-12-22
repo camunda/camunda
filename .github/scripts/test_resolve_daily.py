@@ -129,12 +129,12 @@ class TestDailyVariant:
 
     @pytest.mark.parametrize("storage", ["opensearch", "postgresql"])
     def test_their_grpc_run_has_no_daily_variant_and_uses_the_elasticsearch_one(self, storage):
-        assert r.daily_variant(storage, "grpc") == "grpc"
+        assert r.daily_variant(storage, "grpc") == "es-grpc"
 
     @pytest.mark.parametrize("storage", ["elasticsearch", "mysql", "mariadb", "mssql", "oracle", ""])
     @pytest.mark.parametrize("protocol", ["rest", "grpc"])
     def test_any_other_storage_compares_with_the_elasticsearch_variant(self, storage, protocol):
-        assert r.daily_variant(storage, protocol) == protocol
+        assert r.daily_variant(storage, protocol) == f"es-{protocol}"
 
     @pytest.mark.parametrize("storage", ["elasticsearch", "none", "opensearch", "postgresql"])
     @pytest.mark.parametrize("protocol", ["rest", "grpc"])
@@ -183,8 +183,8 @@ class TestDailyWorkflowMatrix:
 
 class TestSoakStartedAt:
     @pytest.mark.parametrize("variant, job_name", [
-        ("grpc", "gRPC / Soak"),
-        ("rest", "REST / Soak"),
+        ("es-grpc", "Elasticsearch-gRPC / Soak"),
+        ("es-rest", "Elasticsearch-REST / Soak"),
         ("none-grpc", "None-gRPC / Soak"),
         ("none-rest", "None-REST / Soak"),
         ("os-rest", "OpenSearch-REST / Soak"),
@@ -203,7 +203,7 @@ class TestSoakStartedAt:
         # given: a leg that failed before its soak has a skipped soak job with a start time
         with mock.patch.object(r, "gh", return_value="") as gh:
             # when
-            r.soak_started_at("123", "rest")
+            r.soak_started_at("123", "es-rest")
         # then
         assert 'select(.conclusion == "success")' in gh.call_args.args[0][-1]
 
@@ -211,7 +211,7 @@ class TestSoakStartedAt:
         # given: gh returns a clean timestamp with trailing newline
         with mock.patch.object(r, "gh", return_value="2026-07-01T02:45:00Z\n"):
             # when
-            result = r.soak_started_at("123", "rest")
+            result = r.soak_started_at("123", "es-rest")
         # then
         assert result == "2026-07-01T02:45:00Z"
 
@@ -219,7 +219,7 @@ class TestSoakStartedAt:
         # given: gh CLI exits non-zero
         with mock.patch.object(r, "gh", return_value=None):
             # when
-            result = r.soak_started_at("123", "rest")
+            result = r.soak_started_at("123", "es-rest")
         # then
         assert result is None
 
@@ -227,7 +227,7 @@ class TestSoakStartedAt:
         # given: gh succeeds but returns empty output (job not yet started)
         with mock.patch.object(r, "gh", return_value=""):
             # when
-            result = r.soak_started_at("123", "rest")
+            result = r.soak_started_at("123", "es-rest")
         # then
         assert result is None
 
@@ -235,7 +235,7 @@ class TestSoakStartedAt:
         # given: jq emits "null" for non-matching jobs before the soak job
         with mock.patch.object(r, "gh", return_value="null\n2026-07-01T02:45:00Z\n"):
             # when
-            result = r.soak_started_at("123", "rest")
+            result = r.soak_started_at("123", "es-rest")
         # then: null line skipped, real value returned
         assert result == "2026-07-01T02:45:00Z"
 
@@ -243,7 +243,7 @@ class TestSoakStartedAt:
         # given: soak job is absent from the run (e.g. setup failed before it started)
         with mock.patch.object(r, "gh", return_value="null\nnull\n"):
             # when
-            result = r.soak_started_at("123", "rest")
+            result = r.soak_started_at("123", "es-rest")
         # then
         assert result is None
 
@@ -278,7 +278,7 @@ class TestBenchmarkFromArtifacts:
         # given: two matching artifacts (gRPC + REST runs)
         output = (
             "daily-load-test-metrics-medic-daily-2026-07-01-abc1234-test\n"
-            "daily-load-test-metrics-medic-daily-2026-07-01-abc1234-test-rest\n"
+            "daily-load-test-metrics-medic-daily-2026-07-01-abc1234-test-es-rest\n"
         )
         with mock.patch.object(r, "gh", return_value=output):
             # when
@@ -301,12 +301,12 @@ class TestResolve:
              mock.patch.object(r, "soak_started_at", return_value=self._SOAK_START), \
              mock.patch.object(r, "benchmark_from_artifacts", return_value=self._BENCHMARK):
             # when
-            result = r.resolve(self._NOW, "rest", self._OFFSET)
+            result = r.resolve(self._NOW, "es-rest", self._OFFSET)
         # then: anchor = 02:45:00 + 900s (warmup) + 1800s (window) = 03:30:00
         assert result is not None
         namespace, anchor = result
         assert anchor == "2026-07-01T03:30:00Z"
-        assert namespace == f"c8-{self._BENCHMARK}-rest"
+        assert namespace == f"c8-{self._BENCHMARK}-es-rest"
 
     def test_namespace_carries_the_variant_suffix(self):
         # given
@@ -323,7 +323,7 @@ class TestResolve:
         # given: no completed run exists for any candidate date
         with mock.patch.object(r, "find_run_id", return_value=None):
             # when / then
-            assert r.resolve(self._NOW, "rest", self._OFFSET) is None
+            assert r.resolve(self._NOW, "es-rest", self._OFFSET) is None
 
     def test_skips_candidate_missing_soak_time(self):
         # given: run found but soak job has no started_at (e.g. job was cancelled)
@@ -331,7 +331,7 @@ class TestResolve:
              mock.patch.object(r, "soak_started_at", return_value=None), \
              mock.patch.object(r, "benchmark_from_artifacts", return_value=self._BENCHMARK):
             # when / then
-            assert r.resolve(self._NOW, "rest", self._OFFSET) is None
+            assert r.resolve(self._NOW, "es-rest", self._OFFSET) is None
 
     def test_skips_candidate_missing_artifact(self):
         # given: run found but metrics artifact has expired or was never uploaded
@@ -339,7 +339,7 @@ class TestResolve:
              mock.patch.object(r, "soak_started_at", return_value=self._SOAK_START), \
              mock.patch.object(r, "benchmark_from_artifacts", return_value=None):
             # when / then
-            assert r.resolve(self._NOW, "rest", self._OFFSET) is None
+            assert r.resolve(self._NOW, "es-rest", self._OFFSET) is None
 
     def test_skips_candidate_with_unparseable_timestamp(self):
         # given: soak.started_at is present but not a valid ISO-8601 timestamp
@@ -347,7 +347,7 @@ class TestResolve:
              mock.patch.object(r, "soak_started_at", return_value="not-a-timestamp"), \
              mock.patch.object(r, "benchmark_from_artifacts", return_value=self._BENCHMARK):
             # when / then
-            assert r.resolve(self._NOW, "rest", self._OFFSET) is None
+            assert r.resolve(self._NOW, "es-rest", self._OFFSET) is None
 
     def test_falls_back_to_next_candidate_on_no_run(self):
         """First candidate has no run ID; resolver must try the next one."""
@@ -362,7 +362,7 @@ class TestResolve:
              mock.patch.object(r, "soak_started_at", return_value=self._SOAK_START), \
              mock.patch.object(r, "benchmark_from_artifacts", return_value=self._BENCHMARK):
             # when
-            result = r.resolve(self._NOW, "rest", self._OFFSET)
+            result = r.resolve(self._NOW, "es-rest", self._OFFSET)
         # then: succeeded after falling back to the second candidate
         assert result is not None
         assert len(calls) == 2
@@ -380,7 +380,7 @@ class TestResolve:
              mock.patch.object(r, "soak_started_at", return_value=self._SOAK_START), \
              mock.patch.object(r, "benchmark_from_artifacts", side_effect=artifact_side_effect):
             # when
-            result = r.resolve(self._NOW, "rest", self._OFFSET)
+            result = r.resolve(self._NOW, "es-rest", self._OFFSET)
         # then: succeeded after falling back to the second candidate
         assert result is not None
         assert len(calls) == 2
