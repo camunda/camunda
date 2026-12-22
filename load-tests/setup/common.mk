@@ -125,13 +125,19 @@ else ifeq ($(scenario),stress)
 ifeq ($(scenario_stress_override_key),)
 $(error scenario=stress requires scenario_stress_override_key to be declared by the version Makefile)
 endif
-# Without secondary storage the exporters do no indexing work, so the cluster sustains a higher rate.
+# Regression rate by secondary storage, below the measured capacity, see
+# https://github.com/camunda/camunda/issues/73728. Elasticsearch holds 650 PI/s on gRPC and REST. No
+# secondary storage holds 700 PI/s on both. Every other storage gets 550 PI/s, the rate that held on
+# REST for OpenSearch and PostgreSQL. The protocol is not part of the choice, REST is the default.
 # Keep the rates in sync with load-tests/docs/scripts/optimal.json, which the PR benchmark comment shows.
-ifeq ($(secondary_storage),none)
-_scenario_load_test_flags = --set load-tester.starter.rate=650
-else
-_scenario_load_test_flags = --set load-tester.starter.rate=300
+_stress_rate = 550
+ifeq ($(secondary_storage),elasticsearch)
+_stress_rate = 650
 endif
+ifeq ($(secondary_storage),none)
+_stress_rate = 700
+endif
+_scenario_load_test_flags = --set load-tester.starter.rate=$(_stress_rate)
 # CUSTOMIZATION: archive after 1 minute so the 45 minute stress test exercises the archiver, the
 # default of 1 hour would never archive within the test.
 _scenario_platform_flags = --set-file '$(scenario_stress_override_key)./camunda-platform-override-values.yaml' $(scenario_stress_archive_wait_flag)

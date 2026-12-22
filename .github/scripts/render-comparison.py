@@ -108,6 +108,25 @@ def optimal_metrics(optimal: dict, storage_type: str) -> dict:
     }
 
 
+def rate_overrides(optimal: dict, storage_type: str) -> set:
+    """Metrics that this storage type expects at another value than the daily run.
+
+    The daily run uses the base values, also for the storages that have no daily run of their own
+    (see resolve-daily.py), so comparing these metrics with it would flag the different rate.
+    Without secondary storage there is a daily run of its own, which runs at the same rate.
+    """
+    if storage_type == "none":
+        return set()
+    base = optimal.get("metrics", {})
+    overrides = optimal.get("storage-type-overrides", {}).get(storage_type, {})
+    return {
+        name
+        for name, spec in overrides.items()
+        if (spec or {}).get("expected") is not None
+        and spec["expected"] != (base.get(name) or {}).get("expected")
+    }
+
+
 def load_inputs() -> dict:
     with open(os.environ["QUERIES_JSON_PATH"], encoding="utf-8") as f:
         queries_doc = json.load(f)
@@ -122,6 +141,7 @@ def load_inputs() -> dict:
         "protocol": os.environ.get("PROTOCOL", ""),
         "queries": queries_doc["queries"],
         "optimal_metrics": optimal_metrics(optimal, os.environ.get("STORAGE_TYPE", "")),
+        "rate_overrides": rate_overrides(optimal, os.environ.get("STORAGE_TYPE", "")),
         "results": read_results(os.environ.get("PR_RESULTS_FILE"), "Current"),
         "daily_results": read_results(os.environ.get("DAILY_RESULTS_FILE"), "Daily"),
     }
@@ -133,13 +153,17 @@ def render_row(q: dict, ctx: dict) -> str:
     spec = ctx["optimal_metrics"].get(q["name"], {}) or {}
     optimal_val = spec.get("expected")
     daily_cell = "-" if daily is None else format_value(daily, q)
+    # A metric bound to the rate of another storage cannot be compared with the daily run.
+    other_rate = q["name"] in ctx.get("rate_overrides", ())
+    baseline = optimal_val if other_rate else daily
+    delta_cell = "-" if other_rate else delta(current, daily)
     return (
         f"| {q['description']} "
         f"| {format_value(current, q)} "
         f"| {daily_cell} "
         f"| {format_value(optimal_val, q)} "
-        f"| {delta(current, daily)} "
-        f"| {verdict(current, daily, spec.get('tolerance-percent'), q.get('higher_is_better', False))} |"
+        f"| {delta_cell} "
+        f"| {verdict(current, baseline, spec.get('tolerance-percent'), q.get('higher_is_better', False))} |"
     )
 
 
@@ -190,6 +214,11 @@ def render_body(ctx: dict) -> str:
         f"📊 [Grafana dashboard]({dashboard}) · 🔁 [Workflow run]({run_link})",
         "",
         "_Verdict compares Current to Daily; ⚠️ flags regressions only._",
+        *(
+            ["_Rows with a `-` in Δ run at another rate than the daily run and compare Current to Optimal._"]
+            if ctx.get("rate_overrides")
+            else []
+        ),
     ]
     return "\n".join(lines)
 

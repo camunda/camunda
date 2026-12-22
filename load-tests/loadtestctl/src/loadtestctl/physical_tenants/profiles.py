@@ -15,16 +15,16 @@ Tenants are the default tenant and pt1..ptN; the tenant count of the workflow in
 Pinned tenants are never rescaled. When `total-rate` is set, the quiet tenants are scaled by one
 common factor so that all rates sum to it; it is an error when that cannot be reached.
 
-The cluster capacity is the throughput at which the cluster saturates. The daily stress test
-(300 PI/s, `load-tests/docs/scripts/optimal.json`) is not that: it is a rate the cluster sustains with
-CPU at about half of its limit. Until a calibration run measures the capacity, an estimate exists for
+The cluster capacity is the throughput at which the cluster saturates. The stress test
+(650 PI/s with Elasticsearch, 700 PI/s without storage, 550 PI/s with other storages, `load-tests/docs/scripts/optimal.json`) is not
+that: it is a regression rate chosen below the measured capacity. Until a calibration run measures the capacity, an estimate exists for
 Elasticsearch, OpenSearch and PostgreSQL (ESTIMATED_GRPC_CAPACITY); for any other secondary storage it
 must be given.
 
 Worker replicas scale linearly with the rate (WORKER_REPLICAS_PER_100_PI, at least one), so workers
-never limit a tenant. The daily stress tests run 3 workers (the chart default) for 650 PI/s without secondary
-storage, over gRPC and REST, and for 300 PI/s with Elasticsearch, so the default ratio of 0.4 per 100 PI/s
-keeps margin.
+never limit a tenant. The stress tests run 3 workers (the chart default) for 650 PI/s with Elasticsearch, 700 PI/s
+without secondary storage, over gRPC and REST, and for 550 PI/s with other storages, so the default ratio of 0.4
+per 100 PI/s keeps margin.
 
 The command writes the step outputs `profiles` (the physical_tenant_profiles make variable, one
 rate:replicas entry per tenant), `physical-tenant-count` (the N of pt1..ptN), `default-tenant-flags`

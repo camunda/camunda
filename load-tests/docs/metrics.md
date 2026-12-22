@@ -47,10 +47,11 @@ directly:
 |-------------------|-------------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
 | `typical`         | 50          | 500          | Straight-through process, 10 tasks, 2 timers                                                                                                     |
 | `realistic`       | 50          | 100          | 1 PI/s created; multi-instance inflates FNI                                                                                                      |
-| `stress`          | 300         | 300          | Minimal process, stress ceiling                                                                                                                  |
-| `stress`, `none`  | 650         | 650          | Minimal process, below the capacity on purpose, see [regression test](../../docs/testing/reliability-testing.md#regression-test-vs-maximum-test) |
+| `stress`          | 650         | 650          | Minimal process, below the capacity on purpose, see [regression test](../../docs/testing/reliability-testing.md#regression-test-vs-maximum-test) |
 | `latency`         | 1           | —            | No throughput SLO; focus on latency metrics                                                                                                      |
 | `rdbms-realistic` | 50          | 100          | Same as realistic, PostgreSQL backend                                                                                                            |
+
+The `stress` target is 650 PI/s with Elasticsearch, 700 PI/s without secondary storage, and 550 PI/s with any other storage.
 
 Latency and health thresholds apply to all variants — see the sections below.
 

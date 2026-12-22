@@ -82,9 +82,9 @@ class TestOptimalMetrics:
     def test_no_secondary_storage_expects_the_higher_rate(self):
         # when
         metrics = rc.optimal_metrics(self._load(), "none")
-        # then: 650 PI/s over the 1800 s window, as the stress scenario starts without storage
-        assert metrics["completed-pi-rate-per-second"]["expected"] == 650
-        assert metrics["process-instances-completed"]["expected"] == 1_170_000
+        # then: 700 PI/s over the 1800 s window, as the stress scenario starts without storage
+        assert metrics["completed-pi-rate-per-second"]["expected"] == 700
+        assert metrics["process-instances-completed"]["expected"] == 1_260_000
         assert metrics["data-availability"]["expected"] is None
 
     def test_override_keeps_the_base_tolerance(self):
@@ -92,6 +92,59 @@ class TestOptimalMetrics:
         metrics = rc.optimal_metrics(self._load(), "none")
         # then
         assert metrics["throughput-per-second"]["tolerance-percent"] == 5
+
+
+class TestRateOverrides:
+    _QUERY = {"name": "completed-pi-rate-per-second", "description": "Completed", "higher_is_better": True}
+
+    def _optimal(self):
+        return TestOptimalMetrics()._load()
+
+    def test_storage_at_the_base_rate_has_no_rate_overrides(self):
+        # when / then
+        assert rc.rate_overrides(self._optimal(), "elasticsearch") == set()
+
+    def test_storage_at_another_rate_overrides_the_rate_metrics_only(self):
+        # when / then: 550 PI/s with PostgreSQL has no daily run of its own
+        assert rc.rate_overrides(self._optimal(), "postgresql") == {
+            "process-instances-started",
+            "process-instances-completed",
+            "throughput-per-second",
+            "completed-pi-rate-per-second",
+            "starter-rate-per-second",
+        }
+
+    def test_no_secondary_storage_compares_with_its_own_daily_run(self):
+        # when / then: the none daily run has its own variant, so no rate is excluded
+        assert rc.rate_overrides(self._optimal(), "none") == set()
+
+    def test_rate_row_compares_with_optimal_and_not_with_the_daily_run(self):
+        # given: a healthy 550 PI/s run against a daily run at 650 PI/s
+        optimal = self._optimal()
+        ctx = {
+            "results": {"completed-pi-rate-per-second": 550.0},
+            "daily_results": {"completed-pi-rate-per-second": 650.0},
+            "optimal_metrics": rc.optimal_metrics(optimal, "postgresql"),
+            "rate_overrides": rc.rate_overrides(optimal, "postgresql"),
+        }
+        # when
+        row = rc.render_row(self._QUERY, ctx)
+        # then: no delta against the daily run, and no regression flag
+        assert "-15" not in row
+        assert "⚠️" not in row
+        assert row.rstrip().endswith("✅ |")
+
+    def test_rate_row_still_flags_a_run_below_the_storage_rate(self):
+        # given
+        optimal = self._optimal()
+        ctx = {
+            "results": {"completed-pi-rate-per-second": 450.0},
+            "daily_results": {"completed-pi-rate-per-second": 650.0},
+            "optimal_metrics": rc.optimal_metrics(optimal, "postgresql"),
+            "rate_overrides": rc.rate_overrides(optimal, "postgresql"),
+        }
+        # when / then
+        assert "⚠️" in rc.render_row(self._QUERY, ctx)
 
 
 class TestReadResults:

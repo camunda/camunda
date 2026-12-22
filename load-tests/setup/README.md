@@ -606,7 +606,7 @@ To run a specific workload profile, use one of the named targets:
 make latency   # 1 instance/s, 1 worker — low-throughput, useful for latency measurements
 make typical   # 50 instances/s, 6 workers, typical_process BPMN
 make realistic # Realistic multi-instance benchmark (values from camunda-load-tests-helm)
-make stress    # 300 instances/s (650 with secondary_storage=none), stress regression test at the SLO load, also disables consistency check overhead
+make stress    # 650 instances/s (700 without secondary storage, 550 for other storages), stress regression test at the SLO load, also disables consistency check overhead
 make archiver  # Multi-instance archiver scenario (no workers)
 ```
 
