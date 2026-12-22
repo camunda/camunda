@@ -2108,7 +2108,9 @@ camunda: # Type: io.camunda.configuration.Camunda
         # How long a call to Vault is waited for, reading the whole answer included: past it the caller stops
         # waiting and requests an interrupt of the call. The background secret resolution calls the store from
         # an IO-bound actor thread shared with every partition's exporter, so a long call there stalls
-        # exporting broker-wide (camunda/camunda#62869). Must be positive. Defaults to 5 seconds.
+        # exporting broker-wide (camunda/camunda#62869). A sign-in is such a call too: raise this if Vault is
+        # slow to answer one, for example while it verifies a Kubernetes token. Must be positive. Defaults to
+        # 5 seconds.
         call-timeout: null # Type: Duration, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_CALLTIMEOUT
         # Opt-in: when set, every reference is a field of this one entry, under {@link #pathPrefix}, instead
         # of its own entry. The same rules as {@link #mount}. Not set by default.
@@ -2137,9 +2139,17 @@ camunda: # Type: io.camunda.configuration.Camunda
         # Kubernetes: the Vault role to sign in as. AppRole: the `role_id`. Required for both.
         role: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_ROLE
         # AppRole: the environment variable holding the `secret_id`. Exactly one of this and {@link
-        # #secretIdFile} is required.
+        # #secretIdFile} is required. A variable does not change while the process runs, so a `secret_id`
+        # Vault refused is sent again only after 15 minutes, to recover from a lockout another node caused,
+        # and each of those counts towards the lockout. Use a file to rotate it.
         secret-id-env: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_SECRETIDENV
         # AppRole: the file holding the `secret_id`. Exactly one of this and {@link #secretIdEnv} is required.
+        # The file is read on every sign-in. A `secret_id` Vault refused is not sent again until the file
+        # changes (about a minute later), or after 15 minutes without any sign-in attempt by this store, which
+        # lets it recover from a lockout another node caused. Refused sign-ins count towards Vault's lockout
+        # of the role, and by default Vault forgets them only after 15 minutes without a sign-in, so it is not
+        # sent sooner. The 15 minutes are not a setting: if you tuned a longer lockout reset on the AppRole
+        # mount, rotate the `secret_id` instead of waiting for the resend.
         secret-id-file: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_SECRETIDFILE
         # Token sign-in: the environment variable holding the token. Exactly one of this and {@link
         # #tokenFile} is required.
