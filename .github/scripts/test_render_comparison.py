@@ -117,10 +117,17 @@ class TestRateOverrides:
             "starter-rate-per-second",
         }
 
-    @pytest.mark.parametrize("storage", ["none", "opensearch", "postgresql"])
-    def test_storage_with_its_own_daily_run_excludes_no_rate(self, storage):
-        # when / then: the daily variant of the storage runs at the same rate
-        assert rc.rate_overrides(self._optimal(), storage) == set()
+    @pytest.mark.parametrize("storage, protocol", [
+        ("none", "rest"), ("none", "grpc"), ("opensearch", "rest"), ("postgresql", "rest"),
+    ])
+    def test_setup_with_its_own_daily_run_excludes_no_rate(self, storage, protocol):
+        # when / then: the daily variant of the setup runs at the same rate
+        assert rc.rate_overrides(self._optimal(), storage, protocol) == set()
+
+    @pytest.mark.parametrize("storage", ["opensearch", "postgresql"])
+    def test_grpc_run_without_a_daily_variant_still_compares_the_rate_with_optimal(self, storage):
+        # when / then: it is compared with the Elasticsearch gRPC daily, which runs at another rate
+        assert "throughput-per-second" in rc.rate_overrides(self._optimal(), storage, "grpc")
 
     def test_every_storage_with_a_daily_variant_is_known_to_the_resolver(self):
         # given: the resolver names the daily variants, the renderer must agree
@@ -130,9 +137,14 @@ class TestRateOverrides:
         resolver = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(resolver)
         # when
-        storages = {key.rsplit("-", 1)[0] for key in resolver.VARIANT_LABELS if "-" in key}
+        setups = {
+            (storage, key.rsplit("-", 1)[1])
+            for storage, prefix in resolver.STORAGE_KEY_PREFIX.items()
+            for key in resolver.VARIANT_LABELS
+            if key.rsplit("-", 1)[0] == prefix
+        }
         # then
-        assert storages == rc.STORAGES_WITH_OWN_DAILY
+        assert setups == rc.SETUPS_WITH_OWN_DAILY
 
     def test_rate_row_compares_with_optimal_and_not_with_the_daily_run(self):
         # given: a healthy 550 PI/s run against a daily run at 650 PI/s

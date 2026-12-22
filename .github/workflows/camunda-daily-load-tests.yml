@@ -97,7 +97,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each entry fully describes one variant. Adding a variant (e.g. a future RDBMS leg) is
+        # The key becomes the namespace suffix and must stay short: the namespace is the Helm
+        # release name, which Helm caps at 53 characters, and a manual run adds a -test suffix.
+        # Each entry fully describes one variant. Adding a variant (e.g. a future leg) is
         # a new entry here, and also needs its "key:label" pair in variant-order of the
         # publish-results job below (in matrix order), or its metrics will be silently dropped
         # from the Slack summary and the combined artifact.
@@ -118,11 +120,11 @@ jobs:
             label: None-REST
             load-test-load: '--set global.preferRest.enabled=true'
             secondary-storage-type: none
-          - key: opensearch-rest
+          - key: os-rest
             label: OpenSearch-REST
             load-test-load: '--set global.preferRest.enabled=true'
             secondary-storage-type: opensearch
-          - key: postgresql-rest
+          - key: pg-rest
             label: PostgreSQL-REST
             load-test-load: '--set global.preferRest.enabled=true'
             secondary-storage-type: postgresql
@@ -149,7 +151,7 @@ jobs:
       benchmark: ${{ needs.benchmark-data.outputs.benchmark }}
       # Column order of the Slack table, one "key:label" pair per run-variant matrix entry (a leg
       # missing here is dropped from the results). The key is the -<key> suffix of the leg's name.
-      variant-order: 'grpc:gRPC rest:REST none-grpc:None-gRPC none-rest:None-REST opensearch-rest:OpenSearch-REST postgresql-rest:PostgreSQL-REST'
+      variant-order: 'grpc:gRPC rest:REST none-grpc:None-gRPC none-rest:None-REST os-rest:OpenSearch-REST pg-rest:PostgreSQL-REST'
       # resolve-daily.py finds the benchmark by the prefix of this artifact name, keep it stable.
       metrics-artifact-name: daily-load-test-metrics-${{ needs.benchmark-data.outputs.benchmark }}
       gcs-path: automated/daily/stress

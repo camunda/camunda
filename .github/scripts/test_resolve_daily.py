@@ -7,10 +7,12 @@ Run with:
 import importlib.util
 import os
 import sys
+from pathlib import Path
 from datetime import date, datetime, timezone
 from unittest import mock
 
 import pytest
+import yaml
 
 # Load the hyphen-named module via importlib and register it so mock.patch works.
 _SCRIPT = os.path.join(os.path.dirname(__file__), "resolve-daily.py")
@@ -121,9 +123,9 @@ class TestDailyVariant:
     def test_no_secondary_storage_compares_with_the_none_variant(self, protocol):
         assert r.daily_variant("none", protocol) == f"none-{protocol}"
 
-    @pytest.mark.parametrize("storage", ["opensearch", "postgresql"])
-    def test_opensearch_and_postgresql_compare_with_their_own_rest_variant(self, storage):
-        assert r.daily_variant(storage, "rest") == f"{storage}-rest"
+    @pytest.mark.parametrize("storage, variant", [("opensearch", "os-rest"), ("postgresql", "pg-rest")])
+    def test_opensearch_and_postgresql_compare_with_their_own_rest_variant(self, storage, variant):
+        assert r.daily_variant(storage, "rest") == variant
 
     @pytest.mark.parametrize("storage", ["opensearch", "postgresql"])
     def test_their_grpc_run_has_no_daily_variant_and_uses_the_elasticsearch_one(self, storage):
@@ -140,14 +142,46 @@ class TestDailyVariant:
         assert r.daily_variant(storage, protocol) in r.VARIANT_LABELS
 
 
+class TestDailyWorkflowMatrix:
+    """The matrix of camunda-daily-load-tests.yml and the resolver must name the same variants."""
+
+    _WORKFLOW = Path(__file__).parent.parent / "workflows" / "camunda-daily-load-tests.yml"
+
+    def _workflow(self):
+        return yaml.safe_load(self._WORKFLOW.read_text())
+
+    def test_matrix_keys_and_labels_are_the_variants_of_the_resolver(self):
+        # given
+        matrix = self._workflow()["jobs"]["run-variant"]["strategy"]["matrix"]["variant"]
+        # when
+        declared = {v["key"]: v["label"] for v in matrix}
+        # then
+        assert declared == r.VARIANT_LABELS
+
+    def test_variant_order_lists_every_matrix_key_in_matrix_order(self):
+        # given
+        workflow = self._workflow()
+        matrix = workflow["jobs"]["run-variant"]["strategy"]["matrix"]["variant"]
+        order = workflow["jobs"]["publish-results"]["with"]["variant-order"].split()
+        # when / then
+        assert order == [f"{v['key']}:{v['label']}" for v in matrix]
+
+    @pytest.mark.parametrize("key", list(r.VARIANT_LABELS))
+    def test_namespace_of_a_manual_run_stays_within_the_helm_release_name_limit(self, key):
+        # given: c8-<benchmark>-<key>, a manual run adds -test to the benchmark. Helm allows 53.
+        namespace = f"c8-medic-daily-2026-12-22-2617bf4b-test-{key}"
+        # when / then
+        assert len(namespace) <= 53
+
+
 class TestSoakStartedAt:
     @pytest.mark.parametrize("variant, job_name", [
         ("grpc", "gRPC / Soak"),
         ("rest", "REST / Soak"),
         ("none-grpc", "None-gRPC / Soak"),
         ("none-rest", "None-REST / Soak"),
-        ("opensearch-rest", "OpenSearch-REST / Soak"),
-        ("postgresql-rest", "PostgreSQL-REST / Soak"),
+        ("os-rest", "OpenSearch-REST / Soak"),
+        ("pg-rest", "PostgreSQL-REST / Soak"),
     ])
     def test_selects_the_soak_job_of_the_variant(self, variant, job_name):
         # given
@@ -157,6 +191,14 @@ class TestSoakStartedAt:
         # then: the jq filter matches only that variant's soak job
         jq_filter = gh.call_args.args[0][-1]
         assert f'startswith("{job_name}")' in jq_filter
+
+    def test_only_a_soak_job_that_succeeded_gives_an_anchor(self):
+        # given: a leg that failed before its soak has a skipped soak job with a start time
+        with mock.patch.object(r, "gh", return_value="") as gh:
+            # when
+            r.soak_started_at("123", "rest")
+        # then
+        assert 'select(.conclusion == "success")' in gh.call_args.args[0][-1]
 
     def test_returns_timestamp_on_success(self):
         # given: gh returns a clean timestamp with trailing newline

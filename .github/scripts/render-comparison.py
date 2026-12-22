@@ -108,19 +108,24 @@ def optimal_metrics(optimal: dict, storage_type: str) -> dict:
     }
 
 
-# Storages with a daily variant of their own, which runs at the rate of that storage. Keep in sync
+# Setups with a daily variant of their own, which runs at the rate of that storage. Keep in sync
 # with VARIANT_LABELS in resolve-daily.py.
-STORAGES_WITH_OWN_DAILY = {"none", "opensearch", "postgresql"}
+SETUPS_WITH_OWN_DAILY = {
+    ("none", "rest"),
+    ("none", "grpc"),
+    ("opensearch", "rest"),
+    ("postgresql", "rest"),
+}
 
 
-def rate_overrides(optimal: dict, storage_type: str) -> set:
+def rate_overrides(optimal: dict, storage_type: str, protocol: str = "rest") -> set:
     """Metrics that this storage type expects at another value than the daily run.
 
     The daily run of the other storages uses the base values (see resolve-daily.py), so comparing
     these metrics with it would flag the different rate. A storage with a daily variant of its own
     runs at the same rate as that variant.
     """
-    if storage_type in STORAGES_WITH_OWN_DAILY:
+    if (storage_type, protocol) in SETUPS_WITH_OWN_DAILY:
         return set()
     base = optimal.get("metrics", {})
     overrides = optimal.get("storage-type-overrides", {}).get(storage_type, {})
@@ -146,7 +151,9 @@ def load_inputs() -> dict:
         "protocol": os.environ.get("PROTOCOL", ""),
         "queries": queries_doc["queries"],
         "optimal_metrics": optimal_metrics(optimal, os.environ.get("STORAGE_TYPE", "")),
-        "rate_overrides": rate_overrides(optimal, os.environ.get("STORAGE_TYPE", "")),
+        "rate_overrides": rate_overrides(
+            optimal, os.environ.get("STORAGE_TYPE", ""), os.environ.get("PROTOCOL") or "rest"
+        ),
         "results": read_results(os.environ.get("PR_RESULTS_FILE"), "Current"),
         "daily_results": read_results(os.environ.get("DAILY_RESULTS_FILE"), "Daily"),
     }

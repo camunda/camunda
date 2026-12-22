@@ -30,9 +30,12 @@ VARIANT_LABELS = {
     "rest": "REST",
     "none-grpc": "None-gRPC",
     "none-rest": "None-REST",
-    "opensearch-rest": "OpenSearch-REST",
-    "postgresql-rest": "PostgreSQL-REST",
+    "os-rest": "OpenSearch-REST",
+    "pg-rest": "PostgreSQL-REST",
 }
+# The key prefix of the storages that have a daily variant of their own. The key stays short, as
+# it is part of the namespace, which Helm caps at 53 characters.
+STORAGE_KEY_PREFIX = {"none": "none", "opensearch": "os", "postgresql": "pg"}
 TODAY_AVAILABLE_UTC_HOUR = 6  # daily cron 02:00 UTC + setup + 45 min soak → ~03:30
 LOOKBACK_BUSINESS_DAYS = 7
 
@@ -87,7 +90,7 @@ def daily_variant(storage_type: str, protocol: str) -> str:
     own, if it runs over the same protocol. All other setups use the Elasticsearch variant, which
     is named by the protocol. The protocol must always be the same.
     """
-    own = f"{storage_type}-{protocol}"
+    own = f"{STORAGE_KEY_PREFIX.get(storage_type, storage_type)}-{protocol}"
     return own if own in VARIANT_LABELS else protocol
 
 
@@ -113,7 +116,8 @@ def soak_started_at(run_id: str, variant: str) -> str | None:
         # can be missing.
         "api", "--paginate", f"repos/{REPO}/actions/runs/{run_id}/jobs",
         "--jq",
-        f'.jobs[] | select(.name | startswith("{soak_job_name}")) | .started_at',
+        f'.jobs[] | select(.name | startswith("{soak_job_name}")) '
+        '| select(.conclusion == "success") | .started_at',
     ])
     if not out:
         return None
