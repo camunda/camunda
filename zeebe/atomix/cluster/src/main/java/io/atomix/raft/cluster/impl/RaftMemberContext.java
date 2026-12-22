@@ -66,6 +66,9 @@ public final class RaftMemberContext {
   // the index of the next entry to send, also when there is no current entry because the log
   // starts after the previous entry
   private long nextIndex;
+  // the index of the entry the reader reads next, which is before the next index when a reset
+  // stops early, e.g. at an entry that a committed reader may not read yet
+  private long readerIndex;
 
   // Number of bytes remaining to replicate for this member for any pending/in-flight snapshot
   // install
@@ -195,6 +198,7 @@ public final class RaftMemberContext {
       currentEntry = null;
       nextIndex = 0;
     }
+    readerIndex = nextIndex;
   }
 
   /**
@@ -643,22 +647,23 @@ public final class RaftMemberContext {
 
     // legitimate ends: the end of the log, or of what a committed reader may read, compacted
     // entries, and a log reset for a snapshot
-    if ((readsCommittedOnly && nextIndex > raftLog.getCommitIndex())
-        || nextIndex < raftLog.getFirstIndex()
-        || nextIndex > raftLog.getLastIndex()) {
+    if ((readsCommittedOnly && readerIndex > raftLog.getCommitIndex())
+        || readerIndex < raftLog.getFirstIndex()
+        || readerIndex > raftLog.getLastIndex()) {
       return false;
     }
 
-    failIfEntryIsMissing(nextIndex);
+    failIfEntryIsMissing(readerIndex);
 
     // the entry is there: the reader's segment was compacted, and it only moves on after a seek
-    reader.seek(nextIndex);
+    readerIndex = reader.seek(readerIndex);
     return reader.hasNext();
   }
 
   public IndexedRaftLogEntry nextEntry() {
     currentEntry = reader.next();
     nextIndex = currentEntry.index() + 1;
+    readerIndex = nextIndex;
     return currentEntry;
   }
 
@@ -696,20 +701,24 @@ public final class RaftMemberContext {
    * @throws CorruptedJournalException when the reader stops at an entry that is missing
    */
   private IndexedRaftLogEntry seekToEntry(final long index) {
-    final long stoppedAt;
     try {
-      stoppedAt = reader.seek(index);
+      readerIndex = reader.seek(index);
     } catch (final MissingRecord e) {
-      failIfEntryIsMissing(e.index());
+      readerIndex = e.index();
+      failIfEntryIsMissing(readerIndex);
       // the entry is there after all: the log was compacted or reset while the reader walked it
       return null;
     }
 
     // a PASSIVE member's committed reader stops at a missing entry without failing
-    if (stoppedAt <= index && !reader.hasNext()) {
-      failIfEntryIsMissing(stoppedAt);
+    if (readerIndex <= index && !reader.hasNext()) {
+      failIfEntryIsMissing(readerIndex);
     }
-    return stoppedAt == index && reader.hasNext() ? reader.next() : null;
+    if (readerIndex != index || !reader.hasNext()) {
+      return null;
+    }
+    readerIndex = index + 1;
+    return reader.next();
   }
 
   /**

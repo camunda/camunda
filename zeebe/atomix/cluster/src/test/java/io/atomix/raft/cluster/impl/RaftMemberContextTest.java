@@ -537,6 +537,30 @@ final class RaftMemberContextTest {
   }
 
   @Test
+  void shouldFailForAPassiveMemberOnceTheCommitIndexReachesTheEntryItsResetStoppedAt()
+      throws IOException {
+    // given - the committed reader stops at the zeroed entry 4, which is not committed yet, while
+    // the member is sent on to index 9
+    setupLog();
+    raftLog.setCommitIndex(3);
+
+    final var member = new DefaultRaftMember(MemberId.from("1"), Type.PASSIVE, Instant.now());
+    final var context = new RaftMemberContext(member, mock(RaftClusterContext.class), 1);
+    context.openReplicationContext(raftLog);
+    zeroRange();
+    context.reset(9);
+    assertThat(context.hasNextEntry()).isFalse();
+
+    // when
+    raftLog.setCommitIndex(4);
+
+    // then
+    assertThatThrownBy(context::hasNextEntry)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("committed entry at index 4");
+  }
+
+  @Test
   void shouldFailResetAcrossAMissingEntryThatIsNotCommitted() throws IOException {
     // given - the member is reset beyond the zeroed entries 4 to 6, none of them committed: no
     // member can get them, so the commit index would never reach them
