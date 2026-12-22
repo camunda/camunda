@@ -140,8 +140,6 @@ on:
 
 env:
   TEST_OWNER: "@camunda/reliability-testing"
-  # Namespaces MUST start with c8 due to access policy
-  NAMESPACE: ${{ startsWith(inputs.name, 'c8-') && inputs.name || format('c8-{0}', inputs.name) }}
 
   CLUSTER: camunda-benchmark-prod  # change this to "camunda-benchmark-dev" when experimenting
   TELEPORT_JOIN_TOKEN: infra-benchmark-prod-github-action-zeebe  # change this to "infra-benchmark-dev-github-action-zeebe" when experimenting
@@ -207,13 +205,19 @@ jobs:
         run: .github/scripts/load-test-print-tool-versions.sh
 
       # A dual region cluster is two namespaces, each scaffolded and installed like a single one.
+      # The stable branches call this workflow with the name as typed, so it is parsed here as well.
       - name: Resolve load test namespaces
         id: namespaces
+        env:
+          NAME: ${{ inputs.name }}
         run: |
+          . load-tests/setup/utils.sh
+          namespace="$(parse_namespace "${NAME}")"
+          echo "namespace=${namespace}" >> "$GITHUB_OUTPUT"
           if [[ "${DUAL_REGION}" == "true" ]]; then
-            echo "list=${NAMESPACE}-ra ${NAMESPACE}-rb" >> "$GITHUB_OUTPUT"
+            echo "list=${namespace}-ra ${namespace}-rb" >> "$GITHUB_OUTPUT"
           else
-            echo "list=${NAMESPACE}" >> "$GITHUB_OUTPUT"
+            echo "list=${namespace}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Scaffold load-test folder
@@ -250,6 +254,7 @@ jobs:
           CALCULATED_IMAGE_TAG: ${{ inputs.image-tag }}
           HAS_ORCHESTRATION_TAG: ${{ inputs.orchestration-image-tag != '' }}
           METRICS_EXPORTER_BUILT: ${{ inputs.metrics-exporter-built }}
+          NAMESPACE: ${{ steps.namespaces.outputs.namespace }}
         run: |-
           if [[ "${HAS_ORCHESTRATION_TAG}" == "true" ]]; then
             RESOLVED_IMAGE_REGISTRY=docker.io

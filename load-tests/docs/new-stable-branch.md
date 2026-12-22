@@ -57,6 +57,9 @@ of `stable/8.10`.
 ### Delete the branch's own setup folder
 
 - The branch no longer needs `load-tests/setup/`: delete this folder.
+- In the `compute-namespace` job of
+  [`camunda-load-test.yml`](../../.github/workflows/camunda-load-test.yml), add `ref: main` to the
+  checkout step. The job uses `load-tests/setup/utils.sh`.
 - Update [`load-tests/README.md`](../README.md) with:
 
   ```
