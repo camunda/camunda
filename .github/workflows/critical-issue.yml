@@ -14,7 +14,7 @@ jobs:
       id-token: write # Vault JWT login
     # Notify when the issue has no component label yet, or a component label owned by the
     # orchestration cluster. Deliberately excluded: connectors, identity,
-    # management-identity, feel-js, release, qa, load-tests, build-pipeline.
+    # management-identity, feel-js, release, qa, load-tester, load-test-setup, build-pipeline.
     if: >
       github.event.label.name == 'severity/critical' &&
       (

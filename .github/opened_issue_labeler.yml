@@ -14,8 +14,10 @@ component/feel-scala:
   '(Feel-)'
 component/identity:
   '(Identity-)'
-component/load-tests:
-  '(Load Tests-)'
+component/load-test-setup:
+  '(Load Test Setup-)'
+component/load-tester:
+  '(Load Tester-)'
 component/management-identity:
   '(Management Identity-)'
 component/operate:
