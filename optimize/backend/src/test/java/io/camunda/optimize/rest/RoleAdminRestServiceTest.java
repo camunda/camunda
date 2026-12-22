@@ -57,7 +57,7 @@ class RoleAdminRestServiceTest {
   @Test
   void shouldSearchThePageOfRolesGivenInTheBody() throws Exception {
     // given
-    when(service.getRoles(new SearchQueryRequest<>(null, new SearchQueryPage(20, 10))))
+    when(service.getRoles(new SearchQueryRequest(new SearchQueryPage(20, 10))))
         .thenReturn(new SearchQueryResult<>(List.of(), 25L));
 
     // when / then
@@ -73,7 +73,7 @@ class RoleAdminRestServiceTest {
   void shouldSearchThePageOfMembersOfTheTypeInThePath() throws Exception {
     // given
     when(service.getMembers(
-            "ops", EntityType.USER, new SearchQueryRequest<>(null, new SearchQueryPage(0, 10))))
+            "ops", EntityType.USER, new SearchQueryRequest(new SearchQueryPage(0, 10))))
         .thenReturn(
             new SearchQueryResult<>(List.of(new RoleMemberDto(EntityType.USER, "alice")), 1L));
 

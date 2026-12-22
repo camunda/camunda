@@ -130,8 +130,7 @@ class TenantAdminServiceTest {
     service.createTenant(new TenantDto("finance", "Finance", null));
 
     // when / then
-    assertThatThrownBy(
-            () -> service.getMembers("hr", EntityType.CLIENT, new SearchQueryRequest<>(null, null)))
+    assertThatThrownBy(() -> service.getMembers("hr", EntityType.CLIENT, new SearchQueryRequest()))
         .isInstanceOf(NotFoundException.class);
     assertThatThrownBy(() -> service.addMember("finance", EntityType.UNSPECIFIED, "alice"))
         .isInstanceOf(BadRequestException.class);
@@ -163,7 +162,7 @@ class TenantAdminServiceTest {
     service.createTenant(new TenantDto("c", "C", null));
 
     // when
-    final var page = service.getTenants(new SearchQueryRequest<>(null, new SearchQueryPage(1, 1)));
+    final var page = service.getTenants(new SearchQueryRequest(new SearchQueryPage(1, 1)));
 
     // then
     assertThat(page.page().totalItems()).isEqualTo(3);

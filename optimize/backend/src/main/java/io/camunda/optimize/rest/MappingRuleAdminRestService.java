@@ -49,7 +49,7 @@ public class MappingRuleAdminRestService {
 
   @PostMapping("/search")
   public SearchQueryResult<MappingRuleDto> getMappingRules(
-      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
     return service.getMappingRules(query);
   }
 

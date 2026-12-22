@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.optimize.dto.optimize.access.AuthorizationFilter;
-import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.AuthorizationSearchQueryRequest;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
@@ -90,7 +90,7 @@ class AuthorizationAdminRestServiceTest {
             "optimize",
             Set.of(PermissionType.ACCESS));
     when(service.search(
-            new SearchQueryRequest<>(
+            new AuthorizationSearchQueryRequest(
                 new AuthorizationFilter(AuthorizationOwnerType.ROLE, "admin", List.of("optimize")),
                 null)))
         .thenReturn(new SearchQueryResult<>(List.of(grant), 1L));
@@ -110,7 +110,7 @@ class AuthorizationAdminRestServiceTest {
   @Test
   void shouldSearchThePageGivenInTheBody() throws Exception {
     // given
-    when(service.search(new SearchQueryRequest<>(null, new SearchQueryPage(20, 10))))
+    when(service.search(new AuthorizationSearchQueryRequest(null, new SearchQueryPage(20, 10))))
         .thenReturn(new SearchQueryResult<>(List.of(), 25L));
 
     // when / then

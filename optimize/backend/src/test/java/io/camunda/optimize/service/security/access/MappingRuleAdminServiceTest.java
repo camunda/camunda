@@ -200,10 +200,7 @@ class MappingRuleAdminServiceTest {
 
     // then
     assertThat(service.getMappingRule("mr")).isEqualTo(created);
-    assertThat(
-            service
-                .getMappingRules(new SearchQueryRequest<>(null, new SearchQueryPage(0, 100)))
-                .items())
+    assertThat(service.getMappingRules(new SearchQueryRequest(new SearchQueryPage(0, 100))).items())
         .containsExactly(created);
   }
 
@@ -215,8 +212,7 @@ class MappingRuleAdminServiceTest {
     service.createMappingRule(new MappingRuleDto("b", "groups", "b", "B"));
 
     // when
-    final var page =
-        service.getMappingRules(new SearchQueryRequest<>(null, new SearchQueryPage(1, 1)));
+    final var page = service.getMappingRules(new SearchQueryRequest(new SearchQueryPage(1, 1)));
 
     // then
     assertThat(page.items()).extracting(MappingRuleDto::mappingRuleId).containsExactly("b");
@@ -232,7 +228,7 @@ class MappingRuleAdminServiceTest {
     }
 
     // when
-    final var page = service.getMappingRules(new SearchQueryRequest<>(null, null));
+    final var page = service.getMappingRules(new SearchQueryRequest());
 
     // then
     assertThat(page.items()).hasSize(SearchQueryPage.DEFAULT_LIMIT);

@@ -57,7 +57,7 @@ class TenantAdminRestServiceTest {
   @Test
   void shouldSearchThePageOfTenantsGivenInTheBody() throws Exception {
     // given
-    when(service.getTenants(new SearchQueryRequest<>(null, new SearchQueryPage(20, 10))))
+    when(service.getTenants(new SearchQueryRequest(new SearchQueryPage(20, 10))))
         .thenReturn(new SearchQueryResult<>(List.of(), 25L));
 
     // when / then
@@ -73,7 +73,7 @@ class TenantAdminRestServiceTest {
   void shouldSearchThePageOfMembersOfTheTypeInThePath() throws Exception {
     // given
     when(service.getMembers(
-            "finance", EntityType.USER, new SearchQueryRequest<>(null, new SearchQueryPage(0, 10))))
+            "finance", EntityType.USER, new SearchQueryRequest(new SearchQueryPage(0, 10))))
         .thenReturn(
             new SearchQueryResult<>(List.of(new TenantMemberDto(EntityType.USER, "alice")), 1L));
 

@@ -189,7 +189,7 @@ class RoleAdminServiceTest {
     service.createRole(new RoleDto("b", "B", null));
 
     // when
-    final var page = service.getRoles(new SearchQueryRequest<>(null, new SearchQueryPage(1, 1)));
+    final var page = service.getRoles(new SearchQueryRequest(new SearchQueryPage(1, 1)));
 
     // then
     assertThat(page.items()).extracting(RoleDto::roleId).containsExactly("b");
@@ -208,7 +208,7 @@ class RoleAdminServiceTest {
     // when
     final var page =
         service.getMembers(
-            "ops", EntityType.USER, new SearchQueryRequest<>(null, new SearchQueryPage(1, 2)));
+            "ops", EntityType.USER, new SearchQueryRequest(new SearchQueryPage(1, 2)));
 
     // then
     assertThat(page.items()).extracting(RoleMemberDto::memberId).containsExactly("bob", "carol");
@@ -223,7 +223,7 @@ class RoleAdminServiceTest {
     }
 
     // when
-    final var page = service.getRoles(new SearchQueryRequest<>(null, null));
+    final var page = service.getRoles(new SearchQueryRequest());
 
     // then
     assertThat(page.items()).hasSize(SearchQueryPage.DEFAULT_LIMIT);
@@ -271,8 +271,7 @@ class RoleAdminServiceTest {
     // then
     assertThat(created).isEqualTo(new RoleDto("ops", "Ops", "Operations"));
     assertThat(service.getRole("ops")).isEqualTo(created);
-    assertThat(
-            service.getRoles(new SearchQueryRequest<>(null, new SearchQueryPage(0, 100))).items())
+    assertThat(service.getRoles(new SearchQueryRequest(new SearchQueryPage(0, 100))).items())
         .containsExactly(created);
     assertThat(membersOf("ops")).isEmpty();
   }
@@ -366,8 +365,7 @@ class RoleAdminServiceTest {
         .flatMap(
             type ->
                 service
-                    .getMembers(
-                        roleId, type, new SearchQueryRequest<>(null, new SearchQueryPage(0, 100)))
+                    .getMembers(roleId, type, new SearchQueryRequest(new SearchQueryPage(0, 100)))
                     .items()
                     .stream())
         .sorted(

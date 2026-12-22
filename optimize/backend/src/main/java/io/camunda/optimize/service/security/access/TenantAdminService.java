@@ -46,7 +46,7 @@ public class TenantAdminService {
     this.validation = validation;
   }
 
-  public SearchQueryResult<TenantDto> getTenants(final SearchQueryRequest<?> query) {
+  public SearchQueryResult<TenantDto> getTenants(final SearchQueryRequest query) {
     return tenantRepository.search(SearchQueryRequest.pageOf(query));
   }
 
@@ -80,7 +80,7 @@ public class TenantAdminService {
   }
 
   public SearchQueryResult<TenantMemberDto> getMembers(
-      final String tenantId, final EntityType memberType, final SearchQueryRequest<?> query) {
+      final String tenantId, final EntityType memberType, final SearchQueryRequest query) {
     getTenant(tenantId);
     return tenantRepository.searchMembers(tenantId, memberType, SearchQueryRequest.pageOf(query));
   }

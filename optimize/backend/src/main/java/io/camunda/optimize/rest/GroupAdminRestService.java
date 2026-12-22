@@ -51,7 +51,7 @@ public class GroupAdminRestService {
 
   @PostMapping("/search")
   public SearchQueryResult<GroupDto> getGroups(
-      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
     return service.getGroups(query);
   }
 
@@ -82,7 +82,7 @@ public class GroupAdminRestService {
   public SearchQueryResult<GroupMemberDto> getMembers(
       @PathVariable final String groupId,
       @PathVariable final String memberType,
-      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
     return service.getMembers(groupId, AdminMemberPaths.memberType(memberType), query);
   }
 

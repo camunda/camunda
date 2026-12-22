@@ -54,7 +54,7 @@ public class RoleAdminService {
     this.adminHolders = adminHolders;
   }
 
-  public SearchQueryResult<RoleDto> getRoles(final SearchQueryRequest<?> query) {
+  public SearchQueryResult<RoleDto> getRoles(final SearchQueryRequest query) {
     return roleRepository.search(SearchQueryRequest.pageOf(query));
   }
 
@@ -100,7 +100,7 @@ public class RoleAdminService {
   }
 
   public SearchQueryResult<RoleMemberDto> getMembers(
-      final String roleId, final EntityType memberType, final SearchQueryRequest<?> query) {
+      final String roleId, final EntityType memberType, final SearchQueryRequest query) {
     getRole(roleId);
     return roleRepository.searchMembers(roleId, memberType, SearchQueryRequest.pageOf(query));
   }

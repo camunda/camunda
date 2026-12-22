@@ -54,7 +54,7 @@ public class GroupAdminService {
     this.validation = validation;
   }
 
-  public SearchQueryResult<GroupDto> getGroups(final SearchQueryRequest<?> query) {
+  public SearchQueryResult<GroupDto> getGroups(final SearchQueryRequest query) {
     return groupRepository.search(SearchQueryRequest.pageOf(query));
   }
 
@@ -105,7 +105,7 @@ public class GroupAdminService {
   }
 
   public SearchQueryResult<GroupMemberDto> getMembers(
-      final String groupId, final EntityType memberType, final SearchQueryRequest<?> query) {
+      final String groupId, final EntityType memberType, final SearchQueryRequest query) {
     getGroup(groupId);
     return groupRepository.searchMembers(groupId, memberType, SearchQueryRequest.pageOf(query));
   }

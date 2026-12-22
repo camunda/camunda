@@ -14,14 +14,23 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 
-public record SearchQueryRequest<F>(F filter, @Valid SearchQueryPage page) {
+/**
+ * The body of an admin search without filters, shaped as in the Orchestration Cluster API: {@code
+ * {"page": {"from": 0, "limit": 100}}}. A missing page, or a missing field of it, falls back to the
+ * first page of {@link SearchQueryPage#DEFAULT_LIMIT} items.
+ */
+public record SearchQueryRequest(@Valid SearchQueryPage page) {
 
   public SearchQueryRequest {
     page = page == null ? new SearchQueryPage(null, null) : page;
   }
 
+  public SearchQueryRequest() {
+    this(null);
+  }
+
   /** The requested page, or the default page when the request has no body. */
-  public static SearchQueryPage pageOf(final SearchQueryRequest<?> query) {
+  public static SearchQueryPage pageOf(final SearchQueryRequest query) {
     return query == null ? new SearchQueryPage(null, null) : query.page();
   }
 

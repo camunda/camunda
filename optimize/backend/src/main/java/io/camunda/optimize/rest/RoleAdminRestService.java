@@ -43,7 +43,7 @@ public class RoleAdminRestService {
 
   @PostMapping("/search")
   public SearchQueryResult<RoleDto> getRoles(
-      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
     return service.getRoles(query);
   }
 
@@ -73,7 +73,7 @@ public class RoleAdminRestService {
   public SearchQueryResult<RoleMemberDto> getMembers(
       @PathVariable final String roleId,
       @PathVariable final String memberType,
-      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
     return service.getMembers(roleId, AdminMemberPaths.memberType(memberType), query);
   }
 

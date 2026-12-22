@@ -11,13 +11,16 @@ import java.util.List;
 
 /**
  * The response of an admin search, shaped as in the Orchestration Cluster API: {@code {"items":
- * [...], "page": {"totalItems": 42}}}.
+ * [...], "page": {"totalItems": 42, "hasMoreTotalItems": false, "startCursor": null, "endCursor":
+ * null}}}. The total is always exact and only offset pagination is supported, so there is never
+ * more than the total and never a cursor.
  */
 public record SearchQueryResult<T>(List<T> items, SearchQueryResultPage page) {
 
   public SearchQueryResult(final List<T> items, final long totalItems) {
-    this(items, new SearchQueryResultPage(totalItems));
+    this(items, new SearchQueryResultPage(totalItems, false, null, null));
   }
 
-  public record SearchQueryResultPage(long totalItems) {}
+  public record SearchQueryResultPage(
+      long totalItems, boolean hasMoreTotalItems, String startCursor, String endCursor) {}
 }

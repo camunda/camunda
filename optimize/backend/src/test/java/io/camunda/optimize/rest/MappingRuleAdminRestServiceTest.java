@@ -99,7 +99,7 @@ class MappingRuleAdminRestServiceTest {
   @Test
   void shouldSearchThePageOfMappingRulesGivenInTheBody() throws Exception {
     // given
-    when(service.getMappingRules(new SearchQueryRequest<>(null, new SearchQueryPage(20, 10))))
+    when(service.getMappingRules(new SearchQueryRequest(new SearchQueryPage(20, 10))))
         .thenReturn(new SearchQueryResult<>(List.of(RULE), 25L));
 
     // when / then

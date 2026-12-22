@@ -186,8 +186,7 @@ class GroupAdminServiceTest {
 
     // then
     assertThat(service.getGroup("devs")).isEqualTo(created);
-    assertThat(
-            service.getGroups(new SearchQueryRequest<>(null, new SearchQueryPage(0, 100))).items())
+    assertThat(service.getGroups(new SearchQueryRequest(new SearchQueryPage(0, 100))).items())
         .containsExactly(created);
     assertThat(membersOf("devs")).isEmpty();
   }
@@ -218,7 +217,7 @@ class GroupAdminServiceTest {
     service.createGroup(new GroupDto("b", "B", null));
 
     // when
-    final var page = service.getGroups(new SearchQueryRequest<>(null, new SearchQueryPage(1, 1)));
+    final var page = service.getGroups(new SearchQueryRequest(new SearchQueryPage(1, 1)));
 
     // then
     assertThat(page.items()).extracting(GroupDto::groupId).containsExactly("b");
@@ -237,7 +236,7 @@ class GroupAdminServiceTest {
     // when
     final var page =
         service.getMembers(
-            "devs", EntityType.CLIENT, new SearchQueryRequest<>(null, new SearchQueryPage(1, 2)));
+            "devs", EntityType.CLIENT, new SearchQueryRequest(new SearchQueryPage(1, 2)));
 
     // then
     assertThat(page.items()).extracting(GroupMemberDto::memberId).containsExactly("bob", "carol");
@@ -252,7 +251,7 @@ class GroupAdminServiceTest {
     }
 
     // when
-    final var page = service.getGroups(new SearchQueryRequest<>(null, null));
+    final var page = service.getGroups(new SearchQueryRequest());
 
     // then
     assertThat(page.items()).hasSize(SearchQueryPage.DEFAULT_LIMIT);
@@ -317,8 +316,7 @@ class GroupAdminServiceTest {
         .flatMap(
             type ->
                 service
-                    .getMembers(
-                        groupId, type, new SearchQueryRequest<>(null, new SearchQueryPage(0, 100)))
+                    .getMembers(groupId, type, new SearchQueryRequest(new SearchQueryPage(0, 100)))
                     .items()
                     .stream())
         .sorted(

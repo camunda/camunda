@@ -51,7 +51,7 @@ public class MappingRuleAdminService {
     this.validation = validation;
   }
 
-  public SearchQueryResult<MappingRuleDto> getMappingRules(final SearchQueryRequest<?> query) {
+  public SearchQueryResult<MappingRuleDto> getMappingRules(final SearchQueryRequest query) {
     return mappingRuleRepository.search(SearchQueryRequest.pageOf(query));
   }
 

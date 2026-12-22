@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.rest;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -82,7 +83,7 @@ class GroupAdminRestServiceTest {
   @Test
   void shouldSearchThePageOfGroupsGivenInTheBody() throws Exception {
     // given
-    when(service.getGroups(new SearchQueryRequest<>(null, new SearchQueryPage(20, 10))))
+    when(service.getGroups(new SearchQueryRequest(new SearchQueryPage(20, 10))))
         .thenReturn(new SearchQueryResult<>(List.of(), 25L));
 
     // when / then
@@ -91,7 +92,10 @@ class GroupAdminRestServiceTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"page\":{\"from\":20,\"limit\":10}}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.page.totalItems").value(25));
+        .andExpect(jsonPath("$.page.totalItems").value(25))
+        .andExpect(jsonPath("$.page.hasMoreTotalItems").value(false))
+        .andExpect(jsonPath("$.page.startCursor").value(nullValue()))
+        .andExpect(jsonPath("$.page.endCursor").value(nullValue()));
   }
 
   @Test
@@ -120,7 +124,7 @@ class GroupAdminRestServiceTest {
   void shouldSearchThePageOfMembersOfTheTypeInThePath() throws Exception {
     // given
     when(service.getMembers(
-            "finance", EntityType.USER, new SearchQueryRequest<>(null, new SearchQueryPage(0, 10))))
+            "finance", EntityType.USER, new SearchQueryRequest(new SearchQueryPage(0, 10))))
         .thenReturn(
             new SearchQueryResult<>(List.of(new GroupMemberDto(EntityType.USER, "alice")), 1L));
 

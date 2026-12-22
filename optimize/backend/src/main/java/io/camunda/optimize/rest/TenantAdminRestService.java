@@ -43,7 +43,7 @@ public class TenantAdminRestService {
 
   @PostMapping("/search")
   public SearchQueryResult<TenantDto> getTenants(
-      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
     return service.getTenants(query);
   }
 
@@ -74,7 +74,7 @@ public class TenantAdminRestService {
   public SearchQueryResult<TenantMemberDto> getMembers(
       @PathVariable final String tenantId,
       @PathVariable final String memberType,
-      @Valid @RequestBody(required = false) final SearchQueryRequest<?> query) {
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
     return service.getMembers(tenantId, AdminMemberPaths.memberType(memberType), query);
   }
 
