@@ -59,6 +59,7 @@ final class StubVault implements AutoCloseable {
   private volatile String body = OK_BODY;
   private final Map<String, Answer> routes = new ConcurrentHashMap<>();
   private final ConcurrentLinkedQueue<Answer> queued = new ConcurrentLinkedQueue<>();
+  private final Map<String, ConcurrentLinkedQueue<Answer>> queuedByPath = new ConcurrentHashMap<>();
   private volatile boolean hanging;
   private volatile boolean stallingBody;
   private volatile Duration delay = Duration.ZERO;
@@ -112,6 +113,19 @@ final class StubVault implements AutoCloseable {
     this.status = status;
     this.body = "";
     this.location = location;
+    return this;
+  }
+
+  /**
+   * Answers the next request whose path starts with {@code pathPrefix}, with {@code status} and
+   * {@code body}: unlike {@link #answeringNextWith}, no request to another path can take it, so a
+   * test that reads while it waits cannot steal a sign-in's answer. Used in order, after the
+   * answers of {@link #answeringNextWith}.
+   */
+  StubVault answeringNextFor(final String pathPrefix, final int status, final String body) {
+    queuedByPath
+        .computeIfAbsent(pathPrefix, key -> new ConcurrentLinkedQueue<>())
+        .add(new Answer(status, body));
     return this;
   }
 
@@ -210,6 +224,14 @@ final class StubVault implements AutoCloseable {
     final var next = queued.poll();
     if (next != null) {
       return next;
+    }
+    for (final var entry : queuedByPath.entrySet()) {
+      if (rawPath.startsWith(entry.getKey())) {
+        final var nextForPath = entry.getValue().poll();
+        if (nextForPath != null) {
+          return nextForPath;
+        }
+      }
     }
     return routes.entrySet().stream()
         .filter(route -> rawPath.startsWith(route.getKey()))
