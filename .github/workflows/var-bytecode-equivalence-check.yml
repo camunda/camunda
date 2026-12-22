@@ -1,0 +1,166 @@
+# description: Throwaway check for camunda/camunda#74322. Builds the base and head of the `var` refactor without debug info and compares the compiled classes, to show that `var` changed no bytecode. A second base build measures the noise floor.
+# test location: /
+# type: ci
+# owner: @camunda/reliability-testing
+---
+name: Var Bytecode Equivalence Check
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/var-bytecode-equivalence-check.yml
+      - .ci/scripts/ci/compare-class-bytecode.sh
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TEST_OWNER: '@camunda/reliability-testing'
+  # Merge base of camunda/camunda#74322 and its head.
+  BASE_SHA: 71b699334ce9a23249971c20cc612d8696d60f2e
+  HEAD_SHA: 76199eddfcaa579cce0c279891995868fa0a477a
+
+concurrency:
+  cancel-in-progress: true
+  group: ${{ format('{0}-{1}', github.workflow, github.ref) }}
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: gcp-perf-core-16-default
+    timeout-minutes: 90
+    permissions:
+      id-token: write # Vault JWT login in setup-build and observe-build-status
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: base
+            sha-var: BASE_SHA
+          # Same commit as base: the difference between the two is the build's own noise.
+          - name: base-rebuild
+            sha-var: BASE_SHA
+          - name: head
+            sha-var: HEAD_SHA
+    steps:
+      - name: Checkout workflow ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve commit to build
+        id: sha
+        run: echo "value=${{ matrix.sha-var == 'BASE_SHA' && env.BASE_SHA || env.HEAD_SHA }}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout commit to build
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.sha.outputs.value }}
+          path: src
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-build
+        with:
+          maven-cache-key-modifier: var-bytecode-${{ matrix.name }}
+          vault-address: ${{ secrets.VAULT_ADDR }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+      # setup-build writes .mvn/maven.config (split local repo, retries) at the workspace root,
+      # but Maven runs in src/ and only reads src/.mvn/.
+      - name: Carry the Maven config into the build checkout
+        run: |
+          if [ -f .mvn/maven.config ]; then cp .mvn/maven.config src/.mvn/maven.config; fi
+
+      # -Dquickly skips tests, checks, assembly and the frontend build, but also drops the
+      # optimize module, which holds a large share of the refactor, hence -Pinclude-optimize.
+      # debuglevel=none (-g:none) removes line numbers and local variable tables, so a class file
+      # depends on the static types and the code only.
+      - name: Compile main and test classes
+        working-directory: src
+        run: ./mvnw -B -T1C --no-snapshot-updates -Dquickly -Pinclude-optimize -Dmaven.compiler.debuglevel=none install
+
+      - name: Archive compiled classes
+        working-directory: src
+        run: |
+          find . \( -path '*/target/classes' -o -path '*/target/test-classes' \) -type d -prune -print0 \
+            | tar --null -czf "${RUNNER_TEMP}/classes-${{ matrix.name }}.tar.gz" --files-from=-
+          ls -lh "${RUNNER_TEMP}/classes-${{ matrix.name }}.tar.gz"
+
+      - name: Upload compiled classes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: classes-${{ matrix.name }}
+          path: ${{ runner.temp }}/classes-${{ matrix.name }}.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: build-${{ matrix.name }}
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  compare:
+    name: Compare classes
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      id-token: write # Vault JWT login in observe-build-status
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download compiled classes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: classes-*
+          path: ${{ runner.temp }}/archives
+
+      - name: Extract compiled classes
+        run: |
+          for name in base base-rebuild head; do
+            mkdir -p "${RUNNER_TEMP}/${name}"
+            tar -xzf "${RUNNER_TEMP}/archives/classes-${name}/classes-${name}.tar.gz" -C "${RUNNER_TEMP}/${name}"
+          done
+
+      # The noise floor: two builds of the same commit. If this is not clean, the head result
+      # below cannot be read as proof.
+      - name: Compare base with base-rebuild (noise floor)
+        run: .ci/scripts/ci/compare-class-bytecode.sh "base vs base-rebuild (noise floor)" "${RUNNER_TEMP}/base" "${RUNNER_TEMP}/base-rebuild"
+
+      # Runs even when the noise floor is not clean, so one nondeterministic class does not
+      # hide the head result.
+      - name: Compare base with head
+        if: ${{ !cancelled() }}
+        run: .ci/scripts/ci/compare-class-bytecode.sh "base vs head (camunda/camunda#74322)" "${RUNNER_TEMP}/base" "${RUNNER_TEMP}/head"
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: compare
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
