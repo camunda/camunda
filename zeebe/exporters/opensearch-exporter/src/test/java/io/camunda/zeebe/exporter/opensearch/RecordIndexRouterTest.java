@@ -12,11 +12,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.exporter.opensearch.OpensearchExporterConfiguration.IndexConfiguration;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
+import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.mockito.Mockito;
 
 /**
  * While these tests are generally testing simple methods, I think their value is mostly in ensuring
@@ -50,6 +52,65 @@ final class RecordIndexRouterTest {
 
     // then
     assertThat(index).isEqualTo("foo-bar_variable_" + currentVersion + "_2022-04-01");
+  }
+
+  @Test
+  void shouldReturnIndexOfOwnVersionForRecordOfNewerVersion() {
+    // given
+    config.prefix = "foo-bar";
+    final var record =
+        recordFactory.generateRecord(
+            b ->
+                b.withValueType(ValueType.VARIABLE)
+                    .withTimestamp(Instant.parse("2022-04-01T00:00:00Z").toEpochMilli())
+                    .withBrokerVersion(nextMinorVersion()));
+
+    // when
+    final var index = router.indexFor(record);
+
+    // then
+    assertThat(index)
+        .isEqualTo("foo-bar_variable_" + VersionUtil.getVersionLowerCase() + "_2022-04-01");
+  }
+
+  @Test
+  void shouldReturnIndexOfOwnVersionForRecordOfNewerPreRelease() {
+    // given
+    config.prefix = "foo-bar";
+    final var record =
+        recordFactory.generateRecord(
+            b ->
+                b.withValueType(ValueType.VARIABLE)
+                    .withTimestamp(Instant.parse("2022-04-01T00:00:00Z").toEpochMilli())
+                    .withBrokerVersion("8.12.0-alpha1"));
+
+    try (final var version = Mockito.mockStatic(VersionUtil.class, Mockito.CALLS_REAL_METHODS)) {
+      version.when(VersionUtil::getVersionLowerCase).thenReturn("8.12.0-alpha1-rc1");
+
+      // when
+      final var index = router.indexFor(record);
+
+      // then
+      assertThat(index).isEqualTo("foo-bar_variable_8.12.0-alpha1-rc1_2022-04-01");
+    }
+  }
+
+  @Test
+  void shouldReturnIndexOfRecordVersionForRecordOfOlderVersion() {
+    // given
+    config.prefix = "foo-bar";
+    final var record =
+        recordFactory.generateRecord(
+            b ->
+                b.withValueType(ValueType.VARIABLE)
+                    .withTimestamp(Instant.parse("2022-04-01T00:00:00Z").toEpochMilli())
+                    .withBrokerVersion("8.6.0"));
+
+    // when
+    final var index = router.indexFor(record);
+
+    // then
+    assertThat(index).isEqualTo("foo-bar_variable_8.6.0_2022-04-01");
   }
 
   @Test
@@ -131,5 +192,10 @@ final class RecordIndexRouterTest {
 
     // then
     assertThat(routing).isEqualTo("3");
+  }
+
+  private static String nextMinorVersion() {
+    final var version = SemanticVersion.parse(VersionUtil.getVersionLowerCase()).orElseThrow();
+    return version.major() + "." + (version.minor() + 1) + ".0";
   }
 }

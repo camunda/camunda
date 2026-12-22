@@ -31,6 +31,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue
 import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import io.camunda.zeebe.test.util.testcontainers.TestSearchContainers;
+import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import java.io.IOException;
 import java.time.Duration;
@@ -662,6 +663,26 @@ final class OpensearchExporterIT {
 
         assertHasISMPolicy(response);
       }
+    }
+
+    @Test
+    void shouldExportRecordOfNewerVersionToIndexOfOwnVersion() {
+      // given
+      configureExporter(false);
+      final var version = SemanticVersion.parse(VersionUtil.getVersionLowerCase()).orElseThrow();
+      final var newerVersion = version.major() + "." + (version.minor() + 1) + ".0";
+      final var newerRecord =
+          factory.generateRecord(ValueType.JOB, r -> r.withBrokerVersion(newerVersion));
+
+      // when
+      await("Record of a newer version is exported")
+          .atMost(Duration.ofSeconds(30))
+          .until(() -> export(newerRecord));
+
+      // then
+      final var document = testClient.getExportedDocumentFor(newerRecord);
+      assertThat(document.index()).contains("_" + VersionUtil.getVersionLowerCase() + "_");
+      assertThat(testClient.maybeGetIndexTemplate(ValueType.JOB, newerVersion)).isEmpty();
     }
 
     @Test
