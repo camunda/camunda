@@ -72,8 +72,6 @@ final class LegacyRecordSchemaExtractor {
       Pattern.compile("new\\s+StringValue\\s*\\((.*)\\)", Pattern.DOTALL);
   private static final Pattern CONSTANT_REFERENCE_PATTERN =
       Pattern.compile("(?:(\\w+)\\.)?([A-Za-z_]\\w*)");
-  private static final Pattern JSON_PROPERTY_PATTERN =
-      Pattern.compile("@JsonProperty\\s*\\(\\s*\"((?:\\\\.|[^\"\\\\])*)\"\\s*\\)");
   private static final Pattern ANNOTATION_PATTERN =
       Pattern.compile("@[\\w.]+(?:\\s*\\([^)]*\\))?\\s*");
   private static final Pattern NESTED_CLASS_PATTERN =
@@ -105,8 +103,6 @@ final class LegacyRecordSchemaExtractor {
 
     if (matcher.find()) {
       for (final String part : matcher.group(1).split(",")) {
-        final var jsonPropMatcher = JSON_PROPERTY_PATTERN.matcher(part);
-        final var jsonKey = jsonPropMatcher.find() ? jsonPropMatcher.group(1) : null;
         final var cleaned =
             ANNOTATION_PATTERN.matcher(part).replaceAll("").replaceAll("\\s+", " ").trim();
         final var lastSpace = cleaned.lastIndexOf(' ');
@@ -115,7 +111,7 @@ final class LegacyRecordSchemaExtractor {
           final var fieldName = cleaned.substring(lastSpace + 1).trim();
           final var hasDefault =
               hasDefaultFor(src, fieldName) || containsFieldInitializer(src, fieldName);
-          final var key = jsonKey != null ? jsonKey : UNKEYED_FIELD_PREFIX + fieldName;
+          final var key = UNKEYED_FIELD_PREFIX + fieldName;
           putUnique(schema, key, new PropertySchema(normalizeType(fieldType), hasDefault), name);
         }
       }

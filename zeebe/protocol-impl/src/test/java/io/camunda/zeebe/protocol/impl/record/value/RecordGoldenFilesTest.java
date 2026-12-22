@@ -17,6 +17,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import io.camunda.zeebe.msgpack.value.BaseValue;
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -50,6 +52,8 @@ public class RecordGoldenFilesTest {
 
   private static final TypeReference<Map<String, PropertySchema>> SCHEMA_TYPE =
       new TypeReference<>() {};
+
+  private static final String RECORD_PACKAGE = "io.camunda.zeebe.protocol.impl.record";
 
   // --------------------------------------------------------------------------
   // Parameterized Test
@@ -95,10 +99,34 @@ public class RecordGoldenFilesTest {
     try (final var files = Files.walk(RECORDS_FOLDER)) {
       return files
           .filter(path -> path.toString().endsWith(".java"))
+          .filter(RecordGoldenFilesTest::isMsgpackRecord)
           .map(path -> new RegisteredRecord(path, stripExtension(path.getFileName().toString())))
           .sorted(Comparator.comparing(RegisteredRecord::simpleName))
           .toList()
           .stream();
+    }
+  }
+
+  /**
+   * MsgPack records are subclasses of {@link BaseValue}; checking the compiled class follows the
+   * hierarchy through intermediate base classes and ignores type-parameter bounds.
+   */
+  private static boolean isMsgpackRecord(final Path path) {
+    return BaseValue.class.isAssignableFrom(loadRecordClass(path));
+  }
+
+  private static Class<?> loadRecordClass(final Path path) {
+    final var relativePath = RECORDS_FOLDER.relativize(path);
+    final var parent = relativePath.getParent();
+    final var packageName =
+        parent == null
+            ? RECORD_PACKAGE
+            : RECORD_PACKAGE + "." + parent.toString().replace(File.separatorChar, '.');
+    final var className = packageName + "." + stripExtension(path.getFileName().toString());
+    try {
+      return Class.forName(className, false, RecordGoldenFilesTest.class.getClassLoader());
+    } catch (final ClassNotFoundException e) {
+      throw new IllegalStateException("Cannot load record class " + className, e);
     }
   }
 
@@ -464,19 +492,7 @@ public class RecordGoldenFilesTest {
     assertThat(schema.get("l")).isEqualTo(new PropertySchema("list<list<long>>", true));
     assertThat(schema.get("m")).isEqualTo(new PropertySchema("list<object<JobRecord>>", true));
 
-    // annotated and plain Java records
-    final var annotatedRecord =
-        """
-        public record AuthCheck(
-            @JsonProperty("resource_type") AuthorizationResourceType resourceType,
-            @JsonProperty("resource_ids") @Nullable List<String> resourceIds,
-            @JsonProperty("transitive") boolean transitive) {}
-        """;
-    assertThat(extractSchema(annotatedRecord, "AuthCheck", name -> null))
-        .containsEntry("resource_type", new PropertySchema("AuthorizationResourceType", false))
-        .containsEntry("resource_ids", new PropertySchema("list<string>", false))
-        .containsEntry("transitive", new PropertySchema("boolean", false));
-
+    // plain Java records are keyed by component name
     final var plainRecord = "public record ExecItem(long itemKey, int storageOrdinal) {}";
     assertThat(extractSchema(plainRecord, "ExecItem", name -> null))
         .containsEntry("field:itemKey", new PropertySchema("long", false))
