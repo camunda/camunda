@@ -12,13 +12,13 @@ import java.util.List;
 
 public interface TenantService {
 
-  boolean isAuthorizedToSeeTenant(final String userId, final String tenantId);
+  boolean isAuthorizedToSeeTenant(final String tenantId);
 
-  default List<String> getTenantIdsForUser(final String userId) {
-    return getTenantsForUser(userId).stream().map(TenantDto::getId).toList();
+  default List<String> getTenantIdsForUser() {
+    return getTenantsForUser().stream().map(TenantDto::getId).toList();
   }
 
   boolean isMultiTenantEnvironment();
 
-  List<TenantDto> getTenantsForUser(final String userId);
+  List<TenantDto> getTenantsForUser();
 }

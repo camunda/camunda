@@ -71,14 +71,13 @@ public class ProcessOverviewService {
     this.digestService = digestService;
   }
 
-  public List<ProcessOverviewResponseDto> getAllProcessOverviews(
-      final String userId, final String locale) {
+  public List<ProcessOverviewResponseDto> getAllProcessOverviews(final String locale) {
     final Map<String, String> procDefKeysAndName =
         definitionService.getAllDefinitionsWithTenants(PROCESS).stream()
             .filter(
                 def ->
                     definitionAuthorizationService.isAuthorizedToAccessDefinition(
-                        userId, PROCESS, def.getKey(), def.getTenantIds()))
+                        def.getKey(), def.getTenantIds()))
             .peek(
                 def ->
                     definitionService
@@ -136,7 +135,7 @@ public class ProcessOverviewService {
 
   public void updateProcess(
       final String userId, final String processDefKey, final ProcessUpdateDto processUpdateDto) {
-    validateProcessDefinitionAuthorization(userId, processDefKey);
+    validateProcessDefinitionAuthorization(processDefKey);
     final String ownerIdToSave = getValidatedOwnerId(userId, processUpdateDto.getOwnerId());
     processUpdateDto.setOwnerId(ownerIdToSave);
     if (processUpdateDto.getProcessDigest().isEnabled() && processUpdateDto.getOwnerId() == null) {
@@ -154,7 +153,7 @@ public class ProcessOverviewService {
     }
     if (definitionHasBeenImported(processDefinitionKey)) {
       LOG.info("Updating owner of process " + processDefinitionKey + " to " + ownerIdToSave);
-      validateProcessDefinitionAuthorization(userId, processDefinitionKey);
+      validateProcessDefinitionAuthorization(processDefinitionKey);
       processOverviewWriter.updateProcessOwnerIfNotSet(processDefinitionKey, ownerIdToSave);
     } else {
       // If this happens, it means that Optimize did not import the process definition yet. So we
@@ -236,14 +235,13 @@ public class ProcessOverviewService {
     return Optional.empty();
   }
 
-  private void validateProcessDefinitionAuthorization(
-      final String userId, final String processDefKey) {
+  private void validateProcessDefinitionAuthorization(final String processDefKey) {
     definitionService
         .getProcessDefinitionWithTenants(processDefKey)
         .ifPresentOrElse(
             definition -> {
               if (!definitionAuthorizationService.isAuthorizedToAccessDefinition(
-                  userId, PROCESS, definition.getKey(), definition.getTenantIds())) {
+                  definition.getKey(), definition.getTenantIds())) {
                 throw new ForbiddenException(
                     "User is not authorized to access the process definition with key "
                         + processDefKey);

@@ -10,7 +10,6 @@ package io.camunda.optimize.service.db.report;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
@@ -92,7 +91,7 @@ class ReportEvaluationHandlerTest {
     final String processKey = uniqueKey();
     final ProcessReportDataDto reportData = agentRunReportData();
     reportData.setAgentInsightsReport(true);
-    when(definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS, USER_ID))
+    when(definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS))
         .thenReturn(List.of(definition(processKey, "Process", "tenant-a")));
 
     // when
@@ -207,7 +206,7 @@ class ReportEvaluationHandlerTest {
             DefinitionType.PROCESS, processKey, USER_ID))
         .thenReturn(Optional.of(definition(processKey, "Unauthorized tenant name", "tenant-a")));
     when(definitionService.getFullyImportedDefinitions(
-            DefinitionType.PROCESS, Set.of(processKey), List.of("tenant-a"), USER_ID))
+            DefinitionType.PROCESS, Set.of(processKey), List.of("tenant-a")))
         .thenReturn(List.of(definition(processKey, "Authorized tenant name", "tenant-a")));
 
     // when
@@ -234,7 +233,7 @@ class ReportEvaluationHandlerTest {
             DefinitionType.PROCESS, processKey, USER_ID))
         .thenReturn(Optional.of(definition(processKey, "Unauthorized tenant name", "tenant-a")));
     when(definitionService.getFullyImportedDefinitions(
-            DefinitionType.PROCESS, Set.of(processKey), List.of("tenant-a"), USER_ID))
+            DefinitionType.PROCESS, Set.of(processKey), List.of("tenant-a")))
         .thenReturn(List.of());
 
     // when
@@ -277,7 +276,7 @@ class ReportEvaluationHandlerTest {
             DefinitionType.PROCESS, secondKey, USER_ID))
         .thenReturn(Optional.of(definition(secondKey, "Unscoped second", "tenant-a")));
     when(definitionService.getFullyImportedDefinitions(
-            DefinitionType.PROCESS, Set.of(firstKey, secondKey), List.of("tenant-a"), USER_ID))
+            DefinitionType.PROCESS, Set.of(firstKey, secondKey), List.of("tenant-a")))
         .thenReturn(
             List.of(
                 definition(firstKey, "First process", "tenant-a"),
@@ -291,7 +290,7 @@ class ReportEvaluationHandlerTest {
         .extracting(ReportDataDefinitionDto::getKey, ReportDataDefinitionDto::getDisplayName)
         .containsExactly(tuple(firstKey, "First process"), tuple(secondKey, "Second process"));
     verify(definitionService, times(1))
-        .getFullyImportedDefinitions(eq(DefinitionType.PROCESS), anySet(), anyList(), any());
+        .getFullyImportedDefinitions(eq(DefinitionType.PROCESS), anySet(), anyList());
   }
 
   @Test
@@ -307,10 +306,10 @@ class ReportEvaluationHandlerTest {
             DefinitionType.PROCESS, secondKey, USER_ID))
         .thenReturn(Optional.of(definition(secondKey, "Unscoped second", "tenant-b")));
     when(definitionService.getFullyImportedDefinitions(
-            DefinitionType.PROCESS, Set.of(firstKey), List.of("tenant-a"), USER_ID))
+            DefinitionType.PROCESS, Set.of(firstKey), List.of("tenant-a")))
         .thenReturn(List.of(definition(firstKey, "First in tenant a", "tenant-a")));
     when(definitionService.getFullyImportedDefinitions(
-            DefinitionType.PROCESS, Set.of(secondKey), List.of("tenant-b"), USER_ID))
+            DefinitionType.PROCESS, Set.of(secondKey), List.of("tenant-b")))
         .thenReturn(List.of(definition(secondKey, "Second in tenant b", "tenant-b")));
 
     // when
@@ -334,7 +333,7 @@ class ReportEvaluationHandlerTest {
     final String firstKey = uniqueKey();
     final String secondKey = uniqueKey();
     reportData.setDefinitions(List.of());
-    when(definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS, USER_ID))
+    when(definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS))
         .thenReturn(
             List.of(
                 definition(firstKey, "First process", "tenant-a"),
@@ -356,7 +355,7 @@ class ReportEvaluationHandlerTest {
       final String flavor, final ProcessReportDataDto reportData) {
     // given a user whose tenants hold no imported process definitions
     reportData.setDefinitions(List.of());
-    when(definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS, USER_ID))
+    when(definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS))
         .thenReturn(List.of());
 
     // when
@@ -364,6 +363,20 @@ class ReportEvaluationHandlerTest {
 
     // then no definitions are injected
     assertThat(reportData.getDefinitions()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("seededSystemReports")
+  void shouldRejectSystemReportEvaluatedWithoutUser(
+      final String flavor, final ProcessReportDataDto reportData) {
+    // given an evaluation without a user, as for a share or a public API export
+    final ReportEvaluationInfo withoutUser =
+        ReportEvaluationInfo.builder(new SingleProcessReportDefinitionRequestDto(reportData))
+            .build();
+
+    // when + then
+    assertThatThrownBy(() -> underTest.evaluateReport(withoutUser))
+        .isInstanceOf(ForbiddenException.class);
   }
 
   @ParameterizedTest(name = "{0}")

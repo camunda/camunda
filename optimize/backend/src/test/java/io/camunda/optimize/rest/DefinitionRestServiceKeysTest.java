@@ -49,7 +49,7 @@ class DefinitionRestServiceKeysTest {
   @BeforeEach
   void setUp() {
     when(sessionService.getRequestUserOrFailNotAuthorized(any())).thenReturn("user");
-    when(definitionService.getFullyImportedDefinitions(any(DefinitionType.class), any()))
+    when(definitionService.getFullyImportedDefinitions(any(DefinitionType.class)))
         .thenReturn(List.of(agentic, plain));
     when(definitionService.filterProcessDefinitionsWithAgents(List.of(agentic, plain)))
         .thenReturn(List.of(agentic));

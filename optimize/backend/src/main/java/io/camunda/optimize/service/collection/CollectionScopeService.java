@@ -142,8 +142,7 @@ public class CollectionScopeService {
     return definitionService.getFullyImportedDefinitions(
         definitionType,
         keysAndTenants.keySet(),
-        keysAndTenants.values().stream().flatMap(List::stream).collect(Collectors.toList()),
-        userId);
+        keysAndTenants.values().stream().flatMap(List::stream).collect(Collectors.toList()));
   }
 
   public List<DefinitionVersionResponseDto> getCollectionDefinitionVersionsByKeyAndType(
@@ -219,10 +218,7 @@ public class CollectionScopeService {
         scopeEntry -> {
           final boolean isAuthorized =
               definitionAuthorizationService.isAuthorizedToAccessDefinition(
-                  userId,
-                  scopeEntry.getDefinitionType(),
-                  scopeEntry.getDefinitionKey(),
-                  scopeEntry.getTenants());
+                  scopeEntry.getDefinitionKey(), scopeEntry.getTenants());
           if (!isAuthorized) {
             final String message =
                 String.format(SCOPE_NOT_AUTHORIZED_MESSAGE, userId, scopeEntry.getId());
@@ -321,7 +317,7 @@ public class CollectionScopeService {
             .getDefinitionDto();
     final CollectionScopeEntryDto currentScope =
         getScopeOfCollection(scopeEntryId, collectionDefinition);
-    replaceMaskedTenantsInUpdateWithRealOnes(userId, scopeUpdate, currentScope);
+    replaceMaskedTenantsInUpdateWithRealOnes(scopeUpdate, currentScope);
     final Set<String> tenantsThatWillBeRemoved = retrieveRemovedTenants(scopeUpdate, currentScope);
 
     updateScopeInCollection(scopeEntryId, scopeUpdate, collectionDefinition);
@@ -438,12 +434,10 @@ public class CollectionScopeService {
   }
 
   private void replaceMaskedTenantsInUpdateWithRealOnes(
-      final String userId,
-      final CollectionScopeEntryUpdateDto scopeUpdate,
-      final CollectionScopeEntryDto currentScope) {
+      final CollectionScopeEntryUpdateDto scopeUpdate, final CollectionScopeEntryDto currentScope) {
     final List<String> unauthorizedTenantsOfCurrentScope =
         currentScope.getTenants().stream()
-            .filter(tenantId -> !tenantService.isAuthorizedToSeeTenant(userId, tenantId))
+            .filter(tenantId -> !tenantService.isAuthorizedToSeeTenant(tenantId))
             .toList();
     final List<String> allTenantsWithMaskedTenantsBeingResolved =
         Stream.concat(

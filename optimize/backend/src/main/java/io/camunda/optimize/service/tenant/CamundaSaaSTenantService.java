@@ -22,12 +22,12 @@ import org.springframework.stereotype.Component;
 public class CamundaSaaSTenantService implements TenantService {
 
   @Override
-  public boolean isAuthorizedToSeeTenant(final String userId, final String tenantId) {
+  public boolean isAuthorizedToSeeTenant(final String tenantId) {
     return true;
   }
 
   @Override
-  public List<TenantDto> getTenantsForUser(final String userId) {
+  public List<TenantDto> getTenantsForUser() {
     return Collections.singletonList(
         new TenantDto(ZEEBE_DEFAULT_TENANT_ID, null, ZEEBE_DATA_SOURCE));
   }

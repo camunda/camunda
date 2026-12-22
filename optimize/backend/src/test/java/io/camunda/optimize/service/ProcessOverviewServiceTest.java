@@ -11,6 +11,7 @@ import static io.camunda.optimize.dto.optimize.DefinitionType.PROCESS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -78,7 +79,7 @@ public class ProcessOverviewServiceTest {
     when(definitionService.getCachedTenantToLatestDefinitionMap(PROCESS, PROCESS_KEY))
         .thenReturn(Map.of(PROCESS_KEY, new ProcessDefinitionOptimizeDto()));
     when(definitionAuthorizationService.isAuthorizedToAccessDefinition(
-            USER_ID, PROCESS, PROCESS_KEY, DEFINITION_DTO.getTenantIds()))
+            PROCESS_KEY, DEFINITION_DTO.getTenantIds()))
         .thenReturn(true);
 
     final Map<String, ProcessOverviewDto> overviewMap =
@@ -92,8 +93,7 @@ public class ProcessOverviewServiceTest {
     when(identityService.getIdentityNameById(OWNER_ID)).thenReturn(Optional.of(OWNER_NAME));
 
     // when
-    final List<ProcessOverviewResponseDto> result =
-        underTest.getAllProcessOverviews(USER_ID, EN_LOCALE);
+    final List<ProcessOverviewResponseDto> result = underTest.getAllProcessOverviews(EN_LOCALE);
 
     // then
     assertThat(result)
@@ -116,7 +116,7 @@ public class ProcessOverviewServiceTest {
     when(definitionService.getCachedTenantToLatestDefinitionMap(PROCESS, PROCESS_KEY))
         .thenReturn(Map.of(PROCESS_KEY, new ProcessDefinitionOptimizeDto()));
     when(definitionAuthorizationService.isAuthorizedToAccessDefinition(
-            USER_ID, PROCESS, PROCESS_KEY, DEFINITION_DTO.getTenantIds()))
+            PROCESS_KEY, DEFINITION_DTO.getTenantIds()))
         .thenReturn(true);
 
     when(processOverviewReader.getProcessOverviewsByKey(Set.of(PROCESS_KEY))).thenReturn(Map.of());
@@ -124,8 +124,7 @@ public class ProcessOverviewServiceTest {
     when(identityService.getIdentityNameById(OWNER_ID)).thenReturn(Optional.of(OWNER_NAME));
 
     // when
-    final List<ProcessOverviewResponseDto> result =
-        underTest.getAllProcessOverviews(USER_ID, EN_LOCALE);
+    final List<ProcessOverviewResponseDto> result = underTest.getAllProcessOverviews(EN_LOCALE);
 
     // then
     assertThat(result)
@@ -145,8 +144,7 @@ public class ProcessOverviewServiceTest {
     when(definitionService.getAllDefinitionsWithTenants(PROCESS)).thenReturn(List.of());
 
     // when
-    final List<ProcessOverviewResponseDto> result =
-        underTest.getAllProcessOverviews(USER_ID, EN_LOCALE);
+    final List<ProcessOverviewResponseDto> result = underTest.getAllProcessOverviews(EN_LOCALE);
 
     // then
     assertThat(result).isEmpty();
@@ -160,7 +158,7 @@ public class ProcessOverviewServiceTest {
 
     when(definitionService.getProcessDefinitionWithTenants(PROCESS_KEY))
         .thenReturn(Optional.of(DEFINITION_DTO));
-    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(any(), any(), any(), any()))
+    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(any(), anyList()))
         .thenReturn(true);
     when(identityService.getUserById(OWNER_ID)).thenReturn(Optional.of(new UserDto(OWNER_ID)));
     when(identityService.isUserAuthorizedToAccessIdentity(
@@ -184,7 +182,7 @@ public class ProcessOverviewServiceTest {
     when(definitionService.getProcessDefinitionWithTenants(PROCESS_KEY))
         .thenReturn(Optional.of(DEFINITION_DTO));
     when(definitionAuthorizationService.isAuthorizedToAccessDefinition(
-            USER_ID, PROCESS, PROCESS_KEY, getSingleTenantList()))
+            PROCESS_KEY, getSingleTenantList()))
         .thenReturn(false);
 
     // when
@@ -206,8 +204,7 @@ public class ProcessOverviewServiceTest {
 
     when(definitionService.getProcessDefinitionWithTenants(PROCESS_KEY))
         .thenReturn(Optional.of(DEFINITION_DTO));
-    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(
-            USER_ID, PROCESS, PROCESS_KEY, TENANT_LIST))
+    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(PROCESS_KEY, TENANT_LIST))
         .thenReturn(true);
     when(identityService.isUserAuthorizedToAccessIdentity(
             USER_ID, new IdentityDto(USER_ID, IdentityType.GROUP)))
@@ -232,8 +229,7 @@ public class ProcessOverviewServiceTest {
 
     when(definitionService.getProcessDefinitionWithTenants(PROCESS_KEY))
         .thenReturn(Optional.of(DEFINITION_DTO));
-    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(
-            USER_ID, PROCESS, PROCESS_KEY, TENANT_LIST))
+    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(PROCESS_KEY, TENANT_LIST))
         .thenReturn(true);
     when(identityService.isUserAuthorizedToAccessIdentity(
             USER_ID, new IdentityDto(USER_ID, IdentityType.GROUP)))
@@ -260,8 +256,7 @@ public class ProcessOverviewServiceTest {
             Optional.of(
                 new DefinitionWithTenantIdsDto(
                     PROCESS_KEY, PROCESS_NAME, PROCESS, TENANT_LIST, Set.of())));
-    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(
-            USER_ID, PROCESS, PROCESS_KEY, TENANT_LIST))
+    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(PROCESS_KEY, TENANT_LIST))
         .thenReturn(true);
 
     when(identityService.getUserById(any())).thenReturn(Optional.of(new UserDto(USER_ID)));
@@ -283,7 +278,7 @@ public class ProcessOverviewServiceTest {
     when(definitionService.getProcessDefinitionWithTenants(PROCESS_KEY))
         .thenReturn(Optional.of(new DefinitionWithTenantIdsDto(TENANT_LIST)));
 
-    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(any(), any(), any(), any()))
+    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(any(), anyList()))
         .thenReturn(true);
 
     // when
