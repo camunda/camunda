@@ -253,6 +253,37 @@ final class RaftConfigurationReadTest {
   }
 
   @Test
+  void shouldNotTellAListenerAddedLaterOfAConfigurationThatDidNotChange() {
+    // given three voters that started without any listener, and a committed configuration
+    final var ids = new MemberId[] {ID1, ID2, ID3};
+    final var cluster = new LinkedList<RaftServer>();
+    for (final var id : ids) {
+      final var others =
+          java.util.Arrays.stream(ids).filter(other -> !other.equals(id)).toArray(MemberId[]::new);
+      cluster.add(createServer(id, true, others));
+    }
+    CompletableFuture.allOf(
+            cluster.stream().map(server -> server.bootstrap(ids)).toArray(CompletableFuture[]::new))
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    final var leader = awaitLeader(cluster);
+
+    // when a listener is added and the same committed configuration is committed again, as the
+    // callers of commitCurrentConfiguration may do repeatedly
+    final var toldLate = new CopyOnWriteArrayList<RaftConfigurationView>();
+    leader.addConfigurationListener(toldLate::add);
+    onRaftThread(
+        leader,
+        () -> {
+          leader.getContext().getCluster().commitCurrentConfiguration();
+          return null;
+        });
+
+    // then it is not told of a configuration that is the same as the one before
+    assertThat(toldLate).isEmpty();
+  }
+
+  @Test
   void shouldGiveTheReplicationStateOfEachMemberOnTheLeaderOnly() {
     // given three voters and a leader that replicated an entry to them
     final var cluster = startCluster(true, ID1, ID2, ID3);

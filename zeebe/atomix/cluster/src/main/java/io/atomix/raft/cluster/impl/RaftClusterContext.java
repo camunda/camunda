@@ -444,10 +444,6 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   private void publishConfiguration() {
-    if (configurationListeners.isEmpty()) {
-      lastPublished = null;
-      return;
-    }
     // null once the member has no configuration any more, as a read gives it then
     final var view = configuration == null ? null : configurationView();
     if (Objects.equals(view, lastPublished)) {
