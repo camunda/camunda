@@ -240,7 +240,7 @@ keycloak:
     image:
       registry: europe-west1-docker.pkg.dev/camunda-benchmark
       repository: ghcrio/cloudnative-pg/postgresql
-      tag: "18.4"
+      tag: "18.6"
 
     # -- CPU and memory resource requests and limits for the PostgreSQL cluster.
     resources:
