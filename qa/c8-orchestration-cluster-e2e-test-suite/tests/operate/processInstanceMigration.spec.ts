@@ -1211,12 +1211,18 @@ test.describe('Parallel job-based user task migration', () => {
       for (const taskName of taskNames) {
         for (let i = 0; i < totalV2InstanceCount; i++) {
           // Always click .nth(0) — the completed task disappears so the next one shifts up
-          await taskPanelPage.availableTasks
-            .getByText(taskName, {exact: true})
-            .nth(0)
-            .click();
+          const cards = taskPanelPage.availableTasks.getByText(taskName, {
+            exact: true,
+          });
+          await cards.nth(0).click();
 
           await taskDetailsPage.unassignReassignToMeAndComplete();
+
+          // The list can still show the completed task for a while; clicking it
+          // again opens a task with no Unassign button.
+          await expect(cards).toHaveCount(totalV2InstanceCount - i - 1, {
+            timeout: 60000,
+          });
         }
       }
 
