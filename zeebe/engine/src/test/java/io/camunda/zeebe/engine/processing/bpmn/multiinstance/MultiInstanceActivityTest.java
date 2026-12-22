@@ -271,6 +271,45 @@ public final class MultiInstanceActivityTest {
             tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETED));
   }
 
+  private void assertBodyCompletedAfterCompletionCondition(
+      final long processInstanceKey,
+      final int completedServiceTasks,
+      final boolean hasActiveServiceTasksLeft) {
+    final var recordsOfBody =
+        RecordingExporter.processInstanceRecords()
+            .withProcessInstanceKey(processInstanceKey)
+            .limitToProcessInstanceCompleted()
+            .withElementId(ELEMENT_ID);
+    final var completedTask =
+        tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_COMPLETED);
+    final var completing =
+        tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETING);
+    final var completed =
+        tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETED);
+
+    final var expected = new ArrayList<Tuple>();
+    for (int i = 0; i < completedServiceTasks; i++) {
+      expected.add(completedTask);
+    }
+    if ("parallel".equals(loopCharacteristics)) {
+      // the body completes synchronously with the child that met the condition, before the
+      // remaining children are terminated
+      expected.add(completing);
+      if (hasActiveServiceTasksLeft) {
+        expected.add(tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_TERMINATED));
+      }
+    } else {
+      expected.add(
+          tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.COMPLETE_ELEMENT));
+      expected.add(completing);
+    }
+    expected.add(completed);
+
+    assertThat(recordsOfBody)
+        .extracting(r -> tuple(r.getValue().getBpmnElementType(), r.getIntent()))
+        .containsSubsequence(expected.toArray(new Tuple[0]));
+  }
+
   @Test
   public void shouldCompleteBodyWhenCompleteConditionEvaluateTrue() {
     // given
@@ -290,17 +329,7 @@ public final class MultiInstanceActivityTest {
     completeJobs(processInstanceKey, completedJobs);
 
     // then
-    assertThat(
-            RecordingExporter.processInstanceRecords()
-                .withProcessInstanceKey(processInstanceKey)
-                .limitToProcessInstanceCompleted()
-                .withElementId(ELEMENT_ID))
-        .extracting(r -> tuple(r.getValue().getBpmnElementType(), r.getIntent()))
-        .containsSubsequence(
-            tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_COMPLETED),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.COMPLETE_ELEMENT),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETING),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETED));
+    assertBodyCompletedAfterCompletionCondition(processInstanceKey, 1, true);
 
     if ("parallel".equals(loopCharacteristics)) {
       // after 1 has completed, the others must be terminated
@@ -352,18 +381,7 @@ public final class MultiInstanceActivityTest {
     completeJobs(processInstanceKey, completedJobs);
 
     // then
-    assertThat(
-            RecordingExporter.processInstanceRecords()
-                .withProcessInstanceKey(processInstanceKey)
-                .limitToProcessInstanceCompleted()
-                .withElementId(ELEMENT_ID))
-        .extracting(r -> tuple(r.getValue().getBpmnElementType(), r.getIntent()))
-        .containsSubsequence(
-            tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_COMPLETED),
-            tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_COMPLETED),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.COMPLETE_ELEMENT),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETING),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETED));
+    assertBodyCompletedAfterCompletionCondition(processInstanceKey, 2, false);
   }
 
   @Test
@@ -386,18 +404,7 @@ public final class MultiInstanceActivityTest {
     completeJobs(processInstanceKey, completedJobs);
 
     // then
-    assertThat(
-            RecordingExporter.processInstanceRecords()
-                .withProcessInstanceKey(processInstanceKey)
-                .limitToProcessInstanceCompleted()
-                .withElementId(ELEMENT_ID))
-        .extracting(r -> tuple(r.getValue().getBpmnElementType(), r.getIntent()))
-        .containsSubsequence(
-            tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_COMPLETED),
-            tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_COMPLETED),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.COMPLETE_ELEMENT),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETING),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETED));
+    assertBodyCompletedAfterCompletionCondition(processInstanceKey, 2, true);
 
     if ("parallel".equals(loopCharacteristics)) {
       // after 2 has completed, the others must be terminated
@@ -1141,17 +1148,7 @@ public final class MultiInstanceActivityTest {
     completeJobs(processInstanceKey, completedJobs);
 
     // then
-    assertThat(
-            RecordingExporter.processInstanceRecords()
-                .withProcessInstanceKey(processInstanceKey)
-                .limitToProcessInstanceCompleted()
-                .withElementId(ELEMENT_ID))
-        .extracting(r -> tuple(r.getValue().getBpmnElementType(), r.getIntent()))
-        .containsSubsequence(
-            tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_COMPLETED),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.COMPLETE_ELEMENT),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETING),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETED));
+    assertBodyCompletedAfterCompletionCondition(processInstanceKey, 1, true);
 
     if ("parallel".equals(loopCharacteristics)) {
       // after 1 has completed, the others must be terminated
@@ -1204,17 +1201,7 @@ public final class MultiInstanceActivityTest {
     completeJobs(processInstanceKey, completedJobs);
 
     // then
-    assertThat(
-            RecordingExporter.processInstanceRecords()
-                .withProcessInstanceKey(processInstanceKey)
-                .limitToProcessInstanceCompleted()
-                .withElementId(ELEMENT_ID))
-        .extracting(r -> tuple(r.getValue().getBpmnElementType(), r.getIntent()))
-        .containsSubsequence(
-            tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_COMPLETED),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.COMPLETE_ELEMENT),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETING),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETED));
+    assertBodyCompletedAfterCompletionCondition(processInstanceKey, 1, true);
 
     if ("parallel".equals(loopCharacteristics)) {
       // after 2 has completed, the others must be terminated
@@ -1263,18 +1250,7 @@ public final class MultiInstanceActivityTest {
     completeJobs(processInstanceKey, completedJobs);
 
     // then
-    assertThat(
-            RecordingExporter.processInstanceRecords()
-                .withProcessInstanceKey(processInstanceKey)
-                .limitToProcessInstanceCompleted()
-                .withElementId(ELEMENT_ID))
-        .extracting(r -> tuple(r.getValue().getBpmnElementType(), r.getIntent()))
-        .containsSubsequence(
-            tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_COMPLETED),
-            tuple(BpmnElementType.SERVICE_TASK, ProcessInstanceIntent.ELEMENT_COMPLETED),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.COMPLETE_ELEMENT),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETING),
-            tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_COMPLETED));
+    assertBodyCompletedAfterCompletionCondition(processInstanceKey, 2, true);
 
     if ("parallel".equals(loopCharacteristics)) {
       // after 2 has completed, the others must be terminated
