@@ -109,6 +109,7 @@ export {
   deleteDecisionInstance,
   deleteDecisionInstancesBatch,
   deployAndEvaluateUniqueDecision,
+  getDecisionEvaluationKey,
   getDecisionInstance,
   searchDecisionInstancesByDecisionDefinitionId,
   searchDecisionInstancesByProcessInstanceKey,

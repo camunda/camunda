@@ -7,7 +7,7 @@
  */
 
 import {randomUUID} from 'node:crypto';
-import {APIRequestContext, expect, test} from '@playwright/test';
+import {expect, test} from '@playwright/test';
 import {
   assertForbiddenRequest,
   assertStatusCode,
@@ -22,6 +22,7 @@ import {
   deleteDecisionInstance,
   deleteDecisionInstancesBatch,
   deployAndEvaluateUniqueDecision,
+  getDecisionEvaluationKey,
   getDecisionInstance,
   grantUserResourceAuthorization,
   searchDecisionInstancesByDecisionDefinitionId,
@@ -274,9 +275,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
 
 test.describe.serial('Decision Instance Deletion Permission API', () => {
   const suffix = randomUUID().slice(0, 8);
-  // The partially authorized users hold permissions on this decision only.
   const deletableDecisionId = `di-del-perm-deletable-${suffix}`;
-  // No restricted user holds a permission on this decision.
   const restrictedDecisionId = `di-del-perm-restricted-${suffix}`;
   // Matches no decision instance, so the batch operation deletes nothing.
   const batchFilter = {decisionDefinitionId: `di-del-perm-batch-${suffix}`};
@@ -290,76 +289,73 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
   let userWithDeleteDecisionInstanceBatchPermission: TestUser;
   let userWithDeleteDecisionInstanceBatchPermissionToken: string;
 
-  async function createUserWithPermission(
-    request: APIRequestContext,
-    resourceType: string,
-    resourceId: string,
-    permissionType: string,
-  ): Promise<{user: TestUser; token: string}> {
-    const user = await createUser(request);
-    await grantUserResourceAuthorization(request, user);
-    await createComponentAuthorization(request, {
-      ownerId: user.username,
-      ownerType: 'USER',
-      resourceId,
-      resourceType,
-      permissionTypes: [permissionType],
-    });
-    return {user, token: encode(`${user.username}:${user.password}`)};
-  }
-
-  async function getDecisionEvaluationKey(
-    request: APIRequestContext,
-    decisionDefinitionId: string,
-  ): Promise<string> {
-    const body = await searchDecisionInstancesByDecisionDefinitionId(
-      request,
-      decisionDefinitionId,
-    );
-    expect(body.page.totalItems).toBe(1);
-    return body.items[0].decisionEvaluationKey;
-  }
-
   test.beforeAll(async ({request}) => {
     await deployAndEvaluateUniqueDecision(request, deletableDecisionId);
     await deployAndEvaluateUniqueDecision(request, restrictedDecisionId);
 
-    ({
-      user: userWithDeleteInstancePermission,
-      token: userWithDeleteInstancePermissionToken,
-    } = await createUserWithPermission(
+    userWithDeleteInstancePermission = await createUser(request);
+    await grantUserResourceAuthorization(
       request,
-      'DECISION_DEFINITION',
-      deletableDecisionId,
-      'DELETE_DECISION_INSTANCE',
-    ));
-    ({
-      user: userWithReadInstancePermission,
-      token: userWithReadInstancePermissionToken,
-    } = await createUserWithPermission(
+      userWithDeleteInstancePermission,
+    );
+    await createComponentAuthorization(request, {
+      ownerId: userWithDeleteInstancePermission.username,
+      ownerType: 'USER',
+      resourceId: deletableDecisionId,
+      resourceType: 'DECISION_DEFINITION',
+      permissionTypes: ['DELETE_DECISION_INSTANCE'],
+    });
+    userWithDeleteInstancePermissionToken = encode(
+      `${userWithDeleteInstancePermission.username}:${userWithDeleteInstancePermission.password}`,
+    );
+
+    userWithReadInstancePermission = await createUser(request);
+    await grantUserResourceAuthorization(
       request,
-      'DECISION_DEFINITION',
-      deletableDecisionId,
-      'READ_DECISION_INSTANCE',
-    ));
-    ({
-      user: userWithDeleteProcessInstanceBatchPermission,
-      token: userWithDeleteProcessInstanceBatchPermissionToken,
-    } = await createUserWithPermission(
+      userWithReadInstancePermission,
+    );
+    await createComponentAuthorization(request, {
+      ownerId: userWithReadInstancePermission.username,
+      ownerType: 'USER',
+      resourceId: deletableDecisionId,
+      resourceType: 'DECISION_DEFINITION',
+      permissionTypes: ['READ_DECISION_INSTANCE'],
+    });
+    userWithReadInstancePermissionToken = encode(
+      `${userWithReadInstancePermission.username}:${userWithReadInstancePermission.password}`,
+    );
+
+    userWithDeleteProcessInstanceBatchPermission = await createUser(request);
+    await grantUserResourceAuthorization(
       request,
-      'BATCH',
-      '*',
-      'CREATE_BATCH_OPERATION_DELETE_PROCESS_INSTANCE',
-    ));
-    ({
-      user: userWithDeleteDecisionInstanceBatchPermission,
-      token: userWithDeleteDecisionInstanceBatchPermissionToken,
-    } = await createUserWithPermission(
+      userWithDeleteProcessInstanceBatchPermission,
+    );
+    await createComponentAuthorization(request, {
+      ownerId: userWithDeleteProcessInstanceBatchPermission.username,
+      ownerType: 'USER',
+      resourceId: '*',
+      resourceType: 'BATCH',
+      permissionTypes: ['CREATE_BATCH_OPERATION_DELETE_PROCESS_INSTANCE'],
+    });
+    userWithDeleteProcessInstanceBatchPermissionToken = encode(
+      `${userWithDeleteProcessInstanceBatchPermission.username}:${userWithDeleteProcessInstanceBatchPermission.password}`,
+    );
+
+    userWithDeleteDecisionInstanceBatchPermission = await createUser(request);
+    await grantUserResourceAuthorization(
       request,
-      'BATCH',
-      '*',
-      'CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE',
-    ));
+      userWithDeleteDecisionInstanceBatchPermission,
+    );
+    await createComponentAuthorization(request, {
+      ownerId: userWithDeleteDecisionInstanceBatchPermission.username,
+      ownerType: 'USER',
+      resourceId: '*',
+      resourceType: 'BATCH',
+      permissionTypes: ['CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE'],
+    });
+    userWithDeleteDecisionInstanceBatchPermissionToken = encode(
+      `${userWithDeleteDecisionInstanceBatchPermission.username}:${userWithDeleteDecisionInstanceBatchPermission.password}`,
+    );
   });
 
   test.afterAll(async ({request}) => {

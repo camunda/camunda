@@ -208,3 +208,19 @@ export async function deleteDecisionInstancesBatch(
     data: {filter},
   });
 }
+
+/**
+ * Returns the decision evaluation key of the only instance of the given
+ * decision, as the single-delete endpoint expects it.
+ */
+export async function getDecisionEvaluationKey(
+  request: APIRequestContext,
+  decisionDefinitionId: string,
+): Promise<string> {
+  const body = await searchDecisionInstancesByDecisionDefinitionId(
+    request,
+    decisionDefinitionId,
+  );
+  expect(body.page.totalItems).toBe(1);
+  return body.items[0].decisionEvaluationKey;
+}
