@@ -52,8 +52,9 @@ public interface JobState {
   long findBackedOffJobs(final long timestamp, final BiPredicate<Long, JobRecord> callback);
 
   /**
-   * Counts the entries of both activatable column families, legacy and by-priority. Scans the whole
-   * column families, so it is O(n) and only meant for seeding a count on recovery.
+   * Counts the activatable job entries of all tenants, across both column families. This scans the
+   * whole column families, so only call it on the stream-processing actor to seed the gauge on
+   * recovery.
    *
    * @return the number of activatable job entries of all tenants
    */
