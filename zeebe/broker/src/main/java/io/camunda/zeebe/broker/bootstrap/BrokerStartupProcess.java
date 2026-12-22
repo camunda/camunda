@@ -49,6 +49,7 @@ public final class BrokerStartupProcess {
 
     result.add(new ClusterServicesStep());
     result.add(new ClusterBehaviorTrackerStep());
+    result.add(new LocalViewGossipStep());
     result.add(new SystemPartitionStep());
     result.add(new ClusterConfigurationManagerStep());
     result.add(new TenantCpuAccountingStep());

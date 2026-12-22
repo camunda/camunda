@@ -36,7 +36,7 @@ import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
-import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
+import io.camunda.zeebe.clusterbehavior.localview.LocalViewTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
@@ -182,11 +182,11 @@ public interface BrokerStartupContext {
   /**
    * The tracker of the capabilities this broker supports and the cluster has enabled. Like {@link
    * #getRocksDbResources()}, there is one per broker, shared by the partitions of every physical
-   * tenant.
+   * tenant. It holds the broker's local view, which the broker shares with the other members.
    */
-  ClusterBehaviorTracker getClusterBehaviorTracker();
+  LocalViewTracker getClusterBehaviorTracker();
 
-  void setClusterBehaviorTracker(ClusterBehaviorTracker clusterBehaviorTracker);
+  void setClusterBehaviorTracker(LocalViewTracker clusterBehaviorTracker);
 
   MeterRegistry getMeterRegistry();
 

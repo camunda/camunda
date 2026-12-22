@@ -40,7 +40,7 @@ import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
-import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
+import io.camunda.zeebe.clusterbehavior.localview.LocalViewTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
@@ -96,7 +96,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   private DiskSpaceUsageMonitor diskSpaceUsageMonitor;
   private AtomixServerTransport gatewayBrokerTransport;
   private SnowflakeIdGenerator requestIdGenerator;
-  private ClusterBehaviorTracker clusterBehaviorTracker;
+  private LocalViewTracker clusterBehaviorTracker;
   private ManagedMessagingService commandApiMessagingService;
   private AdminApiRequestHandler adminApiService;
   private final Map<String, JobStreamService> jobStreamServices = new LinkedHashMap<>();
@@ -399,12 +399,12 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   }
 
   @Override
-  public ClusterBehaviorTracker getClusterBehaviorTracker() {
+  public LocalViewTracker getClusterBehaviorTracker() {
     return clusterBehaviorTracker;
   }
 
   @Override
-  public void setClusterBehaviorTracker(final ClusterBehaviorTracker clusterBehaviorTracker) {
+  public void setClusterBehaviorTracker(final LocalViewTracker clusterBehaviorTracker) {
     this.clusterBehaviorTracker = clusterBehaviorTracker;
   }
 

@@ -45,7 +45,7 @@ import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
-import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
+import io.camunda.zeebe.clusterbehavior.localview.LocalViewTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.api.FanoutFactories;
@@ -99,7 +99,7 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   private BrokerClient brokerClient = mock(BrokerClient.class);
   private Duration shutdownTimeout = Duration.ofSeconds(30);
   private SnowflakeIdGenerator requestIdGenerator = mock(SnowflakeIdGenerator.class);
-  private ClusterBehaviorTracker clusterBehaviorTracker = mock(ClusterBehaviorTracker.class);
+  private LocalViewTracker clusterBehaviorTracker = mock(LocalViewTracker.class);
   private MeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final EngineSecurityConfig securityConfiguration =
       EngineSecurityConfigurations.defaultConfig();
@@ -392,12 +392,12 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   }
 
   @Override
-  public ClusterBehaviorTracker getClusterBehaviorTracker() {
+  public LocalViewTracker getClusterBehaviorTracker() {
     return clusterBehaviorTracker;
   }
 
   @Override
-  public void setClusterBehaviorTracker(final ClusterBehaviorTracker clusterBehaviorTracker) {
+  public void setClusterBehaviorTracker(final LocalViewTracker clusterBehaviorTracker) {
     this.clusterBehaviorTracker = clusterBehaviorTracker;
   }
 
