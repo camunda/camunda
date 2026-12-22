@@ -38,10 +38,5 @@
 		"oxlint-tsgolint": "7.1.2000",
 		"prettier": "3.10.3"
 	},
-	"overrides": {
-		"monaco-editor": {
-			"dompurify": "3.5.1"
-		}
-	},
 	"version": "8.11.0-SNAPSHOT"
 }
