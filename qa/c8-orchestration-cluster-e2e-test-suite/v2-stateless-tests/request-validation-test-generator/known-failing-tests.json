@@ -262,11 +262,6 @@
       "reason": "restore request from/to format validation (added in 3621ed9d6d96) is incomplete"
     },
     {
-      "describe": "Restore Validation API Tests",
-      "title": "restore - Missing body",
-      "reason": "restore request from/to format validation (added in 3621ed9d6d96) is incomplete"
-    },
-    {
       "describe": "Roles Validation API Tests",
       "title": "assignRoleToGroup - Path param groupId length-min violation",
       "reason": "empty trailing path segment never reaches the controller (resolves as a static-resource 404 in Spring MVC before validation runs) - routing-level fix needed, not a validator fix"

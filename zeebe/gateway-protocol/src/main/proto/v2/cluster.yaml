@@ -118,6 +118,11 @@ paths:
         or by a time range (`from`/`to`) that selects the backups to restore. This endpoint is only
         accessible while the cluster is in recovery mode; requests are rejected otherwise. The
         request is validated and acknowledged, but the restore itself is performed asynchronously.
+
+
+        Without a request body, or with neither backup IDs nor a time range, the restore point is
+        resolved from the positions exported to the RDBMS secondary storage. An Elasticsearch or
+        OpenSearch secondary storage requires a backup ID.
       parameters:
         - $ref: '#/components/parameters/DryRunParameter'
       requestBody:
@@ -125,7 +130,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/RestoreRequest'
-        required: true
+        required: false
       responses:
         "202":
           description: The restore request was accepted; returns the planned cluster changes.
